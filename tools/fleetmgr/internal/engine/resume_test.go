@@ -226,6 +226,18 @@ func TestOfferUnfinished(t *testing.T) {
 		t.Errorf("flags %v\n%s", x.flags, out)
 	}
 
+	// A run with flags of its own is a new one: what it leaves out is left out
+	// on purpose, so nothing kept fills it in, and nothing is asked.
+	keep(t, f, "h", time.Now(), saved)
+	x, _, out = newCtx(Options{}, nil)
+	x.flags = map[string]string{"host": "h", "address": "z"}
+	if err := x.offerUnfinished(f); err != nil {
+		t.Fatal(err)
+	}
+	if x.flags["admin"] != "" || x.flags["address"] != "z" || !strings.Contains(out.String(), "flags of its own") {
+		t.Errorf("flags %v\n%s", x.flags, out)
+	}
+
 	// Too old: not offered, and removed.
 	path = keep(t, f, "h", time.Now().Add(-15*24*time.Hour), saved)
 	x, _, out = newCtx(Options{Resume: true}, nil)

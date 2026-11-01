@@ -63,10 +63,12 @@ so the same command, run again, goes on from there.
 When a run fails, is interrupted or is stopped, it prints the command that goes
 on, with every answer as a flag. It also keeps those answers in
 `~/.local/state/fleet/runs`: never secrets or anything read from standard
-input, and never what it had done, since the steps look again. The next run of
-the same command for the same subject offers them. `--resume` takes them
-without asking, and `--forget` drops them. The menu lists unfinished runs
-first. Kept answers expire after 14 days.
+input, and never what it had done, since the steps look again. Running the
+same command again for the same subject, with no other flags, offers them; a
+run with flags of its own only says they are there, since what it leaves out
+is left out on purpose. `--resume` takes them without asking, flags given then
+winning, and `--forget` drops them. The menu lists unfinished runs first. Kept
+answers expire after 14 days.
 
 ## Runbooks
 

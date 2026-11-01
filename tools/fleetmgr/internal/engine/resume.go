@@ -227,6 +227,13 @@ func (c *Ctx) offerUnfinished(f *Flow) error {
 	shown := GoOnLine(f, u.Answers, Options{})
 	what := fmt.Sprintf("An earlier run %s at step %d of %d, %s, on %s, with the answers:\n  %s",
 		u.Outcome, u.Step, u.Of, u.Title, u.When.Local().Format("2006-01-02 15:04"), shown)
+	// Kept answers are for running the same thing again without typing it
+	// again. A run given flags of its own is a new one: an answer it leaves out
+	// is left out on purpose, so nothing kept fills it in unless asked.
+	if !c.Options.Resume && givesFlags(f, c.flags) {
+		c.UI.Note(what + "\nThis run gives flags of its own, so they are not used: --resume adds them, --forget drops them.")
+		return nil
+	}
 	use := c.Options.Resume
 	if !use {
 		if !c.UI.Interactive() {
@@ -251,6 +258,17 @@ func (c *Ctx) offerUnfinished(f *Flow) error {
 	}
 	c.UI.OK("going on with the answers the run of " + u.When.Local().Format("2006-01-02 15:04") + " kept; flags given now win over them")
 	return nil
+}
+
+// givesFlags says whether a run was given anything besides its subject, the
+// flow's first argument.
+func givesFlags(f *Flow, flags map[string]string) bool {
+	for k := range flags {
+		if len(f.Args) == 0 || k != f.Args[0] {
+			return true
+		}
+	}
+	return false
 }
 
 // endRun keeps the answers of a run that stopped before its end and prints
