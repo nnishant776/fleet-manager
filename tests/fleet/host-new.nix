@@ -12,18 +12,22 @@
 #   checks pass and print the install line;
 # - part 2 stops with no enrollment file, saying to give --from;
 # - with an enrollment file made by `fleetmgr-secrets-sync init`, host/desk1
-#   of the secrets repository holds hosts/desk1.yaml, support's keys, and
-#   alice's login keys given with --keys (she has --no-password, so no
-#   password), each encrypted to desk1 and to the recovery recipient; it is
-#   pushed, signed, and both deploy keys went to the register-with command;
-# - the same command again, with --keys, support's keys and all, changes no
-#   branch in any repository, and nor does one without --support-keys.
+#   of the secrets repository holds hosts/desk1.yaml, support's keys, alice's
+#   login keys given with --keys (she has --no-password, so no password), and
+#   bob's password hash, each encrypted to desk1 and to the recovery
+#   recipient; it is pushed, signed, and both deploy keys went to the
+#   register-with command. This run is on a pseudo-terminal that expect plays,
+#   as a person would: it types bob's password when asked for it, and again
+#   when asked to repeat it, and the hash verifies it;
+# - the same command again, off a terminal, with --keys, support's keys and
+#   all, does not ask for bob's password again and changes no branch in any
+#   repository, and nor does one without --support-keys.
 # The install itself is not run: it fetches and builds what the installer
 # installs, which a sandbox cannot.
 # Run it with `nix build .#checks.x86_64-linux.fleet-host-new`.
 { pkgs, fleetmgr, secretsSync }:
 pkgs.runCommand "fleet-host-new" {
-  nativeBuildInputs = with pkgs; [ git openssh gnutar coreutils diffutils gnugrep gnused age sops mkpasswd yq-go jq ];
+  nativeBuildInputs = with pkgs; [ git openssh gnutar coreutils diffutils gnugrep gnused age sops mkpasswd yq-go jq perl expect ];
 } ''
   set -euo pipefail
   export HOME=$PWD/home XDG_STATE_HOME=$PWD/state XDG_DATA_HOME=$PWD/data
@@ -67,7 +71,7 @@ pkgs.runCommand "fleet-host-new" {
     *"c.config.conf.host.locale) cs"*) echo '{"alpha":"en_US.UTF-8"}' ;;
     *"system.nixos.release"*) echo 26.05 ;;
     *"attrNames c.config.conf.users.accounts"*)
-      case "$*" in *darwinConfigurations*) echo '{}' ;; *) echo '{"alpha":[],"desk1":["alice"]}' ;; esac ;;
+      case "$*" in *darwinConfigurations*) echo '{}' ;; *) echo '{"alpha":[],"desk1":["alice","bob"]}' ;; esac ;;
     *darwinConfigurations*) echo '{}' ;;
     *"toplevel.drvPath) cs"*) echo '{"alpha":"/nix/store/alpha.drv","desk1":"/nix/store/desk1.drv"}' ;;
     *"path:"*"nixosConfigurations.desk1.config.system.build.toplevel.drvPath"*) echo /nix/store/desk1.drv ;;
@@ -77,7 +81,7 @@ pkgs.runCommand "fleet-host-new" {
     *"nixosConfigurations.desk1.config.conf.fleet.repo.ref"*) echo '"host/desk1"' ;;
     *"nixosConfigurations.desk1.config.conf.fleet.signing.allowedSignersFile"*) cat "$INV/fleet/allowed_signers" ;;
     *"nixosConfigurations.desk1.config.conf.secrets.repo.url"*) echo '"ssh://git@forge/secrets.git"' ;;
-    *"nixosConfigurations.desk1.config.conf.users.accounts"*) echo '["alice"]' ;;
+    *"nixosConfigurations.desk1.config.conf.users.accounts"*) echo '["alice","bob"]' ;;
     *) echo "stub nix: not expected: $*" >&2; exit 1 ;;
   esac
   EOF2
@@ -141,12 +145,34 @@ pkgs.runCommand "fleet-host-new" {
   ssh-keygen -q -t ed25519 -N "" -C alice@laptop -f alice-key
   cp alice-key.pub alice-keys.pub
 
-  new() {
-    fleetmgr host new desk1 --flake inv --repo secrets --yes \
-      --platform x86_64-linux --role developer --machine-type desktop --boot uefi --disk /dev/nvme0n1 \
-      --network networkmanager --account 'alice:Alice Liddell:admin' --state-version 26.05 \
-      --no-password alice --keys alice=alice-keys.pub --register-with 'cat >> registered' "$@"
+  # Every answer as a flag, but bob's password.
+  answers=(--flake inv --repo secrets --yes
+    --platform x86_64-linux --role developer --machine-type desktop --boot uefi --disk /dev/nvme0n1
+    --network networkmanager --account 'alice:Alice Liddell:admin' --account 'bob:Bob Example' --state-version 26.05
+    --no-password alice --keys alice=alice-keys.pub --register-with 'cat >> registered')
+  new() { fleetmgr host new desk1 "''${answers[@]}" "$@"; }
+  # The same on a terminal, which expect plays: it types bob's password when
+  # asked for it, and again when asked to repeat it.
+  cat > bin/typed.exp <<'EOF2'
+  set timeout 120
+  spawn {*}$argv
+  stty rows 50 columns 100 < $spawn_out(slave,name)
+  expect {
+    "Password for bob" { send "pw-bob\r" }
+    timeout { puts "\nno prompt for bob's password"; exit 1 }
+    eof { puts "\nended before it asked for bob's password"; exit 1 }
   }
+  expect {
+    "Again" { send "pw-bob\r" }
+    timeout { puts "\nno prompt to type it again"; exit 1 }
+    eof { puts "\nended before it asked again"; exit 1 }
+  }
+  expect eof
+  catch wait result
+  exit [lindex $result 3]
+  EOF2
+  export TERM=xterm-256color
+  new_typed() { expect bin/typed.exp fleetmgr host new desk1 "''${answers[@]}" "$@"; }
   refs() { git -C "$1" for-each-ref --format='%(refname) %(objectname)'; }
 
   # Part 1, and part 2 stopping for want of the enrollment file.
@@ -156,7 +182,7 @@ pkgs.runCommand "fleet-host-new" {
   [ -f $d ] || { echo "default.nix was not written"; cat out1; exit 1; }
   [ ! -e inv/config/hosts/desk1/hardware-configuration.nix ] || { echo "wrote a hardware configuration"; exit 1; }
   for want in 'nixpkgs.hostPlatform = "x86_64-linux";' 'system.stateVersion = "26.05";' 'locale = "en_US.UTF-8";' \
-    'device = "/dev/nvme0n1";' 'encrypt = true;' "users.accounts.alice" "privileged = true;" "$INV_URL"; do
+    'device = "/dev/nvme0n1";' 'encrypt = true;' "users.accounts.alice" "users.accounts.bob" "privileged = true;" "$INV_URL"; do
     grep -qF -e "$want" $d || { echo "default.nix lacks: $want"; cat $d; exit 1; }
   done
   [ "$(git -C origin.git log -1 --format=%s main)" = "feat(hosts): desk1, set up by fleetmgr host new" ] \
@@ -178,14 +204,16 @@ pkgs.runCommand "fleet-host-new" {
   fleetmgr-secrets-sync init --state idstate --host desk1
   [ -f idstate/desk1.enroll ]
 
-  new --from idstate/desk1.enroll --support-keys support-keys.pub > out2 2>&1 || { cat out2; exit 1; }
+  new_typed --from idstate/desk1.enroll --support-keys support-keys.pub > out2 2>&1 || { cat out2; exit 1; }
+  # Typed in hidden: what is on the screen does not show it.
+  if grep -qF pw-bob out2; then echo "the password was shown as it was typed"; cat out2; exit 1; fi
   git -C secrets-origin.git rev-parse -q --verify host/desk1 > /dev/null || { echo "host/desk1 of the secrets is not pushed"; cat out2; exit 1; }
   git -C secrets-origin.git -c gpg.ssh.allowedSignersFile="$PWD/signers" verify-commit host/desk1 2>/dev/null \
     || { echo "the secrets branch is not signed"; exit 1; }
   mkdir out
   git -C secrets-origin.git archive host/desk1 | tar -x -C out
   { age-keygen -y idstate/age.key; age-keygen -y maint.key; } | sort > want.recipients
-  for f in hosts/desk1.yaml users/support/desk1.yaml users/alice/desk1.yaml; do
+  for f in hosts/desk1.yaml users/support/desk1.yaml users/alice/desk1.yaml users/bob/desk1.yaml; do
     [ -f out/$f ] || { echo "host/desk1 lacks $f"; git -C secrets-origin.git ls-tree -r --name-only host/desk1; exit 1; }
     yq '.sops.age[].recipient' out/$f | sort | diff want.recipients - \
       || { echo "$f is not encrypted to desk1 and the recovery recipient"; exit 1; }
@@ -197,6 +225,12 @@ pkgs.runCommand "fleet-host-new" {
     || { echo "alice's keys are not stored"; exit 1; }
   sops -d --output-type json out/users/alice/desk1.yaml | jq -e 'has("password") | not' > /dev/null \
     || { echo "alice got a password though --no-password"; exit 1; }
+  # Bob's hash, which he typed, verifies it, as the parity check does.
+  hash=$(sops -d --extract '["password"]' out/users/bob/desk1.yaml)
+  perl -e 'exit(crypt($ARGV[0], $ARGV[1]) eq $ARGV[1] ? 0 : 1)' pw-bob "$hash" \
+    || { echo "bob's stored hash does not verify the password he typed"; exit 1; }
+  sops -d --output-type json out/users/bob/desk1.yaml | jq -e 'has("authorized_keys") | not' > /dev/null \
+    || { echo "bob got keys though --keys gave him none"; exit 1; }
   for k in secrets_deploy_key config_deploy_key; do
     grep -qF "$(cut -d' ' -f1,2 idstate/$k.pub)" registered || { echo "the register-with command did not get $k"; cat registered; exit 1; }
   done
@@ -222,12 +256,13 @@ pkgs.runCommand "fleet-host-new" {
     [ -z "$(git -C secrets status --porcelain)" ] || { echo "a later run left the secrets dirty"; cat $1; exit 1; }
   }
   new --from idstate/desk1.enroll --support-keys support-keys.pub > out3 2>&1 || { cat out3; exit 1; }
-  for want in "it is enrolled already, with this identity" "stay as they are: the same keys" "nothing to push" "an earlier run added it" "alice gets no password"; do
+  for want in "it is enrolled already, with this identity" "stay as they are: the same keys" "nothing to push" "an earlier run added it" "alice gets no password" "bob has a password stored already"; do
     grep -qF -e "$want" out3 || { echo "the third run does not say: $want"; cat out3; exit 1; }
   done
   unchanged out3
   new --from idstate/desk1.enroll > out4 2>&1 || { cat out4; exit 1; }
   grep -qF "holds them already" out4 || { echo "the fourth run does not say support's keys are there"; cat out4; exit 1; }
+  grep -qF "bob has a password stored already" out4 || { echo "the fourth run asks for bob's password again"; cat out4; exit 1; }
   unchanged out4
 
   echo "host new: desk1 is written, published and enrolled, and later runs change nothing"
