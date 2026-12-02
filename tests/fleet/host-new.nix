@@ -12,11 +12,12 @@
 #   checks pass and print the install line;
 # - part 2 stops with no enrollment file, saying to give --from;
 # - with an enrollment file made by `fleetmgr-secrets-sync init`, host/desk1
-#   of the secrets repository holds hosts/desk1.yaml encrypted to desk1 and to
-#   the recovery recipient, and support's keys; it is pushed, signed, and both
-#   deploy keys went to the register-with command;
-# - the same command again, support's keys and all, changes no branch in any
-#   repository, and nor does one without --support-keys.
+#   of the secrets repository holds hosts/desk1.yaml, support's keys, and
+#   alice's login keys given with --keys (she has --no-password, so no
+#   password), each encrypted to desk1 and to the recovery recipient; it is
+#   pushed, signed, and both deploy keys went to the register-with command;
+# - the same command again, with --keys, support's keys and all, changes no
+#   branch in any repository, and nor does one without --support-keys.
 # The install itself is not run: it fetches and builds what the installer
 # installs, which a sandbox cannot.
 # Run it with `nix build .#checks.x86_64-linux.fleet-host-new`.
@@ -137,12 +138,14 @@ pkgs.runCommand "fleet-host-new" {
 
   ssh-keygen -q -t ed25519 -N "" -C support@maintainer -f support-key
   cp support-key.pub support-keys.pub
+  ssh-keygen -q -t ed25519 -N "" -C alice@laptop -f alice-key
+  cp alice-key.pub alice-keys.pub
 
   new() {
     fleetmgr host new desk1 --flake inv --repo secrets --yes \
       --platform x86_64-linux --role developer --machine-type desktop --boot uefi --disk /dev/nvme0n1 \
       --network networkmanager --account 'alice:Alice Liddell:admin' --state-version 26.05 \
-      --no-password alice --register-with 'cat >> registered' "$@"
+      --no-password alice --keys alice=alice-keys.pub --register-with 'cat >> registered' "$@"
   }
   refs() { git -C "$1" for-each-ref --format='%(refname) %(objectname)'; }
 
@@ -182,14 +185,18 @@ pkgs.runCommand "fleet-host-new" {
   mkdir out
   git -C secrets-origin.git archive host/desk1 | tar -x -C out
   { age-keygen -y idstate/age.key; age-keygen -y maint.key; } | sort > want.recipients
-  for f in hosts/desk1.yaml users/support/desk1.yaml; do
+  for f in hosts/desk1.yaml users/support/desk1.yaml users/alice/desk1.yaml; do
     [ -f out/$f ] || { echo "host/desk1 lacks $f"; git -C secrets-origin.git ls-tree -r --name-only host/desk1; exit 1; }
     yq '.sops.age[].recipient' out/$f | sort | diff want.recipients - \
       || { echo "$f is not encrypted to desk1 and the recovery recipient"; exit 1; }
   done
   sops -d --extract '["authorized_keys"]' out/users/support/desk1.yaml | grep -qF "$(cut -d" " -f2 support-key.pub)" \
     || { echo "support's keys are not stored"; exit 1; }
-  if [ -e out/users/alice/desk1.yaml ]; then echo "alice got a file though --no-password"; exit 1; fi
+  # Alice has --no-password and --keys: her file holds her login keys and no password.
+  sops -d --extract '["authorized_keys"]' out/users/alice/desk1.yaml | grep -qF "$(cut -d" " -f2 alice-key.pub)" \
+    || { echo "alice's keys are not stored"; exit 1; }
+  sops -d --output-type json out/users/alice/desk1.yaml | jq -e 'has("password") | not' > /dev/null \
+    || { echo "alice got a password though --no-password"; exit 1; }
   for k in secrets_deploy_key config_deploy_key; do
     grep -qF "$(cut -d' ' -f1,2 idstate/$k.pub)" registered || { echo "the register-with command did not get $k"; cat registered; exit 1; }
   done
