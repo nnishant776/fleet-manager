@@ -163,6 +163,11 @@
         inherit inputs;
         pkgs = nixpkgs.legacyPackages.x86_64-linux;
       };
+      # fleetmgr-store behind a stand-in for cloudflared, with a stand-in for
+      # GitHub's OIDC issuer: the plan's cases for the store, and its sandbox.
+      fleet-store = import ./tests/fleet/store.nix {
+        pkgs = nixpkgs.legacyPackages.x86_64-linux;
+      };
       boot-uboot = import ./tests/boot/uboot.nix {
         inherit inputs;
         pkgs = nixpkgs.legacyPackages.x86_64-linux;
