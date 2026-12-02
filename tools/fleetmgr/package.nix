@@ -25,10 +25,14 @@ let
     inherit version;
     src = lib.fileset.toSource {
       root = ./.;
-      # runbooks for the test that they are current.
-      fileset = lib.fileset.unions [ ./go.mod ./go.sum ./main.go ./flows ./internal ./runbooks ];
+      # runbooks for the test that they are current. internal/store is
+      # fleetmgr-store's (cmd/fleetmgr-store), which the CLI does not use.
+      fileset = lib.fileset.unions [
+        ./go.mod ./go.sum ./main.go ./flows ./runbooks
+        (lib.fileset.difference ./internal ./internal/store)
+      ];
     };
-    vendorHash = "sha256-FcI33sF4quOU6NkCxKlhghPA7ZS4aJbYZss0wRYyHgI=";
+    vendorHash = "sha256-AxzMYi8jijCJE5EXulLkZcfUt4jHN5vtIjiHkdKFMEc=";
     # The setup test runs git against a temporary repository.
     nativeCheckInputs = [ git ];
     env.CGO_ENABLED = "0";
