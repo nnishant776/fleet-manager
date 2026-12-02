@@ -27,13 +27,18 @@ const UpstreamRaw = "https://raw.githubusercontent.com/nnishant776/fleet-manager
 // FlakeInput is the configuration to read hosts from. With no checkout here
 // or in /etc/nixos it is asked for: never main straight from GitHub, which
 // nothing has checked the signature of, though what is read from it decides
-// where keys are registered and what a host switches to.
+// where keys are registered and what a host switches to. A run from the menu
+// asks for it each time, offering the repositories the tools keep clones of,
+// unless FLEETMGR_FLAKE names it.
 var FlakeInput = engine.Input{
 	Name:   "flake",
 	Prompt: "Configuration flake",
 	Help: "A checkout or a flake reference, or the name of a repository (fleetmgr repo list), which means the tool's own clone of it; " +
 		"defaults to this directory's flake, then /etc/nixos",
 	Resolve: func(x *engine.Ctx, v string) (string, error) { return ResolveName(x, "flake", v) },
+	Choices: func(*engine.Ctx) ([]string, error) { return Configurations() },
+	Other:   "Another: a checkout or a flake reference",
+	Ask:     func(x *engine.Ctx) bool { return x.Options.Menu && os.Getenv("FLEETMGR_FLAKE") == "" },
 	Default: func(*engine.Ctx) (string, error) {
 		if v := os.Getenv("FLEETMGR_FLAKE"); v != "" {
 			return v, nil

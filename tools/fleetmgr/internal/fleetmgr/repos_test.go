@@ -36,6 +36,33 @@ func TestDataDirAndClonePath(t *testing.T) {
 	}
 }
 
+func TestConfigurationsAreTheClonesWithAFlake(t *testing.T) {
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	t.Setenv("XDG_DATA_HOME", t.TempDir())
+	for name, flake := range map[string]bool{"inventory": true, "fleet-manager": true, "secrets": false, "not-cloned": false} {
+		id := "github.com/example-org/" + name
+		if err := SetName(name, id); err != nil {
+			t.Fatal(err)
+		}
+		if name == "not-cloned" {
+			continue
+		}
+		clone, _ := ClonePathOfID(id)
+		if err := os.MkdirAll(clone, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if flake {
+			if err := os.WriteFile(filepath.Join(clone, "flake.nix"), nil, 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	got, err := Configurations()
+	if err != nil || strings.Join(got, " ") != "fleet-manager inventory" {
+		t.Errorf("Configurations = %q, %v", got, err)
+	}
+}
+
 func TestNamesFile(t *testing.T) {
 	t.Setenv("XDG_STATE_HOME", t.TempDir())
 	if names, err := ReadNames(); err != nil || len(names) != 0 {

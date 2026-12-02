@@ -180,6 +180,28 @@ func ResolveName(x *engine.Ctx, input, value string) (string, error) {
 	return clone, nil
 }
 
+// Configurations are the names of the tools' clones that hold a flake, in
+// order: the configurations a run may work on. A secrets repository is not
+// one, nor a clone not made yet.
+func Configurations() ([]string, error) {
+	names, err := ReadNames()
+	if err != nil {
+		return nil, err
+	}
+	var out []string
+	for name, id := range names {
+		clone, err := ClonePathOfID(id)
+		if err != nil {
+			return nil, err
+		}
+		if _, err := os.Stat(filepath.Join(clone, "flake.nix")); err == nil {
+			out = append(out, name)
+		}
+	}
+	sort.Strings(out)
+	return out, nil
+}
+
 // SyncClone brings the tools' clone in dir up to date, and stops at the
 // first thing that is not right: it fetches, checks that origin's main is
 // signed by a key you trust (the clone's own gpg.ssh.allowedSignersFile,
