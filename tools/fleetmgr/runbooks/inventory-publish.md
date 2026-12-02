@@ -14,6 +14,11 @@ once you approve. A branch whose newest commit no key you trust signed is not
 published on. With --sync, each host whose branch was pushed then syncs at once,
 and fleetmgr checks that it runs the commit just pushed.
 
+A host whose conf.fleet.delivery.url is set fetches from a store instead, and takes only
+what a manifest you signed for it names, the tag delivery/\<host>. For each such host it
+publishes, fleetmgr signs and pushes a new manifest when its branch, its branch of the
+secrets or its users' branches moved. Hosts without a store are not touched.
+
 ```
 fleetmgr inventory publish [HOST] [flags]
 
@@ -30,6 +35,7 @@ fleetmgr inventory publish --flake ~/Projects/inventory --sync
 | `--host` | A host to publish; give --host more than once for several; all of them by default; may be given more than once |
 | `--no-check` | Do not evaluate each branch before publishing it; for tests without Nix |
 | `--sync` | Sync each host whose branch changed, once it is pushed |
+| `--repo` | For hosts that deliver through a store: your clone of the secrets repository, or its name (fleetmgr repo list); by default the tool's own clone of the hosts' conf.secrets.repo.url, then FLEETMGR_SECRETS_REPO |
 
 Every command also takes `--dry-run` (show every step and command; look, but
 change nothing), `-y`/`--yes` (run changes without asking) and `--verbose`.
@@ -47,6 +53,8 @@ A value that is neither given nor has a default is asked for on a terminal.
 
 5. **Push the branches.** Hosts fetch their branch on their next sync. A push that is not a fast-forward is refused: then someone else changed the branch.
 
-6. **Sync the hosts whose branch changed.** Each host is told to sync now, instead of at its next timer, and its revision is checked against the commit just pushed. A host that fails does not stop the others.
+6. **Sign the manifests of the hosts that deliver through a store.** A host whose conf.fleet.delivery.url is set takes only what a manifest you signed for it names, the tag delivery/\<host>: its branch, its branch of the secrets, and its users' branches as they are now or later. A manifest that no longer names the tips, or runs out within half its window, is signed anew and pushed; a user's branch that was rewritten keeps the manifest as it is, and says so.
+
+7. **Sync the hosts whose branch changed.** Each host is told to sync now, instead of at its next timer, and its revision is checked against the commit just pushed. A host that fails does not stop the others.
 
 It needs `git`, `nix`, `tar` on the PATH; `fleetmgr doctor` says where to get them.

@@ -32,7 +32,11 @@ var InventoryPublish = &engine.Flow{
 		"and adds a signed commit to every branch whose files changed. Then it pushes them,\n" +
 		"once you approve. A branch whose newest commit no key you trust signed is not\n" +
 		"published on. With --sync, each host whose branch was pushed then syncs at once,\n" +
-		"and fleetmgr checks that it runs the commit just pushed.",
+		"and fleetmgr checks that it runs the commit just pushed.\n\n" +
+		"A host whose conf.fleet.delivery.url is set fetches from a store instead, and takes only\n" +
+		"what a manifest you signed for it names, the tag delivery/<host>. For each such host it\n" +
+		"publishes, fleetmgr signs and pushes a new manifest when its branch, its branch of the\n" +
+		"secrets or its users' branches moved. Hosts without a store are not touched.",
 	Example: "  fleetmgr inventory publish --flake ~/Projects/inventory\n" +
 		"  fleetmgr inventory publish nas1 --flake ~/Projects/inventory\n" +
 		"  fleetmgr inventory publish --flake ~/Projects/inventory --sync",
@@ -43,6 +47,7 @@ var InventoryPublish = &engine.Flow{
 			Many: true, Optional: true},
 		{Name: "no-check", Prompt: "Skip evaluating each branch?", Help: "Do not evaluate each branch before publishing it; for tests without Nix", Bool: true},
 		syncInput,
+		deliveryRepoInput,
 	},
 	Needs: []string{"git", "nix", "tar"},
 	Steps: []engine.Step{
@@ -61,6 +66,7 @@ var InventoryPublish = &engine.Flow{
 			Why:   "Hosts fetch their branch on their next sync. A push that is not a fast-forward is refused: then someone else changed the branch.",
 			Do:    engine.Func(pushHostBranches),
 		},
+		deliverPublishedStep,
 		syncPublishedStep,
 	},
 }

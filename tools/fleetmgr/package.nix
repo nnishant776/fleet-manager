@@ -33,8 +33,9 @@ let
       ];
     };
     vendorHash = "sha256-AxzMYi8jijCJE5EXulLkZcfUt4jHN5vtIjiHkdKFMEc=";
-    # The setup test runs git against a temporary repository.
-    nativeCheckInputs = [ git ];
+    # The setup test runs git against a temporary repository, and the delivery
+    # tests sign with ssh-keygen.
+    nativeCheckInputs = [ git openssh ];
     env.CGO_ENABLED = "0";
     ldflags = [ "-s" "-w" "-X main.version=${version}" ];
     meta = {

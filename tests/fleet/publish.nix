@@ -30,6 +30,8 @@ pkgs.runCommand "inventory-publish" {
   #!/bin/sh
   case "$*" in
     *"#fleetLayout"*) echo '{"hostBranches":true,"hosts":"config/hosts","users":"config/users","shared":["config/common"]}' ;;
+    # Neither host delivers through a store (conf.fleet.delivery.url unset).
+    *"conf.fleet.delivery"*) echo '{"alpha":null,"beta":null}' ;;
     *"#nixosConfigurations --apply"*) echo '{"alpha":["alice","admin"],"beta":["bob"]}' ;;
     *"#darwinConfigurations --apply"*) echo '{}' ;;
     *) echo "stub nix: not expected: $*" >&2; exit 1 ;;
