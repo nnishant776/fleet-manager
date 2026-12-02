@@ -211,6 +211,27 @@
       };
     };
 
+    killUserProcesses = lib.mkOption {
+      type = lib.types.nullOr lib.types.bool;
+      default = null;
+      description = ''
+        End what an account leaves running when it logs out: logind stops
+        every process of a session when the session ends, tmux, screen and
+        `nohup` included. Root's and the support account's sessions are left
+        alone, so maintenance survives a dropped connection.
+
+        It also keeps an account from getting around that with lingering,
+        which keeps its systemd, and anything started under it, running with
+        no session: only an administrator (`wheel`) can turn lingering on for
+        themselves, and for another account with sudo. Lingering a
+        configuration declares (`users.users.<name>.linger`) still applies.
+
+        `null` means on for a host the fleet manages (`conf.fleet.repo.url` is
+        set), except a personal one (`conf.fleet.personal`), whose owner
+        decides about their own sessions. NixOS only.
+      '';
+    };
+
     logs.lokiUrl =lib.mkOption {
       type = lib.types.nullOr lib.types.str;
       default = null;

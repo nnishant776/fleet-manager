@@ -9,5 +9,6 @@
     ./sync-now.nix
     ./safe-directory.nix
     ./personal.nix
+    ./logout.nix
   ];
 }
