@@ -2,10 +2,12 @@
 # repository with real git and signing. A stub `nix` answers what the command
 # asks of the flakes: the layout, the hosts' addresses, timezone, locale and
 # release, and what the new host evaluates to, which it reads from the file
-# the command wrote. The inventory is fetched over a stand-in for ssh that runs
-# the git command on this machine, so that its address is an SSH one, as a
-# private inventory's is; fleet-manager's address is rewritten to a local
-# repository the same way. The checks:
+# the command wrote. The inventory and the secrets repository have GitHub
+# addresses, as a private inventory's and its secrets can; git reaches them over
+# a stand-in for ssh that runs the git command on this machine, and
+# fleet-manager's address is rewritten to a local repository. The deploy keys
+# are registered by the real gh, pointed at a stand-in for GitHub's API
+# (host-new-github.py), an HTTPS server on this machine. The checks:
 # - part 1, with every answer a flag: config/hosts/desk1/default.nix is written
 #   and committed with the subject the command knows its own by, signed,
 #   pushed to origin's main, and host/desk1 is published; install prep's
@@ -15,19 +17,21 @@
 #   of the secrets repository holds hosts/desk1.yaml, support's keys, alice's
 #   login keys given with --keys (she has --no-password, so no password), and
 #   bob's password hash, each encrypted to desk1 and to the recovery
-#   recipient; it is pushed, signed, and both deploy keys went to the
-#   register-with command. This run is on a pseudo-terminal that expect plays,
-#   as a person would: it types bob's password when asked for it, and again
-#   when asked to repeat it, and the hash verifies it;
+#   recipient; it is pushed and signed. This run is on a pseudo-terminal that
+#   expect plays, as a person would: it types bob's password when asked for it,
+#   and again when asked to repeat it, and the hash verifies it. gh registered
+#   the host's deploy key on the secrets repository and its configuration key
+#   on the inventory, each read-only and titled desk1, and no other key;
 # - the same command again, off a terminal, with --keys, support's keys and
-#   all, does not ask for bob's password again and changes no branch in any
-#   repository, and nor does one without --support-keys.
+#   all, does not ask for bob's password again, finds the keys registered
+#   already and posts none, changes no branch in any repository, and nor does
+#   one without --support-keys.
 # The install itself is not run: it fetches and builds what the installer
 # installs, which a sandbox cannot.
 # Run it with `nix build .#checks.x86_64-linux.fleet-host-new`.
 { pkgs, fleetmgr, secretsSync }:
 pkgs.runCommand "fleet-host-new" {
-  nativeBuildInputs = with pkgs; [ git openssh gnutar coreutils diffutils gnugrep gnused age sops mkpasswd yq-go jq perl expect ];
+  nativeBuildInputs = with pkgs; [ git openssh gnutar coreutils diffutils gnugrep gnused age sops mkpasswd yq-go jq perl expect gh python3 openssl ];
 } ''
   set -euo pipefail
   export HOME=$PWD/home XDG_STATE_HOME=$PWD/state XDG_DATA_HOME=$PWD/data
@@ -50,23 +54,35 @@ pkgs.runCommand "fleet-host-new" {
   age-keygen -y maint.key > state/fleet/recovery.pub
   export SOPS_AGE_KEY_FILE=$PWD/maint.key
 
-  # ssh, as git calls it, runs the command it is given on this machine.
+  # ssh, as git calls it, runs the command it is given on this machine, in
+  # forge/, where a server's git user would have the repositories.
   cat > bin/fakessh <<'EOF2'
   #!/bin/sh
   for a; do cmd=$a; done
+  cd "$FORGE_ROOT"
   exec sh -c "$cmd"
   EOF2
   chmod +x bin/fakessh
   export GIT_SSH_COMMAND=$PWD/bin/fakessh
+  export FORGE_ROOT=$PWD/forge
 
   export INV=$PWD/inv
-  export INV_URL="ssh://git@forge$PWD/origin.git"
+  # Both repositories have GitHub addresses, as the registration of their keys
+  # looks for, and the checkouts' remotes are those addresses as they are: git
+  # reaches them over the fake ssh, which runs in forge/, where a server's git
+  # user has them at the paths the addresses give. (An insteadOf rule would
+  # not do: git remote get-url, which the command reads a remote with, shows
+  # the rewritten address.)
+  export INV_URL=git@github.com:example-org/inventory.git SECRETS_URL=git@github.com:example-org/secrets.git
+  mkdir -p forge/example-org
+  ln -s ../../origin.git forge/example-org/inventory.git
+  ln -s ../../secrets-origin.git forge/example-org/secrets.git
   cat > bin/nix <<'EOF2'
   #!/bin/sh
   case "$*" in
     *"#fleetLayout"*) echo '{"hostBranches":true,"hosts":"config/hosts","users":null,"shared":[]}' ;;
     *"c.config.conf.fleet.repo.url) cs"*) printf '{"alpha":"%s"}\n' "$INV_URL" ;;
-    *"c.config.conf.secrets.repo.url) cs"*) echo '{"alpha":"ssh://git@forge/secrets.git"}' ;;
+    *"c.config.conf.secrets.repo.url) cs"*) printf '{"alpha":"%s"}\n' "$SECRETS_URL" ;;
     *"c.config.conf.host.timezone) cs"*) echo '{"alpha":"Europe/Berlin"}' ;;
     *"c.config.conf.host.locale) cs"*) echo '{"alpha":"en_US.UTF-8"}' ;;
     *"system.nixos.release"*) echo 26.05 ;;
@@ -80,7 +96,7 @@ pkgs.runCommand "fleet-host-new" {
     *"nixosConfigurations.desk1.config.conf.fleet.repo.url"*) printf '"%s"\n' "$INV_URL" ;;
     *"nixosConfigurations.desk1.config.conf.fleet.repo.ref"*) echo '"host/desk1"' ;;
     *"nixosConfigurations.desk1.config.conf.fleet.signing.allowedSignersFile"*) cat "$INV/fleet/allowed_signers" ;;
-    *"nixosConfigurations.desk1.config.conf.secrets.repo.url"*) echo '"ssh://git@forge/secrets.git"' ;;
+    *"nixosConfigurations.desk1.config.conf.secrets.repo.url"*) printf '"%s"\n' "$SECRETS_URL" ;;
     *"nixosConfigurations.desk1.config.conf.users.accounts"*) echo '["alice","bob"]' ;;
     *) echo "stub nix: not expected: $*" >&2; exit 1 ;;
   esac
@@ -138,6 +154,7 @@ pkgs.runCommand "fleet-host-new" {
     git add -A
     git commit -q -m "fleetmgr-secrets, empty"
     git push -q origin main
+    git remote set-url origin "$SECRETS_URL"
   )
 
   ssh-keygen -q -t ed25519 -N "" -C support@maintainer -f support-key
@@ -145,11 +162,28 @@ pkgs.runCommand "fleet-host-new" {
   ssh-keygen -q -t ed25519 -N "" -C alice@laptop -f alice-key
   cp alice-key.pub alice-keys.pub
 
+  # A stand-in for GitHub's API, for the real gh to register the deploy keys
+  # with: an HTTPS server on this machine, with a certificate of its own that gh
+  # is told to trust, and gh told to take it for its GitHub Enterprise host
+  # (https://localhost:PORT/api/v3/), signed in with a token the stand-in knows.
+  # It keeps each repository's keys in github-keys.json, and logs every request.
+  openssl req -x509 -newkey rsa:2048 -nodes -keyout github.key -out github.crt -days 2 \
+    -subj /CN=localhost -addext "subjectAltName=DNS:localhost,IP:127.0.0.1" 2> /dev/null
+  python3 ${./host-new-github.py} github.crt github.key github.port github-requests.log github-keys.json \
+    example-org/inventory example-org/secrets 2> github.err &
+  github=$!
+  trap 'rc=$?; [ $rc = 0 ] || { echo "== what the GitHub stand-in saw:"; cat github-requests.log github.err; }; kill $github 2> /dev/null || true' EXIT
+  timeout 30 sh -c 'until [ -s github.port ]; do sleep 0.2; done' || { echo "the GitHub stand-in did not start"; cat github.err; exit 1; }
+  export GH_HOST=localhost:$(cat github.port) GH_ENTERPRISE_TOKEN=test-token SSL_CERT_FILE=$PWD/github.crt
+  export GH_CONFIG_DIR=$PWD/gh-config GH_NO_UPDATE_NOTIFIER=1 GH_PROMPT_DISABLED=1
+  # How many keys gh has posted, by the stand-in's log.
+  posts() { grep -c "^POST /api/v3/repos/[^/]*/[^/]*/keys " github-requests.log || true; }
+
   # Every answer as a flag, but bob's password.
   answers=(--flake inv --repo secrets --yes
     --platform x86_64-linux --role developer --machine-type desktop --boot uefi --disk /dev/nvme0n1
     --network networkmanager --account 'alice:Alice Liddell:admin' --account 'bob:Bob Example' --state-version 26.05
-    --no-password alice --keys alice=alice-keys.pub --register-with 'cat >> registered')
+    --no-password alice --keys alice=alice-keys.pub)
   new() { fleetmgr host new desk1 "''${answers[@]}" "$@"; }
   # The same on a terminal, which expect plays: it types bob's password when
   # asked for it, and again when asked to repeat it.
@@ -231,11 +265,17 @@ pkgs.runCommand "fleet-host-new" {
     || { echo "bob's stored hash does not verify the password he typed"; exit 1; }
   sops -d --output-type json out/users/bob/desk1.yaml | jq -e 'has("authorized_keys") | not' > /dev/null \
     || { echo "bob got keys though --keys gave him none"; exit 1; }
-  for k in secrets_deploy_key config_deploy_key; do
-    grep -qF "$(cut -d' ' -f1,2 idstate/$k.pub)" registered || { echo "the register-with command did not get $k"; cat registered; exit 1; }
-  done
-  # The command gets each key on stdin with no newline after it.
-  [ "$(grep -o ssh-ed25519 registered | wc -l)" = 2 ] || { echo "registered holds other than the two keys"; cat registered; exit 1; }
+  # gh registered each key on its own repository, read-only, titled desk1: the
+  # secrets repository has the host's deploy key, and the inventory its
+  # configuration key.
+  registered() { # registered REPOSITORY KEYFILE
+    [ "$(jq -c --arg r "$1" '.[$r] | map([.key, .title, .read_only])' github-keys.json)" \
+        = "$(jq -nc --arg k "$(cut -d' ' -f1,2 $2)" '[[$k, "desk1", true]]')" ] \
+      || { echo "$1 does not hold exactly $2, read-only, as desk1"; cat github-keys.json; exit 1; }
+  }
+  registered example-org/secrets idstate/secrets_deploy_key.pub
+  registered example-org/inventory idstate/config_deploy_key.pub
+  [ "$(posts)" = 2 ] || { echo "gh posted other than the two keys"; exit 1; }
 
   # Later runs change nothing.
   mkdir before
@@ -254,15 +294,18 @@ pkgs.runCommand "fleet-host-new" {
     done
     [ -z "$(git -C inv status --porcelain)" ] || { echo "a later run left the inventory dirty"; cat $1; exit 1; }
     [ -z "$(git -C secrets status --porcelain)" ] || { echo "a later run left the secrets dirty"; cat $1; exit 1; }
+    [ "$(posts)" = 2 ] || { echo "a later run posted a key"; cat $1; exit 1; }
   }
   new --from idstate/desk1.enroll --support-keys support-keys.pub > out3 2>&1 || { cat out3; exit 1; }
   for want in "it is enrolled already, with this identity" "stay as they are: the same keys" "nothing to push" "an earlier run added it" "alice gets no password" "bob has a password stored already"; do
     grep -qF -e "$want" out3 || { echo "the third run does not say: $want"; cat out3; exit 1; }
   done
+  [ "$(grep -cF "registered already, read-only, as desk1" out3)" = 2 ] || { echo "the third run does not find both keys registered"; cat out3; exit 1; }
   unchanged out3
   new --from idstate/desk1.enroll > out4 2>&1 || { cat out4; exit 1; }
   grep -qF "holds them already" out4 || { echo "the fourth run does not say support's keys are there"; cat out4; exit 1; }
   grep -qF "bob has a password stored already" out4 || { echo "the fourth run asks for bob's password again"; cat out4; exit 1; }
+  [ "$(grep -cF "registered already, read-only, as desk1" out4)" = 2 ] || { echo "the fourth run does not find both keys registered"; cat out4; exit 1; }
   unchanged out4
 
   echo "host new: desk1 is written, published and enrolled, and later runs change nothing"
