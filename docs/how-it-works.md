@@ -860,7 +860,12 @@ was last activated with.
 right for a network that is down, but a forge host key that does not match, or
 a deploy key that was removed, fails the same way, and only a person can fix
 them. `fleetmgr host check` shows how the last sync ended, so run it when a host
-seems not to update.
+seems not to update. While a sync is under way it says so, and when it
+started, instead. The sync moves the checkout first, so until it switches,
+the host runs an older revision than its checkout holds, and that is expected.
+After a new fleet-manager pin, a sync rebuilds much of the system, which takes
+many minutes on a small machine. When the timer's sync has already done that,
+a `fleetmgr host sync` finds nothing left to do and ends in seconds.
 
 **A privileged account can sync a host at once.** `fleetmgr-sync-now` starts the
 sync without waiting for its timer. It needs no `sudo` and no password, which
