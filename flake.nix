@@ -200,6 +200,12 @@
         inherit self inputs;
         pkgs = nixpkgs.legacyPackages.x86_64-linux;
       };
+      # A host set up by fleetmgr host new is installed with os-install,
+      # boots from its encrypted disk, and comes up as a fleet host.
+      fleet-install = import ./tests/fleet/install.nix {
+        inherit self inputs;
+        pkgs = nixpkgs.legacyPackages.x86_64-linux;
+      };
       # mkHost's system.stateVersion is a default, which a host's own wins over.
       mkhost-state-version =
         let

@@ -91,7 +91,13 @@ func goldenFacts(host string, previous map[string][]byte) machineFacts {
 
 func checkGolden(t *testing.T, dir string, files map[string][]byte) {
 	t.Helper()
-	root := filepath.Join(goldenRoot, "config", "hosts", dir)
+	checkGoldenIn(t, goldenRoot, dir, files)
+}
+
+// checkGoldenIn is checkGolden for the inventory laid out under golden.
+func checkGoldenIn(t *testing.T, golden, dir string, files map[string][]byte) {
+	t.Helper()
+	root := filepath.Join(golden, "config", "hosts", dir)
 	if os.Getenv("FLEETMGR_UPDATE_GOLDEN") != "" {
 		_ = os.RemoveAll(root)
 		if err := writeHostFolder(root, files); err != nil {
@@ -201,4 +207,23 @@ func TestTheNewHostIsTheGoldenOne(t *testing.T) {
 	f.StateVersion, f.Role, f.MachineType = "26.05", "developer", "desktop"
 	doc := newHostDefault(f, newHostDisk{Device: "/dev/nvme0n1", Encrypt: true}, goldenSettings)
 	checkGolden(t, "desk1", map[string][]byte{"default.nix": []byte(doc)})
+}
+
+// The install VM test (tests/fleet/install.nix) runs fleetmgr host new with
+// these answers, as flags, and installs desk1 from what it writes. The
+// installer gets the system built from this file, so the test checks the
+// run wrote the same.
+func TestTheInstallTestHostIsTheGoldenOne(t *testing.T) {
+	f := machineFacts{
+		Host: "desk1", Platform: "x86_64-linux", Boot: "uefi", Loader: "systemd-boot", Backend: "networkd",
+		Timezone: "Europe/Berlin", Locale: "en_US.UTF-8", StateVersion: "26.05", Role: "minimal", MachineType: "vm",
+		Accounts: []machineAccount{{Name: "alice", Full: "Alice Liddell", Privileged: true, Keys: true}},
+	}
+	s := fleetSettings{
+		RepoURL:     "ssh://git@forge/var/lib/forge/inventory.git",
+		SecretsURL:  "ssh://git@forge/var/lib/forge/secrets.git",
+		SignersPath: signersFrom("config/hosts"),
+	}
+	doc := newHostDefault(f, newHostDisk{Device: "/dev/nvme0n1", Encrypt: true}, s)
+	checkGoldenIn(t, "testdata/install", "desk1", map[string][]byte{"default.nix": []byte(doc)})
 }
