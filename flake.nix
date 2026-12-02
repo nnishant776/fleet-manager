@@ -122,6 +122,11 @@
         pkgs = nixpkgs.legacyPackages.x86_64-linux;
         fleetmgr = self.packages.x86_64-linux.fleetmgr;
       };
+      # fleetmgr deliver and publish, end to end, against a stand-in for the store.
+      fleet-deliver = import ./tests/fleet/deliver.nix {
+        pkgs = nixpkgs.legacyPackages.x86_64-linux;
+        fleetmgr = self.packages.x86_64-linux.fleetmgr;
+      };
       secrets-sync = import ./tests/secrets/vm-test.nix {
         inherit inputs self;
         pkgs = nixpkgs.legacyPackages.x86_64-linux;
