@@ -323,7 +323,9 @@ pkgs.writeShellApplication {
       let
         flake = builtins.getFlake (builtins.getEnv "OS_INSTALL_FLAKE");
         host = flake.nixosConfigurations.''${builtins.getEnv "OS_INSTALL_HOST"};
-        lib = flake.inputs.nixpkgs.lib;
+        # The host evaluation brings its own nixpkgs lib: a private
+        # inventory has fleet-manager as its only input, not nixpkgs.
+        lib = host.lib;
         devices = builtins.fromJSON (builtins.getEnv "OS_INSTALL_DISKS");
         passfile = builtins.getEnv "OS_INSTALL_PASSFILE";
         # Every LUKS container reads the one passphrase from the same file;
