@@ -247,6 +247,12 @@ the first boot. A private one can't be read until the host is enrolled, so
 deploy keys to be registered, then clones the configuration, installs, and
 writes the identity onto the new disk.
 
+The flake check `fleet-install` runs the private case from start to end in
+VMs: a host set up by `fleetmgr host new`, installed by `os-install` on an
+encrypted disk while it is enrolled, then booted from that disk. It checks the
+first-boot clone, the secrets, support's login, `fleetmgr host check` and the
+sync. Run it with `nix build .#checks.x86_64-linux.fleet-install`.
+
 <!-- book:bottom -->
 ---
 
