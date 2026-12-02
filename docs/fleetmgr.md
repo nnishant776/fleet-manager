@@ -46,6 +46,13 @@ checkout of your own, run `git verify-commit HEAD` first. For the same reason,
 fleetmgr reads hosts only from `--flake`, this directory's flake or `/etc/nixos`,
 and asks for `--flake` when there is none.
 
+A command run from the menu asks which configuration to work on each time,
+unless `FLEETMGR_FLAKE` names one. It offers this directory's flake or
+`/etc/nixos` first, then the repositories the tools keep clones of that hold a
+flake (`fleetmgr repo list`), such as your inventory, and a last row for typing
+a checkout or a flake reference. So a host that only the inventory defines can
+be checked or synced from the menu too.
+
 ## Without prompts
 
 Every question has a flag, so a command also runs without prompts. `--dry-run`
