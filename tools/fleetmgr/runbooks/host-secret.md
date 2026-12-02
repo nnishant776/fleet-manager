@@ -33,6 +33,7 @@ printf %s "$psk" | fleetmgr host secret pi-gw wifi/home --value-stdin --yes
 | `--address` | A name or IP address for SSH; defaults to the host's name |
 | `--user` | The account to log in as; support by default, which has sudo without a password |
 | `--sync` | Sync the host after pushing and check the secret arrived (its configuration must use it already) |
+| `--inventory` | Your inventory, a checkout or the name of the tool's clone, to tell whether a host whose branch is pushed fetches from a store, and to deliver it if so; by default FLEETMGR_FLAKE, then the tool's clone of the inventory whose keys sign the secrets repository |
 
 Every command also takes `--dry-run` (show every step and command; look, but
 change nothing), `-y`/`--yes` (run changes without asking) and `--verbose`.
@@ -85,19 +86,21 @@ if git -C "$(dirname "$f")" rev-parse --is-inside-work-tree >/dev/null 2>&1; the
    $ cd REPO && git push origin host/HOST
    ```
 
-11. **Use it in HOST's configuration.** A host only decrypts secrets its configuration declares. Unless it already does, add this to hosts/HOST/default.nix, commit and push:
+11. **Deliver the hosts that fetch from a store.** A host whose conf.fleet.delivery.url is set takes only the secrets commit its manifest names, so fleetmgr deliver signs the manifest anew and uploads the host's bundle. A host without a store fetches the branch itself, and is left as it is.
+
+12. **Use it in HOST's configuration.** A host only decrypts secrets its configuration declares. Unless it already does, add this to hosts/HOST/default.nix, commit and push:
 
    > sops.secrets."NAME" = { };   # decrypted to /run/secrets/NAME (root, 0400)
    > # and point the option that needs it at config.sops.secrets."NAME".path;
    > # restartUnits = [ "\<unit>.service" ] restarts a service when the value changes.
 
-12. **Sync HOST.** It fetches the new secrets commit and its configuration, and activation decrypts the secret.
+13. **Sync HOST.** It fetches the new secrets commit and its configuration, and activation decrypts the secret.
 
    ```
    $ ssh -o ForwardAgent=no -o BatchMode=yes -o ConnectTimeout=10 USER@ADDRESS 'sudo -n systemctl start config-auto-update'
    ```
 
-13. **Check the secret arrived.** sops writes it to /run/secrets when the configuration declares it.
+14. **Check the secret arrived.** sops writes it to /run/secrets when the configuration declares it.
 
    ```
    $ ssh -o ForwardAgent=no -o BatchMode=yes -o ConnectTimeout=10 USER@ADDRESS 'sudo -n stat -L -c '\''%U %a'\'' /run/secrets/NAME 2>/dev/null || echo missing'

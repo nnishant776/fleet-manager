@@ -74,6 +74,7 @@ var SecretsUserEnroll = &engine.Flow{
 		{Name: "host", Prompt: "Hosts to list the user on besides those holding their files", Optional: true, Many: true, Pattern: secrets.NamePattern,
 			Help:    "A host to list the user on, whether or not its branch holds a file of theirs; may be given more than once",
 			Default: func(*engine.Ctx) (string, error) { return "", nil }},
+		inventoryInput,
 	},
 	Needs: []string{"git", "sops", "age", "ssh-keygen"},
 	Steps: []engine.Step{
@@ -142,6 +143,7 @@ var SecretsUserEnroll = &engine.Flow{
 				return nil
 			}),
 		}),
+		secrets.Unless(deliverPushedStep(pushedHostsCommitted)),
 	},
 }
 
@@ -445,7 +447,7 @@ var SecretsUserRetire = &engine.Flow{
 		"inventory first.",
 	Example: "  fleetmgr secrets user-retire alice",
 	Args:    []string{"user"},
-	Inputs:  []engine.Input{secrets.RepoInput, secrets.RecoveryInput, secrets.UserName()},
+	Inputs:  []engine.Input{secrets.RepoInput, secrets.RecoveryInput, secrets.UserName(), inventoryInput},
 	Needs:   []string{"git", "sops", "age"},
 	Steps: []engine.Step{
 		secrets.Open(false),
@@ -482,6 +484,7 @@ var SecretsUserRetire = &engine.Flow{
 				return nil
 			}),
 		},
+		deliverPushedStep(pushedHostsCommitted),
 		{
 			Title: "Show what user/{{.user}} held",
 			Why:   "The files that go with the branch.",

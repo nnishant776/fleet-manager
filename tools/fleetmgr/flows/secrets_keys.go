@@ -61,7 +61,7 @@ var SecretsUserKeys = &engine.Flow{
 		"  fleetmgr secrets user-keys support laptop1 --add-authorized-keys new.pub\n" +
 		"  fleetmgr secrets user-keys support laptop1 --remove-authorized-keys old.pub",
 	Args:   []string{"user", "host"},
-	Inputs: append([]engine.Input{secrets.RepoInput, secrets.RecoveryInput, secrets.UserName(), knownHost()}, keyInputs()...),
+	Inputs: append([]engine.Input{secrets.RepoInput, secrets.RecoveryInput, secrets.UserName(), knownHost()}, append(keyInputs(), inventoryInput)...),
 	Needs:  []string{"git", "sops", "age", "ssh-keygen"},
 	Steps: []engine.Step{
 		{
@@ -99,6 +99,7 @@ var SecretsUserKeys = &engine.Flow{
 			Why:   "{{.host}} fetches this branch from the forge; it accepts the commit only if it is signed by an allowed key.",
 			Do:    secrets.PushWork(),
 		}),
+		deliverPushedStep(pushedHostOfKeys),
 	},
 }
 

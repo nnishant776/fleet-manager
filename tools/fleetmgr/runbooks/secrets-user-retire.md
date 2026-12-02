@@ -22,6 +22,7 @@ fleetmgr secrets user-retire alice
 | `--repo` | Your clone of the secrets repository, left on main, or the name of a repository (fleetmgr repo list), which means the tool's own clone of it; defaults to FLEETMGR_SECRETS_REPO, then this directory |
 | `--recovery` | Your passphrase-encrypted age identity (age -p). Empty: sops uses SOPS_AGE_KEY_FILE or SOPS_AGE_KEY |
 | `--user` | The user's name: lowercase letters, digits and '-' |
+| `--inventory` | Your inventory, a checkout or the name of the tool's clone, to tell whether a host whose branch is pushed fetches from a store, and to deliver it if so; by default FLEETMGR_FLAKE, then the tool's clone of the inventory whose keys sign the secrets repository |
 
 Every command also takes `--dry-run` (show every step and command; look, but
 change nothing), `-y`/`--yes` (run changes without asking) and `--verbose`.
@@ -54,21 +55,23 @@ if git -C "$(dirname "$f")" rev-parse --is-inside-work-tree >/dev/null 2>&1; the
 
 6. **Push the hosts' branches.** A host stops reading the user's branch on its next sync, which checks the commit is signed by an allowed key.
 
-7. **Show what user/USER held.** The files that go with the branch.
+7. **Deliver the hosts that fetch from a store.** A host whose conf.fleet.delivery.url is set takes only the secrets commit its manifest names, so fleetmgr deliver signs the manifest anew and uploads the host's bundle. A host without a store fetches the branch itself, and is left as it is.
+
+8. **Show what user/USER held.** The files that go with the branch.
 
    ```
    $ cd REPO && git ls-tree -r --name-only USER_REF
    ```
 
-8. **Delete the local branch user/USER.** With it go the user's files on it.
+9. **Delete the local branch user/USER.** With it go the user's files on it.
 
    ```
    $ cd REPO && git branch -D -q user/USER
    ```
 
-9. **Forget the commit you trusted on user/USER.** The branch is going away, so the record of its last trusted commit (a file in your fleet state folder) goes too; if the user is enrolled again, their branch is trusted afresh.
+10. **Forget the commit you trusted on user/USER.** The branch is going away, so the record of its last trusted commit (a file in your fleet state folder) goes too; if the user is enrolled again, their branch is trusted afresh.
 
-10. **Still to do.** The branch is gone from your clone only.
+11. **Still to do.** The branch is gone from your clone only.
 
    > USER is retired. Still to do:
    > 1. Delete the branch on the forge, which takes the user's files away from the hosts:

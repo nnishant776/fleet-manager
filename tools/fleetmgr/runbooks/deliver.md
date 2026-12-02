@@ -1,0 +1,65 @@
+<!-- Written by `fleetmgr docs` from tools/fleetmgr/flows; edit the flows, not this. -->
+
+# fleetmgr deliver
+
+Sign each delivery host's manifest, and upload its bundle, encrypted to it, to its store.
+
+For hosts whose conf.fleet.delivery.url is set, which fetch from a store instead of
+the forge. For each, fleetmgr fetches its branch of the inventory, its branch of the
+secrets and its users' branches, checks the manifest, the tag delivery/\<host>, and signs
+and pushes a new one when a tip moved or it runs out within half its window. It asks
+each store which hosts changed, and for those builds a bundle with exactly the four
+kinds of ref, encrypts it to the host's age recipient alone, and uploads it, each
+request signed with your signing key. One line per host says what became of it:
+delivered \<seq> \<size>, unchanged, or skipped: \<reason>. It exits 0 when every host
+was delivered or unchanged, 2 when any was skipped, and 1 on an error.
+
+--renew signs every manifest anew, reading every tip; run it weekly. --ci is the
+inventory's CI job: it authenticates with GitHub Actions' OIDC token, never signs a
+manifest, skips a host whose manifest does not name the tips (the maintainer's next
+deliver does), and asks nothing.
+
+```
+fleetmgr deliver [HOST]... [flags]
+
+fleetmgr deliver desk1 --flake inventory --repo secrets
+fleetmgr deliver --all --renew --flake inventory
+fleetmgr deliver --all --ci
+```
+
+## Flags
+
+| Flag | |
+|---|---|
+| `--flake` | A checkout or a flake reference, or the name of a repository (fleetmgr repo list), which means the tool's own clone of it; defaults to this directory's flake, then /etc/nixos |
+| `--host` | A host to deliver; may be given more than once |
+| `--all` | Every host whose conf.fleet.delivery.url is set |
+| `--renew` | Sign each manifest anew, with every tip read now, though nothing moved; run it weekly |
+| `--ci` | Authenticate with GitHub Actions' OIDC token, never sign a manifest, skip a host whose manifest is behind, and ask nothing |
+| `--repo` | For hosts that deliver through a store: your clone of the secrets repository, or its name (fleetmgr repo list); by default the tool's own clone of the hosts' conf.secrets.repo.url, then FLEETMGR_SECRETS_REPO |
+
+Every command also takes `--dry-run` (show every step and command; look, but
+change nothing), `-y`/`--yes` (run changes without asking) and `--verbose`.
+A value that is neither given nor has a default is asked for on a terminal.
+
+## Steps
+
+1. **Bring the tool's clone up to date.** You named a repository, so the command works in the tool's own clone of it. It is fetched, and main's newest commit is taken only if it is signed by a key you trust and follows the commit you trusted last; the clone then stands there.
+
+2. **Compare the checkout's keys with the ones you trust.** Commits are checked against your own copy of each repository's keys, not against the checkout's fleet/allowed_signers. A difference means the keys changed since you trusted them: expected if you changed them, worth a look if not.
+
+3. **Read which hosts deliver through a store.** From each host's conf.fleet.delivery: its store, its id and its manifest's window. A host named that has no store is skipped.
+
+4. **Check the inventory checkout.** The hosts' settings are read from it, so it must hold no uncommitted change, and its newest commit must be signed by a key you trust. Manifests and commits are checked against your own copy of its keys; CI, which has none, takes the file of the main it checked out.
+
+5. **Fetch the hosts' branches and their manifests.** From both repositories, every object checked: each host's branch of the inventory and of the secrets, its users' branches, and the tags delivery/\<host>. The host's recipient comes from its enrollment record and must be one its secrets file is encrypted to.
+
+6. **Check or sign each host's manifest.** A manifest names the host's two branches and its users' branches as floors, and runs out after its window. You sign a new one when a tip moved, --renew asks, or it runs out within half its window; CI never signs, and skips a host whose manifest is behind.
+
+7. **Ask each store which hosts changed.** One request per store, with each host's content id, which names the commits and the recipient its bundle would hold. Only the hosts whose newest version holds something else are built and uploaded.
+
+8. **Build, encrypt and upload the changed hosts' bundles.** In a fresh bare repository: exactly the host's refs, with their full history, bundled and checked, then encrypted with age to the host's recipient alone. Each upload names the bundle's hash and content id, and the manifest's signing time.
+
+9. **Report.** One line per host: delivered \<seq> \<size>, unchanged, or skipped: \<reason>.
+
+It needs `git`, `nix`, `age`, `ssh-keygen` on the PATH; `fleetmgr doctor` says where to get them.

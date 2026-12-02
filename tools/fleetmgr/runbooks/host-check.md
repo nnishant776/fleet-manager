@@ -62,7 +62,9 @@ if any found a problem.
    $ ssh -o ForwardAgent=no -o BatchMode=yes -o ConnectTimeout=10 USER@ADDRESS 'sudo -n find -H /run/secrets /run/secrets-for-users -mindepth 1 ! -type d -printf '\''%P\n'\'' 2>/dev/null | sort -u'
    ```
 
-6. **Health.** A failed unit is worth knowing about before changing anything else.
+6. **Delivery.** HOST fetches from a store: its manifest, the store's newest version for it, and what the host last accepted.
+
+7. **Health.** A failed unit is worth knowing about before changing anything else.
 
    ```
    $ ssh -o ForwardAgent=no -o BatchMode=yes -o ConnectTimeout=10 USER@ADDRESS 'systemctl is-system-running || true; systemctl --failed --no-legend --plain | cut -d'\'' '\'' -f1'

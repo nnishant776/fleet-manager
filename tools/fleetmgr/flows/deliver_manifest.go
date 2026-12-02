@@ -115,6 +115,10 @@ type deliveryRun struct {
 	renew   bool   // sign every manifest anew
 	now     time.Time
 	hosts   []*deliveryHost
+
+	authz    delivery.Auth               // how it proves who it is to the stores
+	stores   map[string]*delivery.Client // by base address
+	cleanups []func()
 }
 
 // deliveryHost is one host of a run, and what became of it.
@@ -137,6 +141,7 @@ type deliveryHost struct {
 	seq       int
 	size      int64
 	contentID string
+	upload    bool // its store holds other content: build and upload
 }
 
 func (h *deliveryHost) done() bool { return h.outcome != "" }
@@ -513,6 +518,7 @@ func (r *deliveryRun) manifestMaintainer(h *deliveryHost) error {
 	}
 	if len(why) == 0 {
 		h.tag, h.signed = h.old, false
+		h.tagObj = h.oldObj
 		r.x.UI.OK(h.name + ": its manifest names the tips, good until " + delivery.FormatTime(h.old.Manifest.NotAfter))
 		return nil
 	}
@@ -561,7 +567,7 @@ func (r *deliveryRun) manifestCI(h *deliveryHost) {
 		r.skip(h, bad+"; hosts would refuse it")
 		return
 	}
-	h.tag, h.signed = h.old, false
+	h.tag, h.signed, h.tagObj = h.old, false, h.oldObj
 	r.x.UI.OK(h.name + ": its manifest names the tips, good until " + delivery.FormatTime(m.NotAfter))
 }
 
@@ -620,34 +626,23 @@ func manifestsEqual(a, b delivery.Manifest) bool {
 		slices.Equal(a.Users, b.Users) && a.NotAfter.Equal(b.NotAfter)
 }
 
-// manifestLines says, per host, what became of its manifest: for publish,
-// which signs manifests and delivers nothing.
-func (r *deliveryRun) manifestLines() (lines []string, failed int) {
-	for _, h := range r.hosts {
-		switch {
-		case h.outcome == "dry":
-			lines = append(lines, h.name+": "+h.reason)
-		case h.done():
-			lines = append(lines, h.name+": skipped: "+h.reason)
-			failed++
-		case h.signed:
-			lines = append(lines, h.name+": manifest signed and pushed, good until "+delivery.FormatTime(h.tag.Manifest.NotAfter))
-		default:
-			lines = append(lines, h.name+": manifest current, good until "+delivery.FormatTime(h.tag.Manifest.NotAfter))
-		}
-	}
-	return lines, failed
-}
-
-// makeManifests is the run up to the manifests: the tips fetched and read,
-// and each host's manifest checked or made.
-func (r *deliveryRun) makeManifests() error {
+// fetchAll is the run up to the manifests: the tips fetched and read.
+func (r *deliveryRun) fetchAll() error {
 	if err := r.fetchInventory(); err != nil {
 		return err
 	}
 	r.readConfig()
 	r.readSecrets()
 	r.readTags()
+	return nil
+}
+
+// makeManifests is the run up to the manifests: the tips fetched and read,
+// and each host's manifest checked or made.
+func (r *deliveryRun) makeManifests() error {
+	if err := r.fetchAll(); err != nil {
+		return err
+	}
 	return r.manifests()
 }
 
@@ -665,11 +660,12 @@ var deliveryRepoInput = engine.Input{
 // of them does; whether one does is read before the run starts, unless the
 // inventory was given by name, whose clone moves first.
 var deliverPublishedStep = engine.Step{
-	Title: "Sign the manifests of the hosts that deliver through a store",
+	Title: "Deliver the hosts that fetch from a store",
 	Why: "A host whose conf.fleet.delivery.url is set takes only what a manifest you signed for it names, the tag delivery/<host>: " +
 		"its branch, its branch of the secrets, and its users' branches as they are now or later. " +
-		"A manifest that no longer names the tips, or runs out within half its window, is signed anew and pushed; " +
-		"a user's branch that was rewritten keeps the manifest as it is, and says so.",
+		"As fleetmgr deliver does: a manifest that no longer names the tips, or runs out within half its window, is signed anew and pushed, " +
+		"and each host whose store holds something else gets its bundle, encrypted to it alone. " +
+		"A user's branch that was rewritten keeps the manifest as it is, and says so.",
 	Hide: func(x *engine.Ctx) bool {
 		if x.Value("flake_name") != "" {
 			return false
@@ -726,13 +722,12 @@ func deliverPublished(x *engine.Ctx) error {
 	r := &deliveryRun{x: x, flake: x.Value("flake"), origin: x.Value("origin"), signers: x.Value("signers"),
 		repo: x.Value("repo"), now: deliveryNow().UTC().Truncate(time.Second)}
 	r.addHosts(settings, hosts, false)
-	if err := r.makeManifests(); err != nil {
-		return err
+	defer r.cleanup()
+	err = r.deliverHosts()
+	// Publish exits as it always has, 1 for any problem; only deliver
+	// itself has a status of its own for a host skipped.
+	if e := (*ExitError)(nil); errors.As(err, &e) {
+		return e.Err
 	}
-	lines, failed := r.manifestLines()
-	x.UI.Text("  " + strings.Join(lines, "\n  "))
-	if failed > 0 {
-		return fmt.Errorf("%d of %d hosts' manifests were not made or checked: see above", failed, len(r.hosts))
-	}
-	return nil
+	return err
 }

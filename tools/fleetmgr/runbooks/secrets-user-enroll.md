@@ -30,6 +30,7 @@ fleetmgr secrets user-enroll alice --from alice.enroll --host laptop1 --host nas
 | `--user` | The user's name: lowercase letters, digits and '-' |
 | `--from` | The user's enrollment file (version, user, age_recipient and signing_key), or - for standard input |
 | `--host` | A host to list the user on, whether or not its branch holds a file of theirs; may be given more than once; may be given more than once |
+| `--inventory` | Your inventory, a checkout or the name of the tool's clone, to tell whether a host whose branch is pushed fetches from a store, and to deliver it if so; by default FLEETMGR_FLAKE, then the tool's clone of the inventory whose keys sign the secrets repository |
 
 Every command also takes `--dry-run` (show every step and command; look, but
 change nothing), `-y`/`--yes` (run changes without asking) and `--verbose`.
@@ -73,5 +74,7 @@ if git -C "$(dirname "$f")" rev-parse --is-inside-work-tree >/dev/null 2>&1; the
    ```
 
 10. **Push the hosts' branches.** A host reads the user from its branch on its next sync, which checks the commit is signed by an allowed key.
+
+11. **Deliver the hosts that fetch from a store.** A host whose conf.fleet.delivery.url is set takes only the secrets commit its manifest names, so fleetmgr deliver signs the manifest anew and uploads the host's bundle. A host without a store fetches the branch itself, and is left as it is.
 
 It needs `git`, `sops`, `age`, `ssh-keygen` on the PATH; `fleetmgr doctor` says where to get them.

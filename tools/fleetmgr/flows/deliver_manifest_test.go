@@ -35,6 +35,8 @@ type dlFixture struct {
 	now               time.Time
 	settings          map[string]deliverySettings
 	lastRun           *deliveryRun
+	recipient         string // desk1's age recipient
+	hostKey           string // and its identity, when age-keygen made it
 	userWork, hostDir string
 }
 
@@ -89,14 +91,26 @@ func newDLFixture(t *testing.T) *dlFixture {
 	}
 	f.signers = copyPath
 
+	f.recipient = dlRecipient
+	if _, err := exec.LookPath("age-keygen"); err == nil {
+		f.hostKey = filepath.Join(f.root, "desk1.age")
+		if out, err := exec.Command("age-keygen", "-o", f.hostKey).CombinedOutput(); err != nil {
+			t.Fatalf("age-keygen: %v\n%s", err, out)
+		}
+		out, err := exec.Command("age-keygen", "-y", f.hostKey).Output()
+		if err != nil {
+			t.Fatal(err)
+		}
+		f.recipient = strings.TrimSpace(string(out))
+	}
 	f.write(f.sec, "README.md", "secrets\n")
 	f.git(f.sec, "add", "-A")
 	f.git(f.sec, "commit", "-q", "-m", "secrets")
 	f.git(f.sec, "push", "-q", "origin", "main")
 	f.git(f.sec, "checkout", "-q", "--orphan", "host/desk1")
 	f.git(f.sec, "rm", "-q", "-r", "-f", ".")
-	f.write(f.sec, "enroll", "version: 1\nhost: desk1\nage_recipient: "+dlRecipient+"\nsecrets_deploy_pubkey: ssh-ed25519 AAAA desk1\n")
-	f.write(f.sec, "hosts/desk1.yaml", "users:\n    bob: ENC[x]\n    alice: ENC[y]\nsops:\n    age:\n        - recipient: "+dlRecipient+"\n          enc: x\n")
+	f.write(f.sec, "enroll", "version: 1\nhost: desk1\nage_recipient: "+f.recipient+"\nsecrets_deploy_pubkey: ssh-ed25519 AAAA desk1\n")
+	f.write(f.sec, "hosts/desk1.yaml", "users:\n    bob: ENC[x]\n    alice: ENC[y]\nsops:\n    age:\n        - recipient: "+f.recipient+"\n          enc: x\n")
 	f.git(f.sec, "add", "-A")
 	f.git(f.sec, "commit", "-q", "-m", "host-enroll: desk1")
 	f.git(f.sec, "push", "-q", "origin", "host/desk1")

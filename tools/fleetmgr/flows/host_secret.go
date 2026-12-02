@@ -72,6 +72,7 @@ var HostSecret = &engine.Flow{
 			Bool:    true,
 			Default: func(*engine.Ctx) (string, error) { return "false", nil },
 		},
+		inventoryInput,
 	},
 	Needs: []string{"git", "sops", "age"},
 	Steps: []engine.Step{
@@ -113,6 +114,7 @@ var HostSecret = &engine.Flow{
 			Why:   "{{.host}} fetches its branch on its next sync, which checks the commit is signed by an allowed key.",
 			Do:    secrets.PushBranch(),
 		},
+		deliverPushedStep(pushedHost),
 		{
 			Title: "Use it in {{.host}}'s configuration",
 			Why:   "A host only decrypts secrets its configuration declares. Unless it already does, add this to hosts/{{.host}}/default.nix, commit and push:",

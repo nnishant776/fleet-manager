@@ -24,7 +24,7 @@ var HostCheck = &engine.Flow{
 	Inputs:  fleetmgr.HostInputs(),
 	Needs:   []string{"ssh", "nix"},
 	Report:  true,
-	Steps:   []engine.Step{hostReachStep, hostConfigStep, hostSecretsStep, hostHealthStep},
+	Steps:   []engine.Step{hostReachStep, hostConfigStep, hostSecretsStep, hostDeliveryStep, hostHealthStep},
 }
 
 // hostReachStep is the first step of a host check and of a host sync: logging in as the account, with nothing forwarded.
@@ -166,6 +166,11 @@ var hostConfigStep = engine.Step{
 					if k, v, ok := strings.Cut(line, "="); ok {
 						fields[k] = v
 					}
+				}
+				// A host that fetches from a store says which manifest
+				// format it reads there, problem or not.
+				if fields["kind"] == "" && fields["delivery_format"] != "" {
+					return "none; it reads delivery format " + fields["delivery_format"], nil
 				}
 				return "", fmt.Errorf("%s since %s: %s", fields["kind"], fields["since"], fields["message"])
 			},

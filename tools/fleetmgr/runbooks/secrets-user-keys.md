@@ -38,6 +38,7 @@ fleetmgr secrets user-keys support laptop1 --remove-authorized-keys old.pub
 | `--sudo-keys` | SSH public keys that unlock the user's sudo, one per line, replacing those stored; empty to leave them as they are |
 | `--add-sudo-keys` | SSH public keys to add to the sudo keys stored; empty to add none |
 | `--remove-sudo-keys` | SSH public keys to remove from the sudo keys stored, matched by type and key material; empty to remove none |
+| `--inventory` | Your inventory, a checkout or the name of the tool's clone, to tell whether a host whose branch is pushed fetches from a store, and to deliver it if so; by default FLEETMGR_FLAKE, then the tool's clone of the inventory whose keys sign the secrets repository |
 
 Every command also takes `--dry-run` (show every step and command; look, but
 change nothing), `-y`/`--yes` (run changes without asking) and `--verbose`.
@@ -101,5 +102,7 @@ if git -C "$(dirname "$f")" rev-parse --is-inside-work-tree >/dev/null 2>&1; the
    ```
    $ cd REPO && git push origin BRANCH
    ```
+
+15. **Deliver the hosts that fetch from a store.** A host whose conf.fleet.delivery.url is set takes only the secrets commit its manifest names, so fleetmgr deliver signs the manifest anew and uploads the host's bundle. A host without a store fetches the branch itself, and is left as it is.
 
 It needs `git`, `sops`, `age`, `ssh-keygen` on the PATH; `fleetmgr doctor` says where to get them.
