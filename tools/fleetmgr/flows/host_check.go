@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/engine"
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/fleetmgr"
@@ -93,10 +94,24 @@ var hostConfigStep = engine.Step{
 			What: "last sync",
 			// systemctl show prints properties in its own order, not the order
 			// asked for, so the state of a sync under way has a line of its own.
+			// On a delivery host, also its freshness record: what the last
+			// delivery it took said.
 			Cmd: fleetmgr.OnHost(`systemctl show -p LoadState,Result,ExecMainExitTimestamp --value config-auto-update.service; m=$(systemctl show -p ExecMainExitTimestampMonotonic --value config-auto-update.service); echo "age $m $(cut -d' ' -f1 /proc/uptime)"; ` +
-				`echo "now $(systemctl show -p ActiveState --value config-auto-update.service) $(systemctl show -p ExecMainStartTimestamp --value config-auto-update.service)"`),
+				`echo "now $(systemctl show -p ActiveState --value config-auto-update.service) $(systemctl show -p ExecMainStartTimestamp --value config-auto-update.service)"; ` +
+				`if sudo -n test -d /var/lib/fleet-sync/delivery 2>/dev/null; then echo delivery; sudo -n cat /var/lib/fleet-sync/delivery/last 2>/dev/null | sed 's/^/delivery /'; fi`),
 			Expect: func(out string) (string, error) {
-				f := strings.Split(strings.TrimSpace(out), "\n")
+				sync, delivery, isDelivery := splitDelivery(out)
+				withDelivery := func(detail string) (string, error) {
+					if !isDelivery {
+						return detail, nil
+					}
+					taken, err := describeDelivery(delivery, time.Now())
+					if err != nil {
+						return "", err
+					}
+					return detail + "; " + taken, nil
+				}
+				f := strings.Split(strings.TrimSpace(sync), "\n")
 				if len(f) < 3 || f[0] == "not-found" {
 					return "no sync on this host", nil
 				}
@@ -122,7 +137,7 @@ var hostConfigStep = engine.Step{
 					if f[1] != "success" {
 						return "", fmt.Errorf("%s, at a time not recorded", f[1])
 					}
-					return "not run since the host started", nil
+					return withDelivery("not run since the host started")
 				}
 				if f[1] != "success" {
 					return "", fmt.Errorf("%s, at %s", f[1], ended)
@@ -130,7 +145,7 @@ var hostConfigStep = engine.Step{
 				if days, ok := syncAgeDays(age); ok && days > maxSyncAgeDays {
 					return "", fmt.Errorf("the last sync ran %d days ago: is its timer stopped?", days)
 				}
-				return "succeeded, at " + ended, nil
+				return withDelivery("succeeded, at " + ended)
 			},
 		},
 		engine.Probe{
@@ -172,10 +187,65 @@ var hostConfigStep = engine.Step{
 				if fields["kind"] == "" && fields["delivery_format"] != "" {
 					return "none; it reads delivery format " + fields["delivery_format"], nil
 				}
-				return "", fmt.Errorf("%s since %s: %s", fields["kind"], fields["since"], fields["message"])
+				problem := fmt.Sprintf("%s since %s: %s", fields["kind"], fields["since"], fields["message"])
+				if hint := deliveryHints[fields["kind"]]; hint != "" {
+					problem += " " + hint
+				}
+				if format := fields["delivery_format"]; format != "" {
+					problem += " (the host reads delivery format " + format + ")"
+				}
+				return "", errors.New(problem)
 			},
 		},
 	),
+}
+
+// deliveryHints says what to do about each problem only a delivery host
+// records (modules/linux/fleet/delivery-step.nix).
+var deliveryHints = map[string]string{
+	"stale":            "Renew the host's manifest: fleetmgr deliver --renew.",
+	"time":             "The host's clock is not synchronized, or is wrong: see timedatectl on the host.",
+	"delivery-behind":  "The store serves an older file than the host took; deliver the host again.",
+	"delivery-missing": "The store has no file for the host's id: deliver the host, or revive its id if it was retired.",
+	"delivery-refused": "Its newest file at the store failed the host's checks: see journalctl -u config-auto-update -u fleetmgr-delivery-fetch on the host, and deliver it again.",
+}
+
+// splitDelivery takes the lines "delivery" and "delivery <field>=<value>" a
+// delivery host adds to the last sync's answer out of it.
+func splitDelivery(out string) (rest string, record map[string]string, isDelivery bool) {
+	var kept []string
+	record = map[string]string{}
+	for _, line := range strings.Split(out, "\n") {
+		switch {
+		case line == "delivery":
+			isDelivery = true
+		case strings.HasPrefix(line, "delivery "):
+			if k, v, ok := strings.Cut(strings.TrimPrefix(line, "delivery "), "="); ok {
+				record[k] = v
+			}
+		default:
+			kept = append(kept, line)
+		}
+	}
+	return strings.Join(kept, "\n"), record, isDelivery
+}
+
+// describeDelivery says what a delivery host's freshness record holds, and
+// fails once the delivery it took is past its window.
+func describeDelivery(record map[string]string, now time.Time) (string, error) {
+	notAfter, err := time.Parse(time.RFC3339, record["not_after"])
+	if err != nil {
+		return "takes deliveries from the store, and has taken none yet", nil
+	}
+	what := "delivery format " + orUnknownField(record["format"])
+	if seq := record["seq"]; seq != "" {
+		what += ", version " + seq
+	}
+	what += ", signed " + orUnknownField(record["tagger_date"])
+	if !now.Before(notAfter) {
+		return "", fmt.Errorf("the last delivery it took (%s) was good until %s: renew the host's manifest with fleetmgr deliver --renew", what, record["not_after"])
+	}
+	return what + ", good until " + record["not_after"], nil
 }
 
 // hostSecretsStep reports the secrets snapshot, the users' own secrets and what was decrypted.
@@ -301,4 +371,11 @@ func syncAgeDays(line string) (int, bool) {
 		return 0, false
 	}
 	return int((up - exit/1e6) / 86400), true
+}
+
+func orUnknownField(s string) string {
+	if s == "" {
+		return "unknown"
+	}
+	return s
 }

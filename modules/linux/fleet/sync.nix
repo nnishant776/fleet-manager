@@ -28,6 +28,16 @@ let
     "--host" config.conf.host.name
   ];
 
+  # A host that takes its commits from the store (fleet/delivery.nix) fetches
+  # them from the two mirrors the delivery step fills, with no key; the
+  # records keep naming conf.fleet.repo.url. Everything else is the same.
+  delivery = import ./delivery-step.nix { inherit config lib pkgs; };
+  configOrigin = if delivery.on then delivery.configMirror else cfg.repo.url;
+  secretsRepo = if delivery.on then delivery.secretsMirror else config.conf.secrets.repo.url;
+  # The bundle holds the host's branch of the secrets repository, whatever
+  # conf.secrets.repo.ref says.
+  secretsRef = if delivery.on then "host/${config.conf.host.name}" else config.conf.secrets.repo.ref;
+
   # The support account (fleet/support.nix) is repaired on every run, not only
   # when the configuration or the secrets change. Enabled by the same rule.
   sup = cfg.support;
@@ -70,7 +80,7 @@ let
           since="$(sed -n 's/^since=//p' "$status")"
         fi
         tmp="$(mktemp "$status.XXXXXX")"
-        printf 'kind=%s\ncommit=%s\nsince=%s\nmessage=%s\n' "$1" "$target" "$since" "$2" > "$tmp"
+        printf 'kind=%s\ncommit=%s\nsince=%s\nmessage=%s\n${lib.optionalString delivery.on "delivery_format=1\\n"}' "$1" "$target" "$since" "$2" > "$tmp"
         chmod 0644 "$tmp"
         mv -f "$tmp" "$status"
       }
@@ -165,6 +175,31 @@ let
             stop support "Support access to this machine is broken and could not be repaired: $problem. Updates still apply; the maintainer cannot log in to help."
           fi
         }
+      ''}${lib.optionalString delivery.on ''
+
+        # This machine takes its commits from the store (fleet/delivery.nix):
+        # the delivery step downloads and checks its file, and only then puts
+        # the commits in the mirrors the syncs below fetch from. A run that
+        # finds nothing newer goes on with the mirrors as they are.
+        rc=0
+        ${lib.getExe delivery.step} || rc=$?
+        reason="$(cat ${delivery.dir}/reason 2>/dev/null || true)"
+        case "$rc" in
+          0 | 20) ;;
+          10) exit 1 ;;  # the store could not be reached; the next run retries
+          21) stop delivery-missing "The store has no update for this machine, so it is not updating. It keeps running its current configuration." ;;
+          22) stop delivery-refused "The latest update for this machine from the store failed its checks (''${reason:-a check failed}), so it is not taking it. It keeps running its current configuration." ;;
+          23) stop time "This machine's clock is not synchronized, or reads earlier than its last update was signed, so it cannot tell whether an update is current and is not updating. It keeps running its current configuration." ;;
+          24) stop delivery-behind "The store holds an older update for this machine than the one it has (of ''${reason:-its commits}), so it is not updating for now. It keeps running its current configuration." ;;
+          25) stop rollback "The store has served this machine an older update than the one it has (of ''${reason:-its commits}) several runs in a row; it could be an attempt to take the machine back. It keeps running its current configuration." ;;
+          26) stop stale "The update this machine has from the store is past the date the maintainer vouched for it until, and no newer one has arrived, so it is not updating. It keeps running its current configuration." ;;
+          *) log "the delivery step failed with code $rc"; exit 1 ;;
+        esac
+
+        # Every git command of this run's syncs checks the objects it fetches
+        # and reads signatures as SSH ones, until the commits are recorded.
+        export GIT_CONFIG_COUNT=2 GIT_CONFIG_KEY_0=fetch.fsckObjects GIT_CONFIG_VALUE_0=true \
+          GIT_CONFIG_KEY_1=gpg.format GIT_CONFIG_VALUE_1=ssh
       ''}${lib.optionalString secretsOn ''
 
         # The snapshot of the secrets the running system was last activated
@@ -183,8 +218,8 @@ let
         # must not go on to build and activate against a stale one.
         rc=0
         ${lib.getExe secretsSync.sync} sync ${secretsArgs} \
-          --repo ${lib.escapeShellArg config.conf.secrets.repo.url} \
-          --ref ${lib.escapeShellArg config.conf.secrets.repo.ref} \
+          --repo ${lib.escapeShellArg secretsRepo} \
+          --ref ${lib.escapeShellArg secretsRef} \
           --signers ${signers} || rc=$?
         # The users whose own branch the sync could not take a file from. The
         # state directory is root-only, so the notice every account gets
@@ -233,12 +268,12 @@ let
       # so a change of repository reaches the checkout: the next fetch comes
       # from the new one, and resetLocalChanges moves the checkout over, even
       # to an unrelated history. What it fetches is verified as always.
-      git -C "$repo" remote set-url origin ${lib.escapeShellArg cfg.repo.url}
+      git -C "$repo" remote set-url origin ${lib.escapeShellArg configOrigin}
       # Only the branch it tracks, even for a git fetch run by hand: with
       # lib.mkFleet's hostBranches, the other branches hold other hosts'
       # definitions.
       git -C "$repo" config remote.origin.fetch "+refs/heads/$ref:refs/remotes/origin/$ref"
-      ${(import ./config-fetch.nix { inherit config lib; }).line}
+      ${lib.optionalString (!delivery.on) (import ./config-fetch.nix { inherit config lib; }).line}
 
       # The network may not be up yet on a machine that does not wait for it
       # at boot, so the fetch is retried with a growing pause.
@@ -322,7 +357,14 @@ let
       # Recorded now, before the build: the commit is verified and checked
       # out, and a build that fails is fixed by a newer commit on top of it.
       printf '%s\n' "$target" > "$accepted.tmp" && chmod 0644 "$accepted.tmp" && mv -f "$accepted.tmp" "$accepted"
-      printf '%s\n' "$url" > "$accepted.url.tmp" && chmod 0644 "$accepted.url.tmp" && mv -f "$accepted.url.tmp" "$accepted.url"
+      printf '%s\n' "$url" > "$accepted.url.tmp" && chmod 0644 "$accepted.url.tmp" && mv -f "$accepted.url.tmp" "$accepted.url"${lib.optionalString delivery.on ''
+
+        # The syncs took the commits of the delivery the step checked: its
+        # freshness record is now this machine's (fleet/delivery.nix).
+        if [ -f ${delivery.dir}/last.new ]; then
+          mv -f ${delivery.dir}/last.new ${delivery.dir}/last
+        fi
+        unset GIT_CONFIG_COUNT GIT_CONFIG_KEY_0 GIT_CONFIG_VALUE_0 GIT_CONFIG_KEY_1 GIT_CONFIG_VALUE_1''}
       after="$(git -C "$repo" rev-parse HEAD)"
       log "revision $before -> $after (tracking $ref)"${lib.optionalString secretsOn ''
 
