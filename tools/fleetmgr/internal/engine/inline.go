@@ -12,6 +12,9 @@ package engine
 // numbered: each is shown as a heading under the running step. Nothing is put
 // back here when one fails; the error goes to the running step, and the
 // undos registered so far are those of the run.
+//
+// What its inputs are given is not an answer of the running flow, so it goes
+// neither into the line that goes on nor into the answers kept for a rerun.
 func (c *Ctx) RunSteps(inputs []Input, flags map[string]string, steps []Step) error {
 	type saved struct {
 		value string
@@ -22,10 +25,10 @@ func (c *Ctx) RunSteps(inputs []Input, flags map[string]string, steps []Step) er
 		v, had := c.Values[in.Name]
 		before[in.Name] = saved{v, had}
 	}
-	outer := c.flags
-	c.flags = flags
+	outer, answers := c.flags, c.answers
+	c.flags, c.answers = flags, nil
 	defer func() {
-		c.flags = outer
+		c.flags, c.answers = outer, answers
 		for name, s := range before {
 			if s.had {
 				c.Values[name] = s.value

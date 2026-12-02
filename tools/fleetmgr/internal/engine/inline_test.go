@@ -39,6 +39,10 @@ func TestRunStepsScopesTheInputsAndKeepsTheRest(t *testing.T) {
 	if x.Value("branch") != "user/ann" {
 		t.Errorf("what the steps kept is gone: %q", x.Value("branch"))
 	}
+	// The line that goes on, and the kept answers, are the outer flow's.
+	if line := GoOnLine(outer, x.answers, Options{}); line != "fleetmgr outer --user support" {
+		t.Errorf("the line that goes on is %q", line)
+	}
 	for _, want := range []string{"work as ann", "skipped: not needed"} {
 		if !strings.Contains(out.String(), want) {
 			t.Errorf("output lacks %q:\n%s", want, out)
