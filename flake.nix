@@ -189,6 +189,12 @@
         inherit inputs;
         pkgs = nixpkgs.legacyPackages.x86_64-linux;
       };
+      # A host that takes its configuration and secrets from the store, and
+      # every kind of file it must refuse.
+      fleet-delivery = import ./tests/fleet/delivery.nix {
+        inherit inputs;
+        pkgs = nixpkgs.legacyPackages.x86_64-linux;
+      };
       fleet-personal = import ./tests/fleet/personal.nix {
         inherit inputs;
         pkgs = nixpkgs.legacyPackages.x86_64-linux;
