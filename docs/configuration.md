@@ -264,6 +264,7 @@ default `""`); no module reads them yet.
 | `fleet.autoUpdate.rollbackOnFailure` | bool | `true` | Return to the previous generation if activation fails |
 | `fleet.personal.enable` | bool | `false` | A host handed out to one person, who makes their own account at the first boot. Accounts become mutable. See [Personal machines](accounts.md#personal-machines) in *Accounts and homes*. Needs the NetworkManager backend; NixOS only |
 | `fleet.personal.ownerPrivileged` | bool | `true` | Make the owner an administrator, with root. `false` gives an ordinary account that can only join and switch networks |
+| `fleet.killUserProcesses` | nullOr bool | `null` | End what an account leaves running when it logs out, and let only administrators turn lingering on. Root's and the support account's sessions are left alone. `null` means on when `repo.url` is set, except on a personal machine. See [Things to know](accounts.md#things-to-know) in *Accounts and homes*; NixOS only |
 
 Point a canary group of machines at one `ref` and the rest at another, then
 promote a release by moving the slower ref.

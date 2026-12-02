@@ -159,6 +159,19 @@ flake revision that displaced them.
 **`users.manageHomes = false` means nothing manages the home**, neither the
 organisation nor the user.
 
+**On a managed host, logging out ends what was left running.** When a host
+has `conf.fleet.repo.url`, logind stops every process of a session when the
+session ends: a `nohup` job, a detached tmux or screen, anything started from
+the session. Root's and the support account's sessions are left alone, so
+maintenance survives a dropped connection. Lingering, which keeps an account's
+systemd running with no session, would get around it, so only an
+administrator (`wheel`) can turn it on: for themselves with `loginctl
+enable-linger`, or for anyone with `sudo loginctl enable-linger <account>`.
+A personal machine is left as it was, since its owner decides. Set
+`conf.fleet.killUserProcesses` to choose either way on any host. A switch
+brings a change in at once: logind reads its settings again, and sessions
+that are open stay open.
+
 **On macOS, accounts are left alone by default.** `manageAccount` resolves to
 false there, so nix-darwin does not touch the account and only the home is
 configured. Setting it true adds the user to `users.knownUsers`, which is also
