@@ -69,6 +69,7 @@ func Mount(root *cobra.Command, flows []*Flow, groups Groups, menu []Section) {
 				return err
 			}
 			run := *opts
+			run.Menu = true
 			flags := map[string]string{}
 			if l := listed[choice]; l.unfinished != nil {
 				run.Resume = true

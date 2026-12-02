@@ -42,6 +42,13 @@ type Input struct {
 	// such as a repository's name to the tool's clone of it. It runs after the
 	// value is checked.
 	Resolve func(*Ctx, string) (string, error)
+	// Ask, if set and true, has the input asked on a terminal even when it has
+	// a default, which is offered first: a choice worth making each time, such
+	// as which configuration a run from the menu works on.
+	Ask func(*Ctx) bool
+	// Other, when set, labels a last row of Choices that asks for a value
+	// typed instead: the choices are suggestions, not the only answers.
+	Other string
 }
 
 // Step is one numbered step of a flow.
@@ -95,6 +102,7 @@ type Options struct {
 	Verbose bool // show all output, not only its end
 	Resume  bool // take the answers an earlier, unfinished run kept, without asking
 	Forget  bool // drop the answers an earlier, unfinished run kept
+	Menu    bool // run from the menu: inputs with Ask are asked
 }
 
 // Ctx is a flow while it runs.
@@ -361,9 +369,11 @@ func resolve(c *Ctx, in Input) error {
 	if !given {
 		// Only what has no good answer is asked for: a value with a default,
 		// or one that may be empty, is taken as it is, and shown with the
-		// others under the header, so a flag can override it.
+		// others under the header, so a flag can override it. An input that
+		// says to Ask is asked all the same, on a terminal.
+		askAnyway := in.Ask != nil && c.UI.Interactive() && in.Ask(c)
 		switch {
-		case def != "" || in.Optional || in.Bool:
+		case !askAnyway && (def != "" || in.Optional || in.Bool):
 			value = def
 			if in.Bool && value == "" {
 				value = "false"
@@ -434,6 +444,12 @@ func ask(c *Ctx, in Input, def string) (string, error) {
 		options, err := in.Choices(c)
 		if err != nil {
 			return "", fmt.Errorf("%s: %w", in.Name, err)
+		}
+		if in.Other != "" {
+			if def != "" && !slices.Contains(options, def) {
+				options = append([]string{def}, options...)
+			}
+			return c.UI.Pick(in.Prompt, in.Help, options, def, in.Other, validate)
 		}
 		if len(options) > 0 {
 			return c.UI.Choose(in.Prompt, in.Help, options)

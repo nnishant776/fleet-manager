@@ -341,6 +341,51 @@ func (u *UI) Choose(title, help string, options []string) (string, error) {
 	return value, u.run(field)
 }
 
+// other is the value of Pick's last row, which no option can be.
+const other = "\x00other"
+
+// Pick asks for one of options, starting on def, or for a value typed
+// instead: the last row, labelled otherLabel, asks for it. A scripted UI
+// reads a line: empty for def, else the value.
+func (u *UI) Pick(title, help string, options []string, def, otherLabel string, validate func(string) error) (string, error) {
+	if !u.tty {
+		return "", ErrNoTerminal
+	}
+	if u.in == nil {
+		_, _ = lipgloss.Fprint(u.out, Indent+title+" "+u.dim.Render("["+def+"]")+" ")
+		line, err := u.readLine()
+		if err != nil {
+			return "", err
+		}
+		v := strings.TrimSpace(line)
+		if v == "" {
+			v = def
+		}
+		if validate != nil {
+			if err := validate(v); err != nil {
+				return "", err
+			}
+		}
+		return v, nil
+	}
+	value := def
+	labels := padded(append(append([]string{}, options...), otherLabel))
+	opts := make([]huh.Option[string], len(options)+1)
+	for i, o := range options {
+		opts[i] = huh.NewOption(labels[i], o)
+	}
+	opts[len(options)] = huh.NewOption(labels[len(options)], other)
+	field := huh.NewSelect[string]().Title(title).Description(help).
+		Options(opts...).Value(&value)
+	if err := u.run(field); err != nil {
+		return "", err
+	}
+	if value != other {
+		return value, nil
+	}
+	return u.Input(title, help, "", validate)
+}
+
 func (u *UI) run(field huh.Field) error { return u.form(field, false) }
 
 func (u *UI) form(field huh.Field, help bool) error {

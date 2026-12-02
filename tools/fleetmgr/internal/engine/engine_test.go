@@ -67,6 +67,34 @@ func TestDefaultIsUsedWithoutTerminal(t *testing.T) {
 	}
 }
 
+func TestAskAsksDespiteTheDefault(t *testing.T) {
+	in := Input{
+		Name: "flake", Prompt: "Which configuration?", Other: "Another",
+		Default: func(*Ctx) (string, error) { return "/etc/nixos", nil },
+		Choices: func(*Ctx) ([]string, error) { return []string{"inventory"}, nil },
+		Ask:     func(c *Ctx) bool { return c.Options.Menu },
+	}
+	f := &Flow{Title: "t", Inputs: []Input{in}, Steps: []Step{{Do: Cmd("true")}}}
+	for _, tc := range []struct {
+		menu        bool
+		typed, want string
+	}{
+		{false, "", "/etc/nixos"},
+		{true, "\n", "/etc/nixos"},
+		{true, "inventory\n", "inventory"},
+		{true, "./mine\n", "./mine"},
+	} {
+		x, _, _ := newCtx(Options{Yes: true, Menu: tc.menu}, nil)
+		x.UI = ui.NewScripted(&bytes.Buffer{}, strings.NewReader(tc.typed))
+		if err := RunWith(x, f, nil); err != nil {
+			t.Fatal(err)
+		}
+		if x.Value("flake") != tc.want {
+			t.Errorf("menu %v, typed %q: flake = %q, want %q", tc.menu, tc.typed, x.Value("flake"), tc.want)
+		}
+	}
+}
+
 func TestPatternIsEnforced(t *testing.T) {
 	x, _, _ := newCtx(Options{Yes: true}, nil)
 	f := &Flow{Title: "t", Inputs: []Input{hostInput}, Steps: []Step{{Do: Cmd("true")}}}

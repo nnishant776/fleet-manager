@@ -22,3 +22,17 @@ func TestTypedWantsTheWordExactly(t *testing.T) {
 		t.Errorf("without a terminal: %v", err)
 	}
 }
+
+func TestPickTakesTheDefaultOrWhatIsTyped(t *testing.T) {
+	var out bytes.Buffer
+	u := NewScripted(&out, strings.NewReader("\ninventory\n~/elsewhere\n"))
+	for _, want := range []string{"/etc/nixos", "inventory", "~/elsewhere"} {
+		got, err := u.Pick("Configuration?", "", []string{"/etc/nixos", "inventory"}, "/etc/nixos", "Another", nil)
+		if err != nil || got != want {
+			t.Errorf("got %q, %v; want %q", got, err, want)
+		}
+	}
+	if _, err := NewWith(&out, nil).Pick("Configuration?", "", nil, "", "Another", nil); err != ErrNoTerminal {
+		t.Errorf("without a terminal: %v", err)
+	}
+}
