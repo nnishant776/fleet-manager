@@ -3,6 +3,7 @@
   # machine imports it, as the flake's nixosModules.fleetmgr-store.
   imports = [
     ./sync.nix
+    ./delivery.nix
     ./support.nix
     ./home-drift.nix
     ./bootstrap.nix

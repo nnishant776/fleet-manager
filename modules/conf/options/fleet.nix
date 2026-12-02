@@ -37,6 +37,52 @@
       };
     };
 
+    delivery = {
+      url = lib.mkOption {
+        type = lib.types.nullOr lib.types.str;
+        default = null;
+        example = "https://store.example.org";
+        description = ''
+          The store this host takes its configuration and secrets from, an
+          `https://` base URL. `null`, the default, keeps the host on the
+          forge: it fetches `conf.fleet.repo.url` and `conf.secrets.repo.url`
+          with its deploy keys.
+
+          Set, the host fetches only from the store: one file, encrypted to
+          its age identity, holding its branches and a manifest the
+          maintainer signed for it. It checks the manifest before it takes
+          anything, then syncs as before. The deploy keys stay, so unsetting
+          this moves the host back to the forge. Needs `id`,
+          `conf.secrets.repo.url` (the identity) and `conf.fleet.repo.url`
+          (still where the configuration lives, and what the host's records
+          name). NixOS only.
+        '';
+      };
+      id = lib.mkOption {
+        type = lib.types.nullOr lib.types.str;
+        default = null;
+        example = "0123456789abcdef0123456789abcdef";
+        description = ''
+          The host's id at the store, 32 hexadecimal digits, made when the
+          host is set up. Required when `url` is set.
+        '';
+      };
+      windowDays = lib.mkOption {
+        type = lib.types.ints.positive;
+        default = 14;
+        description = ''
+          The fleet's manifest window, in days: how long a signed manifest
+          stays good. A host refuses a manifest whose end is more than twice
+          this after it was signed.
+        '';
+      };
+      maxBytes = lib.mkOption {
+        type = lib.types.ints.positive;
+        default = 33554432;
+        description = "The largest file the host downloads from the store, in bytes.";
+      };
+    };
+
     localPath = lib.mkOption {
       type = lib.types.str;
       default = "/etc/nixos";
