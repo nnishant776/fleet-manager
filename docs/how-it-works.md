@@ -383,6 +383,51 @@ When a run stops on something a person has to fix, everyone at the machine is
 told, until a run succeeds. A fetch that fails is retried at the next run and
 shows nothing; see [Things to know about the sync](#things-to-know-about-the-sync).
 
+### A host that takes deliveries
+
+A host with `conf.fleet.delivery.url` takes its configuration and secrets from
+the store instead of the forge: one file, encrypted to the host's age
+identity, holding a git bundle of its branches and a manifest the maintainer
+signed for it. Its runs start with one more step, and steps 1 and 3 above
+fetch from two mirrors on the host, with no key. The rest is the same.
+
+1. **The clock.** The sync waits, five minutes at most, until the host's clock
+   has been synchronized. A clock that never was, or that reads earlier than
+   when the delivery the host has was signed, decides nothing: the run stops
+   with a `time` notice.
+2. **The freshness record**, `/var/lib/fleet-sync/delivery/last`, says what the
+   last delivery that passed every check said: until when it is good, when it
+   was signed, and the ETag of its file. Past that end, the run stops `stale`,
+   unless a newer delivery passes this time. It still asks the store.
+3. **Download, unprivileged.** A unit of its own, `fleetmgr-delivery-fetch`,
+   asks the store for the host's file over HTTPS, with the ETag of the last
+   file that passed. Nothing newer is answered with 304, and the run goes on
+   with the mirrors as they are. A new file is decrypted with the host's age
+   identity, and git reads the bundle once: exactly the refs of a delivery,
+   and every object through git's checks. The unit runs as a user that exists
+   only while it runs, in a sandbox, with limits on memory, processes, time
+   and the size of what it writes.
+4. **Check, as root.** Root takes the one file the unit left, a regular file
+   of that user's, into a repository it makes, and git checks every object
+   again. The manifest must be signed by a key in the signers file of the
+   system the host runs, and is read strictly: this host and its id, signed
+   before now, good until after now, and for no longer than twice
+   `windowDays`; the exact configuration and secrets commits the bundle holds;
+   and each user's branch at the commit the manifest sets as its floor, or
+   after it.
+5. **The mirrors.** Only then do `/var/lib/fleet-sync/delivery/config.git` and
+   `secrets.git` take the commits, root's alone. The syncs fetch from them and
+   check signatures and records as they always do. The records keep naming
+   `conf.fleet.repo.url`, so turning delivery on is not a move. Once the
+   syncs have taken the commits, the delivery's freshness record becomes the
+   host's.
+
+A delivery whose commits are older than what the host took, though signed
+and inside its window, is a store a little behind. That is a
+`delivery-behind` notice for three runs, then `rollback`. The deploy keys
+stay, unused by the sync, so unsetting `delivery.url` moves the host back to
+the forge. A host without it syncs exactly as above.
+
 ## Secrets reach a host
 
 ```mermaid
@@ -866,6 +911,15 @@ the host runs an older revision than its checkout holds, and that is expected.
 After a new fleet-manager pin, a sync rebuilds much of the system, which takes
 many minutes on a small machine. When the timer's sync has already done that,
 a `fleetmgr host sync` finds nothing left to do and ends in seconds.
+
+**A delivery host has notices of its own.** A store that cannot be reached
+shows none, as a forge does. `stale`: what it has is past the end of its
+window, and nothing newer passed. `time`: its clock is not synchronized, or
+is wrong. `delivery-behind`: the store serves older commits than the host
+took. `delivery-missing`: the store has no file for its id.
+`delivery-refused`: its file failed a check, and the notice says which. Each
+of its notices also says `delivery_format=1`, the newest manifest format it
+reads, and `fleetmgr host check` shows what its freshness record holds.
 
 **A privileged account can sync a host at once.** `fleetmgr-sync-now` starts the
 sync without waiting for its timer. It needs no `sudo` and no password, which
