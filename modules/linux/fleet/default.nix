@@ -1,4 +1,6 @@
 { ... }: {
+  # store.nix (services.fleetmgr-store) is not imported here: only the store
+  # machine imports it, as the flake's nixosModules.fleetmgr-store.
   imports = [
     ./sync.nix
     ./support.nix

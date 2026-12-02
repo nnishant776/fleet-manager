@@ -81,6 +81,8 @@
       in {
         inherit fleetmgr;
         fleetmgr-static = fleetmgr.static;
+        # The delivery hosts' store (modules/linux/fleet/store.nix runs it).
+        fleetmgr-store = nixpkgs.legacyPackages.${system}.callPackage ./tools/fleetmgr/store-package.nix { };
         default = fleetmgr;
         # For fleetmgr host enroll to make a host's identity before the host runs a
         # fleet configuration, from a commit checked on the maintainer's machine.
@@ -90,6 +92,8 @@
     checks.x86_64-linux = {
       # Builds fleetmgr, which runs its unit tests.
       fleetmgr = self.packages.x86_64-linux.fleetmgr;
+      # Builds fleetmgr-store, which runs its unit tests.
+      fleetmgr-store = self.packages.x86_64-linux.fleetmgr-store;
       # The runbooks and the book in docs/ are what fleetmgr docs writes, and every link leads somewhere.
       docs = nixpkgs.legacyPackages.x86_64-linux.runCommand "docs" {
         nativeBuildInputs = [ self.packages.x86_64-linux.fleetmgr ];
@@ -229,6 +233,9 @@
         nixosConfigurations);
   in {
     inherit nixosConfigurations darwinConfigurations homeConfigurations apps packages checks;
+    # The store delivery hosts fetch their bundles from, for the machine that
+    # runs it to import; no host gets it otherwise.
+    nixosModules.fleetmgr-store = ./modules/linux/fleet/store.nix;
     lib = {
       inherit mkFleet;
       # GitHub's pinned SSH host keys (lib/forge-host-keys.nix), as text.
