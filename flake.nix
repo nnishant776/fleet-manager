@@ -155,6 +155,10 @@
         inherit inputs;
         pkgs = nixpkgs.legacyPackages.x86_64-linux;
       };
+      fleet-logout = import ./tests/fleet/logout.nix {
+        inherit inputs;
+        pkgs = nixpkgs.legacyPackages.x86_64-linux;
+      };
       boot-uboot = import ./tests/boot/uboot.nix {
         inherit inputs;
         pkgs = nixpkgs.legacyPackages.x86_64-linux;
