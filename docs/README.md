@@ -149,7 +149,7 @@ written from the command itself.
   - [A run that stops](fleetmgr.md#a-run-that-stops)
   - [Runbooks](fleetmgr.md#runbooks)
   - [On the installer](fleetmgr.md#on-the-installer)
-  - [fleetmgr and fleetmgr-secrets](fleetmgr.md#fleetmgr-and-fleetmgr-secrets)
+  - [fleetmgr secrets](fleetmgr.md#fleetmgr-secrets)
   - [The old name](fleetmgr.md#the-old-name)
 - [11. Secrets runbooks](secrets-runbooks.md)
   - [Maintainer: one-time setup](secrets-runbooks.md#maintainer-one-time-setup)

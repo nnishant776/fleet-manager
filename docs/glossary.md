@@ -80,9 +80,9 @@ In this chapter: [A](#a) · [B](#b) · [C](#c) · [D](#d) · [E](#e) · [F](#f) 
   [What the install does](installing.md#what-the-install-does).
 - **`fleetmgr`**: The guided tool that walks through the fleet's procedures, on
   the maintainer's machine. See [The fleetmgr tool](fleetmgr.md).
-- **`fleetmgr-secrets`**: The maintainer's shell tool for the secrets repository;
-  `fleetmgr secrets …` does the same and more. See
-  [The tools](secrets.md#the-tools).
+- **`fleetmgr-secrets`**: Another name for `fleetmgr secrets …`, the maintainer's
+  tool for the secrets repository, kept for what still runs
+  `nix run .#fleetmgr-secrets`. See [The tools](secrets.md#the-tools).
 - **`fleetmgr-identity`**: The host's command that prints its enrollment file, or
   exports its identity for a reinstall. See [The tools](secrets.md#the-tools).
 - **`fleetmgr-secrets-sync`**: The host's program that fetches, verifies and

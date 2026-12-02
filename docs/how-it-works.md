@@ -94,8 +94,7 @@ flowchart TB
 
 - **fleet-manager**, this repository, is the library: the `conf.*` vocabulary
   and the modules behind it, `lib.mkFleet`, the tools (`os-install`,
-  `system-switch`, `home-switch`, `fleetmgr`, `fleetmgr-secrets`), the tests and this
-  book. Its `hosts/` holds examples and test hosts.
+  `system-switch`, `home-switch`, `fleetmgr`), the tests and this book. Its `hosts/` holds examples and test hosts.
 - **The configuration** is the flake the machines build: a folder per host and
   per user. It can be fleet-manager itself, or a private **inventory** that
   pins a commit of fleet-manager and builds its hosts with `lib.mkFleet`

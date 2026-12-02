@@ -109,7 +109,7 @@ conf.users.accounts.alice = { fullName = "Alice"; };   # password from secrets; 
 ```
 
 The secrets repository is checked against the same signers file, so its
-commits, including the ones `fleetmgr-secrets` makes, must be signed too. Set up
+commits, including the ones `fleetmgr secrets` makes, must be signed too. Set up
 commit signing in that checkout as well (see
 [Signing commits and trusting them](signing-and-trust.md)).
 
@@ -294,10 +294,10 @@ How to set one is under
 
 ## The tools
 
-Two commands carry the work. `fleetmgr-secrets` (`nix run .#fleetmgr-secrets`) is the
-maintainer's tool, run in a clone of the secrets repository, with `--recovery
-~/.fleet/recovery.age` for the passphrase-protected recovery identity: `host-enroll`,
-`host-rekey`, `host-retire`, `user-password` and `user-key`. The clone stays on
+`fleetmgr secrets …` is the maintainer's tool, run in a clone of the secrets
+repository, with `--recovery ~/.fleet/recovery.age` for the passphrase-protected
+recovery identity. For a host it has `host-enroll`, `host-rekey`, `host-retire`,
+`user-password` and `user-key`. The clone stays on
 `main`: a command for a host works in a temporary worktree of that host's
 branch, commits there, and removes the worktree, and it refuses to build on a
 branch whose newest commit no trusted key signed. `host-enroll` makes the
@@ -307,8 +307,7 @@ branch, `host-rekey` replaces the host's recipient in every file on it, and
 `user-retire` push for themselves). For a user the host's file lists,
 `user-password` and `user-key` (and `fleetmgr secrets user-keys`) work on the user's
 branch instead, and `host-rekey` replaces the host's recipient in the user's
-files there too. Two more, in the
-Go tool only: `fleetmgr secrets user-enroll <name> --from <name>.enroll` gives a
+files there too. Two more: `fleetmgr secrets user-enroll <name> --from <name>.enroll` gives a
 user a branch of their own, and `fleetmgr secrets user-retire <name>` takes the
 user off every host's list. A user with a branch of their own uses `fleetmgr user`
 instead, in their own clone of the secrets repository, with their own identity
@@ -332,10 +331,12 @@ test without a hosting service, `nix run .#secrets-harness` stands in for the
 secrets repository and the configuration upstream; see
 [`tests/secrets/README.md`](../tests/secrets/README.md).
 
-`fleetmgr secrets …`, the Go port, does the same as `fleetmgr-secrets`, the shell
-tool, for `host-enroll`, `host-rekey`, `host-retire`, `user-password` and
-`user-key`. `user-keys`, `user-enroll` and `user-retire` exist only in the Go
-port. The runbooks use `fleetmgr secrets`.
+`nix run .#fleetmgr-secrets` is kept as another name for `fleetmgr secrets`, for
+what still runs it. It takes `--repo` and `--recovery` before the command, as it
+always did, and runs `fleetmgr secrets` with them after it, saying so in one
+line. `fleetmgr secrets` asks before it changes anything unless it gets `--yes`,
+and takes a password from its own prompt or from `--password-stdin`. The
+runbooks use `fleetmgr secrets`.
 
 <!-- book:bottom -->
 ---

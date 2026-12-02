@@ -123,7 +123,8 @@ In this chapter:
   `fleetmgr-secrets-sync` and `fleetmgr-identity`;
   [`modules/linux/secrets/`](../modules/linux/secrets/), sops and the users'
   secrets; [`lib/apps/fleetmgr-secrets.nix`](../lib/apps/fleetmgr-secrets.nix), the
-  shell tool; [`tests/secrets/`](../tests/secrets/), with the local stand-in
+  old name of `fleetmgr secrets`; [`tests/fleet/secrets-e2e.nix`](../tests/fleet/secrets-e2e.nix),
+  its end-to-end check; [`tests/secrets/`](../tests/secrets/), with the local stand-in
   for the secrets repository.
 
 ## A private fleet
