@@ -56,10 +56,10 @@ var hostConfigStep = engine.Step{
 	Do: engine.Checks(
 		engine.Probe{
 			What: "running revision",
-			Cmd:  fleetmgr.OnHost(`r=$(cat /etc/org/revision); h=$(git -C /etc/nixos rev-parse HEAD 2>/dev/null || echo none); echo "$r $h"`),
+			Cmd:  fleetmgr.OnHost(`r=$(cat /etc/org/revision); h=$(git -C /etc/nixos rev-parse HEAD 2>/dev/null || echo none); s=$(systemctl show -p ActiveState --value config-auto-update.service 2>/dev/null); echo "$r $h $s"`),
 			Expect: func(out string) (string, error) {
 				f := strings.Fields(out)
-				if len(f) != 2 {
+				if len(f) < 2 || len(f) > 3 {
 					return "", errors.New("unexpected answer: " + out)
 				}
 				switch {
@@ -67,6 +67,9 @@ var hostConfigStep = engine.Step{
 					return "", errors.New("the system records no revision (installed from uncommitted changes?)")
 				case f[1] == "none":
 					return short(f[0]) + ", with no checkout in /etc/nixos", nil
+				case f[0] != f[1] && len(f) == 3 && syncRunning(f[2]):
+					// The sync moves the checkout first, then builds and switches.
+					return fmt.Sprintf("%s; the sync running now is taking it to its checkout, %s", short(f[0]), short(f[1])), nil
 				case f[0] != f[1]:
 					return "", fmt.Errorf("runs %s but its checkout is at %s", short(f[0]), short(f[1]))
 				}
@@ -88,21 +91,46 @@ var hostConfigStep = engine.Step{
 		},
 		engine.Probe{
 			What: "last sync",
-			Cmd:  fleetmgr.OnHost(`systemctl show -p LoadState,Result,ExecMainExitTimestamp --value config-auto-update.service; m=$(systemctl show -p ExecMainExitTimestampMonotonic --value config-auto-update.service); echo "age $m $(cut -d' ' -f1 /proc/uptime)"`),
+			// systemctl show prints properties in its own order, not the order
+			// asked for, so the state of a sync under way has a line of its own.
+			Cmd: fleetmgr.OnHost(`systemctl show -p LoadState,Result,ExecMainExitTimestamp --value config-auto-update.service; m=$(systemctl show -p ExecMainExitTimestampMonotonic --value config-auto-update.service); echo "age $m $(cut -d' ' -f1 /proc/uptime)"; ` +
+				`echo "now $(systemctl show -p ActiveState --value config-auto-update.service) $(systemctl show -p ExecMainStartTimestamp --value config-auto-update.service)"`),
 			Expect: func(out string) (string, error) {
-				f := strings.SplitN(strings.TrimSpace(out), "\n", 4)
+				f := strings.Split(strings.TrimSpace(out), "\n")
 				if len(f) < 3 || f[0] == "not-found" {
 					return "no sync on this host", nil
 				}
-				if f[1] != "success" {
-					return "", fmt.Errorf("%s, at %s", f[1], orNever(f[2]))
-				}
-				if len(f) == 4 {
-					if days, ok := syncAgeDays(f[3]); ok && days > maxSyncAgeDays {
-						return "", fmt.Errorf("the last sync ran %d days ago: is its timer stopped?", days)
+				var age, now string
+				for _, line := range f[3:] {
+					if strings.HasPrefix(line, "age ") {
+						age = line
+					}
+					if rest, ok := strings.CutPrefix(line, "now "); ok {
+						now = rest
 					}
 				}
-				return "succeeded, at " + orNever(f[2]), nil
+				// While a sync runs, systemd has already reset its result and
+				// its exit time: they say nothing yet.
+				if state, started, _ := strings.Cut(now, " "); syncRunning(state) {
+					if started = strings.TrimSpace(started); started == "" || started == "n/a" {
+						return "running now", nil
+					}
+					return "running now, started " + started, nil
+				}
+				ended := strings.TrimSpace(f[2])
+				if ended == "" || ended == "n/a" {
+					if f[1] != "success" {
+						return "", fmt.Errorf("%s, at a time not recorded", f[1])
+					}
+					return "not run since the host started", nil
+				}
+				if f[1] != "success" {
+					return "", fmt.Errorf("%s, at %s", f[1], ended)
+				}
+				if days, ok := syncAgeDays(age); ok && days > maxSyncAgeDays {
+					return "", fmt.Errorf("the last sync ran %d days ago: is its timer stopped?", days)
+				}
+				return "succeeded, at " + ended, nil
 			},
 		},
 		engine.Probe{
@@ -243,11 +271,11 @@ func short(rev string) string {
 	return rev
 }
 
-func orNever(ts string) string {
-	if ts = strings.TrimSpace(ts); ts == "" || ts == "n/a" {
-		return "never"
-	}
-	return ts
+// syncRunning says whether the sync unit's ActiveState is that of a sync
+// under way: a oneshot unit is activating while it runs, and deactivating
+// while it is stopped.
+func syncRunning(state string) bool {
+	return state == "activating" || state == "deactivating"
 }
 
 // maxSyncAgeDays is how long a host may go without a sync before it is worth

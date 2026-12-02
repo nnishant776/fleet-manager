@@ -111,6 +111,43 @@ func TestHostCheckReportsEveryProblem(t *testing.T) {
 	}
 }
 
+func TestHostCheckDuringASync(t *testing.T) {
+	answers := healthyPi()
+	// The sync has moved the checkout and is building: systemd has reset the
+	// unit's result and exit time, which read as a success that never ended.
+	answers["/etc/org/revision"] = "eccde35047cbd3a5a09781db27403c7335d83aa6 95c22d432af088369612c35b82c6f291c7b322d2 activating\n"
+	answers["systemctl show -p LoadState"] = "loaded\nsuccess\n\nage 0 5000\nnow activating Wed 2026-12-02 22:43:42 IST\n"
+	err, _, out := runHostCheck(t, answers)
+	if err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	for _, want := range []string{
+		"✓ running revision: eccde35047cb; the sync running now is taking it to its checkout, 95c22d432af0",
+		"✓ last sync: running now, started Wed 2026-12-02 22:43:42 IST",
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("output lacks %q:\n%s", want, out)
+		}
+	}
+	// With no sync running, the same revisions are a problem, as before.
+	answers["/etc/org/revision"] = "eccde35047cbd3a5a09781db27403c7335d83aa6 95c22d432af088369612c35b82c6f291c7b322d2 inactive\n"
+	if _, _, out := runHostCheck(t, answers); !strings.Contains(out, "✗ running revision: runs eccde35047cb but its checkout is at 95c22d432af0") {
+		t.Errorf("no sync running:\n%s", out)
+	}
+}
+
+func TestHostCheckOnAHostThatHasNotSyncedSinceItStarted(t *testing.T) {
+	answers := healthyPi()
+	answers["systemctl show -p LoadState"] = "loaded\nsuccess\n\nage 0 5000\nnow inactive \n"
+	err, _, out := runHostCheck(t, answers)
+	if err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	if !strings.Contains(out, "✓ last sync: not run since the host started") || strings.Contains(out, "never") {
+		t.Errorf("output:\n%s", out)
+	}
+}
+
 func TestHostCheckNamesTheCommitsAndUsersOfASnapshot(t *testing.T) {
 	answers := healthyPi()
 	answers["readlink /var/lib/fleet/secrets"] = "snapshots/45808d850822096c81400ce04f9226fe4d8ecb358f368368fae0517f57fee5fa\n" +
