@@ -100,8 +100,8 @@
         fleetmgr docs --check --out tools/fleetmgr/runbooks --guide docs
         touch $out
       '';
-      # The fleetmgr-secrets port against the shell tool, command by command.
-      fleetmgr-secrets-parity = import ./tests/fleet/secrets-parity.nix {
+      # fleetmgr secrets, command by command, on a scratch repository.
+      fleetmgr-secrets-e2e = import ./tests/fleet/secrets-e2e.nix {
         pkgs = nixpkgs.legacyPackages.x86_64-linux;
         fleetmgr = self.packages.x86_64-linux.fleetmgr;
       };

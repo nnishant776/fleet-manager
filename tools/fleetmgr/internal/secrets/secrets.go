@@ -4,7 +4,7 @@
 // and reads itself (yaml.go) what the shell tool reads with yq. It leaves the
 // repository in the same state: the same branches, one host/<name> per host,
 // the same files on them, encrypted to the same recipients, and the same
-// commit messages. tests/fleet/secrets-parity.nix runs both and compares.
+// commit messages. tests/fleet/secrets-e2e.nix checks it command by command.
 //
 // A command for a host works in a temporary worktree of its branch, so the
 // clone's own checkout stays on main. There is no registry of recipients: a
