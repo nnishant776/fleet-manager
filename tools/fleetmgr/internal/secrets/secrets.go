@@ -1,10 +1,10 @@
-// Package secrets is the port of fleetmgr-secrets (lib/apps/fleetmgr-secrets.nix):
-// the maintainer's side of the secrets repository. It runs the same sops,
-// git, mkpasswd and ssh-keygen commands as the shell tool, in the same order,
-// and reads itself (yaml.go) what the shell tool reads with yq. It leaves the
-// repository in the same state: the same branches, one host/<name> per host,
-// the same files on them, encrypted to the same recipients, and the same
-// commit messages. tests/fleet/secrets-e2e.nix checks it command by command.
+// Package secrets is the maintainer's side of the secrets repository: the
+// commands behind `fleetmgr secrets …`. Each host has a branch, host/<name>,
+// holding its files encrypted to the host and the maintainer's recovery
+// recipient, and, for a user the host lists, the user has a branch of their
+// own, user/<name>. A command runs sops, git, mkpasswd and ssh-keygen, and
+// reads itself (yaml.go) what it needs of the files' YAML. It is checked
+// command by command by tests/fleet/secrets-e2e.nix.
 //
 // A command for a host works in a temporary worktree of its branch, so the
 // clone's own checkout stays on main. There is no registry of recipients: a
@@ -476,7 +476,7 @@ func WriteEnrollment() engine.Step {
 }
 
 // HostFiles are the files of the host on the worktree's branch that exist, in
-// the shell's glob order.
+// the order of a sorted glob: the host's own file, then its users' files.
 func HostFiles(x *engine.Ctx, host string) []string {
 	var files []string
 	if exists(in(x, "hosts/"+host+".yaml")) {
@@ -610,8 +610,8 @@ func PushWork() *engine.Command {
 	})
 }
 
-// JSON encodes s as a JSON string for sops set, the way the shell tool did
-// with yq: trailing newlines dropped, as $(cat) dropped them.
+// JSON encodes s as a JSON string for sops set: trailing newlines dropped, as
+// a shell's $(cat) drops them.
 func JSON(s string) string {
 	var b bytes.Buffer
 	enc := json.NewEncoder(&b)
@@ -629,7 +629,7 @@ func Set(file, key, value, note string) *engine.Command {
 // signersOutsideCheckout prints "inside FILE" when git's
 // gpg.ssh.allowedSignersFile lies inside a git checkout, where a pushed commit
 // could add the key that signs it; fleetmgr setup points it at your own copy
-// (fleetmgr trust signers). The shell fleetmgr-secrets runs the same check.
+// (fleetmgr trust signers).
 const signersOutsideCheckout = `f="$(git config --get gpg.ssh.allowedSignersFile)" || exit 0
 case "$f" in \~/*) f="$HOME/${f#\~/}" ;; esac
 case "$f" in /*) ;; *) f="$(git rev-parse --show-toplevel)/$f" ;; esac

@@ -21,8 +21,15 @@
 # recipient, a second identity for a host or a user), enrolling again with the
 # same identity, a branch that only origin has, the record of the commit
 # trusted last on each branch, and a branch reset to an older commit.
+# The old name, fleetmgr-secrets, with its options before the command, runs the
+# same tool: it enrolls and retires a host, takes the recovery file along, and
+# prints the help of fleetmgr secrets.
 # Run it with `nix build .#checks.x86_64-linux.fleetmgr-secrets-e2e`.
 { pkgs, fleetmgr }:
+let
+  # nix run .#fleetmgr-secrets, the name the tool had as a shell script.
+  oldName = import ../../lib/apps/fleetmgr-secrets.nix { inherit pkgs fleetmgr; };
+in
 pkgs.runCommand "fleetmgr-secrets-e2e" {
   # yq reads the recipients out of a file's sops metadata, which sops itself
   # does not print without the secrets.
@@ -47,7 +54,7 @@ pkgs.runCommand "fleetmgr-secrets-e2e" {
 
   # The maintainer, two hosts, and a second identity for the first host.
   age-keygen -o maint.key 2>/dev/null
-  for id in alpha beta alpha2; do
+  for id in alpha beta alpha2 gamma; do
     age-keygen -o $id.key 2>/dev/null
     ssh-keygen -q -t ed25519 -N "" -f $id.deploy
   done
@@ -60,6 +67,7 @@ pkgs.runCommand "fleetmgr-secrets-e2e" {
   enrollment alpha alpha deploy_pubkey
   enrollment beta beta
   enrollment alpha2 alpha
+  enrollment gamma gamma
   export SOPS_AGE_KEY_FILE=$PWD/maint.key
   # What fleetmgr setup leaves: the maintainer's recovery recipient, cached.
   export XDG_STATE_HOME=$PWD/state
@@ -252,6 +260,30 @@ pkgs.runCommand "fleetmgr-secrets-e2e" {
   tool host-retire beta
   gone host/beta
   verify "host-retire beta"
+
+  # --- the old name ---
+  # fleetmgr-secrets takes its options before the command, where fleetmgr
+  # secrets takes them after, and runs it. host-retire has no --recovery: the
+  # option is left out for it, as it decrypts nothing.
+  # The recovery file reaches the tool: one that is not there is named, and
+  # nothing is changed.
+  if ${oldName}/bin/fleetmgr-secrets --recovery no-such.age --repo=repo host-enroll gamma --from gamma.enroll --yes \
+    > old.out 2>&1; then fail "the recovery file was not passed on"; fi
+  grep -q "no-such.age" old.out || { cat old.out; fail "the missing recovery file is not named"; }
+  verify "fleetmgr-secrets --recovery no-such.age host-enroll gamma, which stopped"
+  ${oldName}/bin/fleetmgr-secrets --repo repo host-enroll gamma --from gamma.enroll --yes 2> old.err
+  [ "$(grep -c "^fleetmgr-secrets is now 'fleetmgr secrets \.\.\.'" old.err)" = 1 ] || { cat old.err; fail "the old name does not say once what it is now"; }
+  branch host/gamma gamma.enroll "host-enroll: gamma"
+  file host/gamma hosts/gamma.yaml gamma
+  verify "fleetmgr-secrets --repo repo host-enroll gamma"
+  ${oldName}/bin/fleetmgr-secrets --repo=repo --recovery no-such.age host-retire gamma --yes 2> /dev/null
+  gone host/gamma
+  verify "fleetmgr-secrets --repo=repo host-retire gamma"
+  ${oldName}/bin/fleetmgr-secrets --help > old.out 2> old.err
+  [ "$(grep -c "^fleetmgr-secrets is now 'fleetmgr secrets \.\.\.'" old.err)" = 1 ] || { cat old.err; fail "--help does not say once what the name is now"; }
+  grep -q "fleetmgr secrets \[command\]" old.out || { cat old.out; fail "--help is not that of fleetmgr secrets"; }
+  ${oldName}/bin/fleetmgr-secrets > old.out2 2> /dev/null
+  diff old.out old.out2 || fail "no arguments is not --help"
 
   # --- a run that does not finish ---
   # With commits that cannot be signed, each command below writes its files,

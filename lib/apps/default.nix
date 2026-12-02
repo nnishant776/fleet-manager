@@ -5,14 +5,16 @@
 { pkgs, self, inputs ? self.inputs, libraryApps ? true }:
 let
   app = drv: { type = "app"; program = pkgs.lib.getExe drv; };
+  # The guided tool; tools/fleetmgr/package.nix.
+  fleetmgrPackage = pkgs.callPackage ../../tools/fleetmgr/package.nix { };
 in {
   os-install       = app (import ./os-install.nix { inherit pkgs self; });
   system-switch    = app (import ./system-switch.nix { inherit pkgs; });
   home-switch      = app (import ./home-switch.nix { inherit pkgs; });
   check-purity     = app (import ./check-purity.nix { inherit pkgs; });
-  fleetmgr-secrets = app (import ./fleetmgr-secrets.nix { inherit pkgs; });
-  # The guided tool; tools/fleetmgr/package.nix.
-  fleetmgr         = app (pkgs.callPackage ../../tools/fleetmgr/package.nix { });
+  # Runs `fleetmgr secrets`, under the name the shell tool had.
+  fleetmgr-secrets = app (import ./fleetmgr-secrets.nix { inherit pkgs; fleetmgr = fleetmgrPackage; });
+  fleetmgr         = app fleetmgrPackage;
 } // pkgs.lib.optionalAttrs (libraryApps && pkgs.stdenv.hostPlatform.isLinux) {
   # On demand only: builds a Raspberry Pi SD image, never part of a rebuild.
   rpi-image = app (import ./rpi-image { inherit pkgs self; });

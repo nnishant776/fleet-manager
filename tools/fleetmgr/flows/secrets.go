@@ -10,10 +10,10 @@ import (
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/secrets"
 )
 
-// The port of fleetmgr-secrets: the same five commands, arguments, branches,
-// files and commit messages as lib/apps/fleetmgr-secrets.nix, as guided steps.
-// Each host has a branch, host/<name>; a command works in a temporary
-// worktree of it.
+// The maintainer's secrets commands, as guided steps: hosts and users each have
+// a branch, host/<name> and user/<name>, and a command works in a temporary
+// worktree of it. `nix run .#fleetmgr-secrets` (lib/apps/fleetmgr-secrets.nix)
+// runs them under their old name.
 
 // enrolledHosts are the hosts that have a branch, in the clone or fetched
 // from origin.
