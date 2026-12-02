@@ -205,7 +205,9 @@ in
           tmp="$(mktemp -d)"
           trap 'rm -rf "$tmp"' EXIT
 
-          export GIT_SSH_COMMAND="ssh -i $state/secrets_deploy_key -o IdentitiesOnly=yes ${pins.options} -o UserKnownHostsFile=$state/known_hosts -o StrictHostKeyChecking=accept-new"
+          # The host's key only: a forge that also takes passwords fails the
+          # fetch rather than asking for one, at the install's terminal too.
+          export GIT_SSH_COMMAND="ssh -i $state/secrets_deploy_key -o IdentitiesOnly=yes -o BatchMode=yes ${pins.options} -o UserKnownHostsFile=$state/known_hosts -o StrictHostKeyChecking=accept-new"
 
           # One bare repository for the whole run, a ref per branch. Nothing is
           # checked out: the files are read with git show.

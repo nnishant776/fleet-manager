@@ -187,7 +187,9 @@ pkgs.writeShellApplication {
       url="''${flake#git+}"
       url="''${url%%\?*}"
       clone="$ramState/flake"
-      export GIT_SSH_COMMAND="ssh -i $ramState/config_deploy_key -o IdentitiesOnly=yes ${pins.options} -o UserKnownHostsFile=$ramState/known_hosts -o StrictHostKeyChecking=accept-new"
+      # The host's key only: a forge that also takes passwords fails the fetch
+      # rather than asking for one on this terminal.
+      export GIT_SSH_COMMAND="ssh -i $ramState/config_deploy_key -o IdentitiesOnly=yes -o BatchMode=yes ${pins.options} -o UserKnownHostsFile=$ramState/known_hosts -o StrictHostKeyChecking=accept-new"
       attempt=0
       until fleetmgr-clone-flake "$flake" "$clone"; do
         rm -rf "$clone"
