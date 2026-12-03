@@ -89,6 +89,8 @@ var machineInputs = []engine.Input{
 		Help: "For a skeleton: the NixOS release it was installed with, such as 24.11; read from the configuration it was built from when not given"},
 	{Name: "keep-previous", Prompt: "Keep a large /etc/nixos whole in previous/?", Bool: true, Skip: onlyFor("machine"),
 		Help: "Keep its /etc/nixos in previous/ even when that is more than 50 files or 1 MiB"},
+	withSkip(deliveryStoreInput, onlyFor("machine")),
+	withSkip(deliveryIDInput, onlyFor("machine")),
 }
 
 func withSkip(in engine.Input, skip func(*engine.Ctx) bool) engine.Input {
@@ -110,7 +112,7 @@ var machineSteps = []engine.Step{
 		Why: "The host is committed on top of the inventory's main, so the checkout must be clean, level with origin's main, and that commit signed by a key you trust. " +
 			"Its layout says where hosts go. A host it has already, from an earlier run, is not written again.",
 		Required: true,
-		Do:       engine.Func(checkAdoptTarget),
+		Do:       engine.Func(checkAdoptMachineTarget),
 	},
 	knowHostKeyStep,
 	{
@@ -651,7 +653,12 @@ func writeAdoptFolder(x *engine.Ctx) error {
 		return err
 	}
 	x.Values["imp_address"] = address
-	s := fleetSettings{RepoURL: address, SecretsURL: secretsURL, SignersPath: signersFrom(x.Value("imp_hosts_dir"))}
+	url, id, err := deliveryChosen(x)
+	if err != nil {
+		return err
+	}
+	s := fleetSettings{RepoURL: address, SecretsURL: secretsURL, SignersPath: signersFrom(x.Value("imp_hosts_dir")),
+		DeliveryURL: url, DeliveryID: id}
 	files, err := adoptFiles(adoptMachine, s, x.Value("adopt_start") == "copy")
 	if err != nil {
 		return err
@@ -767,6 +774,14 @@ func showAdoptMachineNext(x *engine.Ctx) error {
 func forCase(kase string, steps []engine.Step) []engine.Step {
 	out := make([]engine.Step, len(steps))
 	for i, s := range steps {
+		if own := s.Hide; own != nil {
+			// A step of its own that may be left out, such as one for --delivery.
+			s = stepFor(kase, s)
+			inCase := s.Hide
+			s.Hide = func(x *engine.Ctx) bool { return inCase(x) || own(x) }
+			out[i] = s
+			continue
+		}
 		out[i] = stepFor(kase, s)
 	}
 	return out
@@ -793,4 +808,16 @@ func skeletonReady(host string, f machineFacts) error {
 		return fmt.Errorf("no system.stateVersion for %s's skeleton: give it with --state-version, or copy its configuration with --copy-config, which keeps its own", host)
 	}
 	return nil
+}
+
+// checkAdoptMachineTarget checks the inventory, and that a folder an earlier
+// run wrote gives the host the store --delivery names, or none without it.
+func checkAdoptMachineTarget(x *engine.Ctx) error {
+	if err := checkAdoptTarget(x); err != nil {
+		return err
+	}
+	if x.Value("adopt_in_inventory") != "true" && x.Value("adopt_written") != "true" {
+		return nil
+	}
+	return settleWrittenDelivery(x, filepath.Join(x.Value("flake"), filepath.FromSlash(x.Value("imp_paths")), "default.nix"))
 }

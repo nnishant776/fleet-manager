@@ -7,6 +7,12 @@ Remove a host and its files.
 Deletes the host's branch, host/\<host>, in your clone after showing what it held, and lists what
 is still to do: deleting it on the forge, and the host's deploy key. Makes no commit.
 
+For a host that took its configuration from a store, with the inventory known (--inventory, or the tool's clone
+of it): first its manifest, the tag delivery/\<host>, is deleted on origin, so that nothing more is delivered to
+it; after the branch, its id is retired at the store, with a request signed with your key, so that the store
+answers 404 to it; and the list of what to rotate includes its last file from the store, which stays on its
+disk. fleetmgr store revive undoes the retire at the store.
+
 ```
 fleetmgr secrets host-retire [HOST] [flags]
 
@@ -19,6 +25,7 @@ fleetmgr secrets host-retire laptop1
 |---|---|
 | `--repo` | Your clone of the secrets repository, left on main, or the name of a repository (fleetmgr repo list), which means the tool's own clone of it; defaults to FLEETMGR_SECRETS_REPO, then this directory |
 | `--host` | The host's name: lowercase letters, digits and '-' |
+| `--inventory` | Your inventory, a checkout or the name of the tool's clone, to tell whether a host whose branch is pushed fetches from a store, and to deliver it if so; by default FLEETMGR_FLAKE, then the tool's clone of the inventory whose keys sign the secrets repository |
 
 Every command also takes `--dry-run` (show every step and command; look, but
 change nothing), `-y`/`--yes` (run changes without asking) and `--verbose`.
@@ -47,15 +54,19 @@ if git -C "$(dirname "$f")" rev-parse --is-inside-work-tree >/dev/null 2>&1; the
    $ cd REPO && git ls-tree -r --name-only REF
    ```
 
-5. **Delete the local branch host/HOST.** With it go the host's files and its users' files on it.
+5. **Remove HOST's manifest, delivery/HOST.** A host that took its configuration from a store has a manifest in the inventory, which names what it may take. It goes from origin first, so that nothing more is delivered to the host: CI uploads only under a manifest. A host the inventory has no manifest of took no deliveries, and nothing is done.
+
+6. **Delete the local branch host/HOST.** With it go the host's files and its users' files on it.
 
    ```
    $ cd REPO && git branch -D -q host/HOST
    ```
 
-6. **Forget the commit you trusted on host/HOST.** The branch is going away, so the record of its last trusted commit (a file in your fleet state folder) goes too; if the host is enrolled again, its branch is trusted afresh.
+7. **Forget the commit you trusted on host/HOST.** The branch is going away, so the record of its last trusted commit (a file in your fleet state folder) goes too; if the host is enrolled again, its branch is trusted afresh.
 
-7. **Still to do.** The branch is gone from your clone only; the host's access ends when its deploy key goes.
+8. **Retire HOST's id at its store.** A request signed with your key, as deliver's are. The store then answers 404 to the host and refuses uploads for it; its files stay in the store's history. fleetmgr store revive undoes it, for a host retired by mistake.
+
+9. **Still to do.** The branch is gone from your clone only; the host's access ends when its deploy key goes.
 
    > HOST is retired. Still to do:
    > 1. Delete the branch on the forge, which takes it away from the host:
@@ -64,5 +75,12 @@ if git -C "$(dirname "$f")" rev-parse --is-inside-work-tree >/dev/null 2>&1; the
    > 3. Rotate what the host could decrypt, which is only its own files:
    > its users' passwords and SSH keys on HOST (revoke their public keys
    > on the forge now) and whatever was in hosts/HOST.yaml.
+
+10. **Also to rotate, as it took deliveries.** What the host could decrypt includes the files the store gave it.
+
+   > 4. Its last file from RETIRE_STORE stays on its disk, and its key opens it for good: it holds host/HOST of the
+   > inventory and of the secrets, and the branches of the users it lists, as they were then. Rotate what
+   > their files held for HOST, as in 3, and keep in mind that its configuration as of then is known.
+   > 5. Remove HOST's folder from the inventory, and publish, so that no deliver asks for it again.
 
 It needs `git` on the PATH; `fleetmgr doctor` says where to get them.

@@ -20,6 +20,10 @@ for an account that logs in by key only) and login keys (--keys name=file), push
 registers the host's deploy key on the secrets repository and its configuration key on the inventory, both
 read-only. Then you press Enter on the installer, which installs.
 
+With --delivery \<store url>, the host takes its configuration and secrets from that store instead of the forge:
+default.nix also sets conf.fleet.delivery, with a new random id, and part 2 ends by running fleetmgr deliver for
+the host, so that its file is at the store. The deploy keys are made and registered all the same.
+
 ```
 fleetmgr host new [HOST] [flags]
 
@@ -47,6 +51,8 @@ fleetmgr host new desk1 --flake inventory --repo secrets --platform x86_64-linux
 | `--account` | An account, as name:Full Name, or name:Full Name:admin for an administrator; given once per account; may be given more than once |
 | `--state-version` | The NixOS release it is installed with; by default the release the inventory's hosts build with |
 | `--secrets-address` | The secrets repository's address, conf.secrets.repo.url, for the host; by default the one the inventory's hosts share |
+| `--delivery` | The https:// address of a store (fleetmgr-store): the host takes its configuration and secrets from it, as one file encrypted to it, instead of from the forge (conf.fleet.delivery.url). Without it, the host fetches from the forge as before; its deploy keys are made and registered either way |
+| `--delivery-id` | With --delivery: the host's id at the store, 32 hexadecimal digits; by default a new random one |
 | `--repo` | Your clone of the secrets repository, left on main, or the name of a repository (fleetmgr repo list), which means the tool's own clone of it; defaults to FLEETMGR_SECRETS_REPO, then this directory |
 | `--recovery` | Your passphrase-encrypted age identity (age -p). Empty: sops uses SOPS_AGE_KEY_FILE or SOPS_AGE_KEY |
 | `--from` | The enrollment file the installer shows, copied here; without it, a run on a terminal waits for it |
@@ -121,6 +127,8 @@ if git -C "$(dirname "$f")" rev-parse --is-inside-work-tree >/dev/null 2>&1; the
 
 21. **Register HOST's configuration key, read-only.** Its configuration comes over SSH, from a private repository, and this key is how HOST fetches it. Read-only, like the deploy key.
 
-22. **Next.** What is left to do on the installer, and after the first boot.
+22. **Deliver HOST through its store.** fleetmgr deliver signs HOST's manifest, the tag delivery/HOST, which names its branch of the inventory and its branch of the secrets, and uploads its file, encrypted to it alone, to DELIVERY: from now on that is where it takes them from. Its deploy keys stay registered, unused by its sync.
+
+23. **Next.** What is left to do on the installer, and after the first boot.
 
 It needs `git`, `nix`, `sops`, `age`, `ssh-keygen`, `mkpasswd` on the PATH; `fleetmgr doctor` says where to get them.

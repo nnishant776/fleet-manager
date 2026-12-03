@@ -217,3 +217,51 @@ func TestNewClientTakesHTTPSOnly(t *testing.T) {
 		t.Errorf("%+v %v", c, err)
 	}
 }
+
+// Retire and revive are signed POSTs with no body, and "-" for the body's
+// hash, the content id and the manifest time; anything but 204 is a refusal.
+func TestRetireAndReviveAreSignedPostsWithNoBody(t *testing.T) {
+	var got []string
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		got = append(got, r.Method+" "+r.URL.Path+" "+r.Header.Get("X-Fleet-Principal")+" "+string(body))
+		if strings.HasSuffix(r.URL.Path, strings.Repeat("f", 32)) {
+			w.WriteHeader(http.StatusForbidden)
+			_, _ = w.Write([]byte(`{"error":"no"}`))
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	defer srv.Close()
+	var signed []string
+	auth := Signed{Principal: "me@example.org", Now: func() time.Time { return time.Date(2026, 12, 2, 12, 0, 0, 0, time.UTC) },
+		Sign: func(text string) (string, error) {
+			signed = append(signed, text)
+			return "-----BEGIN SSH SIGNATURE-----\nU1NI\n-----END SSH SIGNATURE-----\n", nil
+		}}
+	c, err := NewClient(srv.Client(), srv.URL, auth)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := c.Retire(context.Background(), id); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.Revive(context.Background(), id); err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 2 || got[0] != "POST /v1/retire/"+id+" me@example.org " || got[1] != "POST /v1/revive/"+id+" me@example.org " {
+		t.Errorf("requests: %q", got)
+	}
+	for i, what := range []string{"retire", "revive"} {
+		lines := strings.Split(signed[i], "\n")
+		if len(lines) != 10 || lines[1] != "POST" || lines[3] != "/v1/"+what+"/"+id || lines[4] != "-" || lines[5] != "-" || lines[6] != "-" {
+			t.Errorf("%s signed %q", what, signed[i])
+		}
+	}
+	if err := c.Retire(context.Background(), strings.Repeat("f", 32)); err == nil || !strings.Contains(err.Error(), "403") {
+		t.Errorf("a refusal: %v", err)
+	}
+	if err := c.Retire(context.Background(), "nope"); err == nil {
+		t.Error("retired an id of the wrong form")
+	}
+}

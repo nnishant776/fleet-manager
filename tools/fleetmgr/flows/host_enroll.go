@@ -38,7 +38,13 @@ var HostEnroll = &engine.Flow{
 		"The switch is a trial. The host fetches its secrets first, so that the new system has\n" +
 		"support's keys. The new system is activated with a timer armed that brings back the one\n" +
 		"before after --trial-minutes, and it stays, as the boot default, only once fleetmgr has\n" +
-		"logged in to it as support. A configuration that cuts the host off so undoes itself.",
+		"logged in to it as support. A configuration that cuts the host off so undoes itself.\n" +
+		"\n" +
+		"With --delivery <store url>, the host is to take its configuration and secrets from that store instead of the\n" +
+		"forge. First, delivery.nix beside its definition in the inventory sets conf.fleet.delivery, with a new random\n" +
+		"id; it is committed, pushed and published. Once the host is enrolled, fleetmgr deliver signs its manifest and\n" +
+		"uploads its file, before the switch or the sync that moves it to the store. The deploy keys are registered all\n" +
+		"the same. On a host that runs already, this is how it moves to a store.",
 	Example: "  fleetmgr host enroll pi1 --key ~/.ssh/admin_key --repo ~/Projects/secrets",
 	Args:    []string{"host"},
 	Inputs: []engine.Input{
@@ -65,6 +71,7 @@ var HostEnroll = &engine.Flow{
 		trialMinutesInput,
 		secrets.RepoInput,
 		secrets.RecoveryInput,
+		deliveryStoreInput, deliveryIDInput,
 		{Name: "switch-to", Prompt: "Configuration to switch the host to, if it needs a switch",
 			Help:     "A flake reference; defaults to the newest commit of " + fleetmgr.Upstream + "'s main, once it is signed by a key in the checkout's fleet/allowed_signers",
 			Optional: true, Default: func(*engine.Ctx) (string, error) { return "", nil }},
@@ -77,8 +84,8 @@ var HostEnroll = &engine.Flow{
 	},
 	Needs:   []string{"ssh", "ssh-agent", "ssh-add", "ssh-keygen", "ssh-keyscan", "git", "sops", "age"},
 	Cleanup: fleetmgr.StopAgent,
-	Steps: joinSteps([]engine.Step{knowHostKeyStep, enrollAgentStep, adminSudoStep}, enrollIdentitySteps, enrollChecksSteps,
-		trialSwitchSteps(needsSwitch), enrollFinishSteps),
+	Steps: joinSteps(enrollDeliverySteps, []engine.Step{knowHostKeyStep, enrollAgentStep, adminSudoStep}, enrollIdentitySteps,
+		[]engine.Step{deliverEnrolledStep}, enrollChecksSteps, trialSwitchSteps(needsSwitch), enrollFinishSteps),
 }
 
 var enrollAgentStep = engine.Step{
@@ -398,8 +405,15 @@ func createIdentity(x *engine.Ctx) error {
 // that checkout's origin is not conf.fleet.repo.url.
 func moving(x *engine.Ctx) bool {
 	origin, url := x.Value("origin"), x.Value("config_url")
-	return x.Value("has_tooling") == "true" && x.Value("has_checkout") == "true" && origin != "" && url != "" && origin != url
+	return x.Value("has_tooling") == "true" && x.Value("has_checkout") == "true" && origin != "" && url != "" && origin != url &&
+		origin != deliveryMirror
 }
+
+// deliveryMirror is where the checkout of a host that takes its commits from a
+// store fetches them, the mirror its delivery step fills
+// (modules/linux/fleet/delivery-step.nix): such a host still runs the
+// configuration of conf.fleet.repo.url.
+const deliveryMirror = "file:///var/lib/fleet-sync/delivery/config.git"
 
 // needsSwitch is whether the host is to be switched to its configuration in
 // this repository: it does not run a fleet configuration yet, or runs one from
@@ -408,7 +422,7 @@ func needsSwitch(x *engine.Ctx) (bool, string) {
 	switch {
 	case x.Value("has_tooling") != "true", moving(x):
 		return true, ""
-	case x.Value("origin") != "" && x.Value("origin") == x.Value("config_url"):
+	case x.Value("origin") != "" && (x.Value("origin") == x.Value("config_url") || x.Value("origin") == deliveryMirror):
 		return false, "it already runs a configuration with secrets from " + x.Value("config_url")
 	}
 	return false, "it already runs a configuration with secrets"
@@ -482,7 +496,12 @@ func remakeEtcNixos(x *engine.Ctx) error {
 		return errors.New("could not read conf.fleet.repo.url from " + x.Value("flake"))
 	}
 	x.Values["remake_script"] = remakeEtcNixosScript
-	x.Values["remake_args"] = engine.Quote(x.Value("config_url")) + " " + map[bool]string{true: "true", false: "false"}[x.Value("etc_nixos") == "git"]
+	// A host that takes its commits from a store fetches them from its mirror.
+	checkoutOf := x.Value("config_url")
+	if x.Value("delivery_url") != "" {
+		checkoutOf = deliveryMirror
+	}
+	x.Values["remake_args"] = engine.Quote(checkoutOf) + " " + map[bool]string{true: "true", false: "false"}[x.Value("etc_nixos") == "git"]
 	if _, err := fleetmgr.OnAdmin("sudo -n sh -c 'umask 077 && cat > /run/fleetmgr-enroll-remake.sh'").
 		StdinFrom("remake_script").StdinNote("remake-etc-nixos.sh").Run(x); err != nil {
 		return err

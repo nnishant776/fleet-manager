@@ -127,13 +127,18 @@ var SecretsHostRekey = &engine.Flow{
 
 // SecretsHostRetire removes a host and its files.
 var SecretsHostRetire = &engine.Flow{
-	Path:    []string{"secrets", "host-retire"},
-	Title:   "Retire a host from the secrets repository",
-	Short:   "Remove a host and its files",
-	Long:    "Deletes the host's branch, host/<host>, in your clone after showing what it held, and lists what\nis still to do: deleting it on the forge, and the host's deploy key. Makes no commit.",
+	Path:  []string{"secrets", "host-retire"},
+	Title: "Retire a host from the secrets repository",
+	Short: "Remove a host and its files",
+	Long: "Deletes the host's branch, host/<host>, in your clone after showing what it held, and lists what\nis still to do: deleting it on the forge, and the host's deploy key. Makes no commit.\n\n" +
+		"For a host that took its configuration from a store, with the inventory known (--inventory, or the tool's clone\n" +
+		"of it): first its manifest, the tag delivery/<host>, is deleted on origin, so that nothing more is delivered to\n" +
+		"it; after the branch, its id is retired at the store, with a request signed with your key, so that the store\n" +
+		"answers 404 to it; and the list of what to rotate includes its last file from the store, which stays on its\n" +
+		"disk. fleetmgr store revive undoes the retire at the store.",
 	Example: "  fleetmgr secrets host-retire laptop1",
 	Args:    []string{"host"},
-	Inputs:  []engine.Input{secrets.RepoInput, knownHost()},
+	Inputs:  []engine.Input{secrets.RepoInput, knownHost(), inventoryInput},
 	Needs:   []string{"git"},
 	Steps: []engine.Step{
 		secrets.Open(false),
@@ -143,6 +148,7 @@ var SecretsHostRetire = &engine.Flow{
 			Why:   "The files that go with the branch.",
 			Do:    engine.Cmd("git", "ls-tree", "-r", "--name-only", "{{.ref}}").In("{{.repo}}").ReadOnly(),
 		},
+		retireDeliveryTagStep,
 		{
 			Title: "Delete the local branch host/{{.host}}",
 			Why:   "With it go the host's files and its users' files on it.",
@@ -165,6 +171,7 @@ var SecretsHostRetire = &engine.Flow{
 				return nil
 			}),
 		},
+		retireDeliveryIDStep,
 		{
 			Title: "Still to do",
 			Why:   "The branch is gone from your clone only; the host's access ends when its deploy key goes.",
@@ -176,6 +183,7 @@ var SecretsHostRetire = &engine.Flow{
 				"     its users' passwords and SSH keys on {{.host}} (revoke their public keys\n" +
 				"     on the forge now) and whatever was in hosts/{{.host}}.yaml."),
 		},
+		retireDeliveryRotateStep,
 	},
 }
 

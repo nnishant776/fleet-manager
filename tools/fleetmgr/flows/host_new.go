@@ -39,7 +39,11 @@ var HostNew = &engine.Flow{
 		"stores support's keys (--support-keys), each account's password (asked twice and hashed here; --no-password\n" +
 		"for an account that logs in by key only) and login keys (--keys name=file), pushes the host's branch, and\n" +
 		"registers the host's deploy key on the secrets repository and its configuration key on the inventory, both\n" +
-		"read-only. Then you press Enter on the installer, which installs.",
+		"read-only. Then you press Enter on the installer, which installs.\n" +
+		"\n" +
+		"With --delivery <store url>, the host takes its configuration and secrets from that store instead of the forge:\n" +
+		"default.nix also sets conf.fleet.delivery, with a new random id, and part 2 ends by running fleetmgr deliver for\n" +
+		"the host, so that its file is at the store. The deploy keys are made and registered all the same.",
 	Example: "  fleetmgr host new desk1 --flake inventory --repo secrets\n" +
 		"  fleetmgr host new desk1 --flake inventory --repo secrets --platform x86_64-linux --role developer \\\n" +
 		"      --machine-type desktop --boot uefi --disk /dev/nvme0n1 --network networkmanager \\\n" +
@@ -74,6 +78,7 @@ var HostNew = &engine.Flow{
 			Help: "The NixOS release it is installed with; by default the release the inventory's hosts build with"},
 		{Name: "secrets-address", Prompt: "The secrets repository's address", Optional: true,
 			Help: "The secrets repository's address, conf.secrets.repo.url, for the host; by default the one the inventory's hosts share"},
+		deliveryStoreInput, deliveryIDInput,
 		secrets.RepoInput, secrets.RecoveryInput,
 		{Name: "from", Prompt: "Its enrollment file", Optional: true,
 			Help: "The enrollment file the installer shows, copied here; without it, a run on a terminal waits for it"},
@@ -206,6 +211,7 @@ var newHostPart2 = []engine.Step{
 		},
 		Do: engine.Func(registerConfigKey),
 	},
+	deliverEnrolledStep,
 	{
 		Title: "Next",
 		Why:   "What is left to do on the installer, and after the first boot.",
@@ -262,7 +268,7 @@ func checkNewHostTarget(x *engine.Ctx) error {
 		return err
 	}
 	if x.Value("adopt_in_inventory") != "true" {
-		return nil
+		return newHostDelivery(x)
 	}
 	added, _ := engine.Silently(x, nil, "git", "-C", x.Value("flake"), "log", "--diff-filter=A", "--format=%s", "--",
 		x.Value("imp_paths")+"/default.nix")
@@ -271,6 +277,21 @@ func checkNewHostTarget(x *engine.Ctx) error {
 		return fmt.Errorf("%s is in the inventory already, and fleetmgr host new did not add it: pick another name, or bring a running machine in with fleetmgr host enroll or host adopt", x.Value("host"))
 	}
 	x.UI.OK("an earlier run added it: part 1 is done, and it goes on from there")
+	return newHostDelivery(x)
+}
+
+// newHostDelivery settles, with --delivery, the store and the id the host
+// gets, from the folder an earlier run wrote if there is one; and refuses a
+// run that does not say what that folder says.
+func newHostDelivery(x *engine.Ctx) error {
+	file := filepath.Join(x.Value("flake"), filepath.FromSlash(x.Value("imp_paths")), "default.nix")
+	if x.Value("adopt_in_inventory") == "true" || x.Value("adopt_written") == "true" {
+		return settleWrittenDelivery(x, file)
+	}
+	if _, _, err := deliveryChosen(x); err != nil {
+		return err
+	}
+	x.Values["delivery_known"] = "true"
 	return nil
 }
 
@@ -369,7 +390,8 @@ func writeNewHostFolder(x *engine.Ctx) error {
 		Backend: x.Value("network"), Timezone: x.Value("timezone"), Locale: x.Value("locale"),
 		StateVersion: release, Role: x.Value("role"), MachineType: x.Value("machine-type"), Accounts: accounts,
 	}
-	s := fleetSettings{RepoURL: address, SecretsURL: secretsURL, SignersPath: signersFrom(x.Value("imp_hosts_dir"))}
+	s := fleetSettings{RepoURL: address, SecretsURL: secretsURL, SignersPath: signersFrom(x.Value("imp_hosts_dir")),
+		DeliveryURL: x.Value("delivery_url"), DeliveryID: x.Value("delivery_id")}
 	doc := newHostDefault(f, newHostDisk{Device: x.Value("disk"), Encrypt: x.Value("encrypt") == "true"}, s)
 	rel := x.Value("imp_paths")
 	x.UI.Text("default.nix, as fleetmgr writes it:\n\n" + doc)
@@ -524,6 +546,11 @@ func storeNewHostKeys(x *engine.Ctx) error {
 }
 
 func showNewHostNext(x *engine.Ctx) error {
+	if x.Value("delivery_url") != "" {
+		x.Say("{{.host}} is enrolled, its keys are registered, and its file is at its store. Press Enter on the installer: it takes the file from " +
+			"the store, checks it against the line, installs from it, and puts its records in place. After its first boot, check it with:\n  fleetmgr host check {{.host}} --flake " + x.Value("flake"))
+		return nil
+	}
 	x.Say("{{.host}} is enrolled and its keys are registered. Press Enter on the installer: it clones the inventory with the host's own key, " +
 		"fetches its secrets, and installs. After its first boot, check it with:\n  fleetmgr host check {{.host}} --flake " + x.Value("flake"))
 	return nil

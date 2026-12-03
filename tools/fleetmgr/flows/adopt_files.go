@@ -62,6 +62,10 @@ type fleetSettings struct {
 	RepoURL     string // conf.fleet.repo.url
 	SecretsURL  string // conf.secrets.repo.url
 	SignersPath string // conf.fleet.signing.allowedSignersFile, from the host's folder
+	// DeliveryURL and DeliveryID are conf.fleet.delivery.{url,id}, for a host
+	// that takes its configuration and secrets from a store (--delivery);
+	// both empty for one that fetches them from the forge.
+	DeliveryURL, DeliveryID string
 }
 
 // privilegedGroups are the groups conf.users.accounts gives through
@@ -124,8 +128,24 @@ func fleetBlock(s fleetSettings) string {
 		"      repo.url = " + nixString(s.RepoURL) + ";\n" +
 		"      signing.allowedSignersFile = " + s.SignersPath + ";\n" +
 		"      support.keysFromSecrets = true;\n" +
+		deliveryBlock(s) +
 		"    };\n" +
 		"    secrets.repo.url = " + nixString(s.SecretsURL) + ";\n"
+}
+
+// deliveryBlock is conf.fleet.delivery, inside fleetBlock's fleet = { … },
+// for a host that takes its configuration and secrets from a store; nothing
+// for one that fetches them from the forge.
+func deliveryBlock(s fleetSettings) string {
+	if s.DeliveryURL == "" {
+		return ""
+	}
+	return "      # It takes its configuration and secrets from this store, as one file\n" +
+		"      # encrypted to it, instead of from the forge; its deploy keys stay.\n" +
+		"      delivery = {\n" +
+		"        url = " + nixString(s.DeliveryURL) + ";\n" +
+		"        id = " + nixString(s.DeliveryID) + ";\n" +
+		"      };\n"
 }
 
 func header(f machineFacts, how string) string {

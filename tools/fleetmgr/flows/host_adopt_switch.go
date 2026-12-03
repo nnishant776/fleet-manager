@@ -61,6 +61,7 @@ var machineSwitchSteps = joinSteps(
 			When:  needsSwitch,
 			Do:    engine.Func(pushOwnerSecrets),
 		},
+		deliverEnrolledStep,
 	},
 	enrollChecksSteps,
 	trialSwitchSteps(needsSwitch, engine.Step{

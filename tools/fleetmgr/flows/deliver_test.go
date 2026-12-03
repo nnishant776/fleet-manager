@@ -39,6 +39,7 @@ type standIn struct {
 	issued   map[string]bool
 	strings  []string // the signed strings it verified
 	log      []string
+	retired  map[string]bool // ids retired, and not revived since
 }
 
 type standInVersion struct {
@@ -48,6 +49,9 @@ type standInVersion struct {
 }
 
 var hex32 = regexp.MustCompile(`^/v1/(bundles|upload)/([0-9a-f]{32})$`)
+
+// marked is a retire or a revive.
+var marked = regexp.MustCompile(`^/v1/(retire|revive)/([0-9a-f]{32})$`)
 
 func newStandIn(t *testing.T, allowedSigners string) *standIn {
 	t.Helper()
@@ -179,9 +183,20 @@ func (s *standIn) serve(w http.ResponseWriter, r *http.Request) {
 		s.versions[m[2]] = append(vs, standInVersion{body, h.Get("X-Fleet-Content-ID"), h.Get("X-Fleet-Manifest-Time"), who})
 		w.WriteHeader(201)
 		fmt.Fprintf(w, `{"seq":%d}`, len(vs)+1)
+	case r.Method == "POST" && marked.MatchString(r.URL.Path):
+		if _, err := s.identity(r, "-", "-", "-"); err != nil {
+			s.refuse(w, 401, err.Error())
+			return
+		}
+		mk := marked.FindStringSubmatch(r.URL.Path)
+		if s.retired == nil {
+			s.retired = map[string]bool{}
+		}
+		s.retired[mk[2]] = mk[1] == "retire"
+		w.WriteHeader(204)
 	case (r.Method == "GET" || r.Method == "HEAD") && m != nil && m[1] == "bundles":
 		vs := s.versions[m[2]]
-		if len(vs) == 0 {
+		if len(vs) == 0 || s.retired[m[2]] {
 			s.refuse(w, 404, "not found")
 			return
 		}

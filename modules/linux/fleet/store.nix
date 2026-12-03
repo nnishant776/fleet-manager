@@ -333,6 +333,16 @@ in
           assertion = lib.all (p: builtins.match "[A-Za-z0-9][A-Za-z0-9._@+-]{0,127}" p != null) (lib.attrNames cfg.ciKeys);
           message = "services.fleetmgr-store.ciKeys: each principal is letters, digits and ._@+- only.";
         }
+        {
+          # A fleet host has conf.fleet.delivery; a machine without the fleet's
+          # options is no delivery host either.
+          assertion = lib.attrByPath [ "conf" "fleet" "delivery" "url" ] null config == null;
+          message =
+            "services.fleetmgr-store is on a host that takes its configuration from a store"
+            + " (conf.fleet.delivery.url is set). The store machine syncs from the forge, or is"
+            + " managed by hand, so that a store that is down does not stop its own repair:"
+            + " unset conf.fleet.delivery.url on it.";
+        }
       ];
 
       users.users.${user} = {

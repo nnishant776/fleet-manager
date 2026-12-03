@@ -235,6 +235,34 @@
         assert host.config.system.stateVersion == "26.05";
         assert own.config.system.stateVersion == "24.11";
         nixpkgs.legacyPackages.x86_64-linux.emptyFile;
+      # The store machine is never a delivery host: services.fleetmgr-store
+      # refuses a host with conf.fleet.delivery.url, and takes one without.
+      store-not-a-delivery-host =
+        let
+          lib = nixpkgs.lib;
+          host = (import ./lib/mkHost.nix { inherit inputs; }) { hostName = "checkout"; hostDir = ./tests/fleet/host; };
+          store = host.extendModules {
+            modules = [
+              ./modules/linux/fleet/store.nix
+              {
+                services.fleetmgr-store = {
+                  enable = true;
+                  hostname = "store.example.org";
+                  allowedSignersFile = ./tools/fleetmgr/flows/testdata/install/fleet/allowed_signers;
+                };
+              }
+            ];
+          };
+          delivering = store.extendModules {
+            modules = [{ conf.fleet.delivery = { url = "https://store.example.org"; id = "0123456789abcdef0123456789abcdef"; }; }];
+          };
+          refused = c: builtins.any
+            (a: !a.assertion && lib.hasInfix "services.fleetmgr-store is on a host that takes its configuration from a store" a.message)
+            c.config.assertions;
+        in
+        assert !refused store;
+        assert refused delivering;
+        nixpkgs.legacyPackages.x86_64-linux.emptyFile;
     }
     # One `<host>-hotspot-ready` per host that has declared a hotspot but not
     # turned it on, so turning it on stays a one-line change.

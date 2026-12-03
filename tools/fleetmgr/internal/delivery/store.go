@@ -430,3 +430,27 @@ func (c *Client) Newest(ctx context.Context, id string) (v Version, found bool, 
 	v.Size = res.ContentLength
 	return v, true, nil
 }
+
+// Retire marks id retired at the store, as the maintainer only may: reads
+// answer 404 and uploads are refused from then on, and its versions stay in
+// the store's history. It is idempotent; Revive undoes it.
+func (c *Client) Retire(ctx context.Context, id string) error { return c.mark(ctx, "retire", id) }
+
+// Revive undoes Retire, as the maintainer only may. It is idempotent.
+func (c *Client) Revive(ctx context.Context, id string) error { return c.mark(ctx, "revive", id) }
+
+func (c *Client) mark(ctx context.Context, what, id string) error {
+	if !ValidID(id) {
+		return fmt.Errorf("%q is not a delivery id", id)
+	}
+	r := Request{Method: http.MethodPost, Path: "/v1/" + what + "/" + id, BodySHA256: "-", ContentID: "-", ManifestTime: "-"}
+	res, err := c.do(ctx, r, nil, nil)
+	if err != nil {
+		return err
+	}
+	defer res.Body.Close()
+	if res.StatusCode != http.StatusNoContent {
+		return refusal(res)
+	}
+	return nil
+}
