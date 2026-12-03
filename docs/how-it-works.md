@@ -389,7 +389,9 @@ A host with `conf.fleet.delivery.url` takes its configuration and secrets from
 the store instead of the forge: one file, encrypted to the host's age
 identity, holding a git bundle of its branches and a manifest the maintainer
 signed for it. Its runs start with one more step, and steps 1 and 3 above
-fetch from two mirrors on the host, with no key. The rest is the same.
+fetch from two mirrors on the host, with no key. The rest is the same. What
+delivery is, the manifest and the store are in
+[Delivery: hosts that fetch from a store](delivery.md).
 
 1. **The clock.** The sync waits, five minutes at most, until the host's clock
    has been synchronized. A clock that never was, or that reads earlier than

@@ -1,7 +1,7 @@
-# 11. Secrets runbooks
+# 12. Secrets runbooks
 
 <!-- book:top — written by `fleetmgr docs` from SUMMARY.md and the headings; do not edit -->
-[← 10. The fleetmgr tool](fleetmgr.md) · [Contents](README.md) · [12. Delivery runbook →](delivery-runbook.md)
+[← 11. The fleetmgr tool](fleetmgr.md) · [Contents](README.md) · [13. Delivery runbook →](delivery-runbook.md)
 <!-- /book:top -->
 
 What to do in the secrets repository, and why: the maintainer's one-time
@@ -575,5 +575,5 @@ recent commits on a host's branch: `G` is good, `N` is unsigned.
 <!-- book:bottom -->
 ---
 
-[← 10. The fleetmgr tool](fleetmgr.md) · [Contents](README.md) · [12. Delivery runbook →](delivery-runbook.md)
+[← 11. The fleetmgr tool](fleetmgr.md) · [Contents](README.md) · [13. Delivery runbook →](delivery-runbook.md)
 <!-- /book:bottom -->

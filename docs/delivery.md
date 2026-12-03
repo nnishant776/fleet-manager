@@ -1,0 +1,529 @@
+# 10. Delivery: hosts that fetch from a store
+
+<!-- book:top — written by `fleetmgr docs` from SUMMARY.md and the headings; do not edit -->
+[← 9. A private fleet](private-fleet.md) · [Contents](README.md) · [11. The fleetmgr tool →](fleetmgr.md)
+<!-- /book:top -->
+
+A host can take its configuration and secrets from a store instead of the
+forge. The store is a small service of the maintainer's, on a machine of their
+own. It keeps one file for each host: the host's branches and a statement the
+maintainer signed for it, encrypted so that only that host can read it. The
+host downloads it over HTTPS, decrypts it, checks all of it, and syncs from
+what it holds. It needs no credential for any forge to do that.
+
+Delivery is optional, host by host. A host that does not turn it on syncs
+exactly as before, with its deploy keys. This chapter says what delivery is,
+what the maintainer signs, how the store keeps and serves files, who may
+upload, what the store is trusted with, and what a host does. How to set it up
+is in the [Delivery runbook](delivery-runbook.md). It builds on
+[Signing commits and trusting them](signing-and-trust.md),
+[Secrets](secrets.md) and [A private fleet](private-fleet.md).
+
+<!-- book:sections -->
+In this chapter:
+
+- [Why delivery](#why-delivery)
+- [Opting in](#opting-in)
+- [The whole path](#the-whole-path)
+- [The manifest](#the-manifest)
+- [The bundle](#the-bundle)
+- [The store](#the-store)
+- [Who may upload](#who-may-upload)
+- [At Cloudflare](#at-cloudflare)
+- [What the store is trusted with](#what-the-store-is-trusted-with)
+- [On the host](#on-the-host)
+- [First boot and the installer](#first-boot-and-the-installer)
+- [Scaling](#scaling)
+- [Not built yet](#not-built-yet)
+<!-- /book:sections -->
+
+## Why delivery
+
+A host that syncs from the forge today has two deploy keys: one for the
+configuration, one for the secrets. GitHub accepts a key on one repository
+only, which is why there are two. A fleet of N hosts has 2N keys to keep right.
+
+Each key reads a whole repository. A deploy key, a token or an app grants a
+repository, never a branch. So `host/<name>` limits what a host gets by
+default, not what root on it can fetch: the inventory's `main` with every
+host's definition, and every other host's branch of the secrets repository.
+And a host must reach the forge over SSH.
+
+With delivery:
+
+- A host needs no credential of its own on any forge to sync. It downloads
+  one file over HTTPS.
+- A host can decrypt its own file and no other. Each file is encrypted to one
+  host's age identity.
+- What a host takes is something the maintainer signed for that host,
+  recently. Not only signed commits, but a signed statement of which commits
+  are this host's now.
+- The checks hosts make today stay, branch by branch.
+- More hosts cost no more per host. A file holds one host's slice and nothing
+  of the others.
+
+It does not hide how many hosts there are, or when their files change. It
+does not change how people work with the repositories. A Mac has no sync, so
+delivery is for NixOS hosts.
+
+## Opting in
+
+A host chooses its source with `conf.fleet.delivery`:
+
+| Option | Default | What it is |
+|---|---|---|
+| `url` | `null` | The store's base URL, `https://` only. `null` is today's path: the forge, with the host's deploy keys |
+| `id` | `null` | The host's delivery id, 32 hexadecimal digits; needed when `url` is set |
+| `windowDays` | 14 | How long a manifest is good for; hosts refuse one good for more than twice this |
+| `maxBytes` | 32 MiB | The largest file the host downloads |
+
+```nix
+conf.fleet.delivery = {
+  url = "https://store.example.org";
+  id = "0123456789abcdef0123456789abcdef";
+};
+```
+
+A host with `url` set also needs `conf.secrets.repo.url`, since its file is
+encrypted to its identity, and `conf.fleet.repo.url`, which still says where
+the configuration lives and which its records name. Its configuration does
+not build without them, or if the `id` or the `url` is not of the right form.
+
+**The deploy keys stay.** Every host keeps them: `init` makes them, the
+enrollment file lists them, and `host enroll`, `host new` and `host adopt`
+register them, with or without delivery. A delivery host does not use them to
+sync. It has one source and no fallback from one to the other at run time.
+That leaves one thing as it was: root on a delivery host can still fetch the
+whole inventory and the whole secrets repository with those keys.
+
+**A host without `url` is untouched.** Its syncs, records, assertions and
+notices are what they were.
+
+The *delivery id* is a name for the host's file at the store, made once, at
+random. It is not the host's name, so the store holds no host names. Anyone
+who knows an id can download its file, which only that host can read. The
+manifest names the id, and the host checks that it is its own.
+
+## The whole path
+
+```mermaid
+sequenceDiagram
+    actor M as Maintainer
+    participant CI as Inventory CI
+    participant S as Store
+    participant H as desk1
+    M->>M: fleetmgr deliver: sign desk1's manifest, build its bundle, encrypt it to desk1
+    M->>S: PUT the file, the request signed with the maintainer's key
+    Note over CI: a user pushed to their branch of the secrets
+    CI->>CI: build the bundle with the manifest as it is, sign nothing
+    CI->>S: PUT the file, with a GitHub OIDC token
+    Note over H: at its next sync
+    H->>S: GET the newest file, with the ETag of the last good one
+    S-->>H: the file, or 304
+    H->>H: decrypt in a sandbox, check as root, then sync from its mirrors
+```
+
+1. **The maintainer** changes the inventory or the secrets and runs
+   `fleetmgr inventory publish`, or `fleetmgr deliver`. For each host that
+   changed, it signs a *manifest*, builds the host's *bundle*, encrypts it to
+   the host, and uploads it to the store, signing each request with their SSH
+   key. A command that pushes a host's branch of the secrets ends by doing
+   the same for that host.
+2. **A user** pushes to their own branch of the secrets repository. A
+   scheduled job in the inventory's CI, within a quarter of an hour, finds the
+   new tip, builds the bundles of the hosts that list that user, and uploads
+   them with a short-lived GitHub OIDC token. It signs nothing.
+3. **Each host** asks the store for its newest file at its sync, decrypts it
+   in a sandbox, and root checks it before using any of it: the manifest's
+   signature, host, id and window, then the commits' signatures and the
+   rollback records. Then the sync goes on as it always has.
+
+The store is trusted with history and availability only. Whatever it serves,
+a host runs only what the maintainer signed for it, recently.
+
+## The manifest
+
+Signed commits say who wrote a commit. They do not say which host it is for,
+and not that it is still current, and the names of the branches in a bundle are
+free labels. So every delivery carries a *manifest*, the maintainer's signed
+statement of which commits are this host's, and until when.
+
+It is a signed annotated tag in the inventory, `delivery/<host>`, pointing at
+the host's configuration commit. It is signed with the key every commit
+already uses, in the SSH format and the `git` namespace, so
+`fleet/allowed_signers` stays as it is. Its tagger date is the time it was
+signed. Its message is these lines, in this order, and nothing else:
+
+```
+format: 1
+host: desk1
+id: 0123456789abcdef0123456789abcdef
+store: https://store.example.org
+config: <the inventory's host/desk1 commit>
+secrets: <the secrets repository's host/desk1 commit>
+user: alice <alice's user/alice commit>
+not-after: 2026-12-17T09:00:00Z
+```
+
+- `config` and `secrets` are the tips of the host's two branches. The host
+  requires exactly these in its bundle.
+- Each `user` line is a *floor*, one for each user the host's secrets file
+  lists, in the order it lists them: the user's branch as the maintainer saw
+  it when signing. The host takes that user's branch at the floor or at a
+  commit that descends from it. A user who pushes after the manifest was
+  signed is still delivered, by CI, with no new signature. A commit older than
+  the maintainer's last look is refused on every host, a fresh one included.
+- `not-after` is the signing time plus `windowDays`, in UTC. The host refuses
+  a manifest signed in its future, one that is past `not-after`, and one whose
+  `not-after` is more than twice the window after it was signed, so a slip of
+  the date, or a stolen key used once, cannot make a host fresh for years.
+- `format` is 1. A host refuses a format it does not know. A parser refuses
+  any other key, order, duplicate or form.
+
+**Only the maintainer makes one.** `fleetmgr deliver`, which `inventory
+publish` and the secrets commands that push a host's branch also run, fetches
+both repositories and compares their tips with the manifest. It signs the tag
+again when a tip moved, when the host's id or store changed, when `--renew`
+asks, or when less than half the window is left. A renewal reads every tip
+again, so it raises the floors too. It is never the old text with a new date.
+A user's branch that does not descend from its floor was rewritten. `deliver`
+then does not raise the floor to it, says so, and leaves that host's manifest
+as it was. The tag is pushed with a force, with a lease on the tag as it was fetched, and
+only that one tag: the one forced push of the design.
+
+**CI cannot make one.** When the maintainer changes a host's branch of the
+secrets, the manifest is behind the tip until the maintainer's next
+`deliver`, and CI skips the host. Every command that pushes a host's branch
+ends by running it, so in practice a manifest is not left behind. The window is why the
+maintainer runs `fleetmgr deliver --renew` weekly.
+
+## The bundle
+
+A host's file is one git bundle, encrypted with age. Its refs are exactly
+these, and no others:
+
+| Ref | What it is |
+|---|---|
+| `refs/config/host` | The inventory's `host/<name>` |
+| `refs/secrets/host` | The secrets repository's `host/<name>` |
+| `refs/users/<name>` | A listed user's `user/<name>`, one for each `user:` line |
+| `refs/tags/delivery/<host>` | The manifest's tag |
+
+Each ref has its full history. A host needs history back to its recorded
+commits for its rollback check, and a fresh host needs all of it. Git objects
+are named by their content, so one bundle carries both repositories.
+
+`fleetmgr deliver` makes it in a fresh bare repository, fetching with every
+object checked, then runs `git bundle verify` and compares the bundle's refs
+with the ones it expects. It refuses a bundle that needs a commit it does not
+carry. Then it encrypts the bundle with `age` to the host's recipient alone, as
+a binary file. The recipient is the host's `age_recipient` in its `enroll`
+record on its branch of the secrets, and `deliver` requires it to be one of the
+recipients its secrets file is encrypted to, so a stale record cannot send a
+file to the wrong key. The maintainer's recovery recipient is not added: the
+repositories can rebuild any bundle.
+
+Every bundle has a *content id*: the SHA-256 of its refs and their objects, as
+sorted lines `<ref> <object>`, then the line `recipient <age1…>`. It does not
+change when the same commits are encrypted again, which gives age new bytes
+each time. It does change when the host is re-keyed. The store keeps it, and
+`deliver` asks the store once which hosts' newest versions have another
+content id, so a run where nothing changed costs one request and uploads
+nothing.
+
+## The store
+
+The *delivery store* is `fleetmgr-store`, a Go program of its own beside
+`fleetmgr`. It is built from Go's standard library and go-oidc, which checks
+GitHub's tokens, and from none of the other libraries `fleetmgr` uses. It runs
+as one systemd service, started by its socket, behind one hostname. It speaks
+plain HTTP on the socket, and Cloudflare's tunnel ends the TLS. Its router
+serves exactly these, and answers 404 or 405 to anything else:
+
+| Request | Who | What it does |
+|---|---|---|
+| `GET`, `HEAD /v1/bundles/<id>` | anyone | The id's newest version, with its ETag; 304 when the ETag matches. 404 for an id that is unknown, retired or empty, the same answer for all |
+| `PUT /v1/upload/<id>` | the maintainer; CI, for an id that exists | A new version: 201 with its sequence number, or 204 when the newest version has this content id |
+| `POST /v1/check` | the maintainer, CI | Which of up to 1000 ids' newest versions have another content id, and which have none |
+| `POST /v1/retire/<id>`, `POST /v1/revive/<id>` | the maintainer | Take an id out of service, and back; 204, and again the same |
+
+It has no delete, no overwrite and no listing. It is the only thing that
+writes the store.
+
+**The read path.** An id must be 32 hexadecimal digits before any file is
+touched, and the path must be exactly the clean one: no query, no escaped
+slash, no `..`. The file server of Go's library, which lists directories, is
+never used. The answer is the newest version with `ETag`, `Cache-Control:
+no-store` and no ranges, and the log keeps the id and the result alone.
+
+**One service, not two.** A second service, one that can write nothing, would
+make it a fact the kernel enforces that the public read path cannot write the
+store. In one process it is a property of the code, and three rules keep it:
+the read path uses the standard library only, shares no mutable state with the
+write handlers, and holds no write code. A test checks the three on its source
+file. A flaw in it could act as a store writer, which can serve junk and hold
+updates back, and nothing more (see
+[What the store is trusted with](#what-the-store-is-trusted-with)).
+
+**On disk.** The store keeps `<id>/<seq>-<sha256>.age` for each version, with
+a `<seq>.meta` beside it: the content id, the size, who uploaded it and when.
+The sequence number is the service's own, given under a lock for the id, so
+two uploads at once get two. A version is written to a temporary file,
+synced, and linked to its name, so a crash leaves nothing half-written and
+nothing is ever overwritten. "Newest" means the highest sequence number, the
+version uploaded last. Hosts do not rely on that: the manifest and their
+records decide. An id exists once the maintainer has uploaded to it.
+
+**The running service never removes a version.** A timer starts a short job of
+the same program, which has no network. It prunes each id to its 20 newest
+versions, and removes stale temporary files. An hourly snapshot of the
+filesystem, or a copy by root that never overwrites or deletes, keeps what a
+taken-over service could unlink. They are for the maintainer, for forensics
+and a restore. Hosts never read them.
+
+**The sandbox.** The service runs as its own user, writes only to the store,
+has no capabilities, sees no other process, and reaches the network for one
+thing: GitHub's token keys. Only the group of `cloudflared` may open its
+socket, and no port is open on the machine. The machine is the maintainer's
+alone, and never a delivery host of its own store.
+
+## Who may upload
+
+Everything that writes goes through one order, and each refusal is logged: the
+rate; the method and path; the identity, checked before the body is read; the
+room; the body; whether the newest version already has this content id (204);
+whether the manifest inside is older than the newest version's (409); and
+then the store, which answers 201 with the sequence number. A refusal's body
+is a short reason and no more, and the journal has the detail, never a token
+or a signature.
+
+**The maintainer: a signed request.** `fleetmgr deliver` signs each request
+with the same SSH key that signs commits, through the agent, so a hardware key
+works as it does for commits. The signature has a namespace of its own,
+`fleet-store`, so a request can never pass for a commit signature or the other
+way round. What is signed is a fixed list of fields, one to a line: a version
+line, the method, the store's hostname from its configuration, the path, the
+body's hash, the content id, the manifest's signing time, the time, and a
+random nonce. The store makes the same text itself and checks the signature
+before it reads the body. It refuses a time that is more than 300 seconds from
+its own, a time before the service started, and a nonce it has seen. Its own
+signers file is made when the store machine is built, from the inventory's
+`fleet/allowed_signers`, with each line moved to the namespace `fleet-store`.
+Only the maintainer may create an id, retire one or revive one.
+
+**CI: a GitHub Actions token, with no secret stored.** The job is in the
+inventory, which only the maintainer writes to, as
+`.github/workflows/deliver.yml` on `main`. It starts on a schedule, every 15
+minutes, and by hand, and on nothing else: no pull request, no comment, no
+other workflow. It is never in the secrets repository. GitHub runs a push's
+workflow from the pushed branch, so a user who added one there would run their
+own code with that repository's token and secrets.
+
+The job holds the inventory's read-only token, and the secrets repository's
+read-only deploy key, kept in an Actions environment, `delivery`, which only
+`main` may use. Users have no access to the inventory, so they never see
+either. It asks GitHub for a token with the audience `fleet-store:<hostname>`
+and sends it. The store accepts a token only when all of this is true:
+
+- it is signed with RS256 by one of GitHub's keys, which the store fetches
+  from the issuer's published document, keeps on disk for their lifetime, and
+  fetches again at most once a minute for an unknown key;
+- the issuer, the audience and the times are right;
+- `repository_id` and `repository_owner_id` are the inventory's, as numbers,
+  which survive a rename and cannot be registered again;
+- `job_workflow_ref` and `workflow_ref` are both the inventory's
+  `deliver.yml` on `refs/heads/main`, the ref is that branch, and the job ran
+  in the environment `delivery`, on a GitHub-hosted runner;
+- the event is `schedule` or `workflow_dispatch`;
+- it has not been used before: a token is a bearer, and Cloudflare sees it.
+
+CI may only `PUT` to an id that exists, and ask `/v1/check`. It cannot create,
+retire or revive an id. On a forge whose Actions issue no such token, CI has
+an SSH key of its own, listed in the store's `ciKeys`, with the same limits.
+That key is a stored secret, which the GitHub token is not.
+
+**Every upload, whoever sends it.** Each identity has 60 requests a minute,
+and an address that fails to prove who it is ten times in a minute is refused
+for the rest of it. An upload is refused when the filesystem would have less
+than 2 GiB free, and CI's when the id holds 50 versions or 1 GiB. A body is
+at most 32 MiB. It is streamed to a temporary file and hashed, and the hash
+must be the one declared. The file must start with the age header. Each of
+those is an option of the store's module.
+
+## At Cloudflare
+
+The store is behind a Cloudflare Tunnel with one hostname. The tunnel sends
+the whole hostname to the socket, and the service decides by method and path,
+so nothing depends on how Cloudflare normalizes a path. A Cache Rule bypasses
+the cache for `/v1/`. WAF rules allow only the methods each path takes, and
+limit the rate and size of writes.
+
+**None of that is the boundary.** `cloudflared` is the one thing that can open
+the socket, and a mistake there reaches the service with any method. Every
+rule above holds in the service with Cloudflare out of the way. Cloudflare
+ends the TLS, so it sees tokens and signed requests, which is why a token
+is used once and a nonce is kept. It also sits on the hosts' read path, which is
+why hosts trust the manifest and not the bytes. Taking the hostname away, or
+serving bytes of its own, costs availability. So does a takeover of the DNS
+zone. There is no Cloudflare Access token, which would be one more stored
+secret in CI in front of an endpoint that checks every request.
+
+## What the store is trusted with
+
+Not integrity. A host checks the signed manifest, the signed commits and its
+rollback records whatever arrives. A taken-over uploader, or the store itself,
+can:
+
+- serve junk, which hosts refuse;
+- hold updates back, which hosts notice: after `not-after` they say `stale`;
+- serve an older version, which the records refuse, and which inside the
+  window the floors and the `delivery-behind` notice cover;
+- fill the disk, which the quotas bound.
+
+So everything above guards the store's history and its availability. It never
+decides what a host runs. What the store shows anyone is how many ids there
+are, their sizes, and when they change.
+
+## On the host
+
+A delivery host works in two stages, so that root never parses what arrives. The
+detail, step by step, is in
+[A host that takes deliveries](how-it-works.md#a-host-that-takes-deliveries).
+It runs at each sync, which is daily at 04:00 by default
+(`conf.fleet.autoUpdate`), and when you run `fleetmgr host sync`.
+
+**The clock and the freshness record come first.** The sync waits, five
+minutes at most, until the clock has been synchronized. A host whose clock
+cannot be trusted decides nothing about windows: it records a `time` notice,
+accepts nothing, and keeps running what it has. The host also keeps a record
+of the last delivery that passed every check, in
+`/var/lib/fleet-sync/delivery/last`: the manifest's `not-after` and signing
+time, the version, and the ETag of the file. Each run compares the clock with
+that `not-after` before anything is fetched. Past it, the run says `stale`
+unless the store has a newer file that passes every check, and it still asks. A
+clock earlier than the recorded signing time is wrong, and gives `time`.
+
+**Stage one, unprivileged.** A unit of its own, as a user that exists only
+while it runs, in a sandbox with limits on memory, processes, time and file
+size. It downloads the file with `curl`, over HTTPS only, with a size limit and
+the ETag of the last file that **passed every check**, not the last one
+downloaded, so a file that failed for a passing reason is tried again. A 304
+while the recorded `not-after` is still ahead means unchanged, and the run
+ends there. A 404 is `delivery-missing`. It decrypts the file with the host's
+age identity, which it is given as a credential, and has git read the bundle
+once: the refs must be exactly a delivery's, and every object must pass git's
+checks. Then it hands root one file and exits.
+
+**Stage two, as root.** Root takes the file only if it is a regular file, not
+a link, owned by stage one's user and under the size limit, and copies it into
+a directory of its own. It makes a new bare repository there, and fetches the
+bundle into it with every object checked and signatures read as SSH ones. It
+verifies the manifest's tag against the signers file of the system the host
+runs, a store path, so nothing delivered can change who may sign. Then it
+reads the manifest strictly: this host and its id, signed before now and good
+until after now, and for no longer than twice `windowDays`; `config` and
+`secrets` exactly the bundle's two refs; every user's branch at its floor or
+after it, and exactly the users the manifest lists.
+
+**The mirrors.** Only when every check has passed is anything recorded. Root
+then fills two repositories, root's alone, that today's syncs fetch from:
+`/var/lib/fleet-sync/delivery/config.git`, whose branch
+`conf.fleet.repo.ref` is the delivered configuration, and `secrets.git`, with
+`host/<name>` and `user/<u>`. On a delivery host the configuration sync's
+origin and the secrets sync's repository are these two, with no key. What
+follows is the sync as it always was: the signature of every tip against the
+signers file the host runs, the rollback records of the configuration, the
+host's secrets and each user, the users' own signatures, the snapshot, the
+build and the switch. The freshness record becomes the host's once the syncs
+have taken the commits. The delivery path sets `fetch.fsckObjects` and
+`gpg.format=ssh` on every git command.
+
+**What a host says.** A file older than what the host took, though signed and
+inside its window, is a store a little behind, which happens. That is a
+`delivery-behind` notice for three runs, then `rollback`. A file past its
+window is refused. The notices a delivery host records, besides `rollback`:
+
+| Notice | It means |
+|---|---|
+| `stale` | What the host has is past its window, and nothing newer passed; or the first file it got was already past its window |
+| `time` | The clock is not synchronized, reads earlier than the last delivery was signed, or is behind a manifest's signing time |
+| `delivery-behind` | The store serves older commits than the host took |
+| `delivery-missing` | The store has no file for the host's id, such as a retired one |
+| `delivery-refused` | The file failed a check, and the notice says which |
+
+Each also says `delivery_format=1`, the newest manifest format the host
+reads, which `fleetmgr host check` shows. A store that cannot be reached
+records nothing: the next run tries again. `fleetmgr host check` shows the
+manifest, the store's newest version beside what the host last accepted, and
+what each notice asks for. See
+[What host check shows](delivery-runbook.md#what-host-check-shows).
+
+## First boot and the installer
+
+The install and the first-boot clone fetch from the forge, with the host's
+deploy keys, whether or not the host's definition has a store, and the first
+boot's records, the commit it took first, are made as they always were. So a
+new host is installed and enrolled as in [Installing a machine](installing.md),
+and then moved to delivery, as in
+[Moving a host to delivery](delivery-runbook.md#moving-a-host-to-delivery).
+Its records hold across the move, since the commits are the same and the
+records look at ancestry, not at where a commit came from. They name
+`conf.fleet.repo.url` and not the store, so turning delivery on is not a
+move.
+
+## Scaling
+
+In a measurement on real repositories, a host's file came to about 50 KB after
+a few weeks of commits, and grew by about 1.5 KB for each commit more. sops
+encrypts each value on its own, so an edit changes only that value's
+ciphertext, and git packs the rest.
+
+- **More hosts** make no file bigger, since each holds its own host's slice.
+  The store and CI do more work in proportion.
+- **More time** makes a file bigger slowly. A host that changes weekly is
+  about half a megabyte after five years.
+- **More users on one host** is what grows it. Every listed user's history is
+  in that host's file, and any of their pushes sends it again. A host with 50
+  users changing monthly is about 1 MB after a year. One with 500 users changing
+  weekly would pass the 32 MiB cap within a year.
+
+What is built so that the limits show early and the format can grow:
+
+- **`format: 1`** in every manifest. A host refuses a format it does not know,
+  and says which it reads (`delivery_format`).
+- **Sizes.** `fleetmgr deliver` reports each bundle's size, `host check` warns
+  when the store's newest version for a host is over 8 MiB, and the store logs
+  the sizes. Hosts and the store refuse a file over 32 MiB by default
+  (`maxBytes`, `limits.maxBodyBytes`).
+- **The batch check.** `deliver` asks the store once which hosts' content ids
+  differ, and builds and uploads only those.
+
+If a limit is reached, these come next, in the order they would be needed.
+None is built, and each keeps every check a host makes:
+
+1. Per-user parts: a file for each host's own branches, and one for each user,
+   shared by every host that lists the user.
+2. Epochs: start a host's branches again from one signed commit, and say so in
+   the manifest, when a host's own history grows too long.
+3. Incremental bundles: a periodic full bundle and small increments after it.
+4. A signed fleet manifest: one signature over all the hosts' entries.
+5. Reads from object storage or a CDN: only the URL changes, since hosts just
+   `GET`.
+
+## Not built yet
+
+- **Moving a host back** by `deliver`: it leaves a host without `url` alone,
+  so the change that unsets it reaches the host another way.
+- **The installer and the first boot through the store**, and `--delivery` on
+  `host new`, `host enroll` and `host adopt`. A host's id is made by hand.
+- **Retiring and reviving an id by a command.** The store has both calls, for
+  the maintainer; `fleetmgr` does not make them yet, and retiring a host with
+  `fleetmgr secrets host-retire` does nothing at the store.
+- **Ending the deploy keys** on delivery hosts. Every host keeps them, by
+  choice, and ending them is a later decision.
+
+<!-- book:bottom -->
+---
+
+[← 9. A private fleet](private-fleet.md) · [Contents](README.md) · [11. The fleetmgr tool →](fleetmgr.md)
+<!-- /book:bottom -->

@@ -1,7 +1,7 @@
-# 12. Delivery runbook
+# 13. Delivery runbook
 
 <!-- book:top — written by `fleetmgr docs` from SUMMARY.md and the headings; do not edit -->
-[← 11. Secrets runbooks](secrets-runbooks.md) · [Contents](README.md) · [Appendix A. Configuration reference →](configuration.md)
+[← 12. Secrets runbooks](secrets-runbooks.md) · [Contents](README.md) · [Appendix A. Configuration reference →](configuration.md)
 <!-- /book:top -->
 
 How to set up delivery from start to end, and to run it afterwards: the store
@@ -9,7 +9,8 @@ machine, Cloudflare, the inventory's GitHub settings and workflow, moving a
 host to the store, the weekly renewal, and what `host check` shows. The
 examples use the hosts `desk1` and `laptop3`, the store `store.example.org`,
 and the repositories `example-org/inventory` and `example-org/secrets`. Use
-your own names.
+your own names. What delivery is, and how it keeps a host safe, is in
+[Delivery: hosts that fetch from a store](delivery.md).
 
 Delivery is optional, and a host without it is not touched. Do the parts in
 this order. The store machine, Cloudflare, GitHub and the workflow need no host
@@ -404,5 +405,5 @@ sync.
 <!-- book:bottom -->
 ---
 
-[← 11. Secrets runbooks](secrets-runbooks.md) · [Contents](README.md) · [Appendix A. Configuration reference →](configuration.md)
+[← 12. Secrets runbooks](secrets-runbooks.md) · [Contents](README.md) · [Appendix A. Configuration reference →](configuration.md)
 <!-- /book:bottom -->

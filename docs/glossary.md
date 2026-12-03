@@ -39,6 +39,10 @@ In this chapter: [A](#a) · [B](#b) · [C](#c) · [D](#d) · [E](#e) · [F](#f) 
 - **`bootstrap`**: The script a first run fetches. It installs Nix where it is
   missing, then hands over to `fleetmgr install`, `system-switch` or nix-darwin.
   See [First run](../README.md#first-run).
+- **bundle**: One git bundle that holds a delivery host's whole slice: its
+  branches of the inventory and the secrets, its users' branches, and the tag of
+  its manifest. Encrypted to the host, it is the host's file at the store. See
+  [The bundle](delivery.md#the-bundle).
 
 ## C
 
@@ -55,9 +59,19 @@ In this chapter: [A](#a) · [B](#b) · [C](#c) · [D](#d) · [E](#e) · [F](#f) 
 - **`config-auto-update`**: The systemd service that runs the sync, on a
   timer. See
   [What a NixOS host does at each sync](how-it-works.md#what-a-nixos-host-does-at-each-sync).
+- **content id**: The SHA-256 of what a bundle holds, its refs and their commits,
+  and of the host's age recipient. The same commits encrypted again have the same
+  content id, so `fleetmgr deliver` uploads only what changed. See
+  [The bundle](delivery.md#the-bundle).
 
 ## D
 
+- **delivery id**: The 32 random hexadecimal digits that name a host's file at
+  the store, `conf.fleet.delivery.id`. See [Opting in](delivery.md#opting-in).
+- **delivery store**: The `fleetmgr-store` service that a delivery host downloads
+  its file from, on a machine of the maintainer's alone. Anyone may read from it;
+  only the maintainer and the inventory's CI may add to it; it never overwrites or
+  deletes. See [The store](delivery.md#the-store).
 - **deploy key**: An SSH key registered on one repository, read-only here. Each
   host has one for the secrets and one for a private configuration. See
   [Trust model](secrets.md#trust-model).
@@ -96,6 +110,9 @@ In this chapter: [A](#a) · [B](#b) · [C](#c) · [D](#d) · [E](#e) · [F](#f) 
 - **fleet host**: A machine with `conf.fleet.repo.url`, which syncs from its
   configuration. See
   [What a NixOS host does at each sync](how-it-works.md#what-a-nixos-host-does-at-each-sync).
+- **floor**: In a manifest, the commit of a user's branch that the maintainer saw
+  when signing. A host takes that user's branch at the floor or after it. See
+  [The manifest](delivery.md#the-manifest).
 - **forge**: The service the repositories live on, GitHub here. See
   [The pieces](how-it-works.md#the-pieces).
 
@@ -131,6 +148,9 @@ In this chapter: [A](#a) · [B](#b) · [C](#c) · [D](#d) · [E](#e) · [F](#f) 
   desktop, headless or vm. See [Machine types](roles.md#machine-types).
 - **maintainer**: Whoever holds the fleet's signing key and recovery identity.
   See [The pieces](how-it-works.md#the-pieces).
+- **manifest**: The tag `delivery/<host>` that the maintainer signs for a delivery
+  host: which commits are the host's, each user's floor, and the date until which
+  it holds. See [The manifest](delivery.md#the-manifest).
 
 ## O
 

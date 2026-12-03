@@ -1,7 +1,7 @@
 # 9. A private fleet
 
 <!-- book:top — written by `fleetmgr docs` from SUMMARY.md and the headings; do not edit -->
-[← 8. Secrets](secrets.md) · [Contents](README.md) · [10. The fleetmgr tool →](fleetmgr.md)
+[← 8. Secrets](secrets.md) · [Contents](README.md) · [10. Delivery: hosts that fetch from a store →](delivery.md)
 <!-- /book:top -->
 
 How a fleet keeps its hosts and users in a private repository, the inventory,
@@ -423,5 +423,5 @@ nothing new until `fleetmgr store revive <host>` undoes that, and
 <!-- book:bottom -->
 ---
 
-[← 8. Secrets](secrets.md) · [Contents](README.md) · [10. The fleetmgr tool →](fleetmgr.md)
+[← 8. Secrets](secrets.md) · [Contents](README.md) · [10. Delivery: hosts that fetch from a store →](delivery.md)
 <!-- /book:bottom -->

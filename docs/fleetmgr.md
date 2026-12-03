@@ -1,7 +1,7 @@
-# 10. The fleetmgr tool
+# 11. The fleetmgr tool
 
 <!-- book:top — written by `fleetmgr docs` from SUMMARY.md and the headings; do not edit -->
-[← 9. A private fleet](private-fleet.md) · [Contents](README.md) · [11. Secrets runbooks →](secrets-runbooks.md)
+[← 10. Delivery: hosts that fetch from a store](delivery.md) · [Contents](README.md) · [12. Secrets runbooks →](secrets-runbooks.md)
 <!-- /book:top -->
 
 `fleetmgr` walks through the fleet's procedures one step at a time: installing a
@@ -141,5 +141,5 @@ enroll a new host with `fleetmgr host enroll`.
 <!-- book:bottom -->
 ---
 
-[← 9. A private fleet](private-fleet.md) · [Contents](README.md) · [11. Secrets runbooks →](secrets-runbooks.md)
+[← 10. Delivery: hosts that fetch from a store](delivery.md) · [Contents](README.md) · [12. Secrets runbooks →](secrets-runbooks.md)
 <!-- /book:bottom -->
