@@ -40,7 +40,7 @@ let
 
   step = pkgs.writeShellApplication {
     name = "fleetmgr-delivery-step";
-    runtimeInputs = [ tool pkgs.coreutils pkgs.gnused pkgs.gnugrep pkgs.git pkgs.systemd ];
+    runtimeInputs = [ tool pkgs.coreutils pkgs.gnused pkgs.gnugrep pkgs.git pkgs.systemd pkgs.util-linux ];
     text = ''
       dir=${dir}
       handoff=${handoff}
@@ -56,6 +56,9 @@ let
 
       umask 077
       install -d -m 0700 "$dir"
+      # The sync and the first-boot clone both run this step: one at a time.
+      exec 9>"$dir/lock"
+      flock 9
       rm -f "$dir/reason"
       export GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null GIT_TERMINAL_PROMPT=0
 
@@ -265,32 +268,12 @@ let
       rm -f "$dir/behind"
 
       # Every check has passed: the mirrors take the commits, and keep no
-      # other ref.
-      mirror() {  # mirror NAME REFSPEC...: update a mirror to hold exactly the refs the refspecs make
-        local m="$dir/$1.git" spec
-        local -A keep=()
-        shift
-        if [ ! -d "$m" ]; then
-          git init -q --bare --template= "$m"
-        fi
-        git --git-dir="$m" config uploadpack.allowFilter true
-        git --git-dir="$m" -c fetch.fsckObjects=true -c transfer.fsckObjects=true -c gpg.format=ssh \
-          fetch -q --no-write-fetch-head "$work/repo" "$@"
-        for spec in "$@"; do
-          keep[''${spec#*:}]=1
-        done
-        git --git-dir="$m" symbolic-ref HEAD "''${1#*:}"
-        while read -r r; do
-          [ -n "''${keep[$r]:-}" ] || git --git-dir="$m" update-ref -d "$r"
-        done < <(git --git-dir="$m" for-each-ref --format='%(refname)')
-      }
-      mirror config "+refs/config/host:refs/heads/$ref"
-      specs=("+refs/secrets/host:refs/heads/host/$host")
+      # other ref (lib/delivery.nix, which the installer runs too).
+      mine=()
       for line in "''${users[@]}"; do
-        u="''${line%% *}"
-        specs+=("+refs/users/$u:refs/heads/user/$u")
+        mine+=(--user "''${line%% *}")
       done
-      mirror secrets "''${specs[@]}"
+      fleetmgr-delivery mirror --repo "$work/repo" --dir "$dir" --host "$host" --ref "$ref" "''${mine[@]}"
 
       # The freshness record of this delivery, which the sync makes the
       # record once the syncs have taken its commits.

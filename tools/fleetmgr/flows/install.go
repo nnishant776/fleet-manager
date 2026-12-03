@@ -25,7 +25,9 @@ var Install = &engine.Flow{
 		"helps pick the host and the disks to erase, says what os-install will ask for,\n" +
 		"then runs os-install, which erases the disks, installs, and creates the host's\n" +
 		"identity when it fetches secrets. Afterwards it checks the new disk and lists\n" +
-		"what follows the first boot. The flags are os-install's.",
+		"what follows the first boot. The flags are os-install's. A host that takes its configuration\n" +
+		"from a store, which fleetmgr install prep's line names with --delivery, is installed from its file there:\n" +
+		"os-install waits until the file is there and opens, and checks it with the line before it erases anything.",
 	Example: "  fleetmgr install\n" +
 		"  fleetmgr install -H laptop1 -d /dev/nvme0n1\n" +
 		"  fleetmgr install -H nas1 -d main=/dev/nvme0n1 -d data=/dev/sda --enroll-out /media/usb/nas1.enroll",
@@ -44,6 +46,12 @@ var Install = &engine.Flow{
 		{Name: "rev", Prompt: "fleet-manager commit to install with", Help: "A full commit hash from fleetmgr install prep: os-install comes from it, not from main",
 			Pattern: `^[0-9a-f]{40}$`, Optional: true},
 		{Name: "unpinned", Prompt: "Install commits nobody checked?", Help: "Install a private host's newest commit with the newest os-install, as before fleetmgr install prep; refused otherwise", Bool: true},
+		{Name: "delivery", Prompt: "Store it takes its configuration from", Optional: true, Pattern: deliveryURLPattern,
+			Help: "From fleetmgr install prep's line, for a host that takes its configuration from a store: it is installed from its file there, checked, instead of from the forge"},
+		{Name: "delivery-id", Prompt: "Its id at the store", Optional: true, Pattern: `^[0-9a-f]{32}$`,
+			Help: "From the same line: the host's id at its store"},
+		{Name: "signers-sha256", Prompt: "SHA-256 of the signers file", Optional: true, Pattern: `^[0-9a-f]{64}$`,
+			Help: "From the same line: the SHA-256 of fleet/allowed_signers in the pinned commit, which the host's file is checked with"},
 	},
 	Needs: []string{"nix"},
 	Steps: []engine.Step{
@@ -317,15 +325,25 @@ func runOSInstall(x *engine.Ctx) error {
 	if v := x.Value("enroll-out"); v != "" {
 		args = append(args, "--enroll-out", v)
 	}
+	if v := x.Value("delivery"); v != "" {
+		args = append(args, "--delivery", v, "--delivery-id", x.Value("delivery-id"), "--signers-sha256", x.Value("signers-sha256"))
+	}
 	if x.Value("state_path") != "" && x.Value("identity") == "" && x.Value("no-enroll") != "true" {
-		x.UI.Text("When it shows the enrollment file and its QR code, on the maintainer's machine:")
-		x.Say("  fleetmgr secrets host-enroll {{.host}} --from <the file>")
-		x.UI.Text("  add the deploy key it prints to the secrets repository, read-only")
-		if private(x) {
-			x.UI.Text("  and the configuration key to the configuration repository, read-only")
+		if x.Value("delivery") != "" {
+			x.UI.Text("When it shows the enrollment file and its QR code, on the maintainer's machine:")
+			x.Say("  fleetmgr host new {{.host}} --from <the file>, with the flags it was set up with; or")
+			x.Say("  fleetmgr secrets host-enroll {{.host}} --from <the file>, push host/{{.host}}, and fleetmgr deliver {{.host}}")
+			x.UI.Text("  then press Enter here: it takes the host's file from its store once it is there")
+		} else {
+			x.UI.Text("When it shows the enrollment file and its QR code, on the maintainer's machine:")
+			x.Say("  fleetmgr secrets host-enroll {{.host}} --from <the file>")
+			x.UI.Text("  add the deploy key it prints to the secrets repository, read-only")
+			if private(x) {
+				x.UI.Text("  and the configuration key to the configuration repository, read-only")
+			}
+			x.Say("  fleetmgr secrets user-password <account> {{.host}}, for each account")
+			x.UI.Text("  push the secrets repository; then press Enter here")
 		}
-		x.Say("  fleetmgr secrets user-password <account> {{.host}}, for each account")
-		x.UI.Text("  push the secrets repository; then press Enter here")
 	}
 	// Partly written disks cannot be put back; the note says how to start over.
 	_, err := fleetmgr.Nix(args...).Interactive().OK("{{.host}} is installed").Before(func(x *engine.Ctx) error {
@@ -374,9 +392,13 @@ func afterInstall(x *engine.Ctx) error {
 }
 
 // private says whether the flake is a private repository, git+ssh://…, which
-// the host reads with its own configuration key: fleet-manager's os-install
-// then makes the identity first and waits for its keys to be registered.
-func private(x *engine.Ctx) bool { return strings.HasPrefix(x.Value("flake"), "git+ssh://") }
+// the host reads with its own configuration key, or the host takes its
+// configuration from a store (--delivery): fleet-manager's os-install then
+// makes the identity first and waits for its keys to be registered, or for
+// its file at the store.
+func private(x *engine.Ctx) bool {
+	return strings.HasPrefix(x.Value("flake"), "git+ssh://") || x.Value("delivery") != ""
+}
 
 // unlessPrivate skips a step that has to read the host's configuration,
 // which a private one cannot be before the host is enrolled.

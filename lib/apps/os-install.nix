@@ -16,9 +16,17 @@
 # boot: the age key and deploy key are generated (or carried over) into the
 # state directory on the new disk, and the enrollment file is shown for the
 # maintainer to register.
+#
+# A host that takes its configuration from a store (conf.fleet.delivery.url)
+# is installed from its file there, given --delivery, --delivery-id and
+# --signers-sha256 from the line fleetmgr install prep prints: the installer
+# waits until the store has a file its identity opens, checks it as the host
+# does, against the signers file of the commit the line pins, installs from
+# that commit, and seeds every record the host's first sync compares with.
 { pkgs, self }:
 let
   secretsSync = import ../secrets-sync.nix { inherit pkgs; };
+  delivery = (import ../delivery.nix { inherit pkgs; }).tool;
   pins = import ../forge-host-keys.nix;
   cloneFlake = import ../clone-flake.nix { inherit pkgs; };
 in
@@ -26,12 +34,13 @@ pkgs.writeShellApplication {
   name = "os-install";
   runtimeInputs = (with pkgs; [
     jq fzf util-linux coreutils nixos-install-tools age sops git openssh qrencode
-  ]) ++ [ secretsSync.sync secretsSync.identity cloneFlake ];
+  ]) ++ [ secretsSync.sync secretsSync.identity cloneFlake delivery pkgs.systemd ];
   text = ''
     usage() {
       cat >&2 <<'EOF'
     usage: os-install [-H HOST] [-d [NAME=]DEVICE]... [--flake REF] [--yes]
                       [--identity FILE] [--no-enroll] [--enroll-out PATH]
+                      [--delivery URL --delivery-id ID --signers-sha256 HEX]
 
       -H, --host HOST        host to install (a directory under hosts/)
       -d, --disk [NAME=]DEV  physical device for a disk in the host's layout;
@@ -48,6 +57,14 @@ pkgs.writeShellApplication {
           --no-enroll        do not wait for the host to be enrolled
           --enroll-out PATH  also copy the enrollment file to PATH, for
                              example on a mounted USB stick
+          --delivery URL     the store the host takes its configuration from:
+                             it is installed from its file there, checked,
+                             instead of from the forge; --flake must name the
+                             commit (?rev=), as fleetmgr install prep's line does
+          --delivery-id ID   with --delivery: the host's id at the store
+          --signers-sha256 HEX
+                             with --delivery: the SHA-256 of fleet/allowed_signers
+                             in that commit, which the file is checked with
 
     Anything not given as a flag is chosen from a list, when run in a terminal.
     A host with an encrypted layout asks for one passphrase, used for every
@@ -96,6 +113,9 @@ pkgs.writeShellApplication {
     identity=""
     noEnroll=false
     enrollOut=""
+    deliveryUrl=""
+    deliveryId=""
+    signersSha256=""
 
     while [ $# -gt 0 ]; do
       case "$1" in
@@ -111,6 +131,9 @@ pkgs.writeShellApplication {
         --identity) identity="''${2:?--identity needs a value}"; shift 2 ;;
         --no-enroll) noEnroll=true; shift ;;
         --enroll-out) enrollOut="''${2:?--enroll-out needs a value}"; shift 2 ;;
+        --delivery) deliveryUrl="''${2:?--delivery needs a value}"; shift 2 ;;
+        --delivery-id) deliveryId="''${2:?--delivery-id needs a value}"; shift 2 ;;
+        --signers-sha256) signersSha256="''${2:?--signers-sha256 needs a value}"; shift 2 ;;
         -h|--help)  usage 0 ;;
         *)          echo "os-install: unknown argument '$1'" >&2; usage ;;
       esac
@@ -144,6 +167,38 @@ pkgs.writeShellApplication {
         || { echo "os-install: nothing chosen; nothing was changed" >&2; exit 1; }
     }
 
+    # A host that takes its configuration from a store, --delivery: as a
+    # private flake, its identity comes first, and then the installer takes
+    # the host's file from the store instead of the configuration from the
+    # forge, once the file is there and opens with that identity.
+    delivery=false
+    if [ -n "$deliveryUrl$deliveryId$signersSha256" ]; then
+      delivery=true
+      [[ "$deliveryUrl" =~ ^https://[^[:space:]]+$ ]] \
+        || { echo "os-install: --delivery must be an https:// address: $deliveryUrl" >&2; exit 1; }
+      [[ "$deliveryId" =~ ^[0-9a-f]{32}$ ]] \
+        || { echo "os-install: --delivery-id must be 32 hexadecimal digits" >&2; exit 1; }
+      [[ "$signersSha256" =~ ^[0-9a-f]{64}$ ]] \
+        || { echo "os-install: --signers-sha256 must be 64 hexadecimal digits" >&2; exit 1; }
+      pinnedRev=""
+      case "$flake" in
+        *"?"*)
+          IFS='&' read -r -a params <<< "''${flake#*\?}"
+          for p in "''${params[@]}"; do
+            case "$p" in rev=*) pinnedRev="''${p#rev=}" ;; esac
+          done
+          ;;
+      esac
+      [[ "$pinnedRev" =~ ^[0-9a-f]{40}$ ]] \
+        || { echo "os-install: --delivery installs the commit --flake pins (?rev=), as fleetmgr install prep's line gives it" >&2; exit 1; }
+      if $noEnroll; then
+        echo "os-install: --no-enroll does not go with --delivery: the host's file at the store is made once it is enrolled" >&2
+        exit 1
+      fi
+      deliveryFile="''${deliveryUrl%/}/v1/bundles/$deliveryId"
+      deliveryMax=33554432
+    fi
+
     # A private flake, git+ssh://, can only be read with the
     # host's own configuration key, so the identity comes first, made in
     # memory (/run is a tmpfs), and is enrolled before anything is fetched.
@@ -152,7 +207,7 @@ pkgs.writeShellApplication {
     # carried over with --identity does.
     private=false
     case "$flake" in git+ssh://*) private=true ;; esac
-    if $private; then
+    if $private || $delivery; then
       if [ -z "$host" ]; then
         echo "os-install: a private flake needs the host (-H): it cannot be read to list them yet" >&2
         exit 1
@@ -173,14 +228,172 @@ pkgs.writeShellApplication {
           cp -- "$ramState/$host.enroll" "$enrollOut"
           echo "os-install: enrollment file copied to $enrollOut"
         fi
-        echo "On the maintainer's machine: fleetmgr secrets host-enroll $host --from <that file>,"
-        echo "push host/$host, then register its deploy key read-only on the secrets"
-        echo "repository and its configuration key read-only on the configuration repository."
+        if $delivery; then
+          echo "On the maintainer's machine: fleetmgr host new $host --from <that file>, with the flags it was set up with,"
+          echo "enrolls it and delivers it. Or: fleetmgr secrets host-enroll $host --from <that file>, push host/$host,"
+          echo "and fleetmgr deliver $host. Its deploy key and configuration key are registered read-only as always."
+        else
+          echo "On the maintainer's machine: fleetmgr secrets host-enroll $host --from <that file>,"
+          echo "push host/$host, then register its deploy key read-only on the secrets"
+          echo "repository and its configuration key read-only on the configuration repository."
+        fi
       fi
       # The document the step after nixos-install reads, as with --identity.
       fleetmgr-identity --state "$ramState" --export > "$ramState/identity.yaml"
       identity="$ramState/identity.yaml"
+    fi
 
+    if $delivery; then
+      dwork="$ramState/delivery"
+      deliveryClone="" deliveryWindow="" deliveryEtag="" deliverySeq="" why=""
+
+      # take_delivery takes the host's file from the store and checks it, as
+      # the host checks each one, with what the line pins: 0 when it passed
+      # every check, 1 when there is none to take yet, why in $why. A line
+      # that cannot be right ends the install.
+      take_delivery() {
+        local handoff=/var/lib/private/os-install-delivery owner result config rc d
+        why=""
+        rm -rf "$dwork"
+        install -d -m 0700 "$dwork"
+        # Stage one, as on the host: the download, the decryption and a first
+        # look, as a user of its own with nothing but the identity.
+        if ! systemd-run --quiet --wait --collect --pipe --unit=os-install-delivery \
+            -p DynamicUser=yes -p StateDirectory=os-install-delivery -p StateDirectoryMode=0700 \
+            -p "LoadCredential=age-identity:$ramState/age.key" -p PrivateTmp=yes -p NoNewPrivileges=yes \
+            -p ProtectSystem=strict -p ProtectHome=yes -p UMask=0077 -p MemoryMax=512M \
+            -p "LimitFSIZE=$((deliveryMax + 1048576))" \
+            ${delivery}/bin/fleetmgr-delivery fetch --url "$deliveryFile" --host "$host" \
+            --max-bytes "$deliveryMax" --request /dev/null </dev/null; then
+          why="the download did not finish (journalctl -u os-install-delivery)"
+          return 1
+        fi
+        # Root takes only regular files of the download's own user.
+        owner="$(stat -c %u "$handoff" 2>/dev/null)" || owner=0
+        handed() {  # handed NAME LIMIT
+          local info
+          info="$(stat -c '%F|%u|%h|%s' "$handoff/$1" 2>/dev/null)" || return 1
+          [[ "$info" =~ ^regular\ (empty\ )?file\|([0-9]+)\|1\|([0-9]+)$ ]] || return 1
+          [ "$owner" != 0 ] && [ "''${BASH_REMATCH[2]}" = "$owner" ] && [ "''${BASH_REMATCH[3]}" -le "$2" ]
+        }
+        if ! handed result 4096; then
+          why="the download left no result"
+          return 1
+        fi
+        result="$(sed -n '/^result=/{s///p;q}' "$handoff/result")"
+        case "$result" in
+          new) ;;
+          missing) why="the store has no file for $host yet"; return 1 ;;
+          unreachable) why="the store could not be reached"; return 1 ;;
+          refused)
+            why="the store's file was refused ($(sed -n '/^reason=/{s///p;q}' "$handoff/result")); before it is enrolled, a host's file is not for this identity"
+            return 1
+            ;;
+          *) why="the download left a result this installer does not know"; return 1 ;;
+        esac
+        deliveryEtag="$(sed -n '/^etag=/{s///p;q}' "$handoff/result")"
+        deliverySeq="$(sed -n '/^seq=/{s///p;q}' "$handoff/result")"
+        [[ "$deliverySeq" =~ ^[0-9]{0,18}$ ]] || deliverySeq=""
+        if ! [[ "$deliveryEtag" =~ ^\"[0-9a-f]{64}\"$ ]] || ! handed bundle "$deliveryMax" \
+           || ! cp -- "$handoff/bundle" "$dwork/bundle"; then
+          why="the download left no file to take"
+          return 1
+        fi
+        rm -f -- "$handoff/bundle"
+
+        # The commit the line pins, and the signers file in it, whose SHA-256
+        # the line names: what everything else is checked with.
+        g() {
+          git --git-dir="$dwork/scratch" -c fetch.fsckObjects=true -c transfer.fsckObjects=true -c gpg.format=ssh "$@"
+        }
+        git init -q --bare --template= "$dwork/scratch"
+        if ! g fetch -q --no-write-fetch-head "$dwork/bundle" 'refs/*:refs/*' 2>"$dwork/err"; then
+          cat "$dwork/err" >&2
+          why="git's checks of the objects in the file failed"
+          return 1
+        fi
+        if ! config="$(g rev-parse -q --verify 'refs/config/host^{commit}')"; then
+          why="the file holds no configuration"
+          return 1
+        fi
+        if [ "$config" != "$pinnedRev" ]; then
+          if g merge-base --is-ancestor "$pinnedRev" "$config" 2>/dev/null; then
+            echo "os-install: the store's file holds $config, which is newer than $pinnedRev, the commit the line pins:" >&2
+            echo "  run fleetmgr install prep $host again, and its new line here" >&2
+            exit 1
+          fi
+          why="the store's file holds $config, not $pinnedRev, the commit the line pins: run fleetmgr deliver $host"
+          return 1
+        fi
+        if ! g show "$pinnedRev:fleet/allowed_signers" > "$dwork/allowed_signers" 2>/dev/null \
+           || [ "$(sha256sum < "$dwork/allowed_signers" | cut -d' ' -f1)" != "$signersSha256" ]; then
+          echo "os-install: fleet/allowed_signers in $pinnedRev is not the file the line names by its SHA-256:" >&2
+          echo "  run fleetmgr install prep $host again" >&2
+          exit 1
+        fi
+        if ! g -c "gpg.ssh.allowedSignersFile=$dwork/allowed_signers" verify-commit "$pinnedRev" >/dev/null 2>&1; then
+          echo "os-install: $pinnedRev is not signed by a key of its fleet/allowed_signers" >&2
+          exit 1
+        fi
+
+        # The configuration at that commit, once: the fleet's window, and the
+        # store and id it gives the host, which must be the line's.
+        if [ -z "$deliveryClone" ]; then
+          deliveryClone="$ramState/flake"
+          rm -rf "$deliveryClone"
+          if ! git init -q "$deliveryClone" \
+             || ! git -C "$deliveryClone" -c fetch.fsckObjects=true fetch -q "$dwork/scratch" "+refs/config/host:refs/heads/installed" \
+             || ! git -C "$deliveryClone" checkout -q --detach "$pinnedRev"; then
+            echo "os-install: could not check out $pinnedRev" >&2
+            exit 1
+          fi
+          if ! d="$(nix eval --json "git+file://$deliveryClone#nixosConfigurations.$host.config.conf.fleet.delivery" \
+                --apply 'd: { inherit (d) url id windowDays; }')"; then
+            echo "os-install: could not read $host's conf.fleet.delivery at $pinnedRev" >&2
+            exit 1
+          fi
+          if [ "$(jq -r '.url' <<<"$d")" != "$deliveryUrl" ] || [ "$(jq -r '.id' <<<"$d")" != "$deliveryId" ]; then
+            echo "os-install: $host's configuration at $pinnedRev gives it another store or id than the line names: run fleetmgr install prep $host again" >&2
+            exit 1
+          fi
+          deliveryWindow="$(jq -r '.windowDays' <<<"$d")"
+        fi
+
+        # The manifest, as the host checks it (lib/delivery.nix): signed with
+        # that file, this host's, inside its window, naming exactly the
+        # commits the file holds.
+        rc=0
+        fleetmgr-delivery check --bundle "$dwork/bundle" --repo "$dwork/repo" --host "$host" --id "$deliveryId" \
+          --store "$deliveryUrl" --window-days "$deliveryWindow" --signers "$dwork/allowed_signers" \
+          --reason "$dwork/reason" > "$dwork/manifest" || rc=$?
+        case "$rc" in
+          0) return 0 ;;
+          31)
+            echo "os-install: the file's manifest was signed after this installer's time: set its clock (date -s), and run this again" >&2
+            exit 1
+            ;;
+          32) why="its manifest's window has ended: run fleetmgr deliver $host --renew"; return 1 ;;
+          *) why="it failed a check: $(cat "$dwork/reason" 2>/dev/null || echo "see above")"; return 1 ;;
+        esac
+      }
+
+      attempt=0
+      until take_delivery; do
+        attempt=$((attempt + 1))
+        if $interactive; then
+          read -r -p "Nothing to take for $host from $deliveryUrl yet: $why. Once it is enrolled and delivered, press Enter to try again (Ctrl-D stops) " _ \
+            || { echo; echo "os-install: stopped; nothing was changed" >&2; exit 1; }
+        elif [ "$attempt" -ge 60 ]; then
+          echo "os-install: nothing to take for $host from $deliveryUrl for 30 minutes ($why); nothing was changed" >&2
+          exit 1
+        else
+          echo "os-install: nothing to take for $host from $deliveryUrl yet ($why); trying again in 30 seconds" >&2
+          sleep 30
+        fi
+      done
+      flake="git+file://$deliveryClone"
+      echo "os-install: took $host's file from $deliveryUrl, version ''${deliverySeq:-unknown}, signed $(sed -n 's/^tagger_date=//p' "$dwork/manifest"): $pinnedRev"
+    elif $private; then
       # git+ssh://git@github.com/o/r?ref=x&rev=y is what git clones, a branch,
       # and the commit to install, which fleetmgr install prep checked; without
       # ?rev=, the newest commit there.
@@ -230,6 +443,7 @@ pkgs.writeShellApplication {
       signers = let f = c.conf.fleet.signing.allowedSignersFile; in
         if f == null then null else toString f;
       repo = c.conf.fleet.repo.url;
+      repoRef = c.conf.fleet.repo.ref;
     }')"
 
     mapfile -t declared < <(jq -r '.disks | keys[]' <<<"$facts")
@@ -403,7 +617,45 @@ pkgs.writeShellApplication {
       secretsRepo="$(jq -r '.secretsRepo' <<<"$facts")"
       secretsRef="$(jq -r '.secretsRef' <<<"$facts")"
       signers="$(jq -r '.signers // empty' <<<"$facts")"
-      if $enrollSkipped; then
+      if $delivery; then
+        # Every record the host's first sync compares with, from what was
+        # checked above: its configuration's, its secrets' and its users',
+        # and the delivery's, beside the mirrors its syncs fetch from. None,
+        # when its secrets do not decrypt yet: its first boot takes the
+        # file again, with the manifest as the whole check.
+        fleetSync=/mnt/var/lib/fleet-sync
+        install -d -m 0755 "$fleetSync"
+        install -d -m 0700 "$fleetSync/delivery"
+        mine=()
+        while read -r u _; do
+          mine+=(--user "$u")
+        done < <(sed -n 's/^user=//p' "$dwork/manifest")
+        fleetmgr-delivery mirror --repo "$dwork/repo" --dir "$fleetSync/delivery" --host "$host" \
+          --ref "$(jq -r '.repoRef' <<<"$facts")" "''${mine[@]}"
+        rc=0
+        GIT_CONFIG_COUNT=2 GIT_CONFIG_KEY_0=fetch.fsckObjects GIT_CONFIG_VALUE_0=true \
+          GIT_CONFIG_KEY_1=gpg.format GIT_CONFIG_VALUE_1=ssh \
+          fleetmgr-secrets-sync sync --state "$state" --host "$host" --repo "file://$fleetSync/delivery/secrets.git" \
+            --ref "host/$host" --signers "$dwork/allowed_signers" || rc=$?
+        if [ "$rc" -eq 0 ]; then
+          printf '%s\n' "$pinnedRev" > "$fleetSync/accepted"
+          jq -r '.repo' <<<"$facts" > "$fleetSync/accepted.url"
+          chmod 0644 "$fleetSync/accepted" "$fleetSync/accepted.url"
+          {
+            printf 'etag=%s\n' "$deliveryEtag"
+            printf 'seq=%s\n' "$deliverySeq"
+            printf 'not_after=%s\n' "$(sed -n 's/^not_after=//p' "$dwork/manifest")"
+            printf 'tagger_date=%s\n' "$(sed -n 's/^tagger_date=//p' "$dwork/manifest")"
+            printf 'format=1\n'
+          } > "$fleetSync/delivery/last"
+          chmod 0600 "$fleetSync/delivery/last"
+          echo "os-install: secrets in place, and the records of what it took from the store"
+        else
+          rm -rf "$fleetSync/delivery" "$state/accepted"
+          rm -f "$fleetSync/accepted" "$fleetSync/accepted.url"
+          echo "os-install: secrets sync exited with code $rc (see the message above): no record is kept, and $host takes its file again at boot" >&2
+        fi
+      elif $enrollSkipped; then
         echo "os-install: enrollment skipped; the secrets are fetched after boot"
       elif [ -z "$signers" ]; then
         echo "os-install: warning: $host sets no conf.fleet.signing.allowedSignersFile; secrets not fetched" >&2

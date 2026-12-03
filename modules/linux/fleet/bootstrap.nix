@@ -1,7 +1,9 @@
 # First boot of a fleet machine: clone the configuration it was installed from
 # into conf.fleet.localPath, at the revision the running system was built from,
 # so that `git -C /etc/nixos rev-parse HEAD` describes the machine from the
-# start. Runs until a checkout exists; after that the sync owns it.
+# start. Runs until a checkout exists; after that the sync owns it. A host
+# that takes its commits from a store (fleet/delivery.nix) takes them as its
+# syncs do, through the delivery step and its mirrors, never from the forge.
 { config, lib, pkgs, inputs, ... }:
 let
   cfg = config.conf.fleet;
@@ -25,11 +27,75 @@ let
     then "${cfg.signing.allowedSignersFile}"
     else "/dev/null";
 
+  # A host that takes its commits from a store (fleet/delivery.nix) takes its
+  # first ones as each of its syncs does: its identity, then the delivery
+  # step, which checks the file and its manifest against the signers this
+  # system was built with and fills the mirrors, then the secrets from the
+  # mirror, and the checkout is cloned from the other. What the installer
+  # seeded are the records the step and the syncs compare with; without
+  # them, the manifest is the whole check. Nothing is taken unchecked.
+  delivery = import ./delivery-step.nix { inherit config lib pkgs; };
+  cloneFrom = if delivery.on then delivery.configMirror else cfg.repo.url;
+  deliveryFirst = ''
+
+    # Secrets before the configuration, as on any host; the unit retries.
+    install -d -m 0755 /var/lib/fleet-sync
+    rc=0
+    ${lib.getExe secretsSync.sync} init ${secretsArgs} || rc=$?
+    if [ "$rc" -ne 0 ]; then
+      echo "fleetmgr-bootstrap: the identity could not be made (code $rc); retrying"
+      exit 1
+    fi
+    rc=0
+    ${lib.getExe delivery.step} || rc=$?
+    case "$rc" in
+      0 | 20) ;;
+      *)
+        echo "fleetmgr-bootstrap: the delivery step ended with code $rc: $(cat ${delivery.dir}/reason 2>/dev/null || true); retrying"
+        exit 1
+        ;;
+    esac
+    # As in the sync: every git command checks the objects it fetches.
+    export GIT_CONFIG_COUNT=2 GIT_CONFIG_KEY_0=fetch.fsckObjects GIT_CONFIG_VALUE_0=true \
+      GIT_CONFIG_KEY_1=gpg.format GIT_CONFIG_VALUE_1=ssh
+    rc=0
+    ${lib.getExe secretsSync.sync} sync ${secretsArgs} \
+      --repo ${delivery.secretsMirror} \
+      --ref ${lib.escapeShellArg "host/${config.conf.host.name}"} \
+      --signers ${signers} || rc=$?
+    if [ "$rc" -ne 0 ]; then
+      echo "fleetmgr-bootstrap: secrets sync failed with code $rc; retrying"
+      exit 1
+    fi
+  '';
+  # What the store delivered holds the commit this system was built from, at
+  # its tip or before it; anything else is an older delivery, or another
+  # history, and is not taken.
+  deliveryRevision = if revision != null then ''
+    if git -C "$tmp/checkout" merge-base --is-ancestor ${revision} HEAD 2>/dev/null \
+       && git -C "$tmp/checkout" checkout --quiet ${revision}; then
+      installed=${revision}
+    else
+      echo "fleetmgr-bootstrap: what the store delivered does not hold ${revision}, the commit this system was built from; retrying"
+      exit 1
+    fi
+  '' else ''
+    echo "fleetmgr-bootstrap: this system was built from uncommitted changes; checkout left at the tip of ${cfg.repo.ref}, which its manifest names"
+    installed="$(git -C "$tmp/checkout" rev-parse HEAD)"
+  '';
+  # The delivery the step took is this machine's now, as the sync makes it.
+  deliveryRecord = ''
+
+    if [ -f ${delivery.dir}/last.new ]; then
+      mv -f ${delivery.dir}/last.new ${delivery.dir}/last
+    fi
+  '';
+
   bootstrap = pkgs.writeShellApplication {
     name = "fleetmgr-bootstrap";
     runtimeInputs = [ pkgs.git pkgs.openssh pkgs.coreutils pkgs.systemd ];
     text = ''
-      repo=${lib.escapeShellArg cfg.localPath}${lib.optionalString secretsOn ''
+      repo=${lib.escapeShellArg cfg.localPath}${lib.optionalString (secretsOn && !delivery.on) ''
 
         # Secrets before the configuration: accounts and passwords come from
         # the snapshot, so nothing is cloned until it exists. Exiting here
@@ -46,8 +112,8 @@ let
           echo "fleetmgr-bootstrap: secrets sync failed with code $rc; retrying"
           exit 1
         fi
-      ''}
-      ${(import ./config-fetch.nix { inherit config lib; }).line}
+      ''}${lib.optionalString delivery.on deliveryFirst}
+      ${lib.optionalString (!delivery.on) (import ./config-fetch.nix { inherit config lib; }).line}
 
       # Clone beside the target and move it into place, so a half-finished
       # clone never looks like a checkout.
@@ -55,9 +121,9 @@ let
       trap 'rm -rf "$tmp"' EXIT
       # Only the branch it tracks: with lib.mkFleet's hostBranches, the others
       # hold other hosts' definitions.
-      git clone --single-branch --branch ${lib.escapeShellArg cfg.repo.ref} ${lib.escapeShellArg cfg.repo.url} "$tmp/checkout"
+      git clone --single-branch --branch ${lib.escapeShellArg cfg.repo.ref} ${lib.escapeShellArg cloneFrom} "$tmp/checkout"
       installed=""
-      ${if revision != null then ''
+      ${if delivery.on then deliveryRevision else if revision != null then ''
         if git -C "$tmp/checkout" checkout --quiet ${revision}; then
           installed=${revision}
         else
@@ -87,7 +153,7 @@ let
         printf '%s\n' "$installed" > "$accepted.tmp" && chmod 0644 "$accepted.tmp" && mv -f "$accepted.tmp" "$accepted"
         # And the repository it came from, which the record holds for.
         printf '%s\n' ${lib.escapeShellArg cfg.repo.url} > "$accepted.url.tmp" && chmod 0644 "$accepted.url.tmp" && mv -f "$accepted.url.tmp" "$accepted.url"
-      fi
+      fi${lib.optionalString delivery.on deliveryRecord}
 
       # The audit rules loaded at boot, before the checkout existed, so they
       # watch its path as a name only; loading them again watches everything
@@ -101,8 +167,8 @@ in {
     systemd.services.fleetmgr-bootstrap = {
       description = "Clone the fleet configuration into ${cfg.localPath} on first boot";
       wantedBy = [ "multi-user.target" ];
-      wants = [ "network-online.target" ];
-      after = [ "network-online.target" ];
+      wants = [ "network-online.target" ] ++ lib.optional delivery.on "systemd-time-wait-sync.service";
+      after = [ "network-online.target" ] ++ lib.optionals delivery.on [ "time-sync.target" "systemd-time-wait-sync.service" ];
       unitConfig.ConditionPathExists = "!${cfg.localPath}/.git";
       # Part of the configuration it clones; restarting it on a switch would
       # be pointless once a checkout exists, and the condition skips it then.

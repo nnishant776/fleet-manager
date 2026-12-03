@@ -32,6 +32,7 @@
                                      [--out DIR] [--identity FILE] [--request FILE]
              fleetmgr-delivery check --bundle FILE --repo DIR --host H --id ID --store URL
                                      --window-days N --signers FILE [--reason FILE] [--now SECONDS]
+             fleetmgr-delivery mirror --repo CHECKED --dir DIR --host H --ref REF [--user U]...
 
       fetch downloads the host's file from the store, decrypts it, filters
       what it holds, and leaves DIR/result, and with a new file DIR/bundle,
@@ -43,6 +44,11 @@
       delivery is refused, 31 when its manifest was signed after this
       machine's time, 32 when the manifest's window has ended. --reason FILE
       gets why, in words.
+
+      mirror puts the commits of a repository check made into DIR/config.git,
+      as refs/heads/REF, and DIR/secrets.git, as host/H and user/U for each
+      user the manifest lists, root's alone; each keeps no other ref. The
+      syncs fetch from them.
       EOF
         exit "''${1:-1}"
       }
@@ -55,12 +61,13 @@
       [ $# -gt 0 ] || usage
       case "$1" in
         -h|--help) usage 0 ;;
-        fetch|check) command="$1"; shift ;;
+        fetch|check|mirror) command="$1"; shift ;;
         *) echo "fleetmgr-delivery: unknown command '$1'" >&2; usage ;;
       esac
 
       url="" host="" max="" out="" identity="" request=""
-      bundle="" repo="" id="" store="" window="" signers="" reason_file="" now=""
+      bundle="" repo="" id="" store="" window="" signers="" reason_file="" now="" dir="" ref=""
+      users=()
       while [ $# -gt 0 ]; do
         case "$1" in
           --url)         url="''${2:?--url needs a value}"; shift 2 ;;
@@ -77,6 +84,9 @@
           --signers)     signers="''${2:?--signers needs a value}"; shift 2 ;;
           --reason)      reason_file="''${2:?--reason needs a value}"; shift 2 ;;
           --now)         now="''${2:?--now needs a value}"; shift 2 ;;
+          --dir)         dir="''${2:?--dir needs a value}"; shift 2 ;;
+          --ref)         ref="''${2:?--ref needs a value}"; shift 2 ;;
+          --user)        users+=("''${2:?--user needs a value}"); shift 2 ;;
           -h|--help)     usage 0 ;;
           *) echo "fleetmgr-delivery: unknown option '$1'" >&2; usage ;;
         esac
@@ -392,6 +402,43 @@
           for u in "''${order[@]}"; do
             printf 'user=%s %s\n' "$u" "''${tips[$u]}"
           done
+          ;;
+
+        mirror)
+          [ -n "$repo" ] && [ -n "$dir" ] && [ -n "$ref" ] || usage
+          [ -d "$repo" ] && [ -d "$dir" ] || fail "no repository at $repo, or no directory $dir"
+          [[ "$ref" =~ ^[A-Za-z0-9][A-Za-z0-9._/-]*$ ]] || fail "not a branch: $ref"
+          for u in "''${users[@]}"; do
+            [[ "$u" =~ ^[a-z0-9][a-z0-9-]{0,62}$ ]] || fail "not a user's name: $u"
+          done
+          umask 077
+
+          # mirror NAME REFSPEC...: update a mirror to hold exactly the refs the
+          # refspecs make
+          mirror() {
+            local m="$dir/$1.git" spec
+            local -A keep=()
+            shift
+            if [ ! -d "$m" ]; then
+              git init -q --bare --template= "$m"
+            fi
+            git --git-dir="$m" config uploadpack.allowFilter true
+            git --git-dir="$m" -c fetch.fsckObjects=true -c transfer.fsckObjects=true -c gpg.format=ssh \
+              fetch -q --no-write-fetch-head "$repo" "$@"
+            for spec in "$@"; do
+              keep[''${spec#*:}]=1
+            done
+            git --git-dir="$m" symbolic-ref HEAD "''${1#*:}"
+            while read -r r; do
+              [ -n "''${keep[$r]:-}" ] || git --git-dir="$m" update-ref -d "$r"
+            done < <(git --git-dir="$m" for-each-ref --format='%(refname)')
+          }
+          mirror config "+refs/config/host:refs/heads/$ref"
+          specs=("+refs/secrets/host:refs/heads/host/$host")
+          for u in "''${users[@]}"; do
+            specs+=("+refs/users/$u:refs/heads/user/$u")
+          done
+          mirror secrets "''${specs[@]}"
           ;;
       esac
     '';

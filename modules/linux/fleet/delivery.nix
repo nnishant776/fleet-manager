@@ -57,7 +57,9 @@ in
       ];
     })
 
-    (lib.mkIf (delivery.on && enabled && cfg.repo.url != null && config.conf.platform == "nixos") {
+    # The first-boot clone (fleet/bootstrap.nix) takes its first delivery with
+    # the same units, whether or not the host syncs after.
+    (lib.mkIf (delivery.on && cfg.repo.url != null && config.conf.platform == "nixos") {
       # Stage one: the download, the decryption and a first look at the
       # bundle, as a user of its own that exists only while it runs, with
       # nothing of the machine's but its age identity, given as a credential,
@@ -121,14 +123,17 @@ in
       # windows. NixOS ships the waiting unit but does not include it.
       systemd.additionalUpstreamSystemUnits = [ "systemd-time-wait-sync.service" ];
       systemd.services.systemd-time-wait-sync.serviceConfig.TimeoutStartSec = lib.mkDefault "5min";
-      systemd.services.config-auto-update = {
-        after = [ "time-sync.target" "systemd-time-wait-sync.service" ];
-        wants = [ "systemd-time-wait-sync.service" ];
-      };
 
       # The mirrors, the freshness record and the work of stage two: root's
       # alone.
       systemd.tmpfiles.rules = [ "d ${delivery.dir} 0700 root root -" ];
+    })
+
+    (lib.mkIf (delivery.on && enabled && cfg.repo.url != null && config.conf.platform == "nixos") {
+      systemd.services.config-auto-update = {
+        after = [ "time-sync.target" "systemd-time-wait-sync.service" ];
+        wants = [ "systemd-time-wait-sync.service" ];
+      };
     })
   ];
 }

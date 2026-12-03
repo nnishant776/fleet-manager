@@ -30,6 +30,10 @@
 # POSIX sh on purpose: macOS ships bash 3.2.
 # pinned-installs: 1 (fleetmgr install prep looks for this line: a bootstrap without it
 # ignores REV and would install what main has.)
+# delivery-installs: 1 (fleetmgr install prep looks for this line too: with it, the
+# arguments after the host, --delivery, --delivery-id and --signers-sha256, reach
+# os-install, which installs a host that takes its configuration from a store from
+# its file there, checked against them.)
 set -eu
 
 say() { printf 'bootstrap: %s\n' "$*" >&2; }
