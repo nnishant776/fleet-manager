@@ -162,6 +162,17 @@ written from the command itself.
   - [Day-2 runbooks](secrets-runbooks.md#day-2-runbooks)
   - [Emergency access](secrets-runbooks.md#emergency-access)
   - [Troubleshooting](secrets-runbooks.md#troubleshooting)
+- [12. Delivery runbook](delivery-runbook.md)
+  - [Before you start](delivery-runbook.md#before-you-start)
+  - [The store machine](delivery-runbook.md#the-store-machine)
+  - [cloudflared and Cloudflare](delivery-runbook.md#cloudflared-and-cloudflare)
+  - [GitHub settings for the inventory](delivery-runbook.md#github-settings-for-the-inventory)
+  - [The workflow](delivery-runbook.md#the-workflow)
+  - [Moving a host to delivery](delivery-runbook.md#moving-a-host-to-delivery)
+  - [Delivering and renewing](delivery-runbook.md#delivering-and-renewing)
+  - [Moving a host back](delivery-runbook.md#moving-a-host-back)
+  - [What host check shows](delivery-runbook.md#what-host-check-shows)
+  - [When something is wrong](delivery-runbook.md#when-something-is-wrong)
 
 ### Appendices
 

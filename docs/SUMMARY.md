@@ -21,6 +21,7 @@
 - [A private fleet](private-fleet.md)
 - [The fleetmgr tool](fleetmgr.md)
 - [Secrets runbooks](secrets-runbooks.md)
+- [Delivery runbook](delivery-runbook.md)
 
 # Appendices
 
