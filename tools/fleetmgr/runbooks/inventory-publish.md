@@ -17,7 +17,8 @@ and fleetmgr checks that it runs the commit just pushed.
 A host whose conf.fleet.delivery.url is set fetches from a store instead, and takes only
 what a manifest you signed for it names, the tag delivery/\<host>. For each such host it
 publishes, fleetmgr signs and pushes a new manifest when its branch, its branch of the
-secrets or its users' branches moved. Hosts without a store are not touched.
+secrets or its users' branches moved. Hosts without a store are not touched. A host with a manifest
+whose definition no longer sets the url gets a last delivery, as fleetmgr deliver says.
 
 ```
 fleetmgr inventory publish [HOST] [flags]

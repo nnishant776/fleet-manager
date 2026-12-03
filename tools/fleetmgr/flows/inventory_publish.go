@@ -36,7 +36,8 @@ var InventoryPublish = &engine.Flow{
 		"A host whose conf.fleet.delivery.url is set fetches from a store instead, and takes only\n" +
 		"what a manifest you signed for it names, the tag delivery/<host>. For each such host it\n" +
 		"publishes, fleetmgr signs and pushes a new manifest when its branch, its branch of the\n" +
-		"secrets or its users' branches moved. Hosts without a store are not touched.",
+		"secrets or its users' branches moved. Hosts without a store are not touched. A host with a manifest\n" +
+		"whose definition no longer sets the url gets a last delivery, as fleetmgr deliver says.",
 	Example: "  fleetmgr inventory publish --flake ~/Projects/inventory\n" +
 		"  fleetmgr inventory publish nas1 --flake ~/Projects/inventory\n" +
 		"  fleetmgr inventory publish --flake ~/Projects/inventory --sync",

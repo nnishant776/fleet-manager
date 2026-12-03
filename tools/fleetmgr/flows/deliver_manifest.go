@@ -15,6 +15,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"os/exec"
 	"slices"
 	"sort"
 	"strconv"
@@ -113,8 +114,13 @@ type deliveryRun struct {
 	repo    string // the secrets repository, when given
 	ci      bool   // CI's run: never signs, skips a host whose manifest is behind
 	renew   bool   // sign every manifest anew
-	now     time.Time
-	hosts   []*deliveryHost
+	all     bool   // every host with a store, and every host with a manifest left
+	fetched bool   // the inventory was fetched
+	// publishing: a host publish took for one with a manifest left, which has
+	// none on origin, is no host of the run, rather than skipped.
+	publishing bool
+	now        time.Time
+	hosts      []*deliveryHost
 
 	authz    delivery.Auth               // how it proves who it is to the stores
 	stores   map[string]*delivery.Client // by base address
@@ -142,6 +148,10 @@ type deliveryHost struct {
 	size      int64
 	contentID string
 	upload    bool // its store holds other content: build and upload
+	// noStore: named, without conf.fleet.delivery.url, until the fetch says
+	// whether it has a manifest; leaving: it has one, and gets a last
+	// delivery (deliver_leave.go).
+	noStore, leaving bool
 }
 
 func (h *deliveryHost) done() bool { return h.outcome != "" }
@@ -205,8 +215,11 @@ func (r *deliveryRun) addHosts(settings map[string]deliverySettings, names []str
 		r.hosts = append(r.hosts, h)
 		s, ok := settings[n]
 		switch {
+		case !ok && r.ci:
+			r.skip(h, noStoreReason)
 		case !ok:
-			r.skip(h, "it does not deliver through a store (conf.fleet.delivery.url is not set)")
+			// Unless it has a manifest left, which the fetch tells.
+			h.noStore = true
 		case !delivery.ValidHost(n):
 			r.fail(h, fmt.Errorf("%q is not a name a manifest can hold", n))
 		default:
@@ -223,12 +236,16 @@ func (r *deliveryRun) addHosts(settings map[string]deliverySettings, names []str
 // has them.
 func (r *deliveryRun) fetchInventory() error {
 	hosts := r.live()
-	if len(hosts) == 0 {
+	if len(hosts) == 0 && !(r.all && !r.ci) {
 		return nil
 	}
-	_, err := fetchChecked(r.flake, "+refs/heads/main:refs/remotes/origin/main",
-		"+refs/heads/host/*:refs/remotes/origin/host/*", "+refs/tags/delivery/*:refs/fleet/delivery/*").OK("fetched main, the hosts' branches and their manifests").Run(r.x)
-	return err
+	if _, err := fetchChecked(r.flake, "+refs/heads/main:refs/remotes/origin/main",
+		"+refs/heads/host/*:refs/remotes/origin/host/*", "+refs/tags/delivery/*:refs/fleet/delivery/*").OK("fetched main, the hosts' branches and their manifests").Run(r.x); err != nil {
+		return err
+	}
+	r.fetched = true
+	r.findLeaving()
+	return nil
 }
 
 // readConfig takes each host's branch of the inventory. The maintainer's run
@@ -444,9 +461,12 @@ func (r *deliveryRun) checkTag(h *deliveryHost, ref string) error {
 func (r *deliveryRun) manifests() error {
 	for _, h := range r.live() {
 		var err error
-		if r.ci {
+		switch {
+		case r.ci:
 			r.manifestCI(h)
-		} else {
+		case h.leaving:
+			err = r.manifestLeaving(h)
+		default:
 			err = r.manifestMaintainer(h)
 		}
 		if err != nil {
@@ -685,17 +705,28 @@ var deliverPublishedStep = engine.Step{
 }
 
 // publishedDeliveryHosts are the hosts this publish works on that have a
-// store, sorted.
+// store, or have a manifest left from one in the checkout, and may get a last
+// delivery (deliver_leave.go), sorted.
 func publishedDeliveryHosts(x *engine.Ctx, settings map[string]deliverySettings) []string {
+	left := map[string]bool{}
+	// As origin had them at the last fetch: a run fetches again before it
+	// takes any.
+	out, _ := exec.CommandContext(x.Context, "git", "-C", x.Value("flake"), "for-each-ref", "--format=%(refname:lstrip=3)", "refs/fleet/delivery/").Output()
+	for _, h := range strings.Fields(string(out)) {
+		left[h] = true
+	}
 	var hosts []string
 	if named := strings.Fields(x.Value("host")); len(named) > 0 {
 		for _, h := range named {
-			if _, ok := settings[h]; ok {
+			if _, ok := settings[h]; ok || left[h] {
 				hosts = append(hosts, h)
 			}
 		}
 	} else {
 		for h := range settings {
+			hosts = append(hosts, h)
+		}
+		for h := range left {
 			hosts = append(hosts, h)
 		}
 	}
@@ -720,7 +751,7 @@ func deliverPublished(x *engine.Ctx) error {
 		return nil
 	}
 	r := &deliveryRun{x: x, flake: x.Value("flake"), origin: x.Value("origin"), signers: x.Value("signers"),
-		repo: x.Value("repo"), now: deliveryNow().UTC().Truncate(time.Second)}
+		repo: x.Value("repo"), now: deliveryNow().UTC().Truncate(time.Second), publishing: true}
 	r.addHosts(settings, hosts, false)
 	defer r.cleanup()
 	err = r.deliverHosts()

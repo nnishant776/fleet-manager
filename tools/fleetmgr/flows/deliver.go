@@ -42,7 +42,13 @@ var Deliver = &engine.Flow{
 		"--renew signs every manifest anew, reading every tip; run it weekly. --ci is the\n" +
 		"inventory's CI job: it authenticates with GitHub Actions' OIDC token, never signs a\n" +
 		"manifest, skips a host whose manifest does not name the tips (the maintainer's next\n" +
-		"deliver does), and asks nothing.",
+		"deliver does), and asks nothing.\n\n" +
+		"A host whose definition no longer sets conf.fleet.delivery.url, but which has a manifest, is\n" +
+		"moving back to the forge: the commit that unsets it reaches it only in a delivery. Your deliver\n" +
+		"(--all, or the host named) makes it a last one, with the store and the id of its manifest, which it\n" +
+		"still has, and says so. Its manifest stays while that delivery is inside its window, signed anew\n" +
+		"only when a tip moves, never for time alone; a run that finds it past its window with nothing new\n" +
+		"deletes delivery/<host> on origin, and later runs skip the host. CI never does this.",
 	Example: "  fleetmgr deliver desk1 --flake inventory --repo secrets\n" +
 		"  fleetmgr deliver --all --renew --flake inventory\n" +
 		"  fleetmgr deliver --all --ci",
@@ -135,7 +141,9 @@ func forgetDeliveryRun(x *engine.Ctx) {
 }
 
 func deliverHasHosts(x *engine.Ctx) (bool, string) {
-	if len(runOf(x).live()) == 0 {
+	r := runOf(x)
+	// The maintainer's --all looks for manifests left, too, once fetched.
+	if len(r.live()) == 0 && !(r.all && !r.ci && !r.fetched) {
 		return false, "no host is left to deliver"
 	}
 	return true, ""
@@ -148,7 +156,7 @@ var deliveryHTTP = func() *http.Client { return &http.Client{Timeout: 5 * time.M
 func deliverStart(x *engine.Ctx) error {
 	r := runOf(x)
 	r.flake, r.repo = x.Value("flake"), x.Value("repo")
-	r.ci, r.renew = x.Value("ci") == "true", x.Value("renew") == "true"
+	r.ci, r.renew, r.all = x.Value("ci") == "true", x.Value("renew") == "true", x.Value("all") == "true"
 	r.now = deliveryNow().UTC().Truncate(time.Second)
 	hosts, all := strings.Fields(x.Value("host")), x.Value("all") == "true"
 	switch {
@@ -589,12 +597,23 @@ func (r *deliveryRun) report() error {
 	for _, h := range r.hosts {
 		switch h.outcome {
 		case "delivered":
-			lines = append(lines, fmt.Sprintf("%s: delivered %d %d", h.name, h.seq, h.size))
+			line := fmt.Sprintf("%s: delivered %d %d", h.name, h.seq, h.size)
+			if h.leaving {
+				line += ", its last: it moves back to the forge"
+			}
+			lines = append(lines, line)
 			if h.size > eightMiB {
 				x.UI.Note(fmt.Sprintf("%s's bundle is %d bytes, over 8 MiB: hosts take up to 32 MiB by default, so watch its growth.", h.name, h.size))
 			}
 		case "unchanged":
-			lines = append(lines, h.name+": unchanged")
+			line := h.name + ": unchanged"
+			if h.leaving {
+				line += ", its last delivery: it moves back to the forge"
+			}
+			lines = append(lines, line)
+		case "none":
+		case "moved":
+			lines = append(lines, h.name+": moved back to the forge, and its manifest delivery/"+h.name+" is removed")
 		case "dry":
 			lines = append(lines, h.name+": "+h.reason)
 		case "failed":

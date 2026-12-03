@@ -19,7 +19,10 @@
 #   store once and uploads nothing;
 # - a secrets commit the manifest does not name: CI skips desk1 and exits 2;
 #   fleetmgr host secret, which pushes desk1's branch, then delivers it, with
-#   a manifest signed anew that names the new commit.
+#   a manifest signed anew that names the new commit;
+# - desk1 moves back to the forge: main stops giving it a store, and publish
+#   makes it one last delivery, with its manifest's id and store, naming the
+#   commit that moves it; CI leaves it alone.
 # Run it with `nix build .#checks.x86_64-linux.fleet-deliver`.
 { pkgs, fleetmgr }:
 pkgs.runCommand "fleet-deliver" {
@@ -70,7 +73,9 @@ pkgs.runCommand "fleet-deliver" {
   #!/bin/sh
   case "$*" in
     *"#fleetLayout"*) echo '{"hostBranches":true,"hosts":"config/hosts","users":null,"shared":[]}' ;;
-    *"conf.fleet.delivery"*) printf '{"desk1":{"url":"%s","id":"0123456789abcdef0123456789abcdef","windowDays":14,"secretsUrl":null}}\n' "$STORE_URL" ;;
+    # Once desk1 moves back to the forge, its definition sets no store.
+    *"conf.fleet.delivery"*) if [ -n "''${DESK1_LEFT:-}" ]; then echo '{"desk1":null}'; else
+      printf '{"desk1":{"url":"%s","id":"0123456789abcdef0123456789abcdef","windowDays":14,"secretsUrl":null}}\n' "$STORE_URL"; fi ;;
     *"#nixosConfigurations --apply"*) echo '{"desk1":["alice"]}' ;;
     *"#darwinConfigurations --apply"*) echo '{}' ;;
     *) echo "stub nix: not expected: $*" >&2; exit 1 ;;
@@ -198,6 +203,22 @@ pkgs.runCommand "fleet-deliver" {
   check_newest
   ci > out6 2>&1 || { cat out6; exit 1; }
   grep -qE "^ *desk1: unchanged$" out6 || { echo "CI after the maintainer's delivery is not unchanged"; cat out6; exit 1; }
+
+  # desk1 moves back to the forge: main stops giving it a store, and publish
+  # makes it one last delivery, with its manifest's id and store, which it
+  # still has, naming the commit that moves it. CI leaves it alone.
+  (cd inv && echo 'desk1, on the forge again' > config/hosts/desk1/default.nix && git commit -qam "desk1: the forge again" && git push -q origin main)
+  export DESK1_LEFT=1
+  fleetmgr inventory publish --flake inv --repo secrets --yes --no-check > out7 2>&1 || { cat out7; exit 1; }
+  grep -qE "^ *desk1: delivered 4 $(newest size), its last: it moves back to the forge$" out7 \
+    || { echo "publish does not make desk1 a last delivery"; cat out7; exit 1; }
+  manifest delivery/desk1 | grep -qx "config: $(rev origin.git host/desk1)" \
+    || { echo "the last manifest does not name the commit that moves desk1"; manifest delivery/desk1; exit 1; }
+  { manifest delivery/desk1 | grep -qx "store: $STORE" && manifest delivery/desk1 | grep -qx "id: $ID"; } \
+    || { echo "the last manifest does not keep desk1's store and id"; exit 1; }
+  check_newest
+  ci > out8 2>&1 || { cat out8; exit 1; }
+  if grep -q "desk1:" out8 || [ "$(versions)" != 4 ]; then echo "CI delivered to a host leaving its store"; cat out8; exit 1; fi
 
   echo "deliver: desk1's bundle is what its manifest names, for desk1 alone, from the maintainer and from CI"
   touch $out

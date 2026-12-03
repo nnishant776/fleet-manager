@@ -19,6 +19,13 @@ inventory's CI job: it authenticates with GitHub Actions' OIDC token, never sign
 manifest, skips a host whose manifest does not name the tips (the maintainer's next
 deliver does), and asks nothing.
 
+A host whose definition no longer sets conf.fleet.delivery.url, but which has a manifest, is
+moving back to the forge: the commit that unsets it reaches it only in a delivery. Your deliver
+(--all, or the host named) makes it a last one, with the store and the id of its manifest, which it
+still has, and says so. Its manifest stays while that delivery is inside its window, signed anew
+only when a tip moves, never for time alone; a run that finds it past its window with nothing new
+deletes delivery/\<host> on origin, and later runs skip the host. CI never does this.
+
 ```
 fleetmgr deliver [HOST]... [flags]
 
