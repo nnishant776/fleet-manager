@@ -1,0 +1,93 @@
+# The inventory's delivery job: copy this file to .github/workflows/deliver.yml
+# on main of your inventory, and change the two repository names below. How to
+# set up everything around it (the delivery environment, its deploy key, the
+# store) is in docs/delivery-runbook.md of fleet-manager.
+#
+# Every 15 minutes it fetches the users' branches of the secrets repository,
+# builds the bundle of each delivery host that lists a user whose branch
+# moved, and uploads it to the host's store with a short-lived OIDC token. It
+# signs nothing: only your own `fleetmgr deliver` signs manifests, so a host
+# whose manifest is behind is skipped, which is routine (exit status 2).
+#
+# Never add another trigger to it, such as pull_request, pull_request_target,
+# issue_comment or workflow_run, and never run it from another branch: the
+# store accepts a token only from this workflow on main, in the delivery
+# environment.
+name: deliver
+
+on:
+  schedule:
+    # Every 15 minutes, off the hour, when GitHub's schedule is busiest.
+    - cron: "7,22,37,52 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# One run at a time; a run that is late waits for the one before it.
+concurrency:
+  group: deliver
+  cancel-in-progress: false
+
+jobs:
+  deliver:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    # Holds the secrets repository's deploy key. Its deployment-branch policy
+    # is main only, set in the repository's settings.
+    environment: delivery
+    # A job's permissions replace the top level's, so contents is named again.
+    permissions:
+      contents: read
+      id-token: write # the OIDC token the store takes, asked for by fleetmgr
+    env:
+      SECRETS_REPO: example-org/secrets
+    steps:
+      # The whole history, which a bundle needs, and the credential `git fetch
+      # origin` uses; the token is read-only.
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: main
+          fetch-depth: 0
+
+      - uses: cachix/install-nix-action@3dc140bfc76c49fbd4dd958429132e3746bcb086 # v31.11.5
+        with:
+          extra_nix_config: |
+            experimental-features = nix-command flakes
+
+      # The deploy key of the secrets repository, read-only, from the
+      # environment's secret. ssh uses that key alone, asks nothing, and
+      # trusts only GitHub's own host keys: those of lib/forge-host-keys.nix
+      # in fleet-manager, which are GitHub's published ones. If GitHub changes
+      # them, copy the new ones from https://api.github.com/meta (ssh_keys).
+      - name: Set up ssh for the secrets repository
+        env:
+          DEPLOY_KEY: ${{ secrets.SECRETS_DEPLOY_KEY }}
+        run: |
+          dir="$RUNNER_TEMP/ssh"
+          install -d -m 700 "$dir"
+          umask 077
+          printf '%s\n' "$DEPLOY_KEY" > "$dir/secrets_deploy_key"
+          cat > "$dir/known_hosts" <<'KEYS'
+          github.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl
+          github.com ecdsa-sha2-nistp256 AAAAE2VjZHNhLXNoYTItbmlzdHAyNTYAAAAIbmlzdHAyNTYAAABBBEmKSENjQEezOmxkZMy7opKgwFB9nkt5YRrYMjNuG5N87uRgg6CLrbo5wAdT/y6v0mKV0U2w0WZ2YB/++Tpockg=
+          github.com ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABgQCj7ndNxQowgcQnjshcLrqPEiiphnt+VTTvDP6mHBL9j1aNUkY4Ue1gvwnGLVlOhGeYrnZaMgRK6+PKCUXaDbC7qtbW8gIkhL7aGCsOr/C56SJMy/BCZfxd1nWzAOxSDPgVsmerOBYfNqltV9/hWCqBywINIR+5dIg6JTJ72pcEpEjcYgXkE2YEFXV1JHnsKgbLWNlhScqb2UmyRkQyytRLtL+38TGxkxCflmO+5Z8CSSNY7GidjMIZ7Q4zMjA2n1nGrlTDkzwDCsw+wqFPGQA179cnfGWOWRVruj16z6XyvxvjJwbz0wQZ75XK5tKSb7FNyeIEs4TT4jk+S4dhPeAUC5y+bDYirYgM4GC7uEnztnZyaVWQ7B381AK4Qdrwt51ZqExKbQpTUNn+EjqoTwvqNj4kqx5QUCI0ThS/YkOxJCXmPUWZbhjpCg56i+2aB6CmK2JGhn57K5mj0MNdBXA4/WnwH6XoPWJzK5Nyu2zB3nAZp+S5hpQs+p1vN1/wsjk=
+          KEYS
+          echo "GIT_SSH_COMMAND=ssh -i $dir/secrets_deploy_key -o IdentitiesOnly=yes -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile=$dir/known_hosts -o GlobalKnownHostsFile=/dev/null -o HostKeyAlgorithms=ssh-ed25519,ecdsa-sha2-nistp256,rsa-sha2-512,rsa-sha2-256" >> "$GITHUB_ENV"
+
+      - name: Clone the secrets repository
+        run: git -c transfer.fsckObjects=true clone --quiet "git@github.com:${SECRETS_REPO}.git" "$RUNNER_TEMP/secrets"
+
+      # The fleetmgr of the inventory's own fleet-manager pin, so CI runs the
+      # code the hosts run. Exit status 2 is a host skipped because its
+      # manifest is behind the tips: your next `fleetmgr deliver` signs a new
+      # one, and until then this is routine. Any other status fails the job.
+      - name: Deliver the hosts that fetch from a store
+        run: |
+          status=0
+          nix run .#fleetmgr -- deliver --all --ci --flake . --repo "$RUNNER_TEMP/secrets" || status=$?
+          if [ "$status" -eq 2 ]; then
+            echo "::notice::a host was skipped, its manifest is behind: run fleetmgr deliver"
+          elif [ "$status" -ne 0 ]; then
+            exit "$status"
+          fi
