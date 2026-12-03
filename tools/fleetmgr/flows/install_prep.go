@@ -33,7 +33,13 @@ var InstallPrep = &engine.Flow{
 		"flake.lock pins, which the installer comes from. It then prints one line to run\n" +
 		"on the machine booted from the NixOS installer: it fetches bootstrap by that\n" +
 		"commit, checks it against a checksum worked out here, and installs exactly\n" +
-		"those commits, so that a push to main since cannot change what gets installed.",
+		"those commits, so that a push to main since cannot change what gets installed.\n\n" +
+		"For a host that takes its configuration from a store (conf.fleet.delivery.url), the installer takes the\n" +
+		"host's file from the store instead, and the line also names the store, the host's id there, and the\n" +
+		"SHA-256 of fleet/allowed_signers as your copy has it, which the installer checks the file with. fleetmgr\n" +
+		"checks first that the file in the commit it pins is your copy, and that the host's manifest,\n" +
+		"delivery/<host>, names that commit and is inside its window; if not, it says to run fleetmgr deliver.\n" +
+		"A host without a store gets the line it always had.",
 	Example: "  fleetmgr install prep nas1 --flake ~/Projects/inventory",
 	Args:    []string{"host"},
 	Inputs: []engine.Input{
@@ -42,7 +48,18 @@ var InstallPrep = &engine.Flow{
 			Pattern: secrets.NamePattern, Choices: fleetmgr.Hosts},
 	},
 	Needs: []string{"git", "nix"},
-	Steps: []engine.Step{
+	Steps: installPrepSteps(false),
+}
+
+// installPrepSteps are install prep's steps, which host new runs too; there
+// the delivery step is listed only with --delivery, and checks no manifest
+// yet: host new signs it once the host is enrolled.
+func installPrepSteps(newHost bool) []engine.Step {
+	d := installDeliveryStep(newHost)
+	if newHost {
+		d = withDelivery(d)
+	}
+	return []engine.Step{
 		{
 			Title: "Check the configuration commit",
 			Why:   "It is what gets installed: the checkout's newest commit, which must be signed by a key in its fleet/allowed_signers, and pushed, since the installer fetches it.",
@@ -53,6 +70,7 @@ var InstallPrep = &engine.Flow{
 			Why:   "bootstrap, fleetmgr and os-install come from fleet-manager. It is the commit the configuration's flake.lock pins, fetched with git and checked against the same signers file.",
 			Do:    engine.Func(checkInstallerCommit),
 		},
+		d,
 		{
 			Title: "Run this on the installer",
 			Why: "On the machine booted from the NixOS installer. Typing it is error-prone: set a password there with passwd, then ssh nixos@<its address> from here and paste it. " +
@@ -60,7 +78,7 @@ var InstallPrep = &engine.Flow{
 				"(ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub there): something else on the network could pose as it, and would get the disk passphrase you type.",
 			Do: engine.Func(printInstallLine),
 		},
-	},
+	}
 }
 
 func checkConfigCommit(x *engine.Ctx) error {
@@ -280,6 +298,9 @@ func checkInstallerCommit(x *engine.Ctx) error {
 		return fmt.Errorf("fleet-manager's %s predates pinned installs: its bootstrap would install what main has; "+
 			"lock the configuration at a newer fleet-manager", fm)
 	}
+	// And one that passes a store's address, the host's id there and the
+	// signers' SHA-256 on to os-install, which checks the host's file with them.
+	x.Values["bootstrap_delivery"] = fmt.Sprint(strings.Contains(res.Stdout, "\n# delivery-installs: 1 "))
 	sum := sha256.Sum256([]byte(res.Stdout))
 	x.Values["bootstrap_sum"] = hex.EncodeToString(sum[:])
 	x.UI.OK("bootstrap at that commit has SHA-256 " + x.Value("bootstrap_sum"))
@@ -297,7 +318,7 @@ func printInstallLine(x *engine.Ctx) error {
 	}
 	x.UI.Text("curl -sSfL " + fleetmgr.UpstreamRaw + "/" + fm + "/bootstrap -o /tmp/bootstrap \\\n" +
 		"  && echo '" + x.Value("bootstrap_sum") + "  /tmp/bootstrap' | sha256sum -c \\\n" +
-		"  && " + env + " sh /tmp/bootstrap " + x.Value("host"))
+		"  && " + env + " sh /tmp/bootstrap " + x.Value("host") + deliveryLine(x))
 	return nil
 }
 

@@ -21,8 +21,9 @@ registers the host's deploy key on the secrets repository and its configuration 
 read-only. Then you press Enter on the installer, which installs.
 
 With --delivery \<store url>, the host takes its configuration and secrets from that store instead of the forge:
-default.nix also sets conf.fleet.delivery, with a new random id, and part 2 ends by running fleetmgr deliver for
-the host, so that its file is at the store. The deploy keys are made and registered all the same.
+default.nix also sets conf.fleet.delivery, with a new random id, the install line also names the store, the id and
+the SHA-256 of the signers file you trust, and part 2 ends by running fleetmgr deliver for the host, so that its
+file is at the store. The deploy keys are made and registered all the same.
 
 ```
 fleetmgr host new [HOST] [flags]
@@ -88,11 +89,13 @@ A value that is neither given nor has a default is asked for on a terminal.
 
 10. **Check the fleet-manager commit the installer comes from.** bootstrap, fleetmgr and os-install come from fleet-manager. It is the commit the configuration's flake.lock pins, fetched with git and checked against the same signers file.
 
-11. **Run this on the installer.** On the machine booted from the NixOS installer. Typing it is error-prone: set a password there with passwd, then ssh nixos@\<its address> from here and paste it. Before you answer ssh's question about the host key, compare the fingerprint it shows with the one the installer's own screen shows (ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub there): something else on the network could pose as it, and would get the disk passphrase you type.
+11. **Check whether HOST takes its configuration from a store.** A host whose conf.fleet.delivery.url is set is installed from its file at the store, not from the forge. The line then also names the store, the host's id there, and the SHA-256 of fleet/allowed_signers as your copy has it, which the installer checks the file against; the file in the commit it pins must be that one, and its manifest, delivery/HOST, must name that commit and be inside its window.
 
-12. **Take HOST's enrollment file.** The installer makes the host's identity first and shows its enrollment file: the public halves only, its age recipient and its two deploy keys. It is checked to be HOST's before anything is done with it.
+12. **Run this on the installer.** On the machine booted from the NixOS installer. Typing it is error-prone: set a password there with passwd, then ssh nixos@\<its address> from here and paste it. Before you answer ssh's question about the host key, compare the fingerprint it shows with the one the installer's own screen shows (ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub there): something else on the network could pose as it, and would get the disk passphrase you type.
 
-13. **Open the secrets repository.** The change builds on the host's branch and encrypts for the recipients that branch names, so git must check its signatures against keys a pushed commit cannot change. New files are encrypted to the host and to your recovery recipient, which fleetmgr setup caches.
+13. **Take HOST's enrollment file.** The installer makes the host's identity first and shows its enrollment file: the public halves only, its age recipient and its two deploy keys. It is checked to be HOST's before anything is done with it.
+
+14. **Open the secrets repository.** The change builds on the host's branch and encrypts for the recipients that branch names, so git must check its signatures against keys a pushed commit cannot change. New files are encrypted to the host and to your recovery recipient, which fleetmgr setup caches.
 
    ```
    $ cd REPO && git rev-parse --git-dir
@@ -103,32 +106,32 @@ if git -C "$(dirname "$f")" rev-parse --is-inside-work-tree >/dev/null 2>&1; the
    $ cd REPO && git config --local --default '' --get core.hooksPath
    ```
 
-14. **Unlock your recovery identity.** Decrypted into this run's memory only, for the sops commands below. age asks for its passphrase.
+15. **Unlock your recovery identity.** Decrypted into this run's memory only, for the sops commands below. age asks for its passphrase.
 
    ```
    $ age -d RECOVERY
    ```
 
-15. **Enroll HOST in the secrets repository.** fleetmgr secrets host-enroll creates its branch, host/HOST, with its empty file encrypted to it and to your recovery recipient, each step shown.
+16. **Enroll HOST in the secrets repository.** fleetmgr secrets host-enroll creates its branch, host/HOST, with its empty file encrypted to it and to your recovery recipient, each step shown.
 
-16. **Store support's keys.** The support account logs in with them once the host runs, which is how you reach it.
+17. **Store support's keys.** The support account logs in with them once the host runs, which is how you reach it.
 
-17. **Store the accounts' passwords.** Each account's password is asked for twice, hashed here, and only the hash is stored, encrypted to the host. An account given --no-password gets none.
+18. **Store the accounts' passwords.** Each account's password is asked for twice, hashed here, and only the hash is stored, encrypted to the host. An account given --no-password gets none.
 
-18. **Store the accounts' login keys.** The keys --keys gives, one file per account, stored as each account's authorized keys.
+19. **Store the accounts' login keys.** The keys --keys gives, one file per account, stored as each account's authorized keys.
 
-19. **Push host/HOST.** The installer fetches the host's secrets from it, and the host accepts the commits only if a key it trusts signed them.
+20. **Push host/HOST.** The installer fetches the host's secrets from it, and the host accepts the commits only if a key it trusts signed them.
 
    ```
    $ cd REPO && git push origin host/HOST
    ```
 
-20. **Register HOST's deploy key, read-only.** It is how HOST fetches the private secrets repository. Read-only: a host never writes to it.
+21. **Register HOST's deploy key, read-only.** It is how HOST fetches the private secrets repository. Read-only: a host never writes to it.
 
-21. **Register HOST's configuration key, read-only.** Its configuration comes over SSH, from a private repository, and this key is how HOST fetches it. Read-only, like the deploy key.
+22. **Register HOST's configuration key, read-only.** Its configuration comes over SSH, from a private repository, and this key is how HOST fetches it. Read-only, like the deploy key.
 
-22. **Deliver HOST through its store.** fleetmgr deliver signs HOST's manifest, the tag delivery/HOST, which names its branch of the inventory and its branch of the secrets, and uploads its file, encrypted to it alone, to DELIVERY: from now on that is where it takes them from. Its deploy keys stay registered, unused by its sync.
+23. **Deliver HOST through its store.** fleetmgr deliver signs HOST's manifest, the tag delivery/HOST, which names its branch of the inventory and its branch of the secrets, and uploads its file, encrypted to it alone, to DELIVERY: from now on that is where it takes them from. Its deploy keys stay registered, unused by its sync.
 
-23. **Next.** What is left to do on the installer, and after the first boot.
+24. **Next.** What is left to do on the installer, and after the first boot.
 
 It needs `git`, `nix`, `sops`, `age`, `ssh-keygen`, `mkpasswd` on the PATH; `fleetmgr doctor` says where to get them.

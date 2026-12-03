@@ -42,8 +42,9 @@ var HostNew = &engine.Flow{
 		"read-only. Then you press Enter on the installer, which installs.\n" +
 		"\n" +
 		"With --delivery <store url>, the host takes its configuration and secrets from that store instead of the forge:\n" +
-		"default.nix also sets conf.fleet.delivery, with a new random id, and part 2 ends by running fleetmgr deliver for\n" +
-		"the host, so that its file is at the store. The deploy keys are made and registered all the same.",
+		"default.nix also sets conf.fleet.delivery, with a new random id, the install line also names the store, the id and\n" +
+		"the SHA-256 of the signers file you trust, and part 2 ends by running fleetmgr deliver for the host, so that its\n" +
+		"file is at the store. The deploy keys are made and registered all the same.",
 	Example: "  fleetmgr host new desk1 --flake inventory --repo secrets\n" +
 		"  fleetmgr host new desk1 --flake inventory --repo secrets --platform x86_64-linux --role developer \\\n" +
 		"      --machine-type desktop --boot uefi --disk /dev/nvme0n1 --network networkmanager \\\n" +
@@ -94,7 +95,7 @@ var HostNew = &engine.Flow{
 			Help: "Run with each public key on stdin, instead of gh or the web page; mostly for tests"},
 	},
 	Needs: []string{"git", "nix", "sops", "age", "ssh-keygen", "mkpasswd"},
-	Steps: joinSteps(newHostPart1, InstallPrep.Steps, newHostPart2),
+	Steps: joinSteps(newHostPart1, installPrepSteps(true), newHostPart2),
 }
 
 // newAccountPattern is an account as --account gives it.
