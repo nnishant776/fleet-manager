@@ -94,6 +94,9 @@ In this chapter: [A](#a) · [B](#b) · [C](#c) · [D](#d) · [E](#e) · [F](#f) 
   [What the install does](installing.md#what-the-install-does).
 - **`fleetmgr`**: The guided tool that walks through the fleet's procedures, on
   the maintainer's machine. See [The fleetmgr tool](fleetmgr.md).
+- **`fleetmgr-delivery`**: The host's tool for deliveries, a shell program with
+  three commands: `fetch`, which is stage one, `check`, which is stage two, and
+  `mirror`. See [The host's side](delivery-internals.md#the-hosts-side).
 - **`fleetmgr-secrets`**: Another name for `fleetmgr secrets …`, the maintainer's
   tool for the secrets repository, kept for what still runs
   `nix run .#fleetmgr-secrets`. See [The tools](secrets.md#the-tools).
@@ -124,6 +127,9 @@ In this chapter: [A](#a) · [B](#b) · [C](#c) · [D](#d) · [E](#e) · [F](#f) 
 
 ## H
 
+- **hand-off**: The one file stage one leaves for root, with a `result` file that
+  says what happened. Root takes only a regular file of stage one's user. See
+  [The hand-off](delivery-internals.md#the-hand-off).
 - **`home-switch`**: Activates the home of a user with a self-managed home. See
   [Switching a home configuration](../README.md#switching-a-home-configuration).
 - **host branch**: `host/<name>`, the branch a host fetches, in the secrets
@@ -219,6 +225,12 @@ In this chapter: [A](#a) · [B](#b) · [C](#c) · [D](#d) · [E](#e) · [F](#f) 
   [The secrets repository](secrets.md#the-secrets-repository).
 - **sops-nix**: The NixOS module that decrypts sops files at activation. See
   [On the host](secrets.md#on-the-host).
+- **stage one**: The unprivileged part of a delivery on the host: a unit that exists
+  only while it runs downloads the host's file, decrypts it, and filters it. See
+  [Stage one](delivery-internals.md#stage-one).
+- **stage two**: The part of a delivery that root does: it checks the bundle and its
+  manifest, and only then fills the mirrors. See
+  [Stage two](delivery-internals.md#stage-two).
 - **`store_signers`**: The store's own copy of `fleet/allowed_signers`, with each
   line moved to the namespace `fleet-store`, made when the store machine is
   built. See [The signed request](delivery-internals.md#the-signed-request).

@@ -27,6 +27,7 @@ In this chapter:
 - [The parts](#the-parts)
 - [Data formats](#data-formats)
 - [The store's protocol](#the-stores-protocol)
+- [The host's side](#the-hosts-side)
 <!-- /book:sections -->
 
 ## The parts
@@ -147,8 +148,8 @@ maintainer                          store                            desk1
 7. For each that does, it builds the bundle, encrypts it, and uploads it with
    `PUT /v1/upload/<id>`, signed with the maintainer's key.
 8. The store checks the request and writes a new version.
-9. At its next sync the host does the steps of the host's side, below,
-   and ends with a switch.
+9. At its next sync the host does the steps of
+   [The host's side](#the-hosts-side), and ends with a switch.
 
 ### A user's push, through CI
 
@@ -256,7 +257,7 @@ configuration says otherwise. A host checks, against its own clock:
 | Rule | If it fails | The host says |
 |---|---|---|
 | The tagger date is not after now | The manifest is signed in the host's future: the clock is behind | `time` |
-| `not-after` is after now | The window has ended | `stale`, or `delivery-refused`, as the table of status kinds says |
+| `not-after` is after now | The window has ended | `stale`, or `delivery-refused`, as [The status kinds](#the-status-kinds) say |
 | `not-after` is at most twice `windowDays` after the tagger date | The window is too long: a slip of the date, or a stolen key used once, cannot make a host fresh for years | `delivery-refused` |
 
 **When the maintainer signs a new one.** `fleetmgr deliver` reads the current
@@ -457,7 +458,7 @@ host check` reads this file.
 **`result`**, in the hand-off directory, is what stage one tells root. Its
 first line is `result=<word>`. A new file adds `etag="<64 hex>"` and
 `seq=<n>`; a refused one adds `reason=<word>`. The words are in
-the description of stage one.
+[Stage one](#stage-one).
 
 **The mirrors** are bare repositories, root's alone, that the existing syncs
 fetch from:
@@ -878,6 +879,325 @@ The configuration is a JSON file the module writes, `fleetmgr-store.json` in the
 Nix store, and the program refuses a key it does not know, so a misspelt limit
 is never silently the default. Without a socket from systemd it listens on the
 `listen` address of the file, which is for tests.
+
+
+## The host's side
+
+A delivery host runs the delivery step at the start of each sync. The sync is
+`config-auto-update.service`, which a timer starts daily at 04:00 with up to 30
+minutes of delay (`conf.fleet.autoUpdate.dates` and `randomizedDelaySec`), and
+which `fleetmgr host sync` starts at once. The step is `fleetmgr-delivery-step`,
+a shell program of `modules/linux/fleet/delivery-step.nix`. It ends with an
+exit status that tells the sync what to record.
+
+```
+config-auto-update.service, as root
+  |
+  |-- fleetmgr-delivery-step
+  |     1. the clock gate ................................ exit 23, time
+  |     2. the freshness record: stale?
+  |     3. write the request: the ETag of the last good file
+  |     4. start fleetmgr-delivery-fetch ---> STAGE ONE, a sandbox
+  |                                             curl, age, a first filter
+  |                                             leaves result and bundle
+  |     5. take the hand-off, with root's checks on the files
+  |     6. fleetmgr-delivery check ........... STAGE TWO: the manifest, floors
+  |     7. is it older than what the host took? ......... exit 24 or 25
+  |     8. fleetmgr-delivery mirror ........... config.git and secrets.git
+  |     9. write last.new ................................ exit 0
+  |
+  |-- the secrets sync, from secrets.git
+  |-- the configuration sync, from config.git: signature, rollback record
+  |-- last.new becomes last
+  `-- build and switch
+```
+
+The same step runs at first boot, in `fleetmgr-bootstrap.service`, and a lock
+(`delivery/lock`) keeps the two from running it together.
+
+### The clock gate
+
+The sync is ordered after `time-sync.target` and `systemd-time-wait-sync.service`,
+and wants it. NixOS ships that unit but does not include it, so the module adds
+it, with a start timeout of five minutes. The step then checks that it is
+active. If it is not, the clock has not been synchronized, the step exits 23,
+and the host says `time` and accepts nothing. Every window check of the run
+uses the one reading of the clock the step takes after this.
+
+### The freshness record, and why it is looked at first
+
+The step reads `delivery/last`. If the clock reads earlier than the record's
+`tagger_date`, the clock is wrong: exit 23, `time`. If the clock is at or past
+the record's `not_after`, the run is **stale**.
+
+A stale run does not stop. It asks the store, since a newer file clears it. But
+whatever it learns, it ends as `stale` (exit 26), except for a clock problem
+and except for a new file that passes every check.
+
+This is checked before the store is asked, and a 304 does not clear it, because
+a 304 only says nothing newer exists. A store that stopped updating, or an
+attacker who holds updates back, would answer 304 for ever. The host would run
+what it has, and nobody would hear of it. So the manifest's
+`not-after` is a deadline. The maintainer has to renew before it, and a host
+that has not had a new manifest by then says so.
+
+Without both mirrors, the step sends no ETag, so a host that lost its mirrors
+downloads its file again.
+
+### Stage one
+
+The unit `fleetmgr-delivery-fetch.service` runs
+`fleetmgr-delivery fetch --url <url>/v1/bundles/<id> --host <name> --max-bytes <maxBytes>`.
+It is `Type=oneshot` and is started by the step alone, run by run.
+
+| Setting | Value |
+|---|---|
+| User | `DynamicUser=true`: a user that exists only while it runs |
+| State | `StateDirectory=fleetmgr-delivery`, mode 0700, which is `/var/lib/private/fleetmgr-delivery`. The only place it writes |
+| Credentials | `age-identity`, from `<statePath>/age.key`, and `request`, from `delivery/request` |
+| Files | `PrivateTmp`, `UMask=0077`, `ProtectSystem=strict`, `ProtectHome`, `PrivateDevices`, `PrivateIPC`, `RemoveIPC` |
+| Limits | `MemoryMax=512M`, `TasksMax=64`, `TimeoutStartSec=15min`, `LimitFSIZE=<maxBytes + 1 MiB>`, `LimitCORE=0` |
+| Privileges | `NoNewPrivileges`, `CapabilityBoundingSet=` empty, `SystemCallFilter=@system-service ~@privileged`, `MemoryDenyWriteExecute`, `LockPersonality`, `RestrictNamespaces`, `RestrictRealtime`, `RestrictSUIDSGID`, `ProtectKernelTunables`, `ProtectKernelModules`, `ProtectKernelLogs`, `ProtectControlGroups`, `ProtectClock`, `ProtectHostname`, `ProtectProc=invisible`, `ProcSubset=pid` |
+| Network | `RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6` |
+
+What it does, in order:
+
+1. It removes anything in its state directory, so that only what this run
+   makes is handed over.
+2. It reads the ETag from the `request` credential, a line `etag="<64 hex>"`,
+   and uses it only if it has exactly that form. It is the ETag of the last file
+   that **passed every check**, not of the last one downloaded, so a file that
+   failed for a reason that passes is tried again.
+3. It runs
+
+   ```
+   curl --disable --proto =https --tlsv1.2 --silent --show-error --globoff \
+        --connect-timeout 30 --max-time 240 --max-filesize <maxBytes> \
+        -H "Accept: application/octet-stream" [-H "If-None-Match: <etag>"] \
+        -D <headers> -o <file> -w '%{http_code}' <url>
+   ```
+
+   `--disable` ignores any curl configuration. A curl failure is tried again,
+   three runs in all, with 10 and then 20 seconds between them, and then the
+   result is `unreachable`. A file over the size limit, which curl or the
+   unit's `LimitFSIZE` ends, is refused at once.
+4. It reads the status: 200 goes on; 304 is `unchanged`, but only if an ETag was
+   sent; 404 is `missing`; anything else is `unreachable`.
+5. It checks the file's size, and that it starts with `age-encryption.org/v1`
+   and a newline. The SHA-256 of the file, in quotes, is the new ETag, and the
+   `X-Fleet-Seq` header, if it is digits, is the version.
+6. It decrypts the file with `age --decrypt -i <identity>`.
+7. It makes **a first filter**, so that root never takes a bundle git has not
+   read once, here. git reads only what the command gives it
+   (`GIT_CONFIG_NOSYSTEM=1`, `GIT_CONFIG_GLOBAL=/dev/null`). The bundle's header
+   must be `# v2 git bundle` or `# v3 git bundle`, with at most the capability
+   `@object-format=sha1`, and list exactly `refs/config/host`,
+   `refs/secrets/host`, `refs/tags/delivery/<host>` and a `refs/users/<name>` for
+   each user, each once, as 40 hexadecimal digits and a lowercase ref name,
+   and no prerequisite. Then, in a scratch bare repository,
+   `git bundle verify`, a `git bundle list-heads` that gives the same refs, and
+   `git fetch` of the bundle with `fetch.fsckObjects` and
+   `transfer.fsckObjects`, so that every object passes git's checks.
+8. It copies the bundle to `bundle`, and writes `result`.
+
+The `result` file says one of:
+
+| `result=` | With | Means |
+|---|---|---|
+| `new` | `etag="<64 hex>"`, `seq=<n>` | A new file, decrypted and filtered. `bundle` is there |
+| `unchanged` | | The store answered 304 |
+| `missing` | | The store answered 404: no file for the id, or it is retired |
+| `unreachable` | | The store could not be reached, or answered something else |
+| `refused` | `reason=<word>` | The file failed a filter. The words are `too-large`, `not-age`, `decrypt`, `refs`, `bundle` and `fsck` |
+
+### The hand-off
+
+Stage one has exited when the step goes on, and its control group is gone, so
+nothing writes in its directory any more. Root still takes only what it
+expects:
+
+- `/var/lib/private` is `0 700`, and the unit's directory is owned by a user
+  that is not root;
+- `result` is a regular file of that user's, with one link, of at most 4096
+  bytes; and for a new file `bundle` is the same, of at most `maxBytes`;
+- root reads from `result` only the first line that starts `result=`, `etag=`,
+  `seq=` or `reason=`, and the new ETag must have its form;
+- root never runs git in that directory. It copies the bundle to `delivery/work`
+  and removes the original.
+
+Anything else is `delivery-refused`, with a reason such as `the download left no
+result`.
+
+### Stage two
+
+Root runs `fleetmgr-delivery check` on its own copy:
+
+```
+fleetmgr-delivery check --bundle work/bundle --repo work/repo --host <name> \
+    --id <id> --store <url> --window-days <windowDays> \
+    --signers <the signers file of the running system> --reason delivery/reason \
+    --now <seconds>
+```
+
+It makes a new bare repository, `work/repo`, and checks in this order. Every
+failure is exit 30 and a reason in words, unless said:
+
+1. The bundle's refs, again as in stage one, then `git bundle verify`,
+   `list-heads`, and `git fetch` of the bundle into `work/repo` with
+   `fetch.fsckObjects`, `transfer.fsckObjects` and `gpg.format=ssh`. The refs
+   in the repository must be exactly the bundle's.
+2. The manifest ref is a tag object, and the others are commits.
+3. `git verify-tag` of the manifest, with `gpg.ssh.allowedSignersFile` set to
+   the signers file of the system the host runs, a path in the Nix store, so
+   nothing delivered can change who may sign.
+4. The manifest, read strictly from `git cat-file tag`: no NUL or carriage
+   return, a newline last, the tag's own header lines as expected (`type
+   commit`, `tag delivery/<host>`, a `tagger` with a date), then the lines of
+   [The manifest](#the-manifest) in order, then a signature block of base64
+   lines. `format` must be 1. `host`, `id` and `store` must be the host's own.
+5. The times: the tagger date is not after `--now` (31); `not-after` is after
+   it (32); `not-after` is at most twice `--window-days` after the tagger date.
+6. What: `config` is `refs/config/host` and the tag's target; `secrets` is
+   `refs/secrets/host`; the users in the bundle are exactly the users the
+   manifest lists; and each user's tip is its floor or has the floor as an
+   ancestor.
+
+On success it prints what the manifest said, which the step keeps:
+
+```
+format=1
+config=<40 hex>
+secrets=<40 hex>
+not_after=2026-12-17T09:00:00Z
+tagger_date=2026-12-03T09:00:00Z
+user=alice <40 hex>
+```
+
+The step maps the exit status. 31 is exit 23, `time`. 32 is exit 26, `stale`,
+when the host has no record (its first file is already past its window), and
+otherwise a refusal, since an old file was served again. Any other is a refusal
+with the reason from `delivery/reason`.
+
+### A store that is behind
+
+After the check and before anything is recorded, the step compares what the
+file holds with what the host took last. A store may serve an older file than
+the one the host has, though it is signed and inside its window, for instance
+because it was restored from a copy. The step fetches the mirrors' branches
+into `work/repo`, so that it has the commits the records name even though an
+older file does not. For the configuration, with its record
+`/var/lib/fleet-sync/accepted`; for the host's secrets, with
+`<statePath>/accepted/host`; and for each listed user, with
+`<statePath>/accepted/user-<name>`: if the record names a commit that is there,
+and the delivered tip is a proper ancestor of it, the file is older.
+
+- A file older in any of them is `delivery-behind` (exit 24), saying which. The
+  step counts the runs in a row in `delivery/behind`.
+- Past the third run in a row it is `rollback` (exit 25), the same notice as for
+  a configuration that goes back.
+- A run that is not behind, and a run that finds nothing changed, removes the
+  count.
+
+A file that is neither older nor newer than the record, a diverging history,
+passes the step. The syncs refuse it through their own records.
+
+### The mirrors, and when anything is recorded
+
+Only after all of this has passed does the step touch the mirrors.
+`fleetmgr-delivery mirror --repo work/repo --dir delivery --host <name> --ref
+<conf.fleet.repo.ref> --user <u> ...` makes each bare repository if there is
+none, sets `uploadpack.allowFilter`, and fetches into it, with every object
+checked and SSH signatures, these refs:
+
+```
++refs/config/host   ->  config.git:  refs/heads/<conf.fleet.repo.ref>
++refs/secrets/host  ->  secrets.git: refs/heads/host/<name>
++refs/users/<u>     ->  secrets.git: refs/heads/user/<u>
+```
+
+It sets each mirror's `HEAD` to its first branch and deletes every other ref.
+
+The step then writes `last.new`, by writing a temporary file and moving it,
+removes `work`, says `took the delivery signed <time>, version <n>:
+configuration <commit>, secrets <commit>`, and exits 0.
+
+What is recorded, and when:
+
+| Record | Written | By |
+|---|---|---|
+| The mirrors | After stage two and the check for an older file | The step |
+| `delivery/last.new` | At the same point | The step |
+| `<statePath>/accepted/host`, and `accepted/user-<u>` | After the secrets sync has checked signatures and rollback | The secrets sync |
+| `/var/lib/fleet-sync/accepted`, and `accepted.url` | After the configuration sync has checked the signature of the tip and the rollback record | The sync |
+| `delivery/last` | Right after `accepted`, from `last.new` | The sync |
+
+So the mirrors are filled before the syncs check the commits' signatures. A
+commit that a sync then refuses stays in a mirror, and nothing uses it: the sync
+stops, and no record moves. The file is then fetched again at the next run,
+since the ETag sent is still that of the last file that passed.
+
+### How the existing syncs read the mirrors
+
+Besides the step, a delivery host's sync is today's code with three
+differences:
+
+- **Where it fetches from.** `git remote set-url origin
+  file:///var/lib/fleet-sync/delivery/config.git`, on every run, and the secrets
+  sync gets `--repo file:///var/lib/fleet-sync/delivery/secrets.git` and
+  `--ref host/<name>`, whatever `conf.secrets.repo.ref` says. No SSH key is
+  set up for either.
+- **Every git command checks.** After the step, the run exports
+  `GIT_CONFIG_COUNT=2` with `fetch.fsckObjects=true` and `gpg.format=ssh`, until
+  the configuration's `accepted` record is written.
+- **The freshness record.** `last.new` becomes `last` when `accepted` is written.
+
+The rest is as it always was: the signature of every tip against the signers
+file the host runs, the configuration's rollback record, the host's secrets
+and each user's, the users' own signatures, the snapshot, the build and the
+switch. The `accepted.url` record keeps `conf.fleet.repo.url`, which is why
+turning delivery on is not a move of repository.
+
+### The status kinds
+
+The step's exit status, and what the sync records. A notice is the file
+`/var/lib/fleet-sync/status` that every account sees, and that `fleetmgr host
+check` reads. Each notice on a delivery host also has `delivery_format=1`, the
+newest manifest format the host reads.
+
+| Exit | Notice | Means | What to do |
+|---|---|---|---|
+| 0 | none | A new delivery passed. The mirrors hold it | |
+| 20 | none | The store has nothing newer. The mirrors hold what was taken last | |
+| 10 | none | The store could not be reached. The sync ends, as failed, without a notice, and tries again at its next run | If it lasts, `curl -I` the read path, below |
+| 21 | `delivery-missing` | The store has no file for the host's id, or the id is retired | `fleetmgr deliver <host>`, or `fleetmgr store revive <host>` if it was retired |
+| 22 | `delivery-refused` | The file failed a check, and the notice names it | Read the reason, below. Usually `fleetmgr deliver <host>` makes a new file |
+| 23 | `time` | The clock is not synchronized, or is earlier than the last delivery was signed, or the manifest in the file was signed in the host's future | `timedatectl` on the host |
+| 24 | `delivery-behind` | The file is older than what the host took, for the first three runs in a row | `fleetmgr deliver <host>`: the store serves an old file |
+| 25 | `rollback` | The same, from the fourth run in a row | As for `delivery-behind`, and look at who runs the store |
+| 26 | `stale` | What the host has is past `not-after`, and nothing newer passed. Or its first file was already past it | `fleetmgr deliver --renew` |
+
+Any other exit is logged as `the delivery step failed with code <n>` and ends
+the sync without a notice.
+
+The reason in a `delivery-refused` notice, one line, from `delivery/reason`:
+
+| Reason | From | Likely cause |
+|---|---|---|
+| `the download did not finish in its sandbox` | The step | The unit failed or timed out: `journalctl -u fleetmgr-delivery-fetch` |
+| `the download left its file where root cannot trust it`, `the download left no result`, `the download left a result this machine does not know`, `the download left no file root can take` | The step | The hand-off failed a root check. This is not what a good run does |
+| `the file is larger than this machine takes` | Stage one | The file is over `maxBytes` |
+| `the file is not encrypted with age` | Stage one | The store served something else |
+| `the file does not decrypt with this machine's identity, or it is damaged` | Stage one | The file is for another key. The host was re-keyed, or its id is another host's |
+| `the file does not hold exactly the branches of a delivery`, `the bundle in the file is damaged or not complete`, `git's checks of the objects in the file failed` | Stage one | The bundle was not made by `fleetmgr deliver`, or was damaged |
+| `its bundle does not hold exactly the refs of a delivery`, `its bundle is damaged or not complete`, `git's checks of the objects in its bundle failed` | Stage two | The same, found again as root |
+| `its manifest is not an annotated tag`, `its branches are not commits` | Stage two | The bundle's refs are of the wrong kind |
+| `its manifest is not signed by a trusted key` | Stage two | The signer is not in the host's signers file. A new signing key must first be added in a commit that an old key signed, and taken by the host, as for commits |
+| `its manifest is not in the form of format 1`, `its manifest is not of format 1, the only one this machine reads` | Stage two | A manifest of another form or format |
+| `its manifest is the tag of another host`, `... for another host`, `... for another id`, `its manifest names another store` | Stage two | The file is another host's, or the host's `conf.fleet.delivery` is not what was signed. Deliver again |
+| `its manifest's window ended at <time>` | Stage two | An old file was served again |
+| `its manifest's window is longer than twice the fleet's` | Stage two | `windowDays` was lowered, or the manifest's date is wrong. `fleetmgr deliver` signs a new one |
+| `its manifest names another configuration commit than its bundle holds`, `... another secrets commit ...`, `its users are not the ones its manifest lists` | Stage two | The bundle and its manifest disagree |
+| `the branch of <user> is older than the commit its manifest sets as its floor, or was rewritten` | Stage two | A user's branch went back, or the floor is not in its history |
 
 <!-- book:bottom -->
 ---
