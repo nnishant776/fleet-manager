@@ -1,9 +1,15 @@
 # The inventory's delivery job: copy this file to .github/workflows/deliver.yml
-# on main of your inventory, and change the two repository names below. How to
-# set up everything around it (the delivery environment, its deploy key, the
-# store) is in docs/delivery-runbook.md of fleet-manager.
+# on main of your inventory, and change the secrets repository's name below.
+# How to set up everything around it (the deploy key, the store) is in
+# docs/delivery-runbook.md of fleet-manager.
 #
-# Every 15 minutes it fetches the users' branches of the secrets repository,
+# This is the form for GitHub's free plan, where a private repository has no
+# Actions environments: no `environment:` key, the secrets repository's deploy
+# key as a repository secret, and a run every 3 hours, which keeps well inside
+# the plan's Actions minutes. The paid-plan or public-repository form, with an
+# environment, is described at the job below.
+#
+# Every 3 hours it fetches the users' branches of the secrets repository,
 # builds the bundle of each delivery host that lists a user whose branch
 # moved, and uploads it to the host's store with a short-lived OIDC token. It
 # signs nothing: only your own `fleetmgr deliver` signs manifests, so a host
@@ -11,14 +17,18 @@
 #
 # Never add another trigger to it, such as pull_request, pull_request_target,
 # issue_comment or workflow_run, and never run it from another branch: the
-# store accepts a token only from this workflow on main, in the delivery
-# environment.
+# store accepts a token only from this workflow on main, run by the schedule or
+# by hand.
 name: deliver
 
 on:
   schedule:
-    # Every 15 minutes, off the hour, when GitHub's schedule is busiest.
-    - cron: "7,22,37,52 * * * *"
+    # Every 3 hours, off the hour, when GitHub's schedule is busiest. Hosts
+    # sync once a day, so a later run loses nothing; for an urgent change run
+    # `fleetmgr deliver` yourself. Where minutes are no limit (a public
+    # repository, or a paid plan) a shorter period is fine: "7,22,37,52 * * * *"
+    # is every 15 minutes.
+    - cron: "17 */3 * * *"
   workflow_dispatch:
 
 permissions:
@@ -33,9 +43,23 @@ jobs:
   deliver:
     runs-on: ubuntu-latest
     timeout-minutes: 15
-    # Holds the secrets repository's deploy key. Its deployment-branch policy
-    # is main only, set in the repository's settings.
-    environment: delivery
+    # No `environment:` here. A private repository on GitHub's free plan has no
+    # environments, so the deploy key is a repository secret, which any
+    # workflow on any branch of the inventory could read: only you can push
+    # there, and the store still takes a token from this workflow on main alone.
+    # The store's oidc.environment is left unset, so it takes a token with no
+    # environment.
+    #
+    # On a paid plan, or in a public repository, keep the key in an environment
+    # instead, which only main may use:
+    #   1. add `environment: delivery` to this job;
+    #   2. make the environment `delivery` with a deployment-branch policy for
+    #      main only, and set the key there (gh secret set SECRETS_DEPLOY_KEY
+    #      --env delivery) instead of as a repository secret;
+    #   3. set the store's oidc.environment = "delivery", so that it takes a
+    #      token from that environment and no other.
+    # The runbook has the commands.
+    #
     # A job's permissions replace the top level's, so contents is named again.
     permissions:
       contents: read
@@ -56,10 +80,11 @@ jobs:
             experimental-features = nix-command flakes
 
       # The deploy key of the secrets repository, read-only, from the
-      # environment's secret. ssh uses that key alone, asks nothing, and
-      # trusts only GitHub's own host keys: those of lib/forge-host-keys.nix
-      # in fleet-manager, which are GitHub's published ones. If GitHub changes
-      # them, copy the new ones from https://api.github.com/meta (ssh_keys).
+      # repository's secret (the environment's, in the paid-plan form). ssh uses
+      # that key alone, asks nothing, and trusts only GitHub's own host keys:
+      # those of lib/forge-host-keys.nix in fleet-manager, which are GitHub's
+      # published ones. If GitHub changes them, copy the new ones from
+      # https://api.github.com/meta (ssh_keys).
       - name: Set up ssh for the secrets repository
         env:
           DEPLOY_KEY: ${{ secrets.SECRETS_DEPLOY_KEY }}

@@ -140,7 +140,7 @@ sequenceDiagram
    key. A command that pushes a host's branch of the secrets ends by doing
    the same for that host.
 2. **A user** pushes to their own branch of the secrets repository. A
-   scheduled job in the inventory's CI, within a quarter of an hour, finds the
+   scheduled job in the inventory's CI, within 3 hours, finds the
    new tip, builds the bundles of the hosts that list that user, and uploads
    them with a short-lived GitHub OIDC token. It signs nothing.
 3. **Each host** asks the store for its newest file at its sync, decrypts it
@@ -296,9 +296,17 @@ and a restore. Hosts never read them.
 
 **The sandbox.** The service runs as its own user, writes only to the store,
 has no capabilities, sees no other process, and reaches the network for one
-thing: GitHub's token keys, which is the one request its code makes. Only the group of `cloudflared` may open its
-socket, and no port is open on the machine. The machine is the maintainer's
-alone, and never a delivery host of its own store.
+thing: GitHub's token keys, which is the one request its code makes. Only the
+group of `cloudflared` may open its socket, and no port is open on the machine.
+The machine is the maintainer's alone, and never a delivery host of its own
+store.
+
+**The machine.** It is open to the internet, so it is a standalone host in a
+DMZ: no sync, no deploy keys, no age identity and no support account, and it is
+deployed by push from the maintainer's own network. The one secret on it is
+`cloudflared`'s tunnel credential. What it has, what the network lets through,
+how its history is pulled off it and what to do if it is taken are in
+[The store machine in a DMZ](delivery-runbook.md#the-store-machine-in-a-dmz).
 
 ## Who may upload
 
@@ -332,16 +340,18 @@ is refused uploads, and its files stay in the store's history.
 
 **CI: a GitHub Actions token, with no secret stored.** The job is in the
 inventory, which only the maintainer writes to, as
-`.github/workflows/deliver.yml` on `main`. It starts on a schedule, every 15
-minutes, and by hand, and on nothing else: no pull request, no comment, no
+`.github/workflows/deliver.yml` on `main`. It starts on a schedule, every 3
+hours, and by hand, and on nothing else: no pull request, no comment, no
 other workflow. It is never in the secrets repository. GitHub runs a push's
 workflow from the pushed branch, so a user who added one there would run their
 own code with that repository's token and secrets.
 
 The job holds the inventory's read-only token, and the secrets repository's
-read-only deploy key, kept in an Actions environment, `delivery`, which only
-`main` may use. Users have no access to the inventory, so they never see
-either. It asks GitHub for a token with the audience `fleet-store:<hostname>`
+read-only deploy key. On GitHub's free plan, with a private inventory, which
+has no environments, the key is a repository secret. Where environments are
+available it is kept in one, `delivery`, which only `main` may use. Users have
+no access to the inventory, so they never see either. It asks GitHub for a
+token with the audience `fleet-store:<hostname>`
 and sends it. The store accepts a token only when all of this is true. Each
 claim, and why it is pinned, is in
 [CI's token](delivery-internals.md#cis-token):
@@ -354,7 +364,8 @@ claim, and why it is pinned, is in
   which survive a rename and cannot be registered again;
 - `job_workflow_ref` and `workflow_ref` are both the inventory's
   `deliver.yml` on `refs/heads/main`, the ref is that branch, and the job ran
-  in the environment `delivery`, on a GitHub-hosted runner;
+  on a GitHub-hosted runner, in the environment the store pins, `delivery`, or
+  in none when the store pins none;
 - the event is `schedule` or `workflow_dispatch`;
 - it has not been used before: a token is a bearer, and Cloudflare sees it.
 
@@ -376,8 +387,9 @@ those is an option of the store's module.
 The store is behind a Cloudflare Tunnel with one hostname. The tunnel sends
 the whole hostname to the socket, and the service decides by method and path,
 so nothing depends on how Cloudflare normalizes a path. A Cache Rule bypasses
-the cache for `/v1/`. WAF rules allow only the methods each path takes, and
-limit the rate and size of writes.
+the cache for `/v1/`. A WAF rule allows only the methods each path takes, and a
+rate-limiting rule limits writes for each address. All of it is in Cloudflare's
+free plan, whose cap on a request's size is above the store's own 32 MiB.
 
 **None of that is the boundary.** `cloudflared` is the one thing that can open
 the socket, and a mistake there reaches the service with any method. Every

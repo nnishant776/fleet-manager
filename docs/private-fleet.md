@@ -375,7 +375,10 @@ flake as `nixosModules.fleetmgr-store` and set `services.fleetmgr-store`:
 own comments show the tunnel. That machine is never a delivery host of its
 own store: it syncs from the forge, or you manage it by hand, so that a store
 that is down does not stop its own repair. Its configuration refuses
-`conf.fleet.delivery.url` together with the store.
+`conf.fleet.delivery.url` together with the store. Since the store is open to
+the internet, it is best a standalone host in a DMZ, with no secrets but the
+tunnel's credential, as in
+[The store machine in a DMZ](delivery-runbook.md#the-store-machine-in-a-dmz).
 
 **A new host, or one you bring in.** `fleetmgr host new`, `host adopt` and
 `host enroll` take `--delivery <store url>`. `host new` and `host adopt` write

@@ -14,6 +14,10 @@ your own names. What delivery is, and how it keeps a host safe, is in
 [Delivery: hosts that fetch from a store](delivery.md), and the exact formats,
 rules and failures are in [How delivery works inside](delivery-internals.md).
 
+Everything here runs on free plans: Cloudflare's free plan, and GitHub Free
+with a private inventory. Where a paid plan or a public repository does it
+differently, the text says so.
+
 Delivery is optional, and a host without it is not touched. Do the parts in
 this order. The store machine, Cloudflare, GitHub and the workflow need no host
 at all, and nothing changes for a host until you move it in
@@ -24,6 +28,7 @@ In this chapter:
 
 - [Before you start](#before-you-start)
 - [The store machine](#the-store-machine)
+- [The store machine in a DMZ](#the-store-machine-in-a-dmz)
 - [cloudflared and Cloudflare](#cloudflared-and-cloudflare)
 - [GitHub settings for the inventory](#github-settings-for-the-inventory)
 - [The workflow](#the-workflow)
@@ -40,7 +45,9 @@ In this chapter:
 - **The store machine.** A NixOS machine that is yours alone. It is never a
   delivery host of its own store: it syncs from the forge as hosts do today,
   or you manage it by hand. A store that is down must not stop you repairing
-  the machine it runs on.
+  the machine it runs on. Best of all it is a standalone host in a DMZ, with
+  no secrets but its tunnel's credential, as in
+  [The store machine in a DMZ](#the-store-machine-in-a-dmz).
 - **A Cloudflare zone** for the store's hostname, and `cloudflared` on the
   store machine, which only makes outgoing connections.
 - **An inventory with host branches.** A host's file holds its own branch,
@@ -83,6 +90,7 @@ service on:
       repositoryId = "123456789";        # from GitHub, below
       repositoryOwnerId = "987654321";   # from GitHub, below
       workflowRef = "example-org/inventory/.github/workflows/deliver.yml@refs/heads/main";
+      # environment = "delivery";        # only with an environment, below
     };
     backup.copyTo = "/var/backup/fleetmgr-store";
   };
@@ -99,7 +107,8 @@ you can. These are the options:
 | `oidc.enable` | `false` | Take uploads from the inventory's workflow, with GitHub's OIDC token |
 | `oidc.repositoryId`, `oidc.repositoryOwnerId` | none | The inventory's numeric ids and its owner's, which survive a rename |
 | `oidc.workflowRef` | none | `<owner>/<inventory>/.github/workflows/deliver.yml@refs/heads/main`, which the token's `job_workflow_ref` and `workflow_ref` must both equal |
-| `oidc.ref`, `oidc.environment` | `refs/heads/main`, `delivery` | The branch the workflow runs from, and the Actions environment its job runs in |
+| `oidc.ref` | `refs/heads/main` | The branch the workflow runs from |
+| `oidc.environment` | none | The Actions environment the job runs in. Leave it unset for a repository without environments, a private one on GitHub's free plan: the token must then carry none. Set it, to `delivery`, when the job runs in an environment, and a token from any other is refused |
 | `oidc.issuer`, `oidc.audience` | GitHub's, `fleet-store:<hostname>` | Change them for tests only |
 | `ciKeys` | none | For a forge whose Actions issue no token: a name and an SSH key for CI, which may upload to an id that exists. A stored secret, unlike the token |
 | `dataDir` | `/var/lib/fleetmgr-store` | The store, the one place the service may write |
@@ -132,6 +141,110 @@ journalctl -u fleetmgr-store
 The journal has one line for each request, with who made it and the result,
 and the reason for a refusal. It never has a token or a signature.
 
+If the machine has `conf.secrets.repo.url` set, the build warns: such a machine
+holds an age identity and deploy keys, and a store open to the internet should
+hold no secrets. The next section is the way out.
+
+## The store machine in a DMZ
+
+The store is open to the internet, so it is the machine in this setup that
+anyone can reach. Give it as little as you can, and put it where its loss costs
+you nothing else: in a DMZ, a network of its own that your own network does not
+trust, and that cannot reach your own network.
+
+**A standalone host.** Set neither `conf.fleet.repo.url` nor
+`conf.secrets.repo.url` on it. It then has no sync, no deploy keys, no age
+identity and no support account: nothing on it reaches the forge, and nothing
+at the forge or in your secrets reaches it. You deploy it by push, from your
+own network:
+
+```bash
+nixos-rebuild switch --flake .#store --target-host root@store.example.org
+```
+
+or in whatever way you usually push a configuration to a machine. Keep that
+configuration with you, in a repository of your own and not in
+fleet-manager's public one, since it names the store's hostname and the
+inventory's numeric ids. Rebuild the machine when a key in
+`fleet/allowed_signers` changes, as above.
+
+**What is on it.**
+
+- the bundles, which are ciphertext, and their `.meta` files;
+- the store's signers file, which holds public keys;
+- the OIDC pins, which are numeric ids and names;
+- the logs, which name who made each request, never a token or a signature;
+- `cloudflared`'s tunnel credential, the one secret on the machine, which only
+  root reads.
+
+There is no signing key, no deploy key, no age identity and no token.
+
+**The network.** Set these in the DMZ's firewall, which is your router's, not
+only the machine's own:
+
+- *Inbound from the internet:* nothing. The tunnel dials out, so no port is
+  forwarded.
+- *Inbound from your own network:* SSH, with keys only, from your own machine
+  and nothing else.
+- *Outbound:* `cloudflared`'s connection to Cloudflare (port 7844, TCP and
+  UDP), NTP, name lookups through a resolver that is not on your own network,
+  and, only if CI uploads with an OIDC token, GitHub's token keys at
+  `token.actions.githubusercontent.com`. Nothing else, and every range of your
+  own network is blocked outbound, so that a taken-over store cannot look
+  around it.
+
+**History and logs.** A snapshot or a copy on the box does not survive whoever
+has root on it. So a machine on your own network pulls a copy, and the box
+never reaches into your network. Give the box a read-only account for it: a
+user in the groups `fleetmgr-store`, which may read the store (directories
+0750, files 0640) and write none of it, and `systemd-journal`, which may read
+the logs. Tie its key to the address it pulls from:
+
+```nix
+users.users.store-pull = {
+  isNormalUser = true;
+  extraGroups = [ "fleetmgr-store" "systemd-journal" ];
+  openssh.authorizedKeys.keys = [ "from=\"192.0.2.20\" ssh-ed25519 AAAA… store pull" ];
+};
+```
+
+Then, from the machine at `192.0.2.20`, once a day just after midnight, on a
+timer:
+
+```bash
+rsync -rlt --ignore-existing -e "ssh -i ~/.ssh/store_pull" \
+  store-pull@192.0.2.10:/var/lib/fleetmgr-store/ /srv/store-history/
+ssh -i ~/.ssh/store_pull store-pull@192.0.2.10 \
+  'journalctl -u fleetmgr-store -o short-iso --since yesterday --until today' \
+  > "/srv/store-logs/store-$(date -d yesterday +%F).log"
+```
+
+With no `--delete`, a box that is wiped does not empty the copy. Pull
+`cloudflared`'s log the same way if you want it. Nothing pushes from the box to
+your own network, so there is no log shipping from it, to Loki or anything like
+it: your log system reads what the pull brought.
+
+**If you suspect it.**
+
+1. Cut it off: block the DMZ at the router, or stop `cloudflared`.
+2. Rotate the tunnel. Make a new one, with a new credential, route the hostname
+   to it, and delete the old one, so that the old credential no longer
+   answers for the hostname.
+3. Rebuild the box from nothing, and push its configuration again with the new
+   credential. Put the store back from your pulled copy.
+4. Read the uploads in your copy of the log, not the box's, for an identity you
+   do not know: a `principal=` or `key=` that is not yours, or a
+   `repository_id=` that is not the inventory's. There is nothing else on the
+   box to rotate.
+
+**What a full takeover can and cannot do.** It can serve junk, which hosts
+refuse; hold updates back, or serve an older file, which hosts notice as
+`stale` or refuse by their records; and fill the disk. It can learn metadata:
+the hosts' public addresses, when each fetches, and the sizes and times of the
+files. It can never change what a host runs, read a file, or sign a manifest.
+The table of what each party can do is in
+[Trust and threats](delivery-internals.md#what-each-party-can-do).
+
 ## cloudflared and Cloudflare
 
 Make a tunnel and give it the one hostname:
@@ -159,24 +272,45 @@ systemd.services."cloudflared-tunnel-<tunnel id>".serviceConfig.SupplementaryGro
 Keep cloudflared's log level at `info`, its default, or above. At `debug` it
 logs request headers, and with them the tokens CI sends.
 
-At Cloudflare, add these. They save the service some work and stop some junk
-early. **None of them is the boundary:** the service enforces every rule
-itself, and holds with Cloudflare out of the way.
+Everything used here is in Cloudflare's free plan: the Tunnel, one Cache Rule,
+one WAF custom rule and one rate-limiting rule. No paid feature is needed. The
+rules save the service some work and stop some junk early. **None of them is the
+boundary:** the service enforces every rule itself, and holds with Cloudflare out
+of the way. Cloudflare changes the free plan's limits now and then, and the
+dashboard shows the current ones.
 
 - **A Cache Rule** for paths that start with `/v1/`: bypass the cache. The
   service already answers `Cache-Control: no-store`.
-- **WAF custom rules** that block, for `/v1/bundles/`, any method but `GET`
-  and `HEAD`; for `/v1/upload/`, any method but `PUT`; for `/v1/retire/`,
-  `/v1/revive/` and `/v1/check`, any method but `POST`. For the first:
+- **A WAF custom rule** that blocks a wrong method for each path. The free plan
+  has only a few custom rules, so the four method rules are one expression: for
+  `/v1/bundles/`, any method but `GET` and `HEAD`; for `/v1/upload/`, any method
+  but `PUT`; for `/v1/retire/`, `/v1/revive/` and `/v1/check`, any method but
+  `POST`. The action is Block, and the expression is:
 
   ```
   (starts_with(http.request.uri.path, "/v1/bundles/") and not http.request.method in {"GET" "HEAD"})
+  or (starts_with(http.request.uri.path, "/v1/upload/") and http.request.method ne "PUT")
+  or (starts_with(http.request.uri.path, "/v1/retire/") and http.request.method ne "POST")
+  or (starts_with(http.request.uri.path, "/v1/revive/") and http.request.method ne "POST")
+  or (http.request.uri.path eq "/v1/check" and http.request.method ne "POST")
   ```
-- **A rate limit** on the write paths, and a cap on the size of a request's
-  body, as far as your plan allows.
+- **One rate-limiting rule** on the write paths, which is all the free plan
+  allows. It counts requests for each IP address over a short period, ten
+  seconds on the free plan, and blocks past a threshold. The expression is:
 
-Do not put Cloudflare Access in front of the store. A token for it would be a
-secret stored in CI, in front of an endpoint that checks every request itself.
+  ```
+  (http.request.method in {"PUT" "POST"} and starts_with(http.request.uri.path, "/v1/"))
+  ```
+
+  A threshold of 50 requests in 10 seconds is above what one CI run sends,
+  since the service itself holds an identity to 60 a minute.
+- **No rule for the size of a body.** The free plan's cap on a request is 100 MB,
+  above the store's 32 MiB, and the service refuses a larger upload itself
+  (413), before it reads the body.
+
+There is no Cloudflare Access in front of the store, and no other paid feature.
+A token for Access would be a secret stored in CI, in front of an endpoint that
+checks every request itself.
 
 Check that it answers, from anywhere:
 
@@ -196,13 +330,47 @@ gh api repos/example-org/inventory --jq .owner.id      # repositoryOwnerId
 
 Put them in the store's `oidc` options and rebuild the store machine.
 
-**The environment `delivery`.** It holds the deploy key, and only `main` may
-use it. Environments, with their secrets and branch rules, are for private
-repositories on GitHub Pro, Team and Enterprise plans; a free plan has them
-for public repositories only. In the inventory's repository:
-Settings, Environments, New environment, named `delivery`. Under Deployment
-branches and tags, choose Selected branches and tags, then Add deployment
-branch or tag rule, type Branch, name `main`. The same by `gh`:
+**GitHub Free, with a private inventory.** A private repository on the free
+plan has no Actions environments, so the job runs in none, and the store's
+`oidc.environment` stays unset: it then takes a token that carries no
+environment, and refuses one that has. The deploy key is a repository secret,
+which any workflow on any branch of the inventory can read. That is a smaller
+guard than an environment's, but it is enough here: only you can push to the
+inventory, the key is read-only and opens a repository of ciphertext, and the
+store's pins still take an upload only from the workflow on `main`, run by the
+schedule or by hand.
+
+**The deploy key of the secrets repository,** a new key for CI alone, read-only.
+GitHub takes a key on one repository only, so it is not one of any host's:
+
+```bash
+ssh-keygen -t ed25519 -N "" -C "inventory CI, delivery" -f deliver_key
+gh repo deploy-key add deliver_key.pub --repo example-org/secrets --title "inventory CI, delivery"
+gh secret set SECRETS_DEPLOY_KEY --repo example-org/inventory < deliver_key
+shred -u deliver_key deliver_key.pub
+```
+
+`deploy-key add` makes a read-only key unless it is given `--allow-write`.
+
+**Actions minutes.** The free plan gives a private repository 2,000 minutes a
+month. The workflow runs every 3 hours, 8 times a day and about 240 times a
+month, and each run, with Nix set up, `fleetmgr` fetched and the uploads made,
+takes a few minutes: at 3 minutes, about 720 of the 2,000. Every 15 minutes
+would be about 2,900 runs, past the allowance on its own. Hosts sync once a
+day, so 3 hours of delay loses nothing. For a change that cannot wait, run
+`fleetmgr deliver` yourself, then `fleetmgr host sync desk1`, as in
+[Moving a host to delivery](#moving-a-host-to-delivery). GitHub's billing page
+shows the minutes used.
+
+**A paid plan, or a public repository: the environment `delivery`.** Where
+environments are available, the deploy key can be kept in one that only `main`
+may use, so that no other workflow reads it. Environments, with their secrets
+and branch rules, are for private repositories on GitHub Pro, Team and
+Enterprise plans; a free plan has them for public repositories only. In the
+inventory's repository: Settings, Environments, New environment, named
+`delivery`. Under Deployment branches and tags, choose Selected branches and
+tags, then Add deployment branch or tag rule, type Branch, name `main`. The same
+by `gh`:
 
 ```bash
 echo '{"deployment_branch_policy":{"protected_branches":false,"custom_branch_policies":true}}' |
@@ -211,18 +379,13 @@ gh api --method POST repos/example-org/inventory/environments/delivery/deploymen
   -f name=main -f type=branch
 ```
 
-**The deploy key of the secrets repository,** a new key for CI alone, read-only.
-GitHub takes a key on one repository only, so it is not one of any host's:
-
-```bash
-ssh-keygen -t ed25519 -N "" -C "inventory CI, delivery" -f deliver_key
-gh repo deploy-key add deliver_key.pub --repo example-org/secrets --title "inventory CI, delivery"
-gh secret set SECRETS_DEPLOY_KEY --env delivery --repo example-org/inventory < deliver_key
-shred -u deliver_key deliver_key.pub
-```
-
-`deploy-key add` makes a read-only key unless it is given `--allow-write`.
-The secret belongs to the environment, so no other workflow reads it.
+Then set the key in the environment instead of the repository, with
+`gh secret set SECRETS_DEPLOY_KEY --env delivery --repo example-org/inventory < deliver_key`,
+which only the workflow's job in that environment, on `main`, reads. Add
+`environment: delivery` to the workflow's job, as its comments say, and set
+`oidc.environment = "delivery"` on the store, so that it refuses a token from
+any other environment. The schedule can be shorter there too, where the minutes
+are no limit.
 
 ## The workflow
 
@@ -232,11 +395,13 @@ your secrets repository, and commit and push it to `main` as any signed
 commit. The name of the file is part of what the store pins
 (`oidc.workflowRef`), and so is `main`. What it does:
 
-- Its triggers are `schedule`, every 15 minutes, and `workflow_dispatch`.
+- Its triggers are `schedule`, every 3 hours, and `workflow_dispatch`.
   Nothing else may start it, and a copy on another branch gets no token the
   store takes. A scheduled run can be late when GitHub is busy.
 - It has `permissions: contents: read` at the top and `id-token: write` on the
-  one job, which runs on a GitHub-hosted runner in the environment `delivery`.
+  one job, which runs on a GitHub-hosted runner, in no environment. For a paid
+  plan or a public repository, its comments tell how to run the job in the
+  environment `delivery`.
   Its only actions are GitHub's `actions/checkout` and
   `cachix/install-nix-action`, pinned by commit as fleet-manager's own are.
 - It sets up ssh for the deploy key with `IdentitiesOnly=yes`,
@@ -298,7 +463,7 @@ Check it: `fleetmgr host sync desk1`, then
 
 The host's records of what it accepted stay as they are, since the commits are
 the same ones. A user who pushes to their branch of the secrets repository is
-delivered by CI within the quarter of an hour; the host takes it at its next
+delivered by CI within 3 hours; the host takes it at its next
 sync.
 
 **By hand.** The tools write nothing you cannot write. Set
@@ -463,8 +628,10 @@ sync.
 
 - **CI fails with 401 or 403.** The store's journal has the reason in its
   `result` field: a repository or owner id, the workflow's name, the branch,
-  the environment or the audience that is not the pinned one. Compare them
-  with the store machine's `oidc` options.
+  the environment or the audience that is not the pinned one. A job in an
+  environment against a store with none pinned is refused, and so is a job in
+  none against a store that pins `delivery`. Compare them with the store
+  machine's `oidc` options and the job's `environment:`.
 - **CI fails with 409, "a newer manifest is stored".** A run fetched just
   before you delivered. The next run is right.
 - **CI skips a host,** and exits 2: the manifest names older commits than the

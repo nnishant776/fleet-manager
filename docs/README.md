@@ -188,6 +188,7 @@ written from the command itself.
 - [14. Delivery runbook](delivery-runbook.md)
   - [Before you start](delivery-runbook.md#before-you-start)
   - [The store machine](delivery-runbook.md#the-store-machine)
+  - [The store machine in a DMZ](delivery-runbook.md#the-store-machine-in-a-dmz)
   - [cloudflared and Cloudflare](delivery-runbook.md#cloudflared-and-cloudflare)
   - [GitHub settings for the inventory](delivery-runbook.md#github-settings-for-the-inventory)
   - [The workflow](delivery-runbook.md#the-workflow)

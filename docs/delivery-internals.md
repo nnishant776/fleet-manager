@@ -41,9 +41,9 @@ In this chapter:
 | Part | Where it runs | What it is |
 |---|---|---|
 | The maintainer's `fleetmgr` | The maintainer's machine | Signs manifests, builds bundles, encrypts them to hosts and uploads them. `fleetmgr deliver` does it. `inventory publish`, `host new`, `host enroll`, `host adopt` and the `secrets` commands that push a host's branch run it. `secrets host-retire` and `store revive` call the store's retire and revive |
-| The inventory's CI job | A GitHub-hosted runner, for the inventory repository | `.github/workflows/deliver.yml` on `main`. Every 15 minutes it runs `fleetmgr deliver --all --ci`, which delivers what users pushed. It signs nothing |
-| The store, `fleetmgr-store` | The store machine | One Go program, run as one systemd service that its socket starts. It keeps each host's versions, serves the newest to anyone, and takes uploads from the maintainer and from CI |
-| `cloudflared` and Cloudflare | The store machine, and Cloudflare's network | The tunnel sends the store's one hostname to the service's socket. TLS ends at Cloudflare |
+| The inventory's CI job | A GitHub-hosted runner, for the inventory repository | `.github/workflows/deliver.yml` on `main`. Every 3 hours it runs `fleetmgr deliver --all --ci`, which delivers what users pushed. It signs nothing |
+| The store, `fleetmgr-store` | The store machine, a standalone host in a DMZ ([the runbook](delivery-runbook.md#the-store-machine-in-a-dmz)) | One Go program, run as one systemd service that its socket starts. It keeps each host's versions, serves the newest to anyone, and takes uploads from the maintainer and from CI |
+| `cloudflared` and Cloudflare | The store machine, and Cloudflare's network | The tunnel sends the store's one hostname to the service's socket. TLS ends at Cloudflare. The tunnel's credential is the one secret on the store machine |
 | The host's sync | Each delivery host | `config-auto-update.service`, daily at 04:00 by default. On a delivery host its first step is the delivery step |
 | Stage one | The host | `fleetmgr-delivery-fetch.service`. Downloads the host's file and decrypts it, as a user that exists only while it runs |
 | Stage two | The host | `fleetmgr-delivery-step`, as root. Checks the bundle and its manifest, and fills the two mirrors |
@@ -55,8 +55,8 @@ In this chapter:
 | Part | Keys | Tokens | State |
 |---|---|---|---|
 | The maintainer's machine | The signing key, in the agent, so a hardware key works. It signs commits and tags in the namespace `git`, and store requests in the namespace `fleet-store`. The hosts' age recipients, which are public, read from each host's `enroll` file. No host's identity | None | The tools' own clones of the inventory and the secrets repository. In the inventory clone, `refs/fleet/delivery/<host>` holds the manifest each host has on origin. The trusted copy of `fleet/allowed_signers` |
-| The CI job | The secrets repository's read-only deploy key, the secret `SECRETS_DEPLOY_KEY` of the Actions environment `delivery`, which only `main` may use | The inventory's read-only `GITHUB_TOKEN`, and a new OIDC token for each request to the store | The runner, which is gone after the run |
-| The store | `store_signers`: the maintainer's keys, and CI's keys if any, in the namespace `fleet-store`, made when the machine is built. No private key | No secret. GitHub's public token keys, kept in `<dataDir>/.oidc/jwks.json` | The versions under `<dataDir>`. In memory only: the nonces and token ids seen, the rate counters, and the time the service started |
+| The CI job | The secrets repository's read-only deploy key, the secret `SECRETS_DEPLOY_KEY`: a repository secret on GitHub's free plan, where a private repository has no environments, or a secret of the Actions environment `delivery`, which only `main` may use, where environments are available | The inventory's read-only `GITHUB_TOKEN`, and a new OIDC token for each request to the store | The runner, which is gone after the run |
+| The store | `store_signers`: the maintainer's keys, and CI's keys if any, in the namespace `fleet-store`, made when the machine is built. No private key | No secret. GitHub's public token keys, kept in `<dataDir>/.oidc/jwks.json`. The machine holds `cloudflared`'s tunnel credential, root-only, and nothing else secret: no deploy key, age identity or signing key | The versions under `<dataDir>`. In memory only: the nonces and token ids seen, the rate counters, and the time the service started |
 | A delivery host | Its age identity, `<conf.secrets.statePath>/age.key`, which is `/var/lib/fleet/age.key` by default. Its deploy keys, which it does not use to sync | None | `/var/lib/fleet-sync/delivery/`, and the records of the syncs |
 | The installer | The host's new identity, in memory under `/run` until it is written to the new disk | None | The downloaded file, in memory under `/run` |
 
@@ -74,7 +74,7 @@ In this chapter:
               |                        |  host/<name>, user/<name>      |
               |                        +---------------+----------------+
               |                        | the CI job, on a GitHub runner |
-              |                        |  every 15 minutes              |
+              |                        |  every 3 hours                 |
               |                        +---------------+----------------+
               | PUT /v1/upload/<id>                    | PUT /v1/upload/<id>
               | a signed request                       | with an OIDC token
@@ -162,7 +162,7 @@ alice          secrets repo    CI job (runner)                store          des
   |                 |                |                           |              |
   | git push user/alice              |                           |              |
   |---------------->|                |                           |              |
-  |                 |   within 15 minutes, on its schedule:      |              |
+  |                 |   within 3 hours, on its schedule:         |              |
   |                 |<-- clone; fetch host/*, user/* -|          |              |
   |                 |     for each host with a store:            |              |
   |                 |       does its manifest name the tips?     |              |
@@ -692,7 +692,7 @@ The store checks, in this order, and refuses with 401 at the first that fails:
    future. `exp` not more than one hour away, so that a token id need not be
    kept for long.
 6. **The pins,** which every token must meet, all exact. The store's
-   configuration gives the ids, the workflow, the branch and the environment.
+   configuration gives the ids, the workflow, the branch and, if one is set, the environment.
    `ref_type`, `runner_environment` and `event_name` are fixed in the code:
 
 | Claim | Must be | Why |
@@ -704,7 +704,7 @@ The store checks, in this order, and refuses with 401 at the first that fails:
 | `ref` | `refs/heads/main` | Only `main` runs it. GitHub runs a push's workflow from the pushed branch, so a workflow added on a user's branch would fail here |
 | `ref_type` | `branch` | |
 | `runner_environment` | `github-hosted` | Not a runner someone registered |
-| `environment` | `delivery` | The job ran in the environment that holds the deploy key, which only `main` may use |
+| `environment` | The store's pin, `delivery`; no claim at all when it pins none | With a pin, the job ran in the environment that holds the deploy key, which only `main` may use. With none, the repository has no environments (a private one on GitHub's free plan), and a token that has an environment claim is refused |
 | `event_name` | `schedule` or `workflow_dispatch` | Not a push, a pull request, a comment or another workflow |
 
    `sub` is not pinned. Its form changes with the event, and it adds nothing the
@@ -768,9 +768,9 @@ Steps 3 to 6 happen before the body is read.
 11. **The write.** The next sequence number, the `.meta`, the version, 201.
 
 **Dedupe** compares with the newest version only. A bundle that goes back to
-an older content, after another, is a new version. A CI run every 15 minutes
-costs nothing when nothing changed, because it asks `/v1/check` first and
-uploads only what differs, and the store answers 204 to the rest.
+an older content, after another, is a new version. A CI run costs nothing when
+nothing changed, because it asks `/v1/check` first and uploads only what
+differs, and the store answers 204 to the rest.
 
 **The order of manifests** is what stops a slow CI run from putting an older
 bundle over a newer one. A run that fetched just before the maintainer
@@ -1412,7 +1412,7 @@ the retire, so then run `fleetmgr deliver <host>`, which signs a new one.
 | Party | Can | Cannot |
 |---|---|---|
 | Anyone on the Internet | Download the newest file of an id they know, which is ciphertext for one host. Ask for ids at random: each is 128 bits and the same 404 comes for every id the store does not serve | Learn which ids exist, list them, read a file, or write |
-| A store writer: the service taken over, or root on the store machine | Serve junk, which hosts refuse. Hold updates back, which hosts notice after `not-after` as `stale`. Serve an older file, which the records refuse, and inside the window the floors and `delivery-behind` cover. Delete or damage versions, which the root-owned copy or snapshot restores. Fill the disk. See the sizes and times of every id | Make a host run anything the maintainer did not sign for it, recently. Decrypt a file, since it holds no host's identity. Sign a manifest |
+| A store writer: the service taken over, or root on the store machine | Serve junk, which hosts refuse. Hold updates back, which hosts notice after `not-after` as `stale`. Serve an older file, which the records refuse, and inside the window the floors and `delivery-behind` cover. Delete or damage versions, which the root-owned copy or snapshot restores. Fill the disk. See the sizes and times of every id, and the address of each request as it arrives, which its log does not keep | Make a host run anything the maintainer did not sign for it, recently. Decrypt a file, since it holds no host's identity. Sign a manifest |
 | CI: the job, or someone who can run code in it | Upload a bundle for an id that exists, and ask `/v1/check`. Read the inventory with `GITHUB_TOKEN`, and the whole secrets repository with its deploy key, which holds ciphertext, with key names, recipients and listed users in clear | Create, retire or revive an id. Make a bundle hosts accept that the maintainer's manifest does not name: the manifest, the signed commits and the floors decide. Sign a manifest |
 | Whoever steals one OIDC token | Use it once, for what CI may do, before it ends (GitHub's last minutes) and if it has not been used. It is for the audience of this store only | Use it twice, or for another store, or from another workflow, branch or environment |
 | Cloudflare | See every request in the clear: tokens, signed requests, the sizes and times of files, and the hosts' addresses. Serve its own bytes on the read path, or drop or delay requests, which costs availability | Forge a manifest or decrypt a file. Replay a signed request: its nonce is kept, its time is good for 300 seconds, and a restart refuses what was signed before it. Use a token twice |
@@ -1601,7 +1601,7 @@ Each line below is the `result` in the journal, with the status the client got.
 | 401 | `signed before the service started` | The service restarted after the request was signed. Run it again |
 | 401 | `signature: ssh-keygen: …` | The key is not in `store_signers`, or is under another principal, or the store machine was not rebuilt after a key was added |
 | 401 | `nonce used before` | The request was seen already. Each request of `fleetmgr deliver` has a new nonce, so this is a replay |
-| 401 | `token <claim> is not the pinned one` | The named claim is not what the store's `oidc` options say. Compare the repository and owner ids, the workflow's name, the branch, the environment |
+| 401 | `token <claim> is not the pinned one` | The named claim is not what the store's `oidc` options say. Compare the repository and owner ids, the workflow's name, the branch, the environment. A job in an environment against a store that pins none is refused, and so is a job in none against a store that pins `delivery` |
 | 401 | `token used before`, `token audience is not exactly the store's`, `tokens are not taken by this store` | A token used twice, the wrong audience, or `oidc.enable` is false |
 | 403 | `no such id: only the maintainer makes one` | CI ran before the maintainer's first `deliver` for the host |
 | 403 | `the id is retired` | `fleetmgr store revive <host>` if it was by mistake |
