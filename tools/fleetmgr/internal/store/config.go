@@ -46,8 +46,10 @@ import (
 //
 // listen is used only when systemd passes no socket; "unix:/path" listens on
 // a Unix socket. oidc is null or missing when CI uploads with no token (a
-// forge without OIDC signs as a ci principal instead). Every limit that is 0
-// or missing takes the default shown.
+// forge without OIDC signs as a ci principal instead). oidc.environment is
+// missing or empty for a repository with no Actions environments (a private
+// one on GitHub's free plan): the token must then carry none. Every limit
+// that is 0 or missing takes the default shown.
 type Config struct {
 	Hostname     string      `json:"hostname"`
 	DataDir      string      `json:"data_dir"`
@@ -62,7 +64,8 @@ type Config struct {
 
 // OIDCConfig is what a CI token must say: the issuer whose keys sign it, its
 // audience, and the claims pinned to the inventory's delivery workflow. The
-// rest of the pins are fixed (see pinToken).
+// rest of the pins are fixed (see pinToken). An empty Environment is a pin
+// too: the token must have no environment claim.
 type OIDCConfig struct {
 	Issuer            string `json:"issuer"`
 	Audience          string `json:"audience"`
@@ -144,9 +147,6 @@ func (c *Config) defaults() {
 		if o.Ref == "" {
 			o.Ref = "refs/heads/main"
 		}
-		if o.Environment == "" {
-			o.Environment = "delivery"
-		}
 	}
 }
 
@@ -197,7 +197,7 @@ func (c *Config) check() error {
 		if !workflowRefPattern.MatchString(o.WorkflowRef) || !strings.HasSuffix(o.WorkflowRef, "@"+o.Ref) {
 			return fmt.Errorf("oidc workflow_ref %q must be <owner>/<repository>/.github/workflows/<file>@%s", o.WorkflowRef, o.Ref)
 		}
-		if !environmentPattern.MatchString(o.Environment) {
+		if o.Environment != "" && !environmentPattern.MatchString(o.Environment) {
 			return fmt.Errorf("oidc environment %q", o.Environment)
 		}
 	}

@@ -4,7 +4,10 @@
 # store machine imports it itself, as the flake's nixosModules.fleetmgr-store,
 # so no other host's configuration changes. The store machine is never a
 # delivery host of its own store: it syncs from the forge, or is managed by
-# hand, so a store that is down does not stop its own repair.
+# hand, so a store that is down does not stop its own repair. A store open to
+# the internet is best a standalone host in a DMZ, with no secrets but
+# cloudflared's tunnel credential (docs/delivery-runbook.md, "The store
+# machine in a DMZ"); a machine with conf.secrets.repo.url set gets a warning.
 #
 # One service, started by its socket, /run/fleetmgr-store/store.sock, which
 # only the socket group (cloudflared's) may open; no port is open on the
@@ -229,9 +232,15 @@ in
         description = "The branch the workflow runs from.";
       };
       environment = lib.mkOption {
-        type = lib.types.str;
-        default = "delivery";
-        description = "The Actions environment the job runs in, the one that holds the secrets repository's deploy key.";
+        type = lib.types.nullOr lib.types.str;
+        default = null;
+        example = "delivery";
+        description = ''
+          The Actions environment the job runs in, the one that holds the
+          secrets repository's deploy key; a token from any other must be
+          refused. Null is for a repository without environments (a private
+          repository on GitHub's free plan): the token must then carry none.
+        '';
       };
     };
 
@@ -319,6 +328,13 @@ in
 
   config = lib.mkIf cfg.enable (lib.mkMerge [
     {
+      # A machine without the fleet's options holds no secrets either.
+      warnings = lib.optional (lib.attrByPath [ "conf" "secrets" "repo" "url" ] null config != null)
+        ("This machine runs fleetmgr-store and has conf.secrets.repo.url set, so it holds an"
+          + " age identity and deploy keys. A store open to the internet should hold no secrets:"
+          + " make it a standalone host (no conf.fleet.repo.url or conf.secrets.repo.url) and"
+          + " deploy it by push from your own network.");
+
       assertions = [
         {
           assertion = !cfg.oidc.enable || (cfg.oidc.repositoryId != null && cfg.oidc.repositoryOwnerId != null && cfg.oidc.workflowRef != null);

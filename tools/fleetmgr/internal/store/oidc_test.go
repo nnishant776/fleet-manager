@@ -96,6 +96,45 @@ func TestTokenPins(t *testing.T) {
 	}
 }
 
+// With no environment pinned, a token must carry none: a store told of a
+// repository with no environments does not take a token from one that has.
+// With one pinned, only a token from that environment passes.
+func TestTokenEnvironmentPin(t *testing.T) {
+	is := newIssuer(t)
+	c := &clock{t: time.Now()}
+	ctx := context.Background()
+	for _, tc := range []struct {
+		name, pin string
+		claim     any // the token's environment; nil for no claim
+		ok        bool
+	}{
+		{"no pin, no claim", "", nil, true},
+		{"no pin, an empty claim", "", "", true},
+		{"no pin, the delivery environment", "", "delivery", false},
+		{"pin delivery, the delivery environment", "delivery", "delivery", true},
+		{"pin delivery, no claim", "delivery", nil, false},
+		{"pin delivery, an empty claim", "delivery", "", false},
+		{"pin delivery, another environment", "delivery", "production", false},
+	} {
+		cfg := is.oidcConfig()
+		cfg.Environment = tc.pin
+		v := newGitHubOIDC(cfg, newKeySet(cfg.Issuer, "", is.srv.Client(), c.now), c.now)
+		claims := is.claims(t, c.now())
+		if tc.claim == nil {
+			delete(claims, "environment")
+		} else {
+			claims["environment"] = tc.claim
+		}
+		_, err := v.Verify(ctx, is.token(t, claims))
+		if tc.ok && err != nil {
+			t.Errorf("%s: %v", tc.name, err)
+		}
+		if !tc.ok && err == nil {
+			t.Errorf("%s: accepted", tc.name)
+		}
+	}
+}
+
 func TestTokenAlgorithms(t *testing.T) {
 	is := newIssuer(t)
 	c := &clock{t: time.Now()}

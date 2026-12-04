@@ -26,7 +26,8 @@ func TestConfigDefaults(t *testing.T) {
 		t.Fatal(err)
 	}
 	o := cfg.OIDC
-	if o.Issuer != GitHubIssuer || o.Audience != "fleet-store:store.example.org" || o.Ref != "refs/heads/main" || o.Environment != "delivery" {
+	// No environment is a valid configuration, and no default is made up for it.
+	if o.Issuer != GitHubIssuer || o.Audience != "fleet-store:store.example.org" || o.Ref != "refs/heads/main" || o.Environment != "" {
 		t.Fatalf("oidc defaults %+v", o)
 	}
 	l := cfg.Limits
@@ -39,6 +40,27 @@ func TestConfigDefaults(t *testing.T) {
 	unknown := strings.Replace(exampleConfig, `"oidc": {`, `"oidc": null, "x": {`, 1)
 	if _, err := ParseConfig([]byte(unknown)); err == nil {
 		t.Fatal("an unknown key: accepted")
+	}
+}
+
+func TestConfigEnvironment(t *testing.T) {
+	set := func(env string) string {
+		return strings.Replace(exampleConfig, `"repository_id"`, `"environment": `+env+`, "repository_id"`, 1)
+	}
+	cfg, err := ParseConfig([]byte(set(`"delivery"`)))
+	if err != nil || cfg.OIDC.Environment != "delivery" {
+		t.Fatalf("a pinned environment: %v, %+v", err, cfg)
+	}
+	for name, env := range map[string]string{"null": `null`, "empty": `""`} {
+		cfg, err := ParseConfig([]byte(set(env)))
+		if err != nil || cfg.OIDC.Environment != "" {
+			t.Errorf("%s: %v, %+v", name, err, cfg)
+		}
+	}
+	for name, env := range map[string]string{"a space": `"de livery"`, "a slash": `"a/b"`, "too long": `"` + strings.Repeat("a", 256) + `"`} {
+		if _, err := ParseConfig([]byte(set(env))); err == nil {
+			t.Errorf("%s: accepted", name)
+		}
 	}
 }
 

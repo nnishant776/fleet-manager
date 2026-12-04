@@ -185,8 +185,9 @@ func unix(v float64) time.Time {
 
 // pinToken: every claim that says where the token was made must be the
 // inventory's delivery workflow, on its main branch, run by the schedule or
-// by hand, on GitHub's runners, in the delivery environment. Not sub, whose
-// form changes with the event and adds nothing to these.
+// by hand, on GitHub's runners, in the delivery environment when one is
+// pinned, and in none when the pin is empty. Not sub, whose form changes with
+// the event and adds nothing to these.
 func pinToken(cfg OIDCConfig, c githubClaims) error {
 	pins := []struct{ claim, got, want string }{
 		{"repository_id", c.RepositoryID, cfg.RepositoryID},
@@ -196,12 +197,17 @@ func pinToken(cfg OIDCConfig, c githubClaims) error {
 		{"ref", c.Ref, cfg.Ref},
 		{"ref_type", c.RefType, pinRefType},
 		{"runner_environment", c.RunnerEnvironment, pinRunner},
-		{"environment", c.Environment, cfg.Environment},
 	}
 	for _, p := range pins {
 		if p.want == "" || p.got != p.want {
 			return fmt.Errorf("token %s is not the pinned one", p.claim)
 		}
+	}
+	// The environment is the one pin that may be empty: then the token must
+	// carry none, so a store told of no environments refuses a token that
+	// has one.
+	if c.Environment != cfg.Environment {
+		return errors.New("token environment is not the pinned one")
 	}
 	if !pinEvents[c.EventName] {
 		return errors.New("token event_name is not schedule or workflow_dispatch")

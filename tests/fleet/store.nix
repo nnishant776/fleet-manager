@@ -9,6 +9,9 @@
 #   201, then 204 for the same content;
 # - tokens for another repository, owner, workflow, ref, event, audience or
 #   environment, expired, used twice, alg none and HS256: 401;
+# - a store with no environment pinned (a second instance, run from the same
+#   configuration with the pin removed) refuses a token that has one and takes
+#   one that has none;
 # - signed requests replayed, with a stale time, a time before the service
 #   started, another hostname or path, or in the git namespace: 401; a body
 #   that is not its hash: 422;
@@ -93,6 +96,9 @@ pkgs.testers.runNixOSTest {
         repositoryId = "1001";
         repositoryOwnerId = "2002";
         workflowRef = "example-org/inventory/.github/workflows/deliver.yml@refs/heads/main";
+        # The tokens below say environment: delivery; the module's default is
+        # no environment, so the pin is set here.
+        environment = "delivery";
       };
       limits = {
         maxBodyBytes = 1048576;
@@ -116,7 +122,7 @@ pkgs.testers.runNixOSTest {
         ExecStart = "${pkgs.socat}/bin/socat TCP-LISTEN:8080,fork,reuseaddr UNIX-CONNECT:/run/fleetmgr-store/store.sock";
       };
     };
-    networking.firewall.allowedTCPPorts = [ 8080 ];
+    networking.firewall.allowedTCPPorts = [ 8080 8081 ];
 
     # A directory the store's user owns outside the store, which only the
     # sandbox keeps it from writing.
@@ -231,6 +237,20 @@ pkgs.testers.runNixOSTest {
         t = token()
         expect(put(t, F, bundle("f2"), 102), 201)
         expect(put(t, F, bundle("f3"), 103), 401)
+
+    with subtest("a store with no environment pinned refuses a token that has one, and takes one that has none"):
+        # A second instance on port 8081, with the first one's configuration
+        # but the pin removed and a store of its own.
+        exe = store.succeed("systemctl cat fleetmgr-store.service | sed -n 's/^ExecStart=//p'").split()
+        store.succeed(f"jq 'del(.oidc.environment) | .data_dir = \"/var/lib/store-unpinned\" | .listen = \"0.0.0.0:8081\"' {exe[2]} > /tmp/unpinned.json")
+        store.succeed("install -d -o fleetmgr-store -g fleetmgr-store -m 0750 /var/lib/store-unpinned")
+        store.succeed(f"systemd-run --unit=store-unpinned --uid=fleetmgr-store {exe[0]} -config /tmp/unpinned.json")
+        store.wait_for_open_port(8081)
+        store.succeed("sleep 1.2")
+        expect(put(MAINT, A, bundle("u1"), 1, extra="--port 8081"), 201)
+        expect(put(token(), A, bundle("u2"), 2, extra="--port 8081"), 401)
+        expect(put(token("--del environment"), A, bundle("u3"), 3, extra="--port 8081"), 201)
+        store.succeed("systemctl stop store-unpinned.service")
 
     with subtest("signed requests refused: replayed, stale, another hostname or path, git's namespace, a body not its hash"):
         expect(put(MAINT, A, bundle("a4"), 4, extra="--replay"), 201, 401)
