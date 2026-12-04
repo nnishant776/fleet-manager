@@ -1,7 +1,7 @@
-# 11. The fleetmgr tool
+# 12. The fleetmgr tool
 
 <!-- book:top — written by `fleetmgr docs` from SUMMARY.md and the headings; do not edit -->
-[← 10. Delivery: hosts that fetch from a store](delivery.md) · [Contents](README.md) · [12. Secrets runbooks →](secrets-runbooks.md)
+[← 11. How delivery works inside](delivery-internals.md) · [Contents](README.md) · [13. Secrets runbooks →](secrets-runbooks.md)
 <!-- /book:top -->
 
 `fleetmgr` walks through the fleet's procedures one step at a time: installing a
@@ -141,5 +141,5 @@ enroll a new host with `fleetmgr host enroll`.
 <!-- book:bottom -->
 ---
 
-[← 10. Delivery: hosts that fetch from a store](delivery.md) · [Contents](README.md) · [12. Secrets runbooks →](secrets-runbooks.md)
+[← 11. How delivery works inside](delivery-internals.md) · [Contents](README.md) · [13. Secrets runbooks →](secrets-runbooks.md)
 <!-- /book:bottom -->

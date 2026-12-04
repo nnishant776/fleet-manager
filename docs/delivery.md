@@ -1,7 +1,7 @@
 # 10. Delivery: hosts that fetch from a store
 
 <!-- book:top — written by `fleetmgr docs` from SUMMARY.md and the headings; do not edit -->
-[← 9. A private fleet](private-fleet.md) · [Contents](README.md) · [11. The fleetmgr tool →](fleetmgr.md)
+[← 9. A private fleet](private-fleet.md) · [Contents](README.md) · [11. How delivery works inside →](delivery-internals.md)
 <!-- /book:top -->
 
 A host can take its configuration and secrets from a store instead of the
@@ -525,5 +525,5 @@ None is built, and each keeps every check a host makes:
 <!-- book:bottom -->
 ---
 
-[← 9. A private fleet](private-fleet.md) · [Contents](README.md) · [11. The fleetmgr tool →](fleetmgr.md)
+[← 9. A private fleet](private-fleet.md) · [Contents](README.md) · [11. How delivery works inside →](delivery-internals.md)
 <!-- /book:bottom -->

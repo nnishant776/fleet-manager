@@ -101,6 +101,8 @@ In this chapter: [A](#a) · [B](#b) · [C](#c) · [D](#d) · [E](#e) · [F](#f) 
   exports its identity for a reinstall. See [The tools](secrets.md#the-tools).
 - **`fleetmgr-secrets-sync`**: The host's program that fetches, verifies and
   snapshots its secrets. See [On the host](secrets.md#on-the-host).
+- **`fleetmgr-store`**: The program of the delivery store, with its NixOS module
+  `services.fleetmgr-store`. See [Who does what](delivery-internals.md#who-does-what).
 - **`fleetmgr-sync-now`**: Starts the sync at once, for a privileged account at the
   machine. See [Things to know about the sync](how-it-works.md#things-to-know-about-the-sync).
 - **`fleetmgr-sync-status`**: Prints why the last sync stopped, if it did. See
@@ -115,6 +117,10 @@ In this chapter: [A](#a) · [B](#b) · [C](#c) · [D](#d) · [E](#e) · [F](#f) 
   [The manifest](delivery.md#the-manifest).
 - **forge**: The service the repositories live on, GitHub here. See
   [The pieces](how-it-works.md#the-pieces).
+- **freshness record**: What a delivery host keeps of the last delivery whose
+  commits it took: the end and the time of signing of its manifest, and the ETag
+  and version of its file. It is the file `last`. See
+  [The host's files](delivery-internals.md#the-hosts-files).
 
 ## H
 
@@ -151,6 +157,9 @@ In this chapter: [A](#a) · [B](#b) · [C](#c) · [D](#d) · [E](#e) · [F](#f) 
 - **manifest**: The tag `delivery/<host>` that the maintainer signs for a delivery
   host: which commits are the host's, each user's floor, and the date until which
   it holds. See [The manifest](delivery.md#the-manifest).
+- **mirror**: One of the two repositories a delivery host's syncs fetch from,
+  `config.git` and `secrets.git`, filled only after the delivery has passed every
+  check. See [The host's files](delivery-internals.md#the-hosts-files).
 
 ## O
 
@@ -191,6 +200,9 @@ In this chapter: [A](#a) · [B](#b) · [C](#c) · [D](#d) · [E](#e) · [F](#f) 
   repository, which activation decrypts. See [On the host](secrets.md#on-the-host).
 - **self-managed home**: A home its user activates, with `selfManagedHome`,
   instead of the system. See [Things to know](accounts.md#things-to-know).
+- **sequence number**: The number the store gives each version of a host's file,
+  eight digits, never given twice. The newest version has the highest. See
+  [The store's disk](delivery-internals.md#the-stores-disk).
 - **signing key**: The SSH key that signs commits. See
   [Signing your commits](signing-and-trust.md#signing-your-commits).
 - **sops**: The tool that encrypts the values of a YAML file. See
@@ -233,6 +245,9 @@ In this chapter: [A](#a) · [B](#b) · [C](#c) · [D](#d) · [E](#e) · [F](#f) 
   fleet-manager's `flake.lock`. Its commit is not signed, so it is taken as a
   signed commit of your own. See
   [A newer fleet-manager, CI and releases](how-it-works.md#a-newer-fleet-manager-ci-and-releases).
+- **window**: How long a manifest is good for, `conf.fleet.delivery.windowDays`,
+  14 days by default. A host refuses one good for more than twice that. See
+  [The manifest](delivery-internals.md#the-manifest).
 
 <!-- book:bottom -->
 ---

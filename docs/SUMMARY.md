@@ -20,6 +20,7 @@
 - [Secrets](secrets.md)
 - [A private fleet](private-fleet.md)
 - [Delivery: hosts that fetch from a store](delivery.md)
+- [How delivery works inside](delivery-internals.md)
 - [The fleetmgr tool](fleetmgr.md)
 - [Secrets runbooks](secrets-runbooks.md)
 - [Delivery runbook](delivery-runbook.md)

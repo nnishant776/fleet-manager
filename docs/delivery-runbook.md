@@ -1,7 +1,7 @@
-# 13. Delivery runbook
+# 14. Delivery runbook
 
 <!-- book:top — written by `fleetmgr docs` from SUMMARY.md and the headings; do not edit -->
-[← 12. Secrets runbooks](secrets-runbooks.md) · [Contents](README.md) · [Appendix A. Configuration reference →](configuration.md)
+[← 13. Secrets runbooks](secrets-runbooks.md) · [Contents](README.md) · [Appendix A. Configuration reference →](configuration.md)
 <!-- /book:top -->
 
 How to set up delivery from start to end, and to run it afterwards: the store
@@ -405,5 +405,5 @@ sync.
 <!-- book:bottom -->
 ---
 
-[← 12. Secrets runbooks](secrets-runbooks.md) · [Contents](README.md) · [Appendix A. Configuration reference →](configuration.md)
+[← 13. Secrets runbooks](secrets-runbooks.md) · [Contents](README.md) · [Appendix A. Configuration reference →](configuration.md)
 <!-- /book:bottom -->
