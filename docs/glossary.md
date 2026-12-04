@@ -163,6 +163,10 @@ In this chapter: [A](#a) · [B](#b) · [C](#c) · [D](#d) · [E](#e) · [F](#f) 
 
 ## O
 
+- **OIDC token**: The short-lived token GitHub Actions gives a job, which CI sends to
+  the store instead of a stored secret. The store takes it only from the
+  inventory's delivery workflow on `main`, and only once. See
+  [CI's token](delivery-internals.md#cis-token).
 - **`os-install`**: The installer: it partitions, installs and makes the host's
   identity. See [With os-install](installing.md#with-os-install).
 
@@ -184,6 +188,9 @@ In this chapter: [A](#a) · [B](#b) · [C](#c) · [D](#d) · [E](#e) · [F](#f) 
 - **release**: A build of the `fleetmgr` tool that CI publishes on the forge: static
   binaries, with their `SHA256SUMS` and attestations. See
   [A newer fleet-manager, CI and releases](how-it-works.md#a-newer-fleet-manager-ci-and-releases).
+- **retired id**: A host's id that the maintainer has taken out of service at the
+  store: reads answer 404 and uploads are refused, and the files stay in the
+  store's history. See [Retire and revive](delivery-internals.md#retire-and-revive).
 - **role**: What a machine is for, `conf.role`, which sets its defaults. See
   [Roles](roles.md#roles).
 - **rollback on failure**: Going back to the previous generation when a new
@@ -203,12 +210,18 @@ In this chapter: [A](#a) · [B](#b) · [C](#c) · [D](#d) · [E](#e) · [F](#f) 
 - **sequence number**: The number the store gives each version of a host's file,
   eight digits, never given twice. The newest version has the highest. See
   [The store's disk](delivery-internals.md#the-stores-disk).
+- **signed request**: A request to the store that the maintainer signs with their
+  key, in the namespace `fleet-store`, so that it can never pass for a commit
+  signature. See [The signed request](delivery-internals.md#the-signed-request).
 - **signing key**: The SSH key that signs commits. See
   [Signing your commits](signing-and-trust.md#signing-your-commits).
 - **sops**: The tool that encrypts the values of a YAML file. See
   [The secrets repository](secrets.md#the-secrets-repository).
 - **sops-nix**: The NixOS module that decrypts sops files at activation. See
   [On the host](secrets.md#on-the-host).
+- **`store_signers`**: The store's own copy of `fleet/allowed_signers`, with each
+  line moved to the namespace `fleet-store`, made when the store machine is
+  built. See [The signed request](delivery-internals.md#the-signed-request).
 - **support account**: `support`, the maintainer's account on a fleet host,
   logged in to with keys only. See
   [Reaching a host](how-it-works.md#reaching-a-host).

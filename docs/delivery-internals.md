@@ -26,6 +26,7 @@ In this chapter:
 
 - [The parts](#the-parts)
 - [Data formats](#data-formats)
+- [The store's protocol](#the-stores-protocol)
 <!-- /book:sections -->
 
 ## The parts
@@ -93,7 +94,8 @@ In this chapter:
 ```
 
 The store has two kinds of caller. The maintainer and CI write, and every write
-goes through the same checks, in one order, which the store's protocol lists.
+goes through the same checks, in the order of
+[The order of checks on an upload](#the-order-of-checks-on-an-upload).
 Anyone reads. A host reads the same URL the world can.
 
 ### From a commit to a switched host
@@ -477,6 +479,405 @@ adds to the first:
 | `/var/lib/fleet-sync/accepted`, and `accepted.url` | The configuration's rollback record: the last commit the host took, and the `conf.fleet.repo.url` it came from. A delivery host's `accepted.url` is still `conf.fleet.repo.url`, never the store |
 | `<conf.secrets.statePath>/accepted/host` | The rollback record of the host's own branch of the secrets |
 | `<conf.secrets.statePath>/accepted/user-<u>` | The rollback record of each user's branch |
+
+
+## The store's protocol
+
+### The routes
+
+The store serves exactly these routes. It answers 405 to another method on one
+of them, with an `Allow` header, and 404 to everything else. It has no delete,
+no overwrite and no listing, and never uses Go's file server.
+
+| Request | Who | Answers |
+|---|---|---|
+| `GET` or `HEAD /v1/bundles/<id>` | Anyone | 200 with the newest version, or 304, or 404. The same 404 for an id that is unknown, retired or empty |
+| `PUT /v1/upload/<id>` | The maintainer. CI, for an id that exists | 201 with `{"seq":<n>}`, or 204 when the newest version has this content id |
+| `POST /v1/check` | The maintainer, CI | 200 with `{"changed":[<ids>],"unknown":[<ids>]}` |
+| `POST /v1/retire/<id>` | The maintainer | 204, and again 204 if it was retired already |
+| `POST /v1/revive/<id>` | The maintainer | 204, and again 204 if it was not retired |
+
+An id is 32 lowercase hexadecimal digits. The request's target must be exactly
+the clean path: no query string, no escapes (so no encoded slash), no `..`, no
+`//`, and no absolute or `*` form. The router compares the request line's
+target with the cleaned path, and anything that differs is 404 before a
+route is chosen. `OPTIONS` is 405.
+
+Every answer that is not a file is JSON, `{"error":"<reason>"}`, with
+`Cache-Control: no-store` and `X-Content-Type-Options: nosniff`. A refusal
+says only this much to the client, by status:
+
+| Status | The client is told | When |
+|---|---|---|
+| 400 | `malformed request` | A header is repeated or ill-formed, a field is not of its form, the body cannot be read, or a check's JSON is wrong |
+| 401 | `no valid identity` | No identity, two identities, or one that does not pass |
+| 403 | `not allowed` | The identity may not do this: CI creating, retiring or reviving; any upload to a retired id |
+| 404 | `not found` | A path or an id that is not served. For a read, an id that is unknown, retired or empty |
+| 405 | `method not allowed` | A route, with a method it does not take |
+| 409 | `a newer manifest is stored` | The upload's manifest is older than the newest version's |
+| 413 | `body too large` | Over the limit |
+| 422 | `body is not age, or not the declared hash` | |
+| 429 | `too many requests` | A rate limit |
+| 507 | `no room` | The disk, or CI's quota for the id |
+| 500, 503 | `internal error` | The store failed, or the request was gone while it waited for a check |
+
+The reason in the journal is longer, and says which rule.
+
+The server sets `ReadHeaderTimeout` 10 s, `ReadTimeout` 5 min, `WriteTimeout`
+5 min, `IdleTimeout` 1 min, and headers of at most 64 KiB.
+
+### The read path
+
+`GET` and `HEAD /v1/bundles/<id>`, for anyone:
+
+1. The id must match `^[0-9a-f]{32}$` before the filesystem is touched.
+2. The store opens `<dataDir>/<id>` as a root, so that nothing under it can
+   point out of it, and answers 404 if there is no such directory or it holds
+   a `retired` file.
+3. It lists the directory and takes the regular files named like versions,
+   highest sequence number first. A version pruned since the listing is
+   skipped for the next one. With none, 404.
+4. It answers for the first it can open.
+
+| Header | Value |
+|---|---|
+| `ETag` | `"<sha256 of the file>"`, in quotes |
+| `X-Fleet-Seq` | The version's sequence number |
+| `Content-Type` | `application/octet-stream` |
+| `Content-Length` | The file's size, on `HEAD` too |
+| `Cache-Control` | `no-store` |
+| `X-Content-Type-Options` | `nosniff` |
+| `Accept-Ranges` | `none`. A `Range` header is ignored |
+
+`If-None-Match` is read as a list of entity tags, weak or strong, or `*`. When
+it matches the newest version's ETag the answer is 304, with `ETag`,
+`Cache-Control` and `X-Content-Type-Options` and no `X-Fleet-Seq`.
+
+The journal keeps the id and the result of each read, and nothing else: not
+the client's address, not a header.
+
+### The signed request
+
+The maintainer proves who they are by signing each request with the key that
+signs commits, in an SSH signature of its own namespace, `fleet-store`. A
+request can then never pass for a commit signature, or the other way round.
+
+**What is sent.** For each request, headers:
+
+| Header | Value | Sent on |
+|---|---|---|
+| `X-Fleet-Principal` | The key's label in the signers file, such as `maintainer` | Every signed request |
+| `X-Fleet-Time` | The time of signing, as `2026-12-03T09:00:41Z`: UTC, to the second, with `Z` | Every signed request |
+| `X-Fleet-Nonce` | 32 random lowercase hexadecimal digits, new for each request | Every signed request |
+| `X-Fleet-Signature` | The signature, in the encoding below | Every signed request |
+| `X-Fleet-Content-SHA256` | The SHA-256 of the body, in 64 hexadecimal digits | Upload and check |
+| `X-Fleet-Content-ID` | The content id | Upload |
+| `X-Fleet-Manifest-Time` | The manifest's tagger date, in the form of `X-Fleet-Time` | Upload |
+
+**What is signed.** One field to a line, each line ending in a newline, every
+field checked against its form first, none able to hold a newline:
+
+```
+fleet-store-v1
+PUT
+store.example.org
+/v1/upload/0123456789abcdef0123456789abcdef
+2c26b46b68ffc68ff99b453c1d30413413422d706483bfa0f98a5e886266e7ae
+9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08
+2026-12-03T09:00:00Z
+2026-12-03T09:00:41Z
+5d41402abc4b2a76b9719d911017c592
+```
+
+In order: the fixed first line; the method; the store's hostname; the path;
+the SHA-256 of the body; the content id; the manifest time; the time of
+signing; the nonce. The hostname is the one in the store's configuration,
+never the `Host` header, and the client takes it from the store's URL, in
+lowercase and without a port. A field that does not apply is `-`:
+
+| Route | Method | Body hash | Content id | Manifest time |
+|---|---|---|---|---|
+| `/v1/upload/<id>` | `PUT` | The body's | The content id | The manifest's tagger date |
+| `/v1/check` | `POST` | The JSON body's | `-` | `-` |
+| `/v1/retire/<id>`, `/v1/revive/<id>` | `POST` | `-` | `-` | `-` |
+
+The store rebuilds this text itself, from the request and its own hostname,
+and checks the signature before it reads any of the body. So the signature
+covers the hash the client declares, and the store then holds the body to it.
+
+**The signature's encoding.** The client signs with `ssh-keygen -Y sign -n
+fleet-store -f <the signing key's public file>`, which asks the agent for the
+private half, and gets an armoured signature. It sends the base64 between the
+`-----BEGIN SSH SIGNATURE-----` and `-----END SSH SIGNATURE-----` lines,
+joined into one line, with neither of those lines, as `X-Fleet-Signature`. The
+store takes it only if it is one line of padded, canonical base64 of at most
+8 KiB that decodes to something starting `SSHSIG`. It puts the armour back, in
+lines of 70 characters as `ssh-keygen` writes them, into a file of a private
+temporary directory, and runs
+
+```
+ssh-keygen -Y verify -n fleet-store -f <store_signers> -I <principal> -s <file>
+```
+
+with the signed text on its standard input and an empty environment, for at
+most 10 seconds, and at most four at a time. It accepts only the answer
+`Good "fleet-store" signature for <principal> with <key type> key SHA256:<fingerprint>`,
+and keeps the fingerprint as the identity.
+
+**Time, nonces, and the start time.** The store refuses a request, with 401, in
+this order:
+
+1. whose time is before the time the service started. A restart forgets the
+   nonces seen, so this keeps a replay from outliving one. The service is
+   started at boot, not by the first request, so its start time is when the
+   machine came up, or when the service was last restarted;
+2. whose time is more than 300 seconds before or after the store's own clock;
+3. whose signature does not verify;
+4. whose nonce, with the key's fingerprint, it has seen. It keeps each pair
+   until the request's time plus 300 seconds, in memory only, and checks this
+   last, so a request that does not verify cannot fill the set.
+
+**What a replay buys.** The same upload again is a no-op by its content id. A
+version a few minutes old is refused by the hosts' own records. A retire or a
+revive again changes nothing.
+
+**The store's signers file.** `ssh-keygen -Y verify -n fleet-store` refuses a
+key whose line says `namespaces="git"`, which is how `fleet/allowed_signers`
+binds its keys. So the store's module makes its own file, `store_signers`,
+when the machine is built, from the inventory's `fleet/allowed_signers`:
+
+- every line that is `<principals> [namespaces="..."] <key>` becomes
+  `<principals> namespaces="fleet-store" <key>`;
+- blank lines and comments are dropped;
+- a line with any other option, such as `valid-before` or `cert-authority`,
+  stops the build, so nothing is silently lost or widened;
+- the keys of `ciKeys` follow, as `<principal> namespaces="fleet-store" <key>`.
+
+The hosts' copies keep `namespaces="git"`. Because the file is made at build
+time, a key removed from the inventory is still taken by the store until the
+store machine is rebuilt.
+
+**Who may do what.** A principal named in `ciKeys` is CI's: it may upload to an
+id that exists and ask `/v1/check`, as the token may. Any other principal in the
+file is the maintainer's, and may also create an id, retire one and revive one.
+
+### CI's token
+
+CI has no key of its own on GitHub. The job asks GitHub for a token for each
+request, with `ACTIONS_ID_TOKEN_REQUEST_URL` and
+`ACTIONS_ID_TOKEN_REQUEST_TOKEN`, which a job with `id-token: write` has, and
+sends it as `Authorization: Bearer <token>`. The audience it asks for is
+`fleet-store:<hostname>`, where `<hostname>` is the store's.
+
+The store checks, in this order, and refuses with 401 at the first that fails:
+
+1. **The shape.** At most 8 KiB, three base64url parts, a header that says
+   `alg: RS256` and names a `kid`, and none of `crit`, `jku`, `jwk`, `x5u` or
+   `x5c`. This is before any key is looked up. A token with `alg: none` or
+   `HS256` ends here.
+2. **The signature,** by the issuer's key that the `kid` names, RS256 only, with
+   go-oidc.
+3. **`iss`** equal to the configured issuer, which is
+   `https://token.actions.githubusercontent.com` for GitHub. It is never read
+   from the token to find the keys.
+4. **`aud`**: one audience only, and exactly the configured one,
+   `fleet-store:<hostname>`.
+5. **Time.** `exp` not passed, with no allowance. `iat` present and not more than
+   60 seconds in the future. `nbf`, if present, not more than 60 seconds in the
+   future. `exp` not more than one hour away, so that a token id need not be
+   kept for long.
+6. **The pins,** which every token must meet. All are from the store's
+   configuration, and all are exact:
+
+| Claim | Must be | Why |
+|---|---|---|
+| `repository_id` | The inventory's numeric id | A number survives a rename of the repository, and cannot be registered again by someone else |
+| `repository_owner_id` | The owner's numeric id | The same |
+| `job_workflow_ref` | `example-org/inventory/.github/workflows/deliver.yml@refs/heads/main` | The job is the inventory's own delivery workflow, on `main` |
+| `workflow_ref` | The same | A reusable workflow from another branch or repository could be the job; this closes it |
+| `ref` | `refs/heads/main` | Only `main` runs it. GitHub runs a push's workflow from the pushed branch, so a workflow added on a user's branch would fail here |
+| `ref_type` | `branch` | |
+| `runner_environment` | `github-hosted` | Not a runner someone registered |
+| `environment` | `delivery` | The job ran in the environment that holds the deploy key, which only `main` may use |
+| `event_name` | `schedule` or `workflow_dispatch` | Not a push, a pull request, a comment or another workflow |
+
+   `sub` is not pinned. Its form changes with the event, and it adds nothing the
+   claims above do not.
+7. **`jti`** present and at most 256 characters, and **not seen before**. The
+   store keeps each accepted token's `jti` until the token's `exp`, in memory.
+   A token binds nothing about the request, and Cloudflare sees it, so
+   without this anyone who saw one could upload anything to any existing id
+   for the token's lifetime.
+
+**GitHub's keys.** The store fetches `<issuer>/.well-known/openid-configuration`,
+requires the `issuer` in it to be the configured one and its `jwks_uri` to be
+`https://`, and then fetches the keys. It keeps the RSA signing keys of at
+least 2048 bits that have a key id, and skips any other. The answer is kept
+for the `max-age` of its `Cache-Control`, between one minute and one day, or
+one hour when it has none, in memory and in `<dataDir>/.oidc/jwks.json`, so a
+restart with GitHub unreachable still has them. The store fetches again at most
+once a minute, when a token names a key it does not have. With no key and no
+fetch, every token is refused. The fetch has a 10 second timeout, takes at
+most 1 MiB, and follows at most three redirects, only to `https://`.
+
+**What CI may do.** CI is `identity.ci`: it may `PUT` to an id that exists, and
+`POST /v1/check`. It may not create an id, retire one or revive one. It has
+quotas the maintainer has not, below.
+
+### The order of checks on an upload
+
+Every write goes through this order, and a refusal at any step is logged.
+Steps 3 to 6 happen before the body is read.
+
+1. **The path.** An id that is not 32 hexadecimal digits is 404.
+2. **The rate of failures.** If this client address has already failed to
+   prove an identity ten times this minute, 429, before anything is checked.
+   The address is `CF-Connecting-IP` when it is an IP address, otherwise the
+   connection's.
+3. **The upload headers.** `X-Fleet-Content-SHA256` and `X-Fleet-Content-ID`
+   are 64 hexadecimal digits and `X-Fleet-Manifest-Time` is a valid time, each
+   sent once. Otherwise 400.
+4. **The identity.** A repeated `Authorization` or `X-Fleet-Signature` is 400.
+   Both together, or neither, is 401. Then the token, or the signed request,
+   as above. Each 401 counts against the address of step 2. Then the rate of
+   the identity, which is 60 a minute, counted by the key's fingerprint or by
+   the repository id: 429.
+5. **The id.** If it is retired, 403. If it has no version and the identity is
+   CI, 403: only the maintainer makes an id.
+6. **Room.** If the filesystem would have less than `minFreeBytes` free after
+   the body, 507. For CI, if the id holds `ciMaxVersions` versions already, or
+   its versions and this body would pass `ciMaxBytes`, 507. A `Content-Length`
+   over `maxBodyBytes` is 413. The maintainer's first upload makes the id's
+   directory here.
+7. **The body.** It is streamed to a temporary file in the id's directory,
+   hashed, and cut off at `maxBodyBytes`: 413. The hash must be
+   `X-Fleet-Content-SHA256`, and the first bytes must be `age-encryption.org/v1`
+   and a newline. Otherwise 422, and the temporary file is removed.
+8. **Under the id's lock:** if the id was retired meanwhile, 403. Then the next
+   two checks, then the write.
+9. **Dedupe.** If the newest version's content id is the one declared, 204 and
+   nothing is written.
+10. **The order of manifests.** If the manifest time declared is before the
+    newest version's, 409.
+11. **The write.** The next sequence number, the `.meta`, the version, 201.
+
+**Dedupe** compares with the newest version only. A bundle that goes back to
+an older content, after another, is a new version. A CI run every 15 minutes
+costs nothing when nothing changed, because it asks `/v1/check` first and
+uploads only what differs, and the store answers 204 to the rest.
+
+**The order of manifests** is what stops a slow CI run from putting an older
+bundle over a newer one. A run that fetched just before the maintainer
+published carries the older manifest's time and is refused with 409. Two
+bundles with the same manifest time are not in conflict: CI's upload of a
+user's push has the maintainer's manifest time and a new content id, and is
+accepted.
+
+### The batch check
+
+`POST /v1/check` takes a JSON body, `{"items":[{"id":"<id>","content_id":"<64
+hex>"}]}`, of at most 1000 items and 256 KiB. More than 1000 items, unknown
+fields, more than one JSON value, or a malformed item are 400, and a body over
+256 KiB is 413. It is signed like an upload, with
+`X-Fleet-Content-SHA256` the hash of that body, which the store checks before
+it uses the body, or comes with a token. The answer is 200 and
+
+```
+{"changed":["<id>",...],"unknown":["<id>",...]}
+```
+
+`unknown` is the ids that have no version to compare: not there, empty, or
+retired. `changed` is the ids whose newest version has another content id. A
+repeated id is answered once. The maintainer's client sends more than 1000 in
+several requests. `fleetmgr deliver` uploads for `changed` and `unknown`, and
+a CI run skips `unknown`, since only the maintainer makes the first upload.
+
+### Retire and revive
+
+`POST /v1/retire/<id>` and `POST /v1/revive/<id>`, from the maintainer only,
+signed, with no body, and with no `X-Fleet-Content-SHA256`,
+`X-Fleet-Content-ID` or `X-Fleet-Manifest-Time` header, or with each as `-`.
+CI is 403.
+
+- **Retire** makes the file `retired` in the id's directory, and makes the
+  directory if there is none, so an id that was never used can be retired and
+  stays so. Then reads answer 404, uploads are 403, and `/v1/check` calls the
+  id unknown. The versions stay on disk, in the store's history.
+- **Revive** removes the file. If there is no directory it does nothing.
+- Both are idempotent, both take the id's lock, and both answer 204.
+
+A host whose id is retired has no source: the store is its only one. That is
+the point, for a host that is retired, and why a revive exists for one that was
+retired by mistake.
+
+### Limits
+
+| Limit | Default | Module option | Effect |
+|---|---|---|---|
+| Largest upload | 32 MiB | `limits.maxBodyBytes` | 413 |
+| Free room to leave | 2 GiB | `limits.minFreeBytes` | 507 |
+| Versions CI may add to | 50 | `limits.ciMaxVersions` | 507, until a prune |
+| Bytes CI may add to | 1 GiB | `limits.ciMaxBytes` | 507, until a prune |
+| Requests an identity may make | 60 a minute | `limits.perMinute` | 429 |
+| Failed identities from an address | 10 a minute | `limits.unverifiedPerMinute` | 429, before any check |
+| Versions kept by the prune | 20 | `pruneKeep` | The older ones are removed |
+
+A minute is the wall clock's, and the counts start again at its end. The sets
+of nonces, token ids and counters hold at most 100,000 entries each. When one is
+full the store refuses rather than forget early. These are fixed in the code:
+a signed request's 300 seconds, a check's 1000 items and 256 KiB, four signature
+or token checks at a time, a token's 8 KiB and one hour, the signature header's
+8 KiB, and a fetch of GitHub's keys once a minute.
+
+### What is logged
+
+The store writes to its standard error, which is the journal of
+`fleetmgr-store.service`, in `slog`'s text form, one line to a request. A write
+has:
+
+```
+time=2026-12-03T09:00:41.000Z level=INFO msg=write route=upload method=PUT id=0123456789abcdef0123456789abcdef status=201 result=stored principal=maintainer key=SHA256:... bytes=48213 content_id=9f86d0... seq=3
+```
+
+| Field | Is |
+|---|---|
+| `route` | `upload`, `check`, `retire` or `revive` |
+| `method`, `id`, `status` | The method, the id (`-` when it is not valid), and the status sent |
+| `result` | The reason, cut to 200 characters: `stored`, `unchanged`, `retired`, `revived`, or why it was refused |
+| `principal`, `key` | For a signed request, the principal and the key's fingerprint |
+| `repository_id`, `ref`, `job_workflow_ref`, `run_id`, `run_attempt`, `jti` | For a token |
+| `bytes`, `content_id`, `seq` | The body's size, the content id declared, and the sequence number given |
+
+A refusal is at level `WARN`. One made before an identity is known has no
+identity fields. A read has `msg=read id=<id> result=<status>`. A method or path that
+is not served has `msg=refused method=<method> status=<404 or 405>`, with no
+path. The service's start has `msg=serving`, with the hostname, the data
+directory and whether tokens are taken.
+
+**Never logged:** the `Authorization` header, any token, `X-Fleet-Signature`,
+any byte of a body, or the client's address.
+
+### The store's unit
+
+| Part | What it is |
+|---|---|
+| `fleetmgr-store.socket` | Listens on `/run/fleetmgr-store/store.sock`. Owned by root, group `cloudflared` (`socketGroup`), mode 0660, so only that group can connect. No port is open on the machine |
+| `fleetmgr-store.service` | The service, started by the socket and at boot. User `fleetmgr-store`, `UMask=0027`, `Restart=on-failure`, `MemoryMax=512M`, `TasksMax=128` |
+| `fleetmgr-store-prune.service` and its timer | The same program with `-prune`, as the same user and sandbox with no network. It keeps each id's newest `pruneKeep` versions, removes the `.meta` files of versions that are gone and `.tmp-*` files older than an hour, under each id's lock. The timer is `hourly` by default, with up to 5 minutes' delay |
+| `fleetmgr-store-backup.service` and its timer | Optional. As root: the `backup.snapshotCommand`, and `rsync -rlt --ignore-existing --no-devices --no-specials` of the store into `backup.copyTo`, a directory of root's alone. Copied files are never overwritten and none is deleted |
+
+The service's sandbox is `ProtectSystem=strict` with only `dataDir` writable,
+`ProtectHome`, `PrivateTmp`, `PrivateDevices`, `NoNewPrivileges`, no
+capabilities, `SystemCallFilter=@system-service`, `SystemCallArchitectures=native`,
+`MemoryDenyWriteExecute`, `LockPersonality`, `ProtectProc=invisible` and
+`RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6`. It needs the network to
+fetch GitHub's keys, and that is the one request the code makes. The sandbox
+does not filter where it may connect. The only program it runs is `ssh-keygen`.
+
+The configuration is a JSON file the module writes, `fleetmgr-store.json` in the
+Nix store, and the program refuses a key it does not know, so a misspelt limit
+is never silently the default. Without a socket from systemd it listens on the
+`listen` address of the file, which is for tests.
 
 <!-- book:bottom -->
 ---

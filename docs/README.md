@@ -162,6 +162,7 @@ written from the command itself.
 - [11. How delivery works inside](delivery-internals.md)
   - [The parts](delivery-internals.md#the-parts)
   - [Data formats](delivery-internals.md#data-formats)
+  - [The store's protocol](delivery-internals.md#the-stores-protocol)
 - [12. The fleetmgr tool](fleetmgr.md)
   - [Installing it](fleetmgr.md#installing-it)
   - [Without prompts](fleetmgr.md#without-prompts)
