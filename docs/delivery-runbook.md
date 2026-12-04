@@ -5,12 +5,14 @@
 <!-- /book:top -->
 
 How to set up delivery from start to end, and to run it afterwards: the store
-machine, Cloudflare, the inventory's GitHub settings and workflow, moving a
-host to the store, the weekly renewal, and what `host check` shows. The
+machine, Cloudflare, the inventory's GitHub settings and workflow, giving a
+host its store, moving it back and retiring it, the weekly renewal, and what
+`host check` shows. The
 examples use the hosts `desk1` and `laptop3`, the store `store.example.org`,
 and the repositories `example-org/inventory` and `example-org/secrets`. Use
 your own names. What delivery is, and how it keeps a host safe, is in
-[Delivery: hosts that fetch from a store](delivery.md).
+[Delivery: hosts that fetch from a store](delivery.md), and the exact formats,
+rules and failures are in [How delivery works inside](delivery-internals.md).
 
 Delivery is optional, and a host without it is not touched. Do the parts in
 this order. The store machine, Cloudflare, GitHub and the workflow need no host
@@ -28,6 +30,7 @@ In this chapter:
 - [Moving a host to delivery](#moving-a-host-to-delivery)
 - [Delivering and renewing](#delivering-and-renewing)
 - [Moving a host back](#moving-a-host-back)
+- [Retiring a host](#retiring-a-host)
 - [What host check shows](#what-host-check-shows)
 - [When something is wrong](#when-something-is-wrong)
 <!-- /book:sections -->
@@ -46,7 +49,9 @@ In this chapter:
   needs the apps of your inventory on `x86_64-linux`, so list it in
   `extraSystems` if no host of yours is one.
 - **A fleet-manager new enough to know `conf.fleet.delivery`,** pinned in the
-  inventory. If it is not, run `fleetmgr inventory pin` first.
+  inventory. To install a host from its store, one whose `bootstrap` carries the
+  line `# delivery-installs: 1`, which install prep checks. If it is not new
+  enough, run `fleetmgr inventory pin` first.
 - **Your own machine set up as the maintainer's** with `fleetmgr setup`: a
   signing key that is in `fleet/allowed_signers` and in your agent, and the
   tools' own clones of the inventory and the secrets repository, named
@@ -252,44 +257,56 @@ journal on the store machine says which pin differed.
 
 ## Moving a host to delivery
 
-1. Make the host's id, 32 hexadecimal digits that nothing else uses:
+The command that sets a host up makes its id and writes its definition, so
+nobody makes an id by hand. Give it `--delivery <store url>`:
 
-   ```bash
-   openssl rand -hex 16
-   ```
+| The host is | Run |
+|---|---|
+| New | `fleetmgr host new desk1 --delivery https://store.example.org --flake inventory --repo secrets` and its other flags |
+| In the inventory, and running | `fleetmgr host enroll desk1 --delivery https://store.example.org --flake inventory --repo secrets` |
+| A running NixOS machine the inventory does not have | `fleetmgr host adopt desk1 --delivery https://store.example.org --flake inventory --repo secrets` and its other flags |
 
-2. In the host's definition, in the inventory's `main`:
+Each of them:
 
-   ```nix
-   conf.fleet.delivery = {
-     url = "https://store.example.org";
-     id = "0123456789abcdef0123456789abcdef";
-   };
-   ```
+1. makes the host's id, 32 random hexadecimal digits, and writes it with the
+   store's URL as `conf.fleet.delivery` into the host's definition.
+   `--delivery-id` gives an id of your own. `host new` and `host adopt` write it
+   into the `default.nix` they write. `host enroll`, whose host the inventory has
+   already, writes `delivery.nix` beside the definition, shows it, commits it,
+   pushes `main` and publishes the host's branch;
+2. enrolls the host's secrets and registers its deploy keys, as without
+   `--delivery`;
+3. ends by running `fleetmgr deliver desk1`, which signs the manifest, the tag
+   `delivery/desk1`, pushes it, and uploads the host's file. You see
+   `desk1: delivered 1 48213`: version 1, and its size in bytes. Only you make
+   the first upload of an id.
 
-   `windowDays` (14) and `maxBytes` (32 MiB) are the other options, and the
-   defaults are right to start with. The host keeps its deploy keys and its
-   `conf.fleet.repo.url`.
-3. Commit it signed, push `main`, and publish:
+Then:
 
-   ```bash
-   fleetmgr inventory publish --flake inventory --repo secrets
-   ```
+- **A new host** is installed from its file. The install line that `host new`
+  shows, and that `fleetmgr install prep desk1` prints again, has the store,
+  the id and the SHA-256 of your signers file after the host's name. The
+  installer shows the host's enrollment file, and takes the host's file from the
+  store once `host new` has enrolled the host and delivered it. See
+  [Installing a machine](installing.md).
+- **A running host** takes the change at its next sync, over the forge as
+  before. `fleetmgr host sync desk1 --flake inventory` hurries it. From the sync
+  after that it asks the store only.
 
-   Publish pushes the host's branch, then does what `deliver` does for every
-   host that has a store: it signs the manifest, the tag `delivery/desk1`,
-   pushes it, and uploads the host's file. You see `desk1: delivered 1 48213`:
-   version 1, and its size in bytes. Only you make the first upload of an id.
-4. The host takes the change at its next sync, over the forge, as before; run
-   `fleetmgr host sync desk1 --flake inventory` to hurry it. From the sync
-   after that it asks the store only.
-5. Check it: `fleetmgr host sync desk1`, then
-   `fleetmgr host check desk1 --flake inventory`.
+Check it: `fleetmgr host sync desk1`, then
+`fleetmgr host check desk1 --flake inventory`.
 
 The host's records of what it accepted stay as they are, since the commits are
 the same ones. A user who pushes to their branch of the secrets repository is
 delivered by CI within the quarter of an hour; the host takes it at its next
 sync.
+
+**By hand.** The tools write nothing you cannot write. Set
+`conf.fleet.delivery = { url = "https://store.example.org"; id = "<id>"; };` in
+the host's definition, with an id from `openssl rand -hex 16` that nothing else
+uses, commit it signed, push `main`, and run
+`fleetmgr inventory publish --flake inventory --repo secrets`. Publish pushes the
+host's branch, then does what `deliver` does for every host that has a store.
 
 ## Delivering and renewing
 
@@ -297,9 +314,12 @@ sync.
 for the hosts that have a store. Run it when you want a host's file brought
 up to date. The commands that push a host's branch of the secrets,
 `fleetmgr host secret`, `fleetmgr secrets user-keys`, `user-enroll` and
-`user-retire`, end by running it for that host. `--dry-run` shows what it
+`user-retire`, end by running it for that host, and so do `host new`,
+`host enroll` and `host adopt` with `--delivery`. `--dry-run` shows what it
 would do. Its exit status is 0 when every host was delivered or unchanged, 2
-when any was skipped, and 1 on an error.
+when any was skipped, and 1 on an error. The lines it prints, and what each
+reason for a skip means, are in
+[The commands that show state](delivery-internals.md#the-commands-that-show-state).
 
 A manifest is good for `windowDays`, 14 days by default. A host that holds one
 that has run out stops updating, and says `stale`; it keeps running what it has.
@@ -346,13 +366,65 @@ systemctl --user enable --now fleetmgr-renew.timer
 
 ## Moving a host back
 
-Unset `conf.fleet.delivery.url`, or remove `conf.fleet.delivery`, and
-publish. The deploy keys are still there, so the host can fetch from the forge
-again. There is one catch. A delivery host fetches from the store only, and
-`deliver` and `publish` leave a host without a `url` alone, so the change that
-moves it back is not uploaded to the store. Until the tools do it, reach the
-host once by another way, as you would any machine you repair over SSH, so that
-it takes its branch from the forge.
+Remove `conf.fleet.delivery` from the host's definition (for a host that was
+given its store by `host enroll --delivery`, delete its `delivery.nix`), commit
+it signed, push `main`, and publish:
+
+```bash
+fleetmgr inventory publish desk1 --flake inventory --repo secrets
+```
+
+A delivery host fetches from the store only, so the commit that unsets the
+store reaches it only in a delivery. For a host that has a manifest and no
+`url` any more, publish, and `fleetmgr deliver desk1`, make it one last
+delivery, with the store and the id of its manifest, which the host still has
+until it switches. You see
+`desk1: delivered 4 48213, its last: it moves back to the forge`. The host takes
+it at its next sync (`fleetmgr host sync desk1` hurries it), switches, and from
+then on fetches from the forge with its deploy keys, which it still has. Its
+records stay as they were. There is no switching by hand.
+
+The manifest `delivery/desk1` stays while that delivery is inside its window,
+so that a host that is off for a while still finds it, and a change you make in
+the meantime is delivered too. It is signed anew only when a tip moves, never
+for time alone. A later `deliver` or `publish`, once the window has run, asks
+and deletes the tag on origin, and says `moved back to the forge, and its
+manifest delivery/desk1 is removed`. After that the host is a host without a
+store. `fleetmgr deliver --all` also looks for manifests left behind.
+
+A host that was off for longer than the window does not take its last
+delivery. It runs what it has and shows as `stale` in `host check`. Reach it
+another way, as you would any machine you repair over SSH, to switch it back.
+
+## Retiring a host
+
+`fleetmgr secrets host-retire` does it for a host that took deliveries, if it
+knows your inventory (`--inventory`, or the tools' own clone of it):
+
+```bash
+fleetmgr secrets host-retire desk1 --inventory inventory --repo secrets
+```
+
+In this order, and asking before it deletes:
+
+1. it deletes `delivery/desk1` on origin, so that nothing more is delivered to
+   the host. CI uploads only under a manifest;
+2. it deletes the host's branch of the secrets in your clone, as for any host;
+3. it retires the host's id at the store, with a request signed with your key.
+   The store then answers 404 to the host and refuses uploads for it. The files
+   stay in the store's history;
+4. it lists what to rotate, with one more: the host's last file stays on its
+   disk, its key opens it for good, and it holds the host's configuration and
+   its users' branches as they were. Remove the host's folder from the
+   inventory and publish, so that no `deliver` asks for it again.
+
+A host with no manifest took no deliveries, and none of this is done.
+
+**Reviving.** A host retired by mistake has no source, since the store is its
+only one, so it learns nothing new. `fleetmgr store revive desk1 --flake
+inventory` takes the store and the id from the host's `conf.fleet.delivery`, or
+from `--delivery` and `--delivery-id` if its folder is gone, and undoes the
+retire. The manifest went with the retire, so then run `fleetmgr deliver desk1`.
 
 ## What host check shows
 
@@ -381,7 +453,7 @@ gets when a sync stops, with what to do:
 | `stale` | What the host has is past its window, and nothing newer passed | `fleetmgr deliver --renew` |
 | `time` | The host's clock is not synchronized, or reads earlier than its last delivery was signed | Look at `timedatectl` on the host |
 | `delivery-behind` | The store serves a file older than the one the host took, for three runs; then it is `rollback` | `fleetmgr deliver desk1` |
-| `delivery-missing` | The store has no file for the host's id | `fleetmgr deliver desk1`, or revive the id if it was retired |
+| `delivery-missing` | The store has no file for the host's id | `fleetmgr deliver desk1`, or `fleetmgr store revive desk1` if it was retired |
 | `delivery-refused` | Its newest file failed the host's checks, and the notice says which | `journalctl -u config-auto-update -u fleetmgr-delivery-fetch` on the host, then deliver again |
 
 A store that cannot be reached shows nothing: the host tries again at its next
@@ -401,6 +473,18 @@ sync.
   or CI's cap for an id was reached; the prune clears the second.
 - **A host says `delivery-refused`.** Its file failed a check. `deliver` makes
   a new one, which is right unless the cause is on the host.
+- **Install prep says the manifest names another commit,** is missing or has
+  run out. Run `fleetmgr deliver desk1`, then prep again. If it says
+  `fleet/allowed_signers` in the pinned commit is not your copy, take the change
+  with `fleetmgr trust signers`.
+- **The installer says there is nothing to take yet.** It waits, and says why:
+  the store has no file for the host (enroll it and deliver it), the file was
+  refused, or it holds a commit older than the line pins (deliver). Enter tries
+  again. If the file holds a newer commit than the line pins, run install prep
+  again.
+
+The store's refusals, the host's notices and their reasons are each listed in
+[Failure modes and debugging](delivery-internals.md#failure-modes-and-debugging).
 
 <!-- book:bottom -->
 ---

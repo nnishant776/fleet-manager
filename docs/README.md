@@ -156,7 +156,7 @@ written from the command itself.
   - [At Cloudflare](delivery.md#at-cloudflare)
   - [What the store is trusted with](delivery.md#what-the-store-is-trusted-with)
   - [On the host](delivery.md#on-the-host)
-  - [First boot and the installer](delivery.md#first-boot-and-the-installer)
+  - [Install, first boot and moving back](delivery.md#install-first-boot-and-moving-back)
   - [Scaling](delivery.md#scaling)
   - [Not built yet](delivery.md#not-built-yet)
 - [11. How delivery works inside](delivery-internals.md)
@@ -194,6 +194,7 @@ written from the command itself.
   - [Moving a host to delivery](delivery-runbook.md#moving-a-host-to-delivery)
   - [Delivering and renewing](delivery-runbook.md#delivering-and-renewing)
   - [Moving a host back](delivery-runbook.md#moving-a-host-back)
+  - [Retiring a host](delivery-runbook.md#retiring-a-host)
   - [What host check shows](delivery-runbook.md#what-host-check-shows)
   - [When something is wrong](delivery-runbook.md#when-something-is-wrong)
 

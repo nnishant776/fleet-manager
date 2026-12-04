@@ -9,13 +9,17 @@ forge. The store is a small service of the maintainer's, on a machine of their
 own. It keeps one file for each host: the host's branches and a statement the
 maintainer signed for it, encrypted so that only that host can read it. The
 host downloads it over HTTPS, decrypts it, checks all of it, and syncs from
-what it holds. It needs no credential for any forge to do that.
+what it holds. It needs no credential for any forge to do that. A new host is
+installed from its file at the store too.
 
 Delivery is optional, host by host. A host that does not turn it on syncs
 exactly as before, with its deploy keys. This chapter says what delivery is,
 what the maintainer signs, how the store keeps and serves files, who may
-upload, what the store is trusted with, and what a host does. How to set it up
-is in the [Delivery runbook](delivery-runbook.md). It builds on
+upload, what the store is trusted with, what a host does, and how a host is
+installed, moved back to the forge and retired. How to set it up is in the
+[Delivery runbook](delivery-runbook.md). The exact formats, routes and rules,
+for whoever has to maintain, audit or debug it, are in
+[How delivery works inside](delivery-internals.md). It builds on
 [Signing commits and trusting them](signing-and-trust.md),
 [Secrets](secrets.md) and [A private fleet](private-fleet.md).
 
@@ -32,7 +36,7 @@ In this chapter:
 - [At Cloudflare](#at-cloudflare)
 - [What the store is trusted with](#what-the-store-is-trusted-with)
 - [On the host](#on-the-host)
-- [First boot and the installer](#first-boot-and-the-installer)
+- [Install, first boot and moving back](#install-first-boot-and-moving-back)
 - [Scaling](#scaling)
 - [Not built yet](#not-built-yet)
 <!-- /book:sections -->
@@ -84,6 +88,12 @@ conf.fleet.delivery = {
 };
 ```
 
+You do not write this by hand, or make the id. `fleetmgr host new`,
+`host enroll` and `host adopt` take `--delivery <store url>`, write the store
+and a new random id into the host's definition, and see to the rest, as
+[Install, first boot and moving back](#install-first-boot-and-moving-back)
+says.
+
 A host with `url` set also needs `conf.secrets.repo.url`, since its file is
 encrypted to its identity, and `conf.fleet.repo.url`, which still says where
 the configuration lives and which its records name. Its configuration does
@@ -100,7 +110,7 @@ whole inventory and the whole secrets repository with those keys.
 notices are what they were.
 
 The *delivery id* is a name for the host's file at the store, made once, at
-random. It is not the host's name, so the store holds no host names. Anyone
+random, by the command that gives the host its store. It is not the host's name, so the store holds no host names. Anyone
 who knows an id can download its file, which only that host can read. The
 manifest names the id, and the host checks that it is its own.
 
@@ -248,7 +258,8 @@ serves exactly these, and answers 404 or 405 to anything else:
 | `POST /v1/retire/<id>`, `POST /v1/revive/<id>` | the maintainer | Take an id out of service, and back; 204, and again the same |
 
 It has no delete, no overwrite and no listing. It is the only thing that
-writes the store.
+writes the store. Every route, header and status is in
+[The store's protocol](delivery-internals.md#the-stores-protocol).
 
 **The read path.** An id must be 32 hexadecimal digits before any file is
 touched, and the path must be exactly the clean one: no query, no escaped
@@ -272,7 +283,9 @@ two uploads at once get two. A version is written to a temporary file,
 synced, and linked to its name, so a crash leaves nothing half-written and
 nothing is ever overwritten. "Newest" means the highest sequence number, the
 version uploaded last. Hosts do not rely on that: the manifest and their
-records decide. An id exists once the maintainer has uploaded to it.
+records decide. An id exists once the maintainer has uploaded to it, or retired
+it. The names, the `.meta` file and the locks are in
+[The store's disk](delivery-internals.md#the-stores-disk).
 
 **The running service never removes a version.** A timer starts a short job of
 the same program, which has no network. It prunes each id to its 20 newest
@@ -283,7 +296,7 @@ and a restore. Hosts never read them.
 
 **The sandbox.** The service runs as its own user, writes only to the store,
 has no capabilities, sees no other process, and reaches the network for one
-thing: GitHub's token keys. Only the group of `cloudflared` may open its
+thing: GitHub's token keys, which is the one request its code makes. Only the group of `cloudflared` may open its
 socket, and no port is open on the machine. The machine is the maintainer's
 alone, and never a delivery host of its own store.
 
@@ -309,7 +322,13 @@ before it reads the body. It refuses a time that is more than 300 seconds from
 its own, a time before the service started, and a nonce it has seen. Its own
 signers file is made when the store machine is built, from the inventory's
 `fleet/allowed_signers`, with each line moved to the namespace `fleet-store`.
+The exact text and headers are in
+[The signed request](delivery-internals.md#the-signed-request).
+
 Only the maintainer may create an id, retire one or revive one.
+`fleetmgr secrets host-retire` retires the id of a host that is retired, and
+`fleetmgr store revive` brings one back. A retired id answers 404 to reads and
+is refused uploads, and its files stay in the store's history.
 
 **CI: a GitHub Actions token, with no secret stored.** The job is in the
 inventory, which only the maintainer writes to, as
@@ -323,7 +342,9 @@ The job holds the inventory's read-only token, and the secrets repository's
 read-only deploy key, kept in an Actions environment, `delivery`, which only
 `main` may use. Users have no access to the inventory, so they never see
 either. It asks GitHub for a token with the audience `fleet-store:<hostname>`
-and sends it. The store accepts a token only when all of this is true:
+and sends it. The store accepts a token only when all of this is true. Each
+claim, and why it is pinned, is in
+[CI's token](delivery-internals.md#cis-token):
 
 - it is signed with RS256 by one of GitHub's keys, which the store fetches
   from the issuer's published document, keeps on disk for their lifetime, and
@@ -382,13 +403,17 @@ can:
 
 So everything above guards the store's history and its availability. It never
 decides what a host runs. What the store shows anyone is how many ids there
-are, their sizes, and when they change.
+are, their sizes, and when they change. What each party can and cannot do, and
+what limits the design states, are in
+[Trust and threats](delivery-internals.md#trust-and-threats).
 
 ## On the host
 
 A delivery host works in two stages, so that root never parses what arrives. The
 detail, step by step, is in
-[A host that takes deliveries](how-it-works.md#a-host-that-takes-deliveries).
+[A host that takes deliveries](how-it-works.md#a-host-that-takes-deliveries),
+and every check, file and exit status is in
+[The host's side](delivery-internals.md#the-hosts-side).
 It runs at each sync, which is daily at 04:00 by default
 (`conf.fleet.autoUpdate`), and when you run `fleetmgr host sync`.
 
@@ -458,18 +483,62 @@ manifest, the store's newest version beside what the host last accepted, and
 what each notice asks for. See
 [What host check shows](delivery-runbook.md#what-host-check-shows).
 
-## First boot and the installer
+## Install, first boot and moving back
 
-The install and the first-boot clone fetch from the forge, with the host's
-deploy keys, whether or not the host's definition has a store, and the first
-boot's records, the commit it took first, are made as they always were. So a
-new host is installed and enrolled as in [Installing a machine](installing.md),
-and then moved to delivery, as in
-[Moving a host to delivery](delivery-runbook.md#moving-a-host-to-delivery).
-Its records hold across the move, since the commits are the same and the
-records look at ancestry, not at where a commit came from. They name
-`conf.fleet.repo.url` and not the store, so turning delivery on is not a
-move.
+**A host is given its store by the command that sets it up.** `fleetmgr host
+new`, `host enroll` and `host adopt` take `--delivery <store url>`, and
+`--delivery-id` if you want to choose the id. They write
+`conf.fleet.delivery` into the host's definition with a new random id, enroll
+the host and register its deploy keys as they always do, and end by running
+`fleetmgr deliver` for it, so that its file is at the store before the host
+looks there. Nobody makes an id by hand. Without `--delivery` they do what
+they always did.
+
+**Install.** The line that `fleetmgr install prep` prints for such a host has
+three more words: the store, the host's id there, and the SHA-256 of
+`fleet/allowed_signers` as the maintainer's trusted copy has it. Before it
+prints the line, prep checks that the file in the commit the line pins is that
+copy, and that the host's manifest names that commit and is inside its window.
+The installer then takes the host's file from the store, never the
+configuration from the forge. It waits until there is a file the host's
+identity opens, and checks it against the line before it erases anything: the
+commit is the pinned one, the signers file has the hash, and the manifest is
+the host's and is current. It installs from that commit, and writes every record
+the host's first sync compares with, so that the host starts with a rollback
+record, as one installed from the forge does.
+
+**First boot.** The first-boot clone takes the host's delivery as each sync
+does: the clock, the store, every check, the two mirrors. It clones `/etc/nixos`
+from the mirror, at the commit the system was built from, and takes nothing the
+manifest does not name. With the records the installer wrote, the store's
+answer is that nothing is newer.
+
+**A host already running** is moved with `fleetmgr host enroll <host> --delivery
+<store url>`. Its sync takes the change from the forge, switches, and from then
+on fetches only from the store. Its records hold across the move, since the
+commits are the same and the records look at ancestry, not at where a commit
+came from. They name `conf.fleet.repo.url` and not the store, so turning
+delivery on is not a move.
+
+**Moving back to the forge** is unsetting `conf.fleet.delivery.url`. A delivery
+host fetches only from the store, so the commit that unsets it reaches the host
+only in a delivery. `fleetmgr deliver` and `inventory publish` make a host that
+has a manifest and no `url` one last delivery, which carries that commit. The
+host takes it at its next sync, switches, and fetches from the forge with its
+deploy keys from then on. The manifest is kept until that delivery has run its
+window, and then removed. There is no more switching by hand.
+
+**Retiring a host** with `fleetmgr secrets host-retire` also deletes its
+manifest, so that nothing more is delivered to it, and retires its id at the
+store, which then answers 404 to it. Its last file stays on its disk, and its
+key opens it for good, so the list of what to rotate says so.
+`fleetmgr store revive` undoes the retire for a host retired by mistake.
+
+How each of these works, step by step, is in
+[Install and first boot](delivery-internals.md#install-and-first-boot). How to do
+them is in [Moving a host to delivery](delivery-runbook.md#moving-a-host-to-delivery),
+[Moving a host back](delivery-runbook.md#moving-a-host-back) and
+[Retiring a host](delivery-runbook.md#retiring-a-host).
 
 ## Scaling
 
@@ -510,17 +579,14 @@ None is built, and each keeps every check a host makes:
 5. Reads from object storage or a CDN: only the URL changes, since hosts just
    `GET`.
 
+Where each limit shows, and what each later option would change, is in
+[Scaling and evolution](delivery-internals.md#scaling-and-evolution).
+
 ## Not built yet
 
-- **Moving a host back** by `deliver`: it leaves a host without `url` alone,
-  so the change that unsets it reaches the host another way.
-- **The installer and the first boot through the store**, and `--delivery` on
-  `host new`, `host enroll` and `host adopt`. A host's id is made by hand.
-- **Retiring and reviving an id by a command.** The store has both calls, for
-  the maintainer; `fleetmgr` does not make them yet, and retiring a host with
-  `fleetmgr secrets host-retire` does nothing at the store.
 - **Ending the deploy keys** on delivery hosts. Every host keeps them, by
   choice, and ending them is a later decision.
+- **The later options for growth**, in the order given under Scaling.
 
 <!-- book:bottom -->
 ---
