@@ -98,7 +98,7 @@ var hostConfigStep = engine.Step{
 			// delivery it took said.
 			Cmd: fleetmgr.OnHost(`systemctl show -p LoadState,Result,ExecMainExitTimestamp --value config-auto-update.service; m=$(systemctl show -p ExecMainExitTimestampMonotonic --value config-auto-update.service); echo "age $m $(cut -d' ' -f1 /proc/uptime)"; ` +
 				`echo "now $(systemctl show -p ActiveState --value config-auto-update.service) $(systemctl show -p ExecMainStartTimestamp --value config-auto-update.service)"; ` +
-				`if sudo -n test -d /var/lib/fleet-sync/delivery 2>/dev/null; then echo delivery; sudo -n cat /var/lib/fleet-sync/delivery/last 2>/dev/null | sed 's/^/delivery /'; fi`),
+				`if systemctl cat fleetmgr-delivery-fetch.service >/dev/null 2>&1; then echo delivery; sudo -n cat /var/lib/fleet-sync/delivery/last 2>/dev/null | sed 's/^/delivery /'; fi`),
 			Expect: func(out string) (string, error) {
 				sync, delivery, isDelivery := splitDelivery(out)
 				withDelivery := func(detail string) (string, error) {
