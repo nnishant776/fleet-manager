@@ -7,7 +7,8 @@
 How a machine gets its first system. [First run](../README.md#first-run) in
 the README gives the one command; this chapter has the rest: installing only
 commits you have checked, a Mac, `os-install` and the disk layout it makes,
-adding a disk later, and enrolling a host with secrets while it installs. It
+adding a disk later, enrolling a host with secrets while it installs, and
+installing a host that takes its configuration from a store. It
 assumes the overview in [How it works](how-it-works.md); what enrollment is
 for is explained in [Secrets](secrets.md).
 
@@ -21,6 +22,7 @@ In this chapter:
 - [Adding a disk to a running machine](#adding-a-disk-to-a-running-machine)
 - [What the install does](#what-the-install-does)
 - [Enrolling during the install](#enrolling-during-the-install)
+- [From a store](#from-a-store)
 <!-- /book:sections -->
 
 ## From checked commits
@@ -51,6 +53,24 @@ pose as the installer, and would get the disk passphrase you type.
 A private host is installed only this way: without the pins, `bootstrap`
 stops, unless `UNPINNED=1` is in front of `sh`. A public host is installed
 either way, with a warning when it is not pinned.
+
+A host that takes its configuration from a store (`conf.fleet.delivery.url`;
+see [Hosts that take their configuration from a store](private-fleet.md#hosts-that-take-their-configuration-from-a-store))
+gets three more words in its line, after its name: the store's address, the
+host's id there, and the SHA-256 of `fleet/allowed_signers` as your copy has
+it.
+
+```bash
+… sh /tmp/bootstrap desk1 --delivery https://store.example.org \
+  --delivery-id <id> --signers-sha256 <sha256>
+```
+
+Before it prints that line, prep checks that the file in the commit it pins
+is your copy, byte for byte, and that the host's manifest, `delivery/<host>`,
+is signed by a key you trust, names that commit, and is inside its window.
+If not, it says to run `fleetmgr deliver <host>` first. A host without a
+store gets the line it always had. The install then goes as in
+[From a store](#from-a-store) below.
 
 ## On a Mac
 
@@ -178,6 +198,7 @@ host's secrets and checks that they decrypt. These flags control the step:
 | `--no-enroll` | Do not wait for enrollment; the host boots with locked accounts and retries the secrets fetch until it is enrolled |
 | `--enroll-out PATH` | Also copy the enrollment file to `PATH`, for example a mounted USB stick |
 | `--flake git+ssh://…` | A private flake, which the host reads with its own configuration key: the identity is made first, the install waits until its keys are registered, then clones the flake and installs from it. With `?rev=<commit>`, as `fleetmgr install prep` gives it, it installs exactly that commit, and stops if the repository does not have it. See [A private fleet](private-fleet.md) |
+| `--delivery URL`, `--delivery-id ID`, `--signers-sha256 HEX` | A host that takes its configuration from a store: the install takes its file from there, checked against these, instead of the configuration from the forge. It does not go with `--no-enroll`: the file is made once the host is enrolled. See [From a store](#from-a-store) |
 
 What moves where when a host is installed from the stock ISO and enrolled. The
 numbers name the flows in the table below the diagram.
@@ -252,6 +273,57 @@ VMs: a host set up by `fleetmgr host new`, installed by `os-install` on an
 encrypted disk while it is enrolled, then booted from that disk. It checks the
 first-boot clone, the secrets, support's login, `fleetmgr host check` and the
 sync. Run it with `nix build .#checks.x86_64-linux.fleet-install`.
+
+## From a store
+
+A host whose `conf.fleet.delivery.url` is set takes its configuration and
+secrets from a store, as one file encrypted to it (see
+[A host that takes deliveries](how-it-works.md#a-host-that-takes-deliveries)
+in *How it works*). It is installed from that file too, never from the forge,
+with the line `fleetmgr install prep` prints for it. The installer has nothing
+of its own to check a file from a store with, so the line pins what it
+checks with: the configuration commit, as for any host, and the SHA-256 of
+the signers file in that commit.
+
+1. `os-install` makes the host's identity, in memory, and shows the
+   enrollment file and a QR code of it, as for a private flake.
+2. On your machine, `fleetmgr host new <host> --delivery <store> --from <the
+   file>`, with the flags the host was set up with, enrolls the host,
+   registers its keys and runs `fleetmgr deliver` for it. By hand, that is
+   `fleetmgr secrets host-enroll`, pushing `host/<host>`, and
+   `fleetmgr deliver <host>`.
+3. The installer asks the store for the host's file, as the host does: a
+   unit of its own, which runs as a user that exists only while it runs,
+   downloads and decrypts it, and git reads it once. Until there is a file
+   that the host's identity opens, it waits: on a terminal, Enter tries again.
+4. Then, as root and before anything is erased, it checks the file:
+   - every object, through git's checks;
+   - the configuration in it is the commit the line pins. For an older one
+     the installer waits, and says to run `fleetmgr deliver`; a newer one
+     stops the install, and says to run `fleetmgr install prep` again;
+   - `fleet/allowed_signers` in that commit has the SHA-256 the line names,
+     and a key in it signed the commit;
+   - the store and the id the host's configuration names are the line's;
+   - the manifest, as the host checks it: signed with that file, for this
+     host and its id, inside its window, naming exactly the commits the
+     file holds.
+5. It installs from that commit. Then it fills the host's two mirrors on the
+   new disk, takes the secrets from them, and writes every record the host's
+   first sync compares with: the configuration's (`accepted`, and
+   `accepted.url`, which keeps `conf.fleet.repo.url`), the secrets' and each
+   user's, and the delivery's own (`/var/lib/fleet-sync/delivery/last`). If
+   the secrets do not decrypt yet, it writes none of them.
+6. At the first boot the first-boot clone takes the host's delivery as each
+   sync does: the clock, the store, the checks, the mirrors, the secrets from
+   one, and `/etc/nixos` cloned from the other at the commit the system was
+   built from. It takes nothing else; with the records written at the
+   install, the store's answer is that nothing is newer.
+
+The deploy keys are made and registered all the same, unused by the install
+and the sync. The flake check `fleet-install-delivery` runs this from start
+to end, against the real `fleetmgr-store` on the forge VM, through to a second
+delivery reaching the host. Run it with
+`nix build .#checks.x86_64-linux.fleet-install-delivery`.
 
 <!-- book:bottom -->
 ---
