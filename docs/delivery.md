@@ -489,7 +489,7 @@ what each notice asks for. See
 new`, `host enroll` and `host adopt` take `--delivery <store url>`, and
 `--delivery-id` if you want to choose the id. They write
 `conf.fleet.delivery` into the host's definition with a new random id, enroll
-the host and register its deploy keys as they always do, and end by running
+the host and register its deploy keys as they always do, and then run
 `fleetmgr deliver` for it, so that its file is at the store before the host
 looks there. Nobody makes an id by hand. Without `--delivery` they do what
 they always did.

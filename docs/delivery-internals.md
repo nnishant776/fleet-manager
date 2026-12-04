@@ -40,7 +40,7 @@ In this chapter:
 
 | Part | Where it runs | What it is |
 |---|---|---|
-| The maintainer's `fleetmgr` | The maintainer's machine | Signs manifests, builds bundles, encrypts them to hosts and uploads them. `fleetmgr deliver` does it. `inventory publish`, `host new`, `host enroll`, `host adopt` and the `secrets` commands that push a host's branch end by running it. `secrets host-retire` and `store revive` call the store's retire and revive |
+| The maintainer's `fleetmgr` | The maintainer's machine | Signs manifests, builds bundles, encrypts them to hosts and uploads them. `fleetmgr deliver` does it. `inventory publish`, `host new`, `host enroll`, `host adopt` and the `secrets` commands that push a host's branch run it. `secrets host-retire` and `store revive` call the store's retire and revive |
 | The inventory's CI job | A GitHub-hosted runner, for the inventory repository | `.github/workflows/deliver.yml` on `main`. Every 15 minutes it runs `fleetmgr deliver --all --ci`, which delivers what users pushed. It signs nothing |
 | The store, `fleetmgr-store` | The store machine | One Go program, run as one systemd service that its socket starts. It keeps each host's versions, serves the newest to anyone, and takes uploads from the maintainer and from CI |
 | `cloudflared` and Cloudflare | The store machine, and Cloudflare's network | The tunnel sends the store's one hostname to the service's socket. TLS ends at Cloudflare |
@@ -691,8 +691,9 @@ The store checks, in this order, and refuses with 401 at the first that fails:
    60 seconds in the future. `nbf`, if present, not more than 60 seconds in the
    future. `exp` not more than one hour away, so that a token id need not be
    kept for long.
-6. **The pins,** which every token must meet. All are from the store's
-   configuration, and all are exact:
+6. **The pins,** which every token must meet, all exact. The store's
+   configuration gives the ids, the workflow, the branch and the environment.
+   `ref_type`, `runner_environment` and `event_name` are fixed in the code:
 
 | Claim | Must be | Why |
 |---|---|---|
@@ -1226,8 +1227,8 @@ do what they always did.
 | `host enroll` | The host is in the inventory already, so a file of its own, `delivery.nix`, beside its definition (every `.nix` file there is a module of the host). It is shown first, committed once it evaluates, pushed to `main`, and published to the host's branch. A host that has the store already keeps it; another `--delivery` is an error |
 
 Each then enrolls the host's secrets and registers its deploy keys as it always
-does, and ends by running `fleetmgr deliver <host>`, so that the host's file is
-at the store before the host looks there. A run that is begun again takes the
+does, and then runs `fleetmgr deliver <host>`, so that the host's file is at
+the store before the host looks there. A run that is begun again takes the
 store and the id from the folder it wrote, and refuses a `--delivery` that
 differs.
 

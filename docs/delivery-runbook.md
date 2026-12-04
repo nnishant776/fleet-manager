@@ -276,7 +276,7 @@ Each of them:
    pushes `main` and publishes the host's branch;
 2. enrolls the host's secrets and registers its deploy keys, as without
    `--delivery`;
-3. ends by running `fleetmgr deliver desk1`, which signs the manifest, the tag
+3. then runs `fleetmgr deliver desk1`, which signs the manifest, the tag
    `delivery/desk1`, pushes it, and uploads the host's file. You see
    `desk1: delivered 1 48213`: version 1, and its size in bytes. Only you make
    the first upload of an id.
