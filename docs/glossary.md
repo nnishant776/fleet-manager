@@ -145,12 +145,19 @@ In this chapter: [A](#a) · [B](#b) · [C](#c) · [D](#d) · [E](#e) · [F](#f) 
 
 ## I
 
+- **install line**: The line `fleetmgr install prep` prints, to run on the installer. It
+  pins the commits to install, and for a delivery host names its store, its id
+  there, and the SHA-256 of the signers file. See
+  [The install line](delivery-internals.md#the-install-line).
 - **inventory**: A private repository that holds a fleet's hosts and users,
   pins fleet-manager and builds them with `lib.mkFleet`. See
   [A private fleet](private-fleet.md).
 
 ## L
 
+- **last delivery**: The one delivery a host gets after its definition stops setting
+  `conf.fleet.delivery.url`, which carries the change that moves it back to the
+  forge. See [The move back to the forge](delivery-internals.md#the-move-back-to-the-forge).
 - **`lib.mkFleet`**: The function that builds a fleet's systems, homes and apps
   from its host folders. See [Setting one up](private-fleet.md#setting-one-up).
 

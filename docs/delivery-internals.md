@@ -28,6 +28,10 @@ In this chapter:
 - [Data formats](#data-formats)
 - [The store's protocol](#the-stores-protocol)
 - [The host's side](#the-hosts-side)
+- [Install and first boot](#install-and-first-boot)
+- [Trust and threats](#trust-and-threats)
+- [Failure modes and debugging](#failure-modes-and-debugging)
+- [Scaling and evolution](#scaling-and-evolution)
 <!-- /book:sections -->
 
 ## The parts
@@ -131,7 +135,7 @@ maintainer                          store                            desk1
 2. `deliver` reads which hosts have a store with `nix eval`: each host's
    `conf.fleet.delivery` (`url`, `id`, `windowDays`) and
    `conf.secrets.repo.url`. A host without `url` is not touched, unless it is
-   moving back to the forge, which a later section describes.
+   [moving back to the forge](#the-move-back-to-the-forge).
 3. It fetches, with every object checked (`fetch.fsckObjects=true`,
    `gpg.format=ssh`): the inventory's `main`, `host/*` and the tags
    `delivery/*`, which it keeps in `refs/fleet/delivery/*`; the secrets
@@ -1198,6 +1202,491 @@ The reason in a `delivery-refused` notice, one line, from `delivery/reason`:
 | `its manifest's window is longer than twice the fleet's` | Stage two | `windowDays` was lowered, or the manifest's date is wrong. `fleetmgr deliver` signs a new one |
 | `its manifest names another configuration commit than its bundle holds`, `... another secrets commit ...`, `its users are not the ones its manifest lists` | Stage two | The bundle and its manifest disagree |
 | `the branch of <user> is older than the commit its manifest sets as its floor, or was rewritten` | Stage two | A user's branch went back, or the floor is not in its history |
+
+
+## Install and first boot
+
+A delivery host is installed from its file at the store, and takes its first
+delivery at its first boot as a sync does. Neither has a rollback record to
+compare with yet, so what they rely on is pinned in the install line and in
+the manifest.
+
+### How a host gets its store
+
+`fleetmgr host new`, `host enroll` and `host adopt` (of a NixOS machine) take
+`--delivery <store url>`, and `--delivery-id <id>` if you want to choose the id.
+The address is `https://`, a lowercase hostname, perhaps a port and a path.
+Without `--delivery-id` the id is 16 random bytes in hexadecimal, made once.
+Without `--delivery` the delivery steps are not even listed, and the commands
+do what they always did.
+
+| Command | What it writes |
+|---|---|
+| `host new`, `host adopt` | `conf.fleet.delivery = { url = …; id = …; };` in the `default.nix` it writes for the host |
+| `host enroll` | The host is in the inventory already, so a file of its own, `delivery.nix`, beside its definition (every `.nix` file there is a module of the host). It is shown first, committed once it evaluates, pushed to `main`, and published to the host's branch. A host that has the store already keeps it; another `--delivery` is an error |
+
+Each then enrolls the host's secrets and registers its deploy keys as it always
+does, and ends by running `fleetmgr deliver <host>`, so that the host's file is
+at the store before the host looks there. A run that is begun again takes the
+store and the id from the folder it wrote, and refuses a `--delivery` that
+differs.
+
+### The install line
+
+`fleetmgr install prep <host>` prints the line to run on the installer. For a
+host with a store it has three more words after the host's name:
+
+```
+curl -sSfL <raw url>/<fleet-manager commit>/bootstrap -o /tmp/bootstrap \
+  && echo '<sha256>  /tmp/bootstrap' | sha256sum -c \
+  && REV=<fleet-manager commit> FLAKE='<flake>?rev=<inventory commit>' \
+     sh /tmp/bootstrap desk1 \
+       --delivery https://store.example.org \
+       --delivery-id 0123456789abcdef0123456789abcdef \
+       --signers-sha256 <64 hex>
+```
+
+`--signers-sha256` is the SHA-256 of `fleet/allowed_signers` as the
+maintainer's trusted copy has it. It is not one key's fingerprint, which
+verifies nothing by itself and cannot hold two keys during a rotation. The
+`bootstrap` script hands the words after the host's name on to `fleetmgr
+install`, which passes these three to `os-install`. A fleet-manager that
+understands them says so with the line `# delivery-installs: 1` in its
+`bootstrap`, and prep refuses one without it, since its installer would
+install the host from the forge, unchecked against its store.
+
+Before it prints the line, prep checks, and stops with what to run if any of
+this is wrong:
+
+1. The host's `conf.fleet.delivery` is read with `nix eval`. A host with no
+   `url` gets the line it always had. If the read fails, prep says so and
+   prints that line.
+2. `fleet/allowed_signers` in the commit the line pins is your trusted copy,
+   byte for byte. If the keys changed on purpose, take the change with `fleetmgr
+   trust signers` first.
+3. The manifest `delivery/<host>` on origin is signed by a key you trust, is the
+   host's, has the host's id and store, names the commit the line pins as its
+   `config`, has not run out, and is not good for more than twice the window.
+
+For `host new` the host is not enrolled yet, so there is no manifest to check:
+`host new` signs it at its end, and the installer waits for it.
+
+### What the installer checks, and seeds
+
+`os-install` takes `--delivery`, `--delivery-id` and `--signers-sha256`. It
+refuses them unless the id is 32 hexadecimal digits, the SHA-256 is 64, `--flake`
+pins a commit with `?rev=<40 hex>`, and `--no-enroll` is not given, since the
+file is made once the host is enrolled.
+
+```
+installer                      maintainer                                store
+   |  make the identity, in memory; show the enrollment file and its QR code
+   |---- enrollment file ------>|                                          |
+   |                            | host new --from <file>, or               |
+   |                            | secrets host-enroll, push host/<name>,   |
+   |                            | deliver <host> ------------------------->|
+   |<----------- GET /v1/bundles/<id>, tried until there is a file --------|
+   |  stage one, then the checks below, before any disk is erased          |
+   |  nixos-install from the file's own configuration                      |
+   |  seed the records into /mnt                                           |
+   |  reboot: the first boot takes the delivery as a sync does             |
+```
+
+It makes the host's identity first, as for a private flake, and then takes the
+file in a loop. Each try is stage one, `fleetmgr-delivery fetch` with no ETag,
+in a transient unit, `os-install-delivery`, with a smaller sandbox of the same
+kind: a dynamic user, its own state directory and `/tmp`,
+`ProtectSystem=strict`, `NoNewPrivileges`, `MemoryMax=512M` and a limit on file
+size. A try that cannot go on says why and waits. On a terminal it waits for
+Enter. Otherwise it tries every 30 seconds, 60 times, and then stops with
+nothing changed. The checks, in order:
+
+1. Every object of the file passes git's checks, in a scratch repository.
+2. `refs/config/host` is the pinned commit. If the file holds an older one,
+   the installer waits, and says to run `fleetmgr deliver`. If it holds a
+   newer one, it stops and says to run `fleetmgr install prep` again. The pin is
+   the installer's rollback protection.
+3. `fleet/allowed_signers` in that commit has the SHA-256 the line names. If
+   not, it stops. A key in it must have signed the commit.
+4. The host's own `conf.fleet.delivery`, read by `nix eval` from a checkout of
+   that commit, has the line's store and id. Its `windowDays` is the window.
+5. `fleetmgr-delivery check`, as on the host, with that signers file: the
+   manifest is signed, the host's, inside its window, and names exactly the
+   commits the file holds. A clock behind the manifest stops the install and
+   says to set the clock. An ended window waits, and says to run `fleetmgr
+   deliver <host> --renew`.
+
+Then it installs from `git+file://` of the file's own configuration, at the
+pinned commit. After the install it seeds `/mnt`:
+
+- the mirrors, in `/var/lib/fleet-sync/delivery`, with `fleetmgr-delivery mirror`;
+- the secrets, with `fleetmgr-secrets-sync sync` from the secrets mirror, which
+  writes the secrets' records, `accepted/host` and `accepted/user-<name>`;
+- `/var/lib/fleet-sync/accepted`, the pinned commit, and `accepted.url`, which
+  is `conf.fleet.repo.url` as on the forge path;
+- `delivery/last`, with the file's ETag, version and times, mode 0600.
+
+If the secrets sync does not succeed, for instance because the host is not
+enrolled yet, it writes none of these, and removes what it made. The first
+boot then does the same steps, with the manifest as the whole check.
+
+### First boot
+
+`fleetmgr-bootstrap.service` runs until `/etc/nixos/.git` exists, after the
+network, `time-sync.target` and `systemd-time-wait-sync.service`, and retries
+every 60 seconds when it fails. On a delivery host it does not touch the
+forge:
+
+1. `fleetmgr-secrets-sync init`: the identity.
+2. `fleetmgr-delivery-step`, which must end 0 or 20. Anything else is a retry.
+   With the records the installer seeded, the answer is 20: nothing newer.
+3. The secrets sync, from the secrets mirror, `--ref host/<name>`.
+4. `git clone --single-branch --branch <conf.fleet.repo.ref>` of the
+   configuration mirror, into a temporary directory beside `/etc/nixos`.
+5. A checkout of the revision the running system was built from, which must be
+   the tip of the mirror's branch or one of its ancestors. Anything else is not
+   taken, and the unit retries. A system built from uncommitted changes has no
+   revision, so the clone stays at the tip, which the manifest names.
+6. `/etc/nixos` is replaced by the clone, `accepted` and `accepted.url` are
+   written with that revision, and `last.new` becomes `last`.
+
+A first boot from the forge takes the tip it finds when the system has no
+revision. This one never takes anything the manifest does not name.
+
+### The move back to the forge
+
+A delivery host fetches only from the store. So the commit that removes its
+`conf.fleet.delivery.url` can reach it only in a delivery. When a host has no
+`url` in its definition but the inventory has a manifest `delivery/<host>` for
+it, `fleetmgr deliver` (with `--all`, or naming the host) and `inventory
+publish` make it **one last delivery**. It uses the store and the id of the
+manifest, which the host still has until it switches, a window worked out from
+the manifest, and the tips of now. The report line ends `its last: it moves
+back to the forge`. The host takes it at its next sync, switches to a
+configuration without `url`, and from then on fetches from the forge with its
+deploy keys. Its records stay as they were, since `accepted.url` was always
+`conf.fleet.repo.url`.
+
+The manifest is kept while the last delivery is inside its window, so a host
+that is off for a while still finds it, and a change made meanwhile is
+delivered too. It is signed anew only when a tip moved, never for time alone,
+so not for `--renew` or for half a window. Once a run finds it past its end
+with nothing new, `deliver` asks, deletes `delivery/<host>` on origin with a
+lease on the tag as it read it, and says `moved back to the forge, and its
+manifest delivery/<host> is removed`. Later runs skip the host as one without a
+store. A host that was off for longer than the window does not take its last
+delivery: it runs what it has and shows as `stale`. CI never does any of this,
+since it signs nothing. A host that has a manifest but no `host/<name>` in
+the inventory is skipped, with the command to delete the tag if it was
+retired.
+
+### Retiring a host, and reviving it
+
+`fleetmgr secrets host-retire <host>`, with the inventory known (`--inventory`,
+or the tools' own clone of it), does for a host that took deliveries, in this
+order:
+
+1. Deletes `delivery/<host>` on origin, after asking, so that nothing more is
+   delivered to it. CI uploads only under a manifest.
+2. Deletes the host's branch of the secrets in your clone, as for any host.
+3. Retires its id at the store, with a request signed with your key. The store
+   then answers 404 to the host and refuses uploads for it. The files stay in
+   the store's history. Your copy of the manifest is forgotten.
+4. Lists what to rotate, with one more: the host's last file stays on its disk,
+   its key opens it for good, and it holds the configuration and the users'
+   branches as they were. Remove the host's folder from the inventory, and
+   publish, so that no `deliver` asks for it again.
+
+A host with no manifest took no deliveries, and none of this is done.
+`fleetmgr store revive <host>` undoes the retire for a host retired by mistake,
+since the store is its only source and until then it learns nothing new. The
+store and id are the host's `conf.fleet.delivery` in the inventory, or
+`--delivery` and `--delivery-id` when its folder is gone. The manifest went with
+the retire, so then run `fleetmgr deliver <host>`, which signs a new one.
+
+## Trust and threats
+
+### What each party can do
+
+| Party | Can | Cannot |
+|---|---|---|
+| Anyone on the Internet | Download the newest file of an id they know, which is ciphertext for one host. Ask for ids at random: each is 128 bits and the same 404 comes for every id the store does not serve | Learn which ids exist, list them, read a file, or write |
+| A store writer: the service taken over, or root on the store machine | Serve junk, which hosts refuse. Hold updates back, which hosts notice after `not-after` as `stale`. Serve an older file, which the records refuse, and inside the window the floors and `delivery-behind` cover. Delete or damage versions, which the root-owned copy or snapshot restores. Fill the disk. See the sizes and times of every id | Make a host run anything the maintainer did not sign for it, recently. Decrypt a file, since it holds no host's identity. Sign a manifest |
+| CI: the job, or someone who can run code in it | Upload a bundle for an id that exists, and ask `/v1/check`. Read the inventory with `GITHUB_TOKEN`, and the whole secrets repository with its deploy key, which holds ciphertext, with key names, recipients and listed users in clear | Create, retire or revive an id. Make a bundle hosts accept that the maintainer's manifest does not name: the manifest, the signed commits and the floors decide. Sign a manifest |
+| Whoever steals one OIDC token | Use it once, for what CI may do, before it ends (GitHub's last minutes) and if it has not been used. It is for the audience of this store only | Use it twice, or for another store, or from another workflow, branch or environment |
+| Cloudflare | See every request in the clear: tokens, signed requests, the sizes and times of files, and the hosts' addresses. Serve its own bytes on the read path, or drop or delay requests, which costs availability | Forge a manifest or decrypt a file. Replay a signed request: its nonce is kept, its time is good for 300 seconds, and a restart refuses what was signed before it. Use a token twice |
+| A user with a branch of their own | Reach the hosts that list them, through CI, with each push, by the floor rule | Change a manifest, another user's branch, a host's branch, or the store. A workflow they add to their branch of the secrets repository gets a token for that repository's id, which the store refuses |
+| Root on a delivery host | Everything that root on a host could always do. Read the host's own file, and fetch the whole inventory and secrets repository with the host's deploy keys | Decrypt another host's file, which is encrypted to that host |
+| Whoever holds the maintainer's signing key | Everything the maintainer can: sign commits, manifests and requests | This is the root of trust, as it was before delivery |
+
+### What the store is trusted with
+
+The store is trusted with **history and availability**, and with nothing else. It
+is not trusted with integrity: a host checks the signed manifest, the signed
+commits and its own records, whatever arrives. It is not trusted with
+freshness: that is the manifest's `not-after`. It is not trusted with
+confidentiality: a file is encrypted to its host, and the maintainer's
+recovery recipient is not added. What anyone who can see the store learns is how
+many ids there are, their sizes, and when they change.
+
+Everything in the store's protocol guards its history and its availability. It
+never decides what a host runs.
+
+### The stated limits
+
+These are what the design does not stop. They are bounded, and each is said
+here so that nobody reads more into the checks than they give.
+
+- **Withholding within the window.** A store, or anyone who sits on the read
+  path, can keep serving the last good file. A host cannot tell until
+  `not-after`, which is 14 days after signing by default, and then says `stale`.
+  `windowDays` is that bound. The maintainer's weekly `deliver --renew` keeps
+  the files of a healthy store well inside it.
+- **The floor.** A host takes a user's branch at its floor or later, so a store
+  can serve a user's branch at the floor, and hold their newer commits back,
+  until the maintainer's next `deliver` raises it. The window bounds this too.
+  What the floor stops is going back below what the maintainer last saw.
+- **A host's first delivery.** A host with no records compares with nothing.
+  Its manifest is its whole check. For an install, the pinned commit and the
+  signers file's hash in the install line are the anchor. A first boot that has
+  no seeded record has only the manifest.
+- **The residual in root's parse.** Root runs `git fetch` of the bundle
+  on bytes that passed stage one's own checks. What remains is `index-pack` on
+  bytes the sandbox's fsck accepted.
+- **Old files stay readable.** A file a host once took stays on its disk, and
+  its key opens it. A host that is re-keyed or retired is not made to forget it.
+- **The clock.** A host decides a window by its own clock. Root on the host can
+  set it, and root on a host can do anything anyway. The store's own clock
+  matters only to the maintainer's requests, which it refuses past 300
+  seconds.
+- **Timing and sizes** are visible to the store and to Cloudflare.
+
+### What the deploy keys still allow
+
+Every host keeps its deploy keys. `init` makes them, the enrollment file lists
+them, and `host new`, `host enroll` and `host adopt` register them, with
+delivery or without. A delivery host does not use them to sync. But delivery
+changes where the sync reads from, not what the keys can read. So root on a
+delivery host can still fetch the whole inventory, with every host's
+definition, and every other host's branch of the secrets repository, as it
+could on any host. Ending the keys on delivery hosts is not built. It would
+make `init` skip them, the registrations stop, and `host check` report any
+that are left.
+
+### Why one service unit is enough
+
+A second unit that can write nothing would make it a fact the kernel enforces
+that the public read path cannot write the store. In one process it is a
+property of the code instead. Three rules keep it, and
+`TestReadPathRules` checks them on the source of `read.go`:
+
+1. **It uses the standard library only.** The test refuses any import with a
+   dot in its first path element, and `syscall`, `unsafe`, `os/exec` and
+   `golang.org/…`.
+2. **It shares no mutable state with the write handlers.** Its handler's one
+   field is the store's directory, and the file declares no variable but its
+   two patterns. It reads files, and shares only the process's logger.
+3. **It holds no write code.** The test refuses any call or constant that
+   creates, changes or removes a file, and any mention of the write side's
+   names.
+
+A flaw in the read path would therefore act as a store writer, whose powers are
+in the table above: junk, which hosts refuse; a freeze, which they notice; an
+old file, which the records refuse. It cannot make a host run what was not
+signed for it. The riskiest code anyone can reach without credentials is the
+write path's parsing of tokens and signatures, which runs before the store
+knows who is asking. That is the same in either design. It is guarded by the
+checks of the order above and by the limits, and the program is built without
+cgo, with the standard library, go-oidc and go-jose as its only libraries.
+
+## Failure modes and debugging
+
+### Where to look
+
+| Where | What | How |
+|---|---|---|
+| The store's journal | One line a request: who, what, the result and the reason for a refusal. Never a token or a signature | `journalctl -u fleetmgr-store`, on the store machine. `-o cat` drops the prefixes. `grep 'status=4'` finds refusals |
+| `cloudflared`'s journal | The tunnel's own events. At `info` or above it logs no header | `journalctl -u cloudflared-tunnel-<id>` |
+| The host's sync | The step's lines start `fleetmgr-delivery:`, and say what it decided | `journalctl -u config-auto-update` |
+| The host's stage one | curl's and git's messages, and why it refused a file | `journalctl -u fleetmgr-delivery-fetch` |
+| The host's notice | `kind`, `since` and the message in words | `cat /var/lib/fleet-sync/status`, or `fleetmgr-sync-status` |
+| The host's delivery state | The freshness record, the last reason and the behind count | `sudo cat /var/lib/fleet-sync/delivery/last`, `reason`, `behind` |
+| The maintainer's run | Each step, each request, and one line for each host | `fleetmgr deliver`, and with `--dry-run` nothing is signed or sent |
+
+### The commands that show state
+
+**`fleetmgr host check <host> --flake <inventory>`** has a step called
+Delivery for a host whose manifest your checkout has, and shows, in this order:
+
+- the manifest and its end: `its manifest, signed <time>, good until <time>`,
+  or a failure, `its manifest ran out at <time>: run fleetmgr deliver --renew`;
+- the store's newest version for the host's id, found with `HEAD`: `the store's
+  newest version is <n>, <bytes> bytes`, a note over 8 MiB, or a failure when
+  the store has none, with `fleetmgr deliver <host>` to run;
+- what the host last accepted, from `delivery/last` on the host: that it has
+  the newest, or which version it took and that its next sync takes the
+  newest, or that it has accepted none yet.
+
+It needs your trusted copy of the keys (`fleetmgr trust signers`). The health
+step beside it shows the freshness record, `delivery format 1, version 3,
+signed <time>, good until <time>`, and fails once that time has passed, and
+shows the notice with its hint.
+
+**`fleetmgr deliver`** prints one line for each host, and sets its exit status:
+
+| Line | Means |
+|---|---|
+| `desk1: delivered 3 48213` | Version 3 was uploaded, 48,213 bytes. A host that moves back to the forge adds `, its last: it moves back to the forge` |
+| `desk1: unchanged` | The store has this content already. A leaving host adds `, its last delivery: it moves back to the forge` |
+| `desk1: skipped: <reason>` | Not delivered, for a reason `deliver` decided on, or one that went wrong |
+| `desk1: moved back to the forge, and its manifest delivery/desk1 is removed` | The last delivery ran its window |
+| `desk1: dry run: …` | `--dry-run`: nothing was signed or sent |
+
+| Exit | Means |
+|---|---|
+| 0 | Every host was delivered or unchanged |
+| 2 | A host was skipped. Routine in CI, when a manifest is behind: the maintainer's next `deliver` signs a new one |
+| 1 | An error, or a host that failed. Its line still says `skipped:`, with the cause |
+
+The reason after `skipped:` says which of these it is:
+
+| Reason | Means |
+|---|---|
+| `it does not deliver through a store` | A host that was named has no `conf.fleet.delivery.url` |
+| `user/<u> at <commit> does not descend from <floor>, its floor in the manifest: the branch was rewritten` | The host's manifest stays as it is. Look at it with the user. CI adds `hosts would refuse it` |
+| `it has no manifest yet`, `its manifest names config <c>, but host/<h> of the inventory is at <c>` (or `secrets`, or `another id or store`, or `other users`), `its manifest ran out at <time>` | CI only. Each ends with what the maintainer's `deliver`, or `deliver --renew`, does |
+| `its store has no version of its id yet` | CI only. The maintainer's `deliver` uploads the first |
+| `origin has no host/<h> of the inventory: publish it first` | `fleetmgr inventory publish <h>` |
+| `origin has no host/<h> of the secrets: enroll it first` | The host is not enrolled |
+| `no clone of its secrets repository … add one with fleetmgr repo add, or give --repo` | |
+| `the recipient of enroll on host/<h>, <age1…>, is not one hosts/<h>.yaml is encrypted to: re-key or re-enroll the host first` | A stale `enroll` file would send the bundle to the wrong key |
+| `<dir> is a shallow clone, and a bundle needs the full history` | `git fetch --unshallow` there |
+| `delivery/<h> on origin is not a manifest you can build on: …` | The tag is not signed by a trusted key, or not this host's. The message says how to delete it and start afresh |
+| `origin's delivery/<h> changed since this run fetched it: run this again` | Someone signed a manifest meanwhile |
+| `asking <store>: …`, `uploading to <store>: the store answered <status> …` | The store's answer, as in the next table |
+
+**The read path, with `curl -I`.** Anyone can look at what a host would get,
+without its identity:
+
+```
+$ curl -sI https://store.example.org/v1/bundles/0123456789abcdef0123456789abcdef
+HTTP/2 200
+content-type: application/octet-stream
+content-length: 48213
+etag: "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08"
+x-fleet-seq: 3
+cache-control: no-store
+accept-ranges: none
+```
+
+`404` is an unknown, retired or empty id. With `-H 'If-None-Match: "<etag>"'` a
+current ETag gives `304`. The ETag is the SHA-256 of the file, so `sha256sum`
+of a downloaded file must equal it. On the store machine, `ls -l
+/var/lib/fleetmgr-store/<id>/` and `cat <seq>.meta` show the versions, who
+uploaded each and when.
+
+**The manifest itself.** In your inventory checkout, `git cat-file tag
+refs/fleet/delivery/<host>` prints it, and `git -c
+gpg.ssh.allowedSignersFile=<your copy of the keys> verify-tag
+refs/fleet/delivery/<host>` verifies it.
+
+### What a refusal at the store means
+
+Each line below is the `result` in the journal, with the status the client got.
+
+| Status | `result` | Cause and what to do |
+|---|---|---|
+| 401 | `signed time too far from now` | The clocks of the maintainer's machine and the store differ by over 300 seconds |
+| 401 | `signed before the service started` | The service restarted after the request was signed. Run it again |
+| 401 | `signature: ssh-keygen: …` | The key is not in `store_signers`, or is under another principal, or the store machine was not rebuilt after a key was added |
+| 401 | `nonce used before` | The request was seen already. Each request of `fleetmgr deliver` has a new nonce, so this is a replay |
+| 401 | `token <claim> is not the pinned one` | The named claim is not what the store's `oidc` options say. Compare the repository and owner ids, the workflow's name, the branch, the environment |
+| 401 | `token used before`, `token audience is not exactly the store's`, `tokens are not taken by this store` | A token used twice, the wrong audience, or `oidc.enable` is false |
+| 403 | `no such id: only the maintainer makes one` | CI ran before the maintainer's first `deliver` for the host |
+| 403 | `the id is retired` | `fleetmgr store revive <host>` if it was by mistake |
+| 403 | `only the maintainer may retire` (or `revive`) | CI sent it |
+| 409 | `a newer manifest is stored` | A CI run fetched before the maintainer delivered. The next run is right |
+| 413, 422 | `body over the limit`, `body does not match its declared hash`, `body is not an age file` | The file is over `maxBodyBytes`, or damaged on the way, or not made by `age` |
+| 429 | `this identity's rate`, `too many requests without a valid identity from this address` | A limit above. The second also means an address has been failing |
+| 507 | `the store's filesystem is short of room`, `the id holds as much as CI may add, until it is pruned` | Free space, or CI's quota for the id. The prune clears the second |
+
+### What a host's notice means
+
+The table of [The status kinds](#the-status-kinds) says what each notice means
+and what to do. In short, in the order a person meets them:
+
+- **No notice, but the last sync failed:** the store could not be reached
+  (exit 10), or the step failed with a code it does not know. The sync log says
+  which.
+- **`delivery-missing`:** nothing at the store for the id. Deliver it, or revive.
+- **`delivery-refused`:** read `reason`. Stage one's reasons are about the file's
+  form. Stage two's are about the manifest.
+- **`time`, `stale`:** the clock, or the maintainer's weekly renewal.
+- **`delivery-behind`, then `rollback`:** the store serves an older file than the
+  host took.
+
+## Scaling and evolution
+
+### Sizes
+
+A host's file is one host's slice and nothing of the others. In a measurement on
+real repositories it came to about 50 KB after a few weeks of commits, and grew
+by about 1.5 KB for each commit more, since sops encrypts each value on its own
+and git packs the rest. The three axes:
+
+- **More hosts** make no file bigger. The store and CI do more work in proportion.
+- **More time** makes a file bigger slowly: about half a megabyte after five
+  years for a host that changes weekly.
+- **More users on one host** is what grows it, since every listed user's history
+  is in that host's file and any of their pushes sends it again. A host with 50
+  users changing monthly is about 1 MB after a year. One with 500 users
+  changing weekly would pass 32 MiB within a year.
+
+The limits show early:
+
+| Where | Limit | What happens |
+|---|---|---|
+| `fleetmgr deliver` | 8 MiB | A note on the line of any bundle over it |
+| `fleetmgr host check` | 8 MiB | A note on the store's newest version over it |
+| The host | `conf.fleet.delivery.maxBytes`, 32 MiB | The file is refused as too large |
+| The store | `limits.maxBodyBytes`, 32 MiB | An upload is refused with 413 |
+| The store's disk | `pruneKeep` versions, 20, of each id | The older ones are removed hourly. A rough size is the hosts, times 20, times the file |
+
+### The format line
+
+Every manifest says `format: 1`, and a host refuses any other. Each notice a
+delivery host records says `delivery_format=1`, the newest format it reads, and
+`host check` shows it. There is only format 1, and `deliver` does not read
+that field. It is there for a later change: `deliver` would make a newer format
+for a host only once the host reports that it reads it. That is not built.
+
+### Later, if a limit is reached
+
+None of these is built. They come in this order, and each keeps every check a
+host makes.
+
+1. **Per-user parts.** A file for each host's own branches, and one for each
+   user, shared by every host that lists the user and encrypted to all of them.
+   The manifest names each part beside the floor. A user's push then sends one
+   small file, and CI uploads once for a push and not once for each host.
+2. **Epochs.** `publish` starts a host's branches again from one signed commit,
+   and the manifest says so. A host accepts a break in history only from a
+   validly signed manifest with a higher epoch, and resets its records to the
+   new root. A user's branch cannot be restarted by the maintainer, so floors
+   cover those.
+3. **Incremental bundles.** A periodic full bundle and small increments after
+   it. A host that has version N asks for what follows it, and falls back to the
+   full bundle when the chain is broken or long. The uploader builds the
+   increments, since the store cannot decrypt, and root keeps a persistent
+   checked repository instead of a fresh one each run.
+4. **A signed fleet manifest.** One signature over a tree of all the hosts'
+   entries, for thousands of hosts or a signing key that needs a touch each
+   time. Each bundle carries its entry and the proof, and the leaves are hashes,
+   so no host learns about another.
+5. **Reads from object storage or a CDN.** The upload service stays, and each
+   version is copied to B2, S3 or R2. Hosts only `GET`, so it is a change of
+   `url`. With `Cache-Control: no-cache` and the ETag, the CDN answers most
+   "has it changed" requests.
 
 <!-- book:bottom -->
 ---
