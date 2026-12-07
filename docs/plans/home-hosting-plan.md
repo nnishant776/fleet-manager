@@ -162,11 +162,11 @@ stateDiagram-v2
 - **Bundle delivery through GHCR** (a public package) instead of the
   self-hosted store; details, risks and the setup that makes it safe are in
   "Open: delivery through GHCR".
-- **Apps in a native k3s cluster in VMs** on a fleet host. The user planned
-  k3d, then asked about several k3s node VMs; the analysis ("k3d or native
-  k3s" and "The cluster's shape") suggests native k3s, starting with one
-  server VM and adding agent VMs when isolation or memory calls for it. For
-  the user to confirm.
+- **Apps in a native k3s cluster, one VM per node,** on a fleet host. The
+  user planned k3d, then asked about k3s node VMs to simulate real nodes;
+  the comparison ("The cluster's shape") favours k3s node VMs: one server
+  and one or two agents to start, grouped so they start and stop together.
+  For the user to confirm.
 - **The `CNAME` split for DNS:** the host's prefix watcher keeps one `AAAA`
   per VM current at deSEC (60 s TTL), and external-dns publishes each app's
   name as a `CNAME` to it.
@@ -431,42 +431,159 @@ keeps one issuer URL, so it stays on its direct name.
   boundary), so its IPv6 gaps decide it: **native k3s in the VM is the
   better fit.** For the user to confirm.
 
-### The cluster's shape: one VM or several (2026-12-08)
+### The cluster's shape: k3d's container nodes or k3s node VMs (2026-12-08)
 
-The user asked whether several VMs, each a native k3s node, would serve
-many different applications better than k3d in one VM.
+The user's question: to simulate real Kubernetes nodes, k3d with several
+nodes in one VM, or native k3s with one VM per node?
 
-| | k3d in one VM | k3s, one VM | k3s across several VMs (one host) |
-|---|---|---|---|
-| IPv6, direct exposure | No first-class IPv6; Docker networking in between | Native; dual-stack set at creation | Native |
-| What external-dns sees | Container addresses: needs a fixed target | The VM's own address | The nodes' own addresses |
-| Isolation between apps | One kernel, privileged node containers: one escape reaches every app | One kernel: one escape reaches every app in the VM | Per node VM: an escape on one node does not reach pods on another (separate kernels); sensitive or public-facing apps pinned to their own nodes (taints, node selectors) |
-| Upgrades without downtime | Recreate the cluster | Restart the one node: everything stops briefly | Drain, upgrade and return one node at a time; apps with replicas on two nodes keep running |
-| Resource limits | One VM's | One VM's | Per node VM (its memory and CPUs) |
-| Survives the host failing | No | No | **No**: every node is on the one machine |
-| Memory | k3s plus Docker | About 1.6 GB for the server before workloads | The server plus about 0.3–0.5 GB per agent node, plus each VM's own kernel |
-| Storage | local paths | local paths (`local-path`) | `local-path` ties a pod's volume to one node; moving it needs shared storage (NFS from the host, or Longhorn, which is heavy) |
-| Networking | port mapping into Docker | one address, one pinhole | nodes talk to each other on the VMs' bridge (flannel VXLAN, the kubelet, the API); the public side goes through one chosen ingress node, so one pinhole |
-| Growth | none | add agent VMs later | the same cluster can later span several physical machines, which is the only way to real high availability |
+| | k3d: several nodes in one VM | k3s: one VM per node |
+|---|---|---|
+| What a node is | A privileged Docker container; every node shares the VM's kernel | A VM with its own kernel, systemd and network stack |
+| Failing a node | Stop or kill its container; a partition by `docker network disconnect`. No reboot, no kernel or disk failure | Stop, crash or reboot the VM; a partition by host firewall rules on its interface; kernel and OS failures are real |
+| Upgrading a node | Replace the container (k3d recreates); no OS or kubelet upgrade path | A real rolling upgrade: drain, new NixOS system and k3s for that VM, restart it, return it |
+| Limits per node | Docker limits per container (`--agents-memory`), one shared scheduler | Each VM's own memory and CPUs |
+| Isolation between nodes | None: privileged containers on one kernel | A kernel each: an escape on one node does not reach another |
+| Networking | A Docker bridge; k3d's nginx load balancer maps the VM's ports; weak IPv6 | Real addresses on the VMs' bridge; native IPv6; one ingress node exposed |
+| Storage | `local-path` inside containers (host folders mounted) | Each VM's own disk: real node-local behaviour; shared storage only if added |
+| Building and resetting | Seconds (`k3d cluster create/delete`) | Minutes (VM builds and boots) |
+| Memory | Low: one kernel, containers | A kernel and a k3s agent per VM (about 0.3–0.5 GB each, plus about 1.6 GB for the server) |
+| Managed by | A k3d config file and its CLI | NixOS: `services.k3s` per VM, all in the VM host's definition |
+| How real it is | Good for testing manifests and scheduling | Close to separate machines |
 
-**k3d in one VM is limiting for this plan:** the plan's main path is direct
-IPv6 with external-dns, and k3d is weakest exactly there; all apps share
-one boundary; and every k3d upgrade recreates the cluster.
+**To simulate real nodes, k3s with one VM per node.** k3d is the tool for
+fast, throwaway clusters; its nodes are containers, so node failures,
+upgrades, limits and isolation are all only approximations, and its IPv6
+gaps work against this plan's direct exposure.
 
-**Several k3s node VMs on one host** add isolation between groups of apps,
-per-node resource limits and rolling upgrades, but not availability: the
-host is still one machine. They cost memory (a kernel and an agent per
-node), node-to-node networking inside the host, and either one storage
-location per app or shared storage.
+**On one host, several node VMs still share one machine:** they add
+isolation between groups of apps, per-node limits and rolling upgrades, not
+availability. They also bring node-to-node networking on the VMs' bridge and
+the storage question (`local-path` ties a pod's volume to one node; moving
+it needs shared storage such as NFS from the host, or Longhorn).
 
-**Suggested path:** native k3s, starting with **one server VM** (SQLite, the
-default); add **agent VMs** when a reason appears: a group of public-facing
-or less trusted apps on a node of their own, or more memory than one VM
-should hold. Ingress (Traefik and ServiceLB) stays on one node, labelled for
-it, so there is one public address and one pinhole. Three servers with
-embedded etcd only when the cluster spans several physical machines. The
-IdP stays in its own VM, outside the cluster (confirmed decision 10). For
-the user to choose.
+**Suggested start:** one server VM (SQLite, the default) and one or two agent
+VMs, for example one for public-facing apps and one for the rest; more agents
+when wanted. Three servers with embedded etcd only when the cluster spans
+several physical machines. The IdP stays in its own VM, outside the cluster
+(confirmed decision 10). For the user to choose.
+
+**Pinholes with several node VMs:** only the entry points need one, and the
+entry point need not be a server node:
+- **the ingress node:** Traefik and ServiceLB run on one node chosen with a
+  label (ServiceLB only on nodes labelled
+  `svccontroller.k3s.cattle.io/enablelb=true`). `k8s.lab.example.org` points
+  at it, and its pinhole carries every app; inside the cluster, Traefik
+  reaches pods on any node;
+- **the IdP VM** and **the VPN VM**, each its own;
+- **never** the Kubernetes API (port 6443) or the kubelet: those stay inside
+  the VMs' bridge.
+If the ingress node is down, the apps are unreachable until it is back; on
+one host there is nothing to fail over to anyway.
+
+### Signing in: an app in the cluster, the IdP in its own VM (2026-12-08)
+
+The apps and the IdP talk through OpenID Connect (the authorization code
+flow with PKCE). The **redirects go through the visitor's browser**
+("front channel"); only the code exchange and the key download go **from
+the app to the IdP directly** ("back channel"). So the two VMs need only
+one narrow path between them.
+
+The example: Grafana in the cluster at `grafana.lab.example.org`, signing in
+through the IdP at `idp.lab.example.org` (any OIDC provider; for example
+Kanidm, which has a NixOS module).
+
+**What is set up beforehand (the control plane of it):**
+- In the IdP (its VM's NixOS configuration): a client `grafana`, its secret,
+  its allowed redirect URI
+  `https://grafana.lab.example.org/login/generic_oauth`, and the scopes
+  `openid profile email`.
+- In Grafana (cluster config and a Kubernetes Secret): the IdP's issuer URL
+  `https://idp.lab.example.org`, the client id and secret, the same redirect
+  URI.
+- Certificates: Grafana's from cert-manager in the cluster; the IdP's from
+  the IdP VM's own ACME client (NixOS `security.acme`, whose lego library has
+  a deSEC provider; a deSEC token limited to `TXT` at
+  `_acme-challenge.idp`).
+- DNS: `grafana` is a `CNAME` to `k8s.lab.example.org` (the ingress node),
+  `idp` an `AAAA` of its own; both kept current as in "DNS and certificates".
+- Pinholes: the ingress node's and the IdP VM's, port 443 each.
+
+**The sign-in, step by step:**
+
+```mermaid
+sequenceDiagram
+    autonumber
+    actor U as Visitor's browser
+    participant G as Grafana (apps VM, via Traefik)
+    participant I as IdP (IdP VM)
+    U->>G: GET https://grafana.lab.example.org/
+    G-->>U: 302 to https://idp.lab.example.org/authorize<br/>client_id=grafana, redirect_uri, scope=openid profile email,<br/>state, nonce, code_challenge (PKCE)
+    U->>I: GET /authorize (follows the redirect)
+    I-->>U: sign-in page
+    U->>I: credentials (password, passkey)
+    I-->>U: 302 to https://grafana.lab.example.org/login/generic_oauth<br/>?code=…&state=…
+    U->>G: GET /login/generic_oauth?code=…&state=…
+    Note over G,I: back channel: Grafana's pod to the IdP VM, port 443
+    G->>I: POST /token (code, code_verifier, client id and secret)
+    I-->>G: ID token (a JWT signed by the IdP), access token
+    G->>I: GET /jwks (the IdP's public keys, cached)
+    I-->>G: keys
+    Note over G: checks the ID token's signature, issuer, audience,<br/>nonce and expiry, then creates its own session
+    G-->>U: 302 to / with Grafana's session cookie
+    U->>G: GET / (signed in)
+```
+
+Steps 1–9 are redirects carried by the browser: the IdP and Grafana never
+need to reach each other for them, and the browser only needs to reach both
+public names. Steps 10–13 are the only direct traffic between the VMs.
+
+**Where the packets go:**
+
+```mermaid
+flowchart LR
+    B["Visitor's browser<br/>(internet)"]
+    R["TP-Link router<br/>pinholes: ingress node :443, IdP VM :443"]
+    subgraph host["VM host"]
+        subgraph apps["k3s node VMs"]
+            ING["ingress node<br/>Traefik"]
+            GP["Grafana pod<br/>(any node)"]
+        end
+        IDP["IdP VM<br/>:443"]
+    end
+    B -- "front channel: steps 1–9 (redirects)" --> R
+    R --> ING
+    R --> IDP
+    ING --> GP
+    GP -- "back channel: steps 10–13<br/>only allowed VM-to-VM path" --> IDP
+```
+
+**What the host must allow between VMs:** on a shared bridge, VM-to-VM
+packets never reach the host's routing, so they are filtered at the bridge
+(nftables `bridge` family, per VM interface) in both ways A and B:
+- the cluster's node VMs to the IdP VM, TCP 443: allowed (the back channel);
+- node VMs among themselves: what k3s needs (6443, 10250, flannel's VXLAN
+  8472/UDP);
+- everything else between VMs, and between VMs and other LAN machines:
+  dropped.
+The back channel uses the IdP's public name, so its certificate matches;
+the address is on-link (the same /64), so the packets stay inside the host
+and never go out through the router.
+
+**Variations:**
+- **Apps with no OIDC of their own** sit behind Traefik's `forwardAuth`
+  middleware with an auth proxy (for example oauth2-proxy) in the cluster:
+  the proxy does the same flow as Grafana above and gives the app the
+  signed-in user in a header. The back channel is then the proxy's.
+- **The VPN** can use the IdP for its sign-in the same way (its VM to the
+  IdP VM, 443), or stay on keys alone; with keys alone, it still works when
+  the IdP is down.
+
+**When the IdP is down:** new sign-ins fail; sessions already made in each
+app continue until they expire. Hence the break-glass way in (see "Risks").
+
+**Clocks:** ID tokens carry issue and expiry times, so both VMs need time
+sync.
+
 
 ### Networking: two ways, chosen at implementation (confirmed decision 14)
 
@@ -640,6 +757,38 @@ repository):
   (`microvm@<name>.service`): `systemctl start|stop|restart
   microvm@<name>` acts on that VM alone. `autostart` (per VM, default on)
   decides whether it starts at boot. `microvm -l` lists them.
+- **Groups of VMs** (checked in microvm.nix's host module): it has one
+  group of its own, `microvms.target`, which pulls in the VMs that start at
+  boot; stopping a target does not stop units it merely wants, so it does
+  not stop them. A group of our own is plain systemd, using the same
+  drop-in mechanism microvm.nix itself uses for `microvm@<name>`:
+
+  ```nix
+  # In the VM host's own definition (fleet-manager has no VM module).
+  systemd.targets.k3s-cluster = {
+    description = "The k3s cluster's node VMs";
+    wantedBy = [ "multi-user.target" ];   # or not, to start it by hand
+  };
+  systemd.slices.k3s-cluster.sliceConfig.MemoryMax = "12G";  # the group's ceiling
+  systemd.services = lib.genAttrs [ "microvm@k3s-server" "microvm@k3s-agent1" "microvm@k3s-agent2" ] (unit: {
+    overrideStrategy = "asDropin";
+    partOf = [ "k3s-cluster.target" ];    # stop/restart the target: these follow
+    wantedBy = [ "k3s-cluster.target" ];  # start the target: these start
+    serviceConfig.Slice = "k3s-cluster.slice";
+  }) // {
+    # Agents start after the server and stop before it.
+    "microvm@k3s-agent1".after = [ "microvm@k3s-server.service" ];
+    "microvm@k3s-agent2".after = [ "microvm@k3s-server.service" ];
+  };
+  # These VMs then leave microvm.nix's own autostart list.
+  ```
+
+  Then `systemctl stop k3s-cluster.target` stops every node VM (agents
+  first), `start` brings them up (server first), `restart` restarts the lot,
+  and `systemd-cgtop` shows the group's memory and CPU together. The IdP and
+  VPN VMs stay outside the group. Stopping is a shutdown of each VM, with no
+  drain: for a whole-cluster stop that is fine; for one node, drain it with
+  `kubectl` first. Exact option names to confirm at implementation.
 - **Each VM's system is upgraded in one of two ways**, chosen per VM:
   - **Declared with the host** (`microvm.vms.<name>.config`, as the `pi-gw`
     design does): built with every host rebuild. `restartIfChanged`
