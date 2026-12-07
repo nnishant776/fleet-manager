@@ -935,6 +935,78 @@ pi1 was the first candidate, but the user said earlier it would not
 host VMs. To settle: which machine, KVM on it, and Ethernet (which makes
 bridged VMs possible).
 
+### The DMZ inside the host: one policy for every VM (2026-12-08)
+
+The router has no DMZ, so the VM host is the DMZ: it stands between the
+internet, the LAN and every VM, and enforces one default-deny policy for
+**all** VMs, the k3s node VMs as much as the IdP and the VPN. Each VM's own
+NixOS firewall is a second layer; inside the cluster, NetworkPolicies and
+Pod Security are a third.
+
+```mermaid
+flowchart TB
+    NET["Internet"]
+    R["Router (flat LAN, pinholes:<br/>ingress node :443, IdP :443, VPN UDP)"]
+    LAN["LAN machines"]
+    subgraph host["VM host: the DMZ firewall (nftables, default deny)"]
+        subgraph k3s["k3s node VMs (on brk3s)"]
+            SRV["server"]
+            ING["ingress agent"]
+            AG["agent"]
+        end
+        IDP["IdP VM"]
+        VPN["VPN VM"]
+    end
+    NET --> R
+    R -- "443 only" --> ING
+    R -- "443 only" --> IDP
+    R -- "WireGuard UDP only" --> VPN
+    ING -- "k3s ports on brk3s" --> SRV
+    AG -- "k3s ports on brk3s" --> SRV
+    ING -- "443" --> IDP
+    AG -- "443" --> IDP
+    SRV -- "443" --> IDP
+    VPN -- "only the destinations<br/>VPN clients may use" --> LAN
+    LAN -. "dropped (but the maintainer's<br/>SSH to the host)" .-x host
+```
+
+**The policy, per VM** (everything not listed is dropped):
+
+| VM | In from the internet | In from other VMs | Out |
+|---|---|---|---|
+| k3s server | nothing | agents on `brk3s`: 6443 (API), 10250 (kubelet), 8472/UDP (flannel) | the internet (image pulls) 443, DNS, NTP; the IdP 443 on `brk3s`; agents on `brk3s` (kubelet, flannel) |
+| k3s ingress agent | 443 (and 80 for redirects) through its pinhole; or its tunnel, outbound only | the server and agents: the k3s ports | as the server, plus Cloudflare's tunnel ports if cloudflared runs there |
+| k3s agent | nothing | the server and agents: the k3s ports | as the server |
+| IdP | 443 through its pinhole | the node VMs: 443 on `brk3s` (the back channel) | the internet 443 (its ACME account, the CA), DNS, NTP; mail if it sends any |
+| VPN | its WireGuard UDP port through its pinhole | nothing | **what VPN clients may reach, listed explicitly** (for example some LAN machines, the apps' internal names); the internet if clients route through it |
+| every VM | | | never the router's admin page, never the VM host, never other LAN machines (the VPN's list aside) |
+
+**How the host enforces it:**
+- **Anti-spoofing first:** each VM's interface may send only from that VM's
+  own MAC and addresses (nftables `bridge` rules per interface), so a
+  compromised VM cannot pose as another or as the router (no forged ARP,
+  neighbour or router advertisements).
+- **Way A (bridged on the LAN):** `bridge`-family rules per VM interface.
+  Inbound from the router with a source outside the LAN's ranges is the
+  internet (allowed to the VM's listed ports); a source inside the LAN's
+  IPv4 range or /64 is a LAN machine (dropped).
+- **Way B (routed):** the host's `forward` rules, plus `bridge` rules on the
+  VMs' bridge for VM-to-VM traffic, which never reaches routing.
+- **`brk3s`:** `bridge` rules per interface: the k3s ports between node VMs,
+  443 from node VMs to the IdP, nothing else.
+- **The host itself:** SSH from the maintainer's LAN address only; it runs no
+  exposed service; VMs cannot reach it (DNS and NTP come from outside, or
+  from a resolver on the host bound only to the VMs' bridges if chosen).
+
+**The VPN is the one deliberate path from the internet to the LAN.** Its
+VM's compromise reaches exactly its list of destinations, so that list
+stays short, WireGuard keys are the only way in, and nothing else runs in
+that VM.
+
+**The VM host is now the most critical machine at home:** whoever holds it
+holds every VM and the router's password. It is an ordinary fleet host on
+the LAN that exposes nothing; keep it that way.
+
 ### Controlling the VMs, and upgrading them (2026-12-08)
 
 From microvm.nix's own options and CLI (the version pinned in this
