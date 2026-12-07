@@ -592,6 +592,67 @@ flowchart LR
   exact use to confirm) and the node VMs restarted (the group target makes
   that one command).
 
+### Exposing apps through a Cloudflare Tunnel (2026-12-08)
+
+The user asked whether a tunnel inside one of the VMs, which works like a
+hole through the router's firewall, is safe in this arrangement.
+
+**What the hole is.** cloudflared dials out to Cloudflare; visitors' requests
+come back down that connection, so the router's firewall never sees them as
+inbound. The hole ends at cloudflared, inside the VM it runs in, and goes
+on to whatever cloudflared forwards to. **It is as safe as what cloudflared
+will forward to, and what its VM can reach.**
+
+**The risks, and what closes each:**
+
+| Risk | What closes it |
+|---|---|
+| **A remotely managed tunnel makes the Cloudflare account a remote control for the inside.** With a dashboard-managed tunnel (a token), whoever controls the account, or a stolen API token that can edit tunnels, can add a route from a public name to anything the VM reaches: the k3s API, the host, the router's admin page. With private-network routing ("WARP to tunnel") switched on, they can reach whole address ranges | **A locally managed tunnel:** its ingress rules in the VM's NixOS configuration (`services.cloudflared.tunnels.<id>.ingress`), a credentials file, `warp-routing` off. The dashboard can then change DNS, not where the tunnel goes |
+| **cloudflared's reach is its VM's reach** | Limit that VM's way out at the host: Cloudflare's tunnel ports (7844, 443) to the internet, the one origin it serves (Traefik's tunnel entrypoint), DNS and NTP; nothing on the LAN, not the router, not the host, not the k3s API or the IdP's internal address. Then even a bad route reaches nothing else |
+| **A wildcard route sends every name to Traefik**, so an app meant to stay internal becomes public as soon as it has a router under the zone | One explicit public name per app in the tunnel's ingress, no wildcard, and a **dedicated Traefik entrypoint** for tunnel traffic with only the public apps' routers attached; anything else answers 404 |
+| **Apps that trust the source address:** requests from the tunnel arrive from cloudflared, a local address, so an app (or a middleware) that treats local addresses as trusted would let anyone in | No trust by source address anywhere; the visitor's address comes from `CF-Connecting-IP`, believed only on the tunnel entrypoint; sign-in through the IdP for every app |
+| **The tunnel credential,** stolen, lets someone run a connector for the tunnel and take a share of its traffic | It lives only on the tunnel's VM, as a systemd credential, never in the Nix store; rotate it (a new tunnel credential) on any suspicion |
+| **Cloudflare sees plaintext,** since it ends visitors' TLS | Accept it for those apps, or keep them on the direct IPv6 path; the IdP stays direct ("DNS and certificates") |
+| **The Cloudflare account itself** controls the zone's DNS and the tunnels | Hardware-key two-factor; API tokens scoped to the least they need |
+| **An admin app exposed by mistake** | Cloudflare Access (free for small teams) in front of admin-only names, as a second gate; the k3s API never through the tunnel |
+
+**Where to run cloudflared.** As a NixOS service on the **ingress node VM**,
+forwarding to Traefik's tunnel entrypoint on localhost, with the unit's own
+egress limited (`IPAddressDeny=` for the private ranges, `IPAddressAllow=`
+localhost) on top of the host's rules for that VM. Declarative,
+locally managed, and the smallest reach. (In a pod instead, a
+NetworkPolicy has to do the same limiting; in a VM of its own, the
+cleanest boundary at the cost of another VM.)
+
+```mermaid
+flowchart LR
+    V["Visitor (IPv4 or IPv6)"]
+    CF["Cloudflare edge<br/>ends TLS, DDoS protection,<br/>optional Access"]
+    subgraph host["VM host"]
+        subgraph ing["ingress node VM"]
+            CD["cloudflared (systemd)<br/>locally managed ingress:<br/>app1.example.org → 127.0.0.1:8081<br/>warp-routing off"]
+            T["Traefik<br/>tunnel entrypoint :8081<br/>(public apps' routers only)"]
+        end
+        X["k3s API, IdP internal address,<br/>the host, other VMs"]
+    end
+    LANR["LAN machines, the router's admin page"]
+    V -- "HTTPS to app1.example.org" --> CF
+    CD -- "outbound only: 7844 / 443" --> CF
+    CF -. "requests come back<br/>down the tunnel" .-> CD
+    CD --> T
+    T -- "to the app's pods" --> P["app1 pods"]
+    CD -. "blocked by the unit and the host" .-x X
+    CD -. "blocked by the host" .-x LANR
+```
+
+**Verdict:** with a locally managed tunnel, explicit names, a dedicated
+entrypoint, its VM's way out limited at the host, and no trust by source
+address, the tunnel exposes exactly the listed apps, much as a pinhole to
+Traefik would, with Cloudflare's protection in front and its view of the
+plaintext as the price. The arrangement already keeps VMs off the LAN and
+the cluster's network host-only, which is what bounds the damage if
+cloudflared or an app is compromised.
+
 ### Signing in: an app in the cluster, the IdP in its own VM (2026-12-08)
 
 The apps and the IdP talk through OpenID Connect (the authorization code
