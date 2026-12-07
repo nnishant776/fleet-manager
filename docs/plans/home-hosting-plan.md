@@ -20,32 +20,34 @@ the documentation ranges.
 The target, as the decisions below stand (one VM host; ways A and B of
 connecting it are in "Networking"):
 
-```
-                      Internet  (IPv6 direct; IPv4 only via Cloudflare, CGNAT)
-                         │                         ▲
-          inbound IPv6   │                         │ outbound tunnel (optional)
-                         ▼                         │
-   ┌──────────────────────────────────────────┐    │    ┌──────────────────────┐
-   │ TP-Link router                           │    │    │ Cloudflare           │
-   │  · /64 to the LAN by SLAAC (may change)  │    │    │  zone example.org    │
-   │  · IPv6 firewall: one pinhole per VM     │    │    │  NS lab → deSEC      │
-   │  · IPv4 NAT, behind the ISP's CGNAT      │    │    │  tunnel names        │
-   └──────────────────┬───────────────────────┘    │    └──────────────────────┘
-                      │ flat LAN                    │    ┌──────────────────────┐
-   ┌──────────────────┴─────────────────────────────┴──┐ │ deSEC                │
-   │ VM host (an ordinary fleet host, NixOS)           │ │  zone lab.example.org│
-   │  · prefix watcher → router pinholes, deSEC AAAA   │ │  AAAA per VM (60 s)  │
-   │  · keeps the VMs off the LAN                      │ │  CNAME per app       │
-   │                                                   │ └──────────────────────┘
-   │  ┌───────────────────┐ ┌──────────┐ ┌──────────┐  │
-   │  │ VM: apps (k3s)     │ │ VM: IdP  │ │ VM: VPN  │  │ ┌──────────────────────┐
-   │  │  Traefik, cert-    │ │          │ │ WireGuard│  │ │ GHCR (public package)│
-   │  │  manager, external-│ │          │ │          │  │ │  one encrypted bundle│
-   │  │  dns               │ │          │ │          │  │ │  per fleet host      │
-   │  └───────────────────┘ └──────────┘ └──────────┘  │ └──────────▲───────────┘
-   └───────────────────────────────────────────────────┘            │
-                                                                    │ anonymous pull
-   fleet hosts (any network) ───────────────────────────────────────┘
+```mermaid
+flowchart TB
+    net["Internet<br/>(IPv6 direct, IPv4 only via Cloudflare, CGNAT)"]
+
+    subgraph router["TP-Link router"]
+        rt["· /64 to the LAN by SLAAC (may change)<br/>· IPv6 firewall: one pinhole per VM<br/>· IPv4 NAT, behind the ISP's CGNAT"]
+    end
+
+    subgraph vmhost["VM host"]
+        hostnote["an ordinary fleet host, NixOS<br/>· prefix watcher → router pinholes, deSEC AAAA<br/>· keeps the VMs off the LAN"]
+        vmapps["VM: apps (k3s)<br/>Traefik, cert-manager,<br/>external-dns"]
+        vmidp["VM: IdP"]
+        vmvpn["VM: VPN<br/>WireGuard"]
+        hostnote --- vmapps & vmidp & vmvpn
+    end
+
+    cf["Cloudflare<br/>zone example.org<br/>NS lab → deSEC<br/>tunnel names"]
+    desec["deSEC<br/>zone lab.example.org<br/>AAAA per VM (60 s)<br/>CNAME per app"]
+    ghcr["GHCR (public package)<br/>one encrypted bundle per fleet host"]
+    fleet["fleet hosts (any network)"]
+
+    net -->|inbound IPv6| rt
+    rt <-->|"flat LAN (the prefix watcher rewrites the pinholes)"| hostnote
+    net -->|IPv4, via Cloudflare| cf
+    hostnote -.->|outbound tunnel, optional| cf
+    hostnote -->|prefix watcher and external-dns write the records| desec
+    cf -->|NS delegation| desec
+    fleet -->|anonymous pull| ghcr
 ```
 
 ## The setting (confirmed facts)
@@ -124,20 +126,32 @@ connecting it are in "Networking"):
 
 The test Pi's switch (decisions 1 to 5):
 
-```
-            in the fleet                               out of the fleet
-   ┌──────────────────────────────┐   repo URLs null   ┌──────────────────────────────┐
-   │ conf.fleet.repo.url  = inv   │ ─────────────────► │ conf.fleet.repo.url  = null  │
-   │ conf.secrets.repo.url = sec  │  (the change rides │ conf.secrets.repo.url = null │
-   │ syncs (by hand: manual)      │   its last sync)   │ no sync; edits and rebuilds  │
-   │ login keys from its secrets  │                    │   by hand in /etc/nixos      │
-   │ hotspot on                   │                    │ login keys from its config   │
-   │ deploy keys registered       │ ◄───────────────── │ hotspot off; edge parts on   │
-   └──────────────────────────────┘  URLs set again:   │ deploy keys: kept on disk,   │
-                                      push once, then  │   deregistered if flagged    │
-                                      `host enroll`    └──────────────────────────────┘
-                                      re-registers keys
-   always kept: /etc/nixos (its own slice), its age identity, its key files
+```mermaid
+stateDiagram-v2
+    direction LR
+    state "In the fleet" as infleet
+    state "Out of the fleet" as outfleet
+
+    infleet --> outfleet: repo URLs null (the change rides its last sync)
+    outfleet --> infleet: URLs set again, push once, then host enroll re-registers keys
+
+    infleet: conf.fleet.repo.url = inv
+    infleet: conf.secrets.repo.url = sec
+    infleet: syncs (by hand, manual)
+    infleet: login keys from its secrets
+    infleet: hotspot on
+    infleet: deploy keys registered
+
+    outfleet: conf.fleet.repo.url = null
+    outfleet: conf.secrets.repo.url = null
+    outfleet: no sync, edits and rebuilds by hand in /etc/nixos
+    outfleet: login keys from its config
+    outfleet: hotspot off, edge parts on
+    outfleet: deploy keys kept on disk, deregistered if flagged
+
+    note right of infleet
+        always kept: /etc/nixos (its own slice), its age identity, its key files
+    end note
 ```
 
 ## Leaning
@@ -176,32 +190,40 @@ The test Pi's switch (decisions 1 to 5):
 
 The flow, with the maintainer holding no registry token:
 
-```
- maintainer's machine            inventory (private, GitHub)           GHCR (public package)
- ────────────────────            ───────────────────────────           ─────────────────────
- fleetmgr deliver
-  · fetch tips, sign the
-    manifest tag delivery/<host> ──► tag pushed
-  · gh workflow run deliver ────────► Actions job on main
-                                      (GITHUB_TOKEN, packages: write,
-                                       package role: Write, not Admin)
-                                       · fetch host/<host> branches
-                                       · check the manifest matches
-                                       · git bundle, age to the host
-                                       · push one layer, tag <id> ──────► <owner>/<pkg>:<id>
- users push user/<u> ─── the same job on a schedule picks them up ───►        │
-                                                                              │
- fleet host                                                                   │
- ──────────                                                                   │
- stage 0  clock gate; recorded not-after checked first                        │
- stage 1  (unprivileged) anonymous token; HEAD manifest ◄────────────────────┘
-          digest unchanged and window open → done
-          else GET manifest by digest, check it; GET blob (307 to
-          *.githubusercontent.com, no token sent), hash while streaming,
-          size capped; decrypt with the host's age identity
- stage 2  (root) fetch the bundle with fsck into root's own repository,
-          verify the tag and commits, the manifest's host/id/window/tips,
-          the rollback records → mirrors → today's sync and switch
+```mermaid
+sequenceDiagram
+    participant M as Maintainer's machine
+    actor U as Users
+    participant I as Inventory (private, GitHub Actions)
+    participant G as GHCR (public package)
+    participant H as Fleet host
+
+    Note over M: fleetmgr deliver
+    M->>M: fetch tips, sign the manifest
+    M->>I: push tag delivery/#lt;host#gt;
+    M->>I: gh workflow run deliver
+    Note over I: Actions job on main<br/>GITHUB_TOKEN, packages: write<br/>package role: Write, not Admin
+    I->>I: fetch host/#lt;host#gt; branches
+    I->>I: check the manifest matches
+    I->>I: git bundle, age to the host
+    I->>G: push one layer, tag #lt;id#gt;
+    Note over G: #lt;owner#gt;/#lt;pkg#gt;:#lt;id#gt;
+    U->>I: push user/#lt;u#gt;
+    Note over I,G: the same job on a schedule picks the users' pushes up
+
+    Note over H: stage 0: clock gate,<br/>the recorded not-after is checked first
+    Note over H: stage 1 (unprivileged)
+    H->>G: anonymous token, HEAD manifest
+    G-->>H: Docker-Content-Digest
+    alt digest unchanged and window open
+        H->>H: done
+    else digest changed or window closed
+        H->>G: GET manifest by digest, check it
+        H->>G: GET blob (307 to *.githubusercontent.com, no token sent)
+        G-->>H: the age file
+        H->>H: hash while streaming, size capped,<br/>decrypt with the host's age identity
+        Note over G,H: stage 2 (root): fetch the bundle with fsck into root's own repository,<br/>verify the tag and commits, the manifest's host/id/window/tips,<br/>the rollback records, then mirrors and today's sync and switch
+    end
 ```
 
 **What it costs, and the setup that limits it:**
@@ -249,22 +271,31 @@ queries for its own zone to another provider. What works on the free plan:
 
 The layout, with the `CNAME` split (see "Dynamic records" below):
 
-```
- registrar (Google Cloud Domains): NS for example.org → Cloudflare
- │
- ├─ Cloudflare zone  example.org                     (free plan, DNSSEC signed)
- │    example.org, www …              proxied or tunnel names (Cloudflare ends TLS)
- │    lab          NS  → ns1.desec.io, ns2.desec.org
- │    lab          DS  → the deSEC child zone's key
- │
- └─ deSEC zone  lab.example.org                      (delegated, DNSSEC signed)
-      k8s          AAAA  2001:db8::…:aaaa  TTL 60     ◄ host's prefix watcher (dynDNS,
-      idp          AAAA  2001:db8::…:bbbb  TTL 60       prefix only, own scoped token)
-      vpn          AAAA  2001:db8::…:cccc  TTL 60
-      app1         CNAME k8s.lab.example.org         ◄ external-dns (webhook provider,
-      app2         CNAME k8s.lab.example.org           own scoped token)
-      _acme-challenge.app1  TXT  …                   ◄ cert-manager (deSEC webhook,
-                                                       token: TXT at these names only)
+```mermaid
+flowchart TB
+    reg["registrar (Google Cloud Domains)<br/>NS for example.org → Cloudflare"]
+
+    subgraph cf["Cloudflare zone"]
+        cfrec["zone example.org (free plan, DNSSEC signed)<br/>example.org, www …<br/>proxied or tunnel names<br/>(Cloudflare ends TLS)"]
+        cfns["lab NS → ns1.desec.io, ns2.desec.org"]
+        cfds["lab DS → the deSEC child zone's key"]
+    end
+
+    subgraph desec["deSEC zone"]
+        a["zone lab.example.org (delegated, DNSSEC signed)<br/>k8s AAAA 2001:db8::…:aaaa, TTL 60<br/>idp AAAA 2001:db8::…:bbbb, TTL 60<br/>vpn AAAA 2001:db8::…:cccc, TTL 60"]
+        c["app1 CNAME k8s.lab.example.org<br/>app2 CNAME k8s.lab.example.org"]
+        t["_acme-challenge.app1 TXT …"]
+    end
+
+    watcher["host's prefix watcher<br/>(dynDNS, prefix only,<br/>own scoped token)"]
+    extdns["external-dns<br/>(webhook provider,<br/>own scoped token)"]
+    certman["cert-manager<br/>(deSEC webhook, token:<br/>TXT at these names only)"]
+
+    reg -->|"NS for example.org"| cf
+    cf -->|"lab NS and DS delegate the lab zone"| desec
+    a -->|"AAAA records written by"| watcher
+    c -->|"CNAME records written by"| extdns
+    t -->|"TXT records written by"| certman
 ```
 
 A prefix change rewrites three `AAAA` records; every `CNAME` stays as it
@@ -331,27 +362,47 @@ is.
 
 How a certificate is issued and renewed (inside the apps' VM):
 
-```
- cert-manager (Certificate for app1.lab.example.org)
-   │ 1. new order ──────────────────────────────► ACME CA (Let's Encrypt, or GTS
-   │                                               with the Google Cloud EAB key)
-   │ 2. challenge: put TXT at _acme-challenge.app1 ◄─┘
-   │ 3. deSEC webhook ── scoped token ──► deSEC: TXT _acme-challenge.app1.lab…
-   │ 4. CA looks up the TXT (DNSSEC-signed) ──► deSEC
-   │ 5. certificate ◄── CA
-   ▼
- Secret ──► Traefik serves app1.lab.example.org with it; renewed by cert-manager
-            well before the 45-day end
+```mermaid
+sequenceDiagram
+    participant CM as cert-manager<br/>(Certificate for app1.lab.example.org)
+    participant CA as ACME CA<br/>(Let's Encrypt, or GTS with the Google Cloud EAB key)
+    participant W as deSEC webhook
+    participant D as deSEC
+    participant T as Traefik
+
+    CM->>CA: 1. new order
+    CA-->>CM: 2. challenge, put TXT at _acme-challenge.app1
+    CM->>W: 3. present the challenge
+    W->>D: 3. TXT _acme-challenge.app1.lab… (scoped token)
+    CA->>D: 4. look up the TXT (DNSSEC-signed)
+    CA-->>CM: 5. certificate
+    CM->>T: the certificate in a Secret
+    Note over D,T: Traefik serves app1.lab.example.org with it
+    Note over CM,T: renewed by cert-manager well before the 45-day end
 ```
 
 A visitor's request, end to end (IPv6, TLS ends in the cluster):
 
-```
- browser ──DNS──► app1.lab.example.org CNAME k8s.lab… AAAA <current prefix>::aaaa
-    │
-    └──TLS (IPv6)──► router pinhole (to ::aaaa, port 443) ──► VM host (bridge or
-                     routed) ──► apps VM ──► Traefik (certificate from cert-manager)
-                                              ──► app1's Service ──► pod
+```mermaid
+sequenceDiagram
+    participant B as browser
+    participant DNS as DNS (deSEC)
+    participant R as router pinhole
+    participant H as VM host
+    participant V as apps VM
+    participant T as Traefik
+    participant S as app1's Service
+    participant P as pod
+
+    B->>DNS: app1.lab.example.org?
+    DNS-->>B: CNAME k8s.lab… then AAAA #lt;current prefix#gt;::aaaa
+    B->>R: TLS (IPv6) to ::aaaa, port 443
+    R->>H: allowed by the pinhole
+    Note over R,H: bridged or routed
+    H->>V: to the apps VM
+    V->>T: Traefik, certificate from cert-manager
+    T->>S: app1's Service
+    S->>P: pod
 ```
 
 **IPv4 clients** (not a priority, confirmed decision 11): behind CGNAT they
@@ -394,20 +445,16 @@ Common to both:
 
 What happens when the ISP changes the prefix:
 
-```
- ISP: new /64 ──► router's RA ──► host's LAN link gets 2001:db8:new::/64
-                                    │
-                    ip -6 monitor address (prefix watcher on the host)
-                                    │ new prefix seen
-        ┌───────────────────────────┼──────────────────────────────┐
-        ▼                           ▼                              ▼
- router updater               deSEC dynDNS                   way B only:
- (one login, rewrite each     (prefix-only update of         proxy NDP entry and
-  VM's IPv6 pinhole to        k8s/idp/vpn AAAA, TTL 60;     /128 route per VM,
-  new prefix + its suffix,    CNAMEs untouched)              old ones removed
-  logout)
-        VMs: way A, SLAAC from the router; way B, radvd re-advertises the
-        new prefix on the VMs' bridge. Either way: new prefix + same suffix.
+```mermaid
+flowchart TB
+    isp["ISP: new /64"] --> ra["router's RA"]
+    ra --> link["host's LAN link gets 2001:db8:new::/64"]
+    ra -.-> vms["VMs follow<br/>way A: SLAAC from the router<br/>way B: radvd re-advertises the new prefix on the VMs' bridge<br/>either way: new prefix + same suffix"]
+    link --> watcher["ip -6 monitor address<br/>(prefix watcher on the host)"]
+
+    watcher -->|new prefix seen| ru["router updater<br/>one login, rewrite each VM's IPv6 pinhole<br/>to new prefix + its suffix, logout"]
+    watcher -->|new prefix seen| dd["deSEC dynDNS<br/>prefix-only update of k8s/idp/vpn AAAA, TTL 60<br/>CNAMEs untouched"]
+    watcher -->|new prefix seen| wb["way B only<br/>proxy NDP entry and /128 route per VM<br/>old ones removed"]
 ```
 
 **A. Ethernet: VMs bridged onto the LAN.**
@@ -420,18 +467,35 @@ What happens when the ISP changes the prefix:
 - Changes needed: the bridge and the per-port rules in a fleet module; no
   proxying, no radvd.
 
-```
- router ──── LAN (Ethernet) ──── other LAN machines
-               │
-         ┌─────┴──────────────────────── VM host ──────────────────────────┐
-         │  eth0 ─┐                                                        │
-         │        br0 (bridge) ── nftables "bridge" rules per VM port:     │
-         │        │   │   │        VM ↔ router and internet: allowed       │
-         │      tap1 tap2 tap3     VM ↔ other LAN machines: dropped        │
-         │        │   │   │                                                │
-         │     apps  IdP  VPN   (each: its own MAC, SLAAC address from the │
-         │      VM    VM   VM    router = prefix + its EUI-64 suffix)      │
-         └─────────────────────────────────────────────────────────────────┘
+```mermaid
+flowchart TB
+    router["router"]
+    lan["LAN (Ethernet)"]
+    other["other LAN machines"]
+    router --- lan
+    lan --- other
+
+    subgraph vmhost["VM host"]
+        eth0["eth0"]
+        br0["br0 (bridge)"]
+        rules["nftables bridge rules per VM port<br/>VM ↔ router and internet: allowed<br/>VM ↔ other LAN machines: dropped"]
+        tap1["tap1"]
+        tap2["tap2"]
+        tap3["tap3"]
+        vm1["apps VM"]
+        vm2["IdP VM"]
+        vm3["VPN VM"]
+        note["each VM: its own MAC, SLAAC address from the router<br/>= prefix + its EUI-64 suffix"]
+        eth0 --- br0
+        br0 --- tap1 & tap2 & tap3
+        tap1 --- vm1
+        tap2 --- vm2
+        tap3 --- vm3
+        rules -.- br0
+        note -.- vm2
+    end
+
+    lan --- eth0
 ```
 
 **B. Wi-Fi: VMs routed behind the host.** A Wi-Fi client interface cannot
@@ -453,20 +517,31 @@ offer), so:
   the host answers for the VM (proxy NDP) with its own MAC, then routes the
   packet to the bridge.
 
-```
- router ──── LAN (Wi-Fi) ──── other LAN machines
-   │  "who has 2001:db8:…::aaaa?"
-   │        ▲ host answers with its own MAC (proxy NDP entry per VM)
-   ▼        │
- ┌──────────┴──────────────────── VM host ─────────────────────────────────┐
- │  wlan0 (LAN address by SLAAC, IPv6AcceptRA=yes, forwarding on)          │
- │    │  routes: 2001:db8:…::aaaa/128 → brvm (one per VM)                  │
- │    │  forward rules: VM ↔ internet allowed, VM ↔ LAN dropped; IPv4 NAT  │
- │  brvm (internal bridge, fe80::1) ── radvd: advertises wlan0's prefix   │
- │    │      │      │                                                      │
- │  apps    IdP    VPN    (each: its own MAC, address = advertised prefix  │
- │   VM      VM     VM     + its EUI-64 suffix, gateway fe80::1)           │
- └─────────────────────────────────────────────────────────────────────────┘
+```mermaid
+flowchart TB
+    router["router"]
+    lan["LAN (Wi-Fi)"]
+    other["other LAN machines"]
+    router --- lan
+    lan --- other
+
+    subgraph vmhost["VM host"]
+        wlan0["wlan0<br/>LAN address by SLAAC, IPv6AcceptRA=yes, forwarding on"]
+        fwd["forward rules<br/>VM ↔ internet allowed, VM ↔ LAN dropped<br/>IPv4 NAT"]
+        brvm["brvm (internal bridge, fe80::1)<br/>radvd: advertises wlan0's prefix"]
+        vm1["apps VM"]
+        vm2["IdP VM"]
+        vm3["VPN VM"]
+        note["each VM: its own MAC, address = advertised prefix<br/>+ its EUI-64 suffix, gateway fe80::1"]
+        wlan0 -->|"routes: 2001:db8:…::aaaa/128 → brvm (one per VM)"| fwd
+        fwd --> brvm
+        brvm --- vm1 & vm2 & vm3
+        note -.- vm2
+    end
+
+    router -->|"who has 2001:db8:…::aaaa?"| wlan0
+    wlan0 -->|"the host answers with its own MAC (proxy NDP entry per VM)"| router
+    lan --- wlan0
 ```
 
 **Considered: an OpenWrt VM as the VMs' router.** Its `odhcpd` can relay the
