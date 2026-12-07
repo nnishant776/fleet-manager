@@ -480,6 +480,118 @@ entry point need not be a server node:
 If the ingress node is down, the apps are unreachable until it is back; on
 one host there is nothing to fail over to anyway.
 
+### The cluster's internals: its own network, the server's address, the join tokens (2026-12-08)
+
+Not designed before; this is how the node VMs find the server and prove
+they may join. The VMs are declared in the VM host's own definition
+(confirmed decision 16), so everything below lives there and in that host's
+secrets.
+
+**A network for the cluster alone.** Each node VM gets a second interface on
+a host-only bridge, `brk3s`, with fixed addresses (for example `10.77.0.10`
+for the server, `.11` and `.12` for the agents, and a ULA if IPv6 is wanted
+inside). It has no uplink, never touches the LAN, is the same with Ethernet
+or Wi-Fi, and does not change when the ISP changes the prefix.
+- k3s uses it for everything between nodes: `services.k3s.nodeIP` is the
+  node's `brk3s` address, `--flannel-iface=<that interface>` in
+  `extraFlags`, and the API is reached at `https://10.77.0.10:6443`.
+- Each node VM keeps its LAN-side interface (way A or B) for going out
+  (image pulls); only the ingress node's has a pinhole.
+- The IdP VM can have an address on `brk3s` too, for the stable internal
+  back channel ("Signing in"), with bridge rules allowing only the nodes
+  to reach it on 443.
+
+```mermaid
+flowchart TB
+    LAN["LAN side (way A bridge or way B routed)<br/>outbound for every VM, pinholes: ingress node, IdP"]
+    subgraph host["VM host"]
+        subgraph brk3s["brk3s: host-only bridge, fixed addresses, no uplink"]
+            S["k3s server VM<br/>10.77.0.10<br/>API :6443"]
+            A1["agent VM 1 (ingress)<br/>10.77.0.11"]
+            A2["agent VM 2<br/>10.77.0.12"]
+            I["IdP VM<br/>10.77.0.20 :443"]
+        end
+    end
+    A1 -- "join, API, kubelet,<br/>flannel VXLAN" --> S
+    A2 -- "join, API, kubelet,<br/>flannel VXLAN" --> S
+    A1 -- "OIDC back channel :443" --> I
+    A2 -- "OIDC back channel :443" --> I
+    S --- LAN
+    A1 --- LAN
+    A2 --- LAN
+    I --- LAN
+```
+
+**The server's address.** Each agent's definition sets
+`services.k3s.serverAddr = "https://10.77.0.10:6443"`. The server's API
+certificate carries its node address among its names; `--tls-san` adds a
+name if one is wanted. The API is never published: `kubectl` from the
+maintainer's machine goes through SSH to the VM host and a port forward to
+the server's `brk3s` address. The server's admin kubeconfig
+(`/etc/rancher/k3s/k3s.yaml`) stays on the server VM; a copy on the
+maintainer's machine is a cluster-admin credential.
+
+**The tokens.**
+- **Two secrets,** generated once (`openssl rand -hex 32`): the **server
+  token** (`tokenFile` on the server; another server would join with it)
+  and the **agent token** (`agentTokenFile` on the server, `tokenFile` on
+  each agent). An agent token lets a node join as an agent, never as a
+  server.
+- **Pinning the server's CA.** A bare token makes an agent's first join
+  trust whatever CA answers (trust on first use; on a host-only bridge, a
+  small risk). To pin it, bring the server up first, then take its full
+  agent token (format `K10<the CA's hash>::node:<secret>`, in the server's
+  `/var/lib/rancher/k3s/server/`), and store that as the agents' token:
+  agents then check the server's CA on every join. So the first bring-up
+  has two steps: the server, then the agents.
+- **Where they live:** in the VM host's file in the secrets repository
+  (`k3s/server_token`, `k3s/agent_token`), encrypted to the host and the
+  recovery key, reaching the host through the fleet's normal secrets path.
+- **How they reach a VM** (the `pi-gw` design's way: secrets as systemd
+  credentials, never in the Nix store or on a VM's disk):
+
+```mermaid
+flowchart LR
+    SR["secrets repository<br/>VM host's file:<br/>k3s/server_token, k3s/agent_token"]
+    subgraph host["VM host"]
+        SN["sops-nix<br/>one secret per VM, same key,<br/>readable by that VM's QEMU user only"]
+        Q["QEMU (as guest-&lt;vm&gt;)<br/>microvm.credentialFiles"]
+    end
+    subgraph vm["node VM"]
+        C["system credential<br/>k3s-token"]
+        K["k3s.service<br/>ImportCredential=k3s-token<br/>--token-file /run/credentials/k3s.service/k3s-token"]
+    end
+    SR -- "fleet sync, decrypted<br/>with the host's identity" --> SN
+    SN -- "/run/secrets/k3s-token-&lt;vm&gt;" --> Q
+    Q -- "passed at boot" --> C
+    C --> K
+```
+
+  In Nix, roughly (names to confirm at implementation):
+
+  ```nix
+  # On the VM host, per node VM:
+  sops.secrets."k3s-token-k3s-agent1" = {
+    key = "k3s/agent_token"; group = "guest-k3s-agent1"; mode = "0440";
+  };
+  microvm.vms.k3s-agent1.config = {
+    microvm.credentialFiles.k3s-token = "/run/secrets/k3s-token-k3s-agent1";
+    services.k3s = {
+      enable = true; role = "agent";
+      serverAddr = "https://10.77.0.10:6443";
+      tokenFile = "/run/credentials/k3s.service/k3s-token";
+      nodeIP = "10.77.0.11";
+      extraFlags = [ "--flannel-iface=enp0s5" ];   # the brk3s interface
+    };
+    systemd.services.k3s.serviceConfig.ImportCredential = "k3s-token";
+  };
+  ```
+
+- **Rotation:** a new token in the secrets repository, the host's next sync,
+  then the server's token changed (k3s has a `token rotate` command; its
+  exact use to confirm) and the node VMs restarted (the group target makes
+  that one command).
+
 ### Signing in: an app in the cluster, the IdP in its own VM (2026-12-08)
 
 The apps and the IdP talk through OpenID Connect (the authorization code
@@ -565,9 +677,23 @@ packets never reach the host's routing, so they are filtered at the bridge
   8472/UDP);
 - everything else between VMs, and between VMs and other LAN machines:
   dropped.
-The back channel uses the IdP's public name, so its certificate matches;
-the address is on-link (the same /64), so the packets stay inside the host
-and never go out through the router.
+**DNS goes out; the packets stay in.** The back channel uses the IdP's
+public name, so its certificate matches. Resolving that name goes out like
+any lookup (the pod's CoreDNS → the VM's resolver → the internet → deSEC,
+cached for the record's TTL), but the address it returns is the IdP VM's
+own, on the same /64 as the cluster's VMs, so the connection stays inside
+the host and never goes out through the router. Two consequences:
+- **Sign-ins depend on outside DNS:** if the internet or deSEC is down and
+  the answer is no longer cached, the back channel cannot find the IdP,
+  even though it is next door.
+- **Just after a prefix change,** a cached old address (up to the 60 s
+  TTL) points nowhere until it expires.
+Both go away with a stable internal address for the IdP (on the cluster's
+internal network, below) and a local answer for its name: a CoreDNS
+`hosts` entry in the cluster mapping `idp.lab.example.org` to that internal
+address. The name, and so the certificate, stay the same; only the lookup
+becomes local. Optional; the plain public lookup works when the internet
+does.
 
 **Variations:**
 - **Apps with no OIDC of their own** sit behind Traefik's `forwardAuth`
