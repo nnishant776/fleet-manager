@@ -1,0 +1,611 @@
+# Plan: hosting the bundle delivery, apps, an identity provider and a VPN at home
+
+A living plan, updated as each question is settled in discussion. Started
+2026-12-06 as a push-only device plan for pi1; rewritten 2026-12-07
+when the direction changed, and again the same day with three research
+results (OCI delivery, certificates, IPv6 prefixes and the router). Nothing
+here is built yet, apart from what is merged on main (delivery, #75–#80).
+
+How to read it: **Confirmed** is what the user has stated or chosen.
+**Leaning** is the current direction, not yet final. **Open** is still under
+discussion, with what research found. **Dropped** keeps the options we left,
+and why, so they are not proposed again.
+
+Names: `pi1` is the test Raspberry Pi; `example.org` stands for the one
+domain, `lab.example.org` for its subdomain at deSEC; addresses are from
+the documentation ranges.
+
+## The architecture at a glance
+
+The target, as the decisions below stand (one VM host; ways A and B of
+connecting it are in "Networking"):
+
+```
+                      Internet  (IPv6 direct; IPv4 only via Cloudflare, CGNAT)
+                         │                         ▲
+          inbound IPv6   │                         │ outbound tunnel (optional)
+                         ▼                         │
+   ┌──────────────────────────────────────────┐    │    ┌──────────────────────┐
+   │ TP-Link router                           │    │    │ Cloudflare           │
+   │  · /64 to the LAN by SLAAC (may change)  │    │    │  zone example.org    │
+   │  · IPv6 firewall: one pinhole per VM     │    │    │  NS lab → deSEC      │
+   │  · IPv4 NAT, behind the ISP's CGNAT      │    │    │  tunnel names        │
+   └──────────────────┬───────────────────────┘    │    └──────────────────────┘
+                      │ flat LAN                    │    ┌──────────────────────┐
+   ┌──────────────────┴─────────────────────────────┴──┐ │ deSEC                │
+   │ VM host (an ordinary fleet host, NixOS)           │ │  zone lab.example.org│
+   │  · prefix watcher → router pinholes, deSEC AAAA   │ │  AAAA per VM (60 s)  │
+   │  · keeps the VMs off the LAN                      │ │  CNAME per app       │
+   │                                                   │ └──────────────────────┘
+   │  ┌───────────────────┐ ┌──────────┐ ┌──────────┐  │
+   │  │ VM: apps (k3s)     │ │ VM: IdP  │ │ VM: VPN  │  │ ┌──────────────────────┐
+   │  │  Traefik, cert-    │ │          │ │ WireGuard│  │ │ GHCR (public package)│
+   │  │  manager, external-│ │          │ │          │  │ │  one encrypted bundle│
+   │  │  dns               │ │          │ │          │  │ │  per fleet host      │
+   │  └───────────────────┘ └──────────┘ └──────────┘  │ └──────────▲───────────┘
+   └───────────────────────────────────────────────────┘            │
+                                                                    │ anonymous pull
+   fleet hosts (any network) ───────────────────────────────────────┘
+```
+
+## The setting (confirmed facts)
+
+- **Free tiers only:** Cloudflare's free plan, GitHub Free; the inventory is
+  a private repository.
+- **The network:** an ordinary consumer router (a TP-Link router), no DMZ
+  or VLANs, so every machine sits on one flat LAN.
+- **IPv4 is behind the ISP's CGNAT:** no public IPv4, so nothing at home can
+  be reached over IPv4 from outside except through an outbound tunnel (or a
+  relay with a public address).
+- **IPv6 is native:** the router gives the LAN a global /64 by SLAAC; the
+  ISP may change that prefix from time to time. Inbound IPv6 needs firewall
+  pinholes on the router, which key on the full address.
+- **One domain only:** registered with Google Cloud Domains; its DNS zone is
+  on Cloudflare (free plan). No second domain will be bought.
+- **The router's IPv6 firewall rules can be written by a program:** they
+  sit under the router's security settings, and the user has a working
+  client that creates and updates them through the `tplinkrouterc6u`
+  library's logged-in session (the library has no named method for them;
+  the endpoint is used directly).
+- **pi1** (a Raspberry Pi 5) is a **test machine** for now. Other
+  machines take its roles later, and it comes back into the fleet as an
+  ordinary host.
+- **Delivery is merged** (#75–#80): opt-in per host, deploy keys kept on
+  every host, nothing changed for hosts without it.
+
+## Confirmed decisions
+
+1. **pi1 is not retired.** It moves in and out of the fleet with a
+   switch in its own definition, in the private inventory.
+2. **The switch is its repository URL.** Out of the fleet means both
+   `conf.fleet.repo.url` and `conf.secrets.repo.url` are null (an assertion
+   forbids clearing only the first). Everything that depends on fleet
+   secrets follows the same switch:
+   - its admin's login keys come from the secrets repository in the fleet
+     and from the definition outside it (otherwise it is locked out);
+   - the hotspot (its password is a fleet secret) is on only in the fleet;
+   - the edge-only parts are on only outside it.
+3. **`/etc/nixos` stays.** It holds only pi1's own slice (its
+   `host/pi1` branch), so the framework keeps working on it for
+   manual edits and updates. Its secrets snapshot likewise holds only its
+   own branch.
+4. **Updates on it are manual:** `conf.fleet.autoUpdate.enable = false`,
+   then `fleet-sync-now` (or `fleetmgr host sync`) when wanted;
+   `resetLocalChanges = false` so local edits survive a sync.
+5. **Deploy keys stay on the device.** Deregistering them on GitHub while it
+   is out is **optional, behind a flag**; the same keys are registered
+   again when it returns (their public halves are in its enrollment record).
+   No cleanup ever deletes the key files or the age identity.
+6. **The machine that runs a bundle store must not take its own deliveries
+   from it** (a broken store would block its own fix; a compromised store
+   could withhold its host's security updates). With a registry instead of
+   a store of our own (below), this question disappears.
+7. **VMs get their own IP addresses**, so each service is reachable on its
+   own.
+8. **The VPN server lives in its own VM.**
+9. **One Cloudflare Tunnel can carry many hostnames**, one per app, routed by
+   hostname. On the free plan, Universal SSL covers the apex and one level of
+   wildcard (`app.example.org`, not `app.sub.example.org`).
+10. **The identity provider gets its own VM** (2026-12-07), like the VPN;
+    the k3d cluster's VM holds the other apps.
+11. **IPv4 is not a priority.** First goal: the apps working and reachable
+    from the internet in at least one way (directly over IPv6, or through
+    the tunnel).
+12. **A single root domain.** Everything (names, certificate validation,
+    dynamic records) works within the one domain.
+13. **DNS records are managed by external-dns in the cluster, at deSEC**
+    (desec.io), for the dynamic `A`/`AAAA` records; how deSEC and the
+    Cloudflare zone share the one domain is in "Open: DNS and certificates".
+14. **The machine is not chosen yet, and may or may not have Ethernet.** The
+    plan documents both: VMs bridged onto the LAN (Ethernet), and VMs routed
+    behind the host (Wi-Fi). The choice is made at implementation.
+15. **The router's IPv6 pinholes are kept current by a program** using the
+    router's own API (see "Networking").
+
+The test Pi's switch (decisions 1 to 5):
+
+```
+            in the fleet                               out of the fleet
+   ┌──────────────────────────────┐   repo URLs null   ┌──────────────────────────────┐
+   │ conf.fleet.repo.url  = inv   │ ─────────────────► │ conf.fleet.repo.url  = null  │
+   │ conf.secrets.repo.url = sec  │  (the change rides │ conf.secrets.repo.url = null │
+   │ syncs (by hand: manual)      │   its last sync)   │ no sync; edits and rebuilds  │
+   │ login keys from its secrets  │                    │   by hand in /etc/nixos      │
+   │ hotspot on                   │                    │ login keys from its config   │
+   │ deploy keys registered       │ ◄───────────────── │ hotspot off; edge parts on   │
+   └──────────────────────────────┘  URLs set again:   │ deploy keys: kept on disk,   │
+                                      push once, then  │   deregistered if flagged    │
+                                      `host enroll`    └──────────────────────────────┘
+                                      re-registers keys
+   always kept: /etc/nixos (its own slice), its age identity, its key files
+```
+
+## Leaning
+
+- **Bundle delivery through GHCR** (a public package) instead of the
+  self-hosted store; details, risks and the setup that makes it safe are in
+  "Open: delivery through GHCR".
+- **Apps in a Kubernetes cluster inside a VM** on a fleet host. The user
+  planned k3d; research recommends **native k3s in the VM** instead (see
+  "k3d or native k3s inside the VM"): k3d has no first-class IPv6 and would
+  hide the VM's global address from external-dns. For the user to confirm.
+- **The `CNAME` split for DNS:** the host's prefix watcher keeps one `AAAA`
+  per VM current at deSEC (60 s TTL), and external-dns publishes each app's
+  name as a `CNAME` to it.
+- **TLS terminated inside the cluster** (cert-manager, a publicly trusted
+  CA), so clients reach the cluster directly over IPv6, not through
+  Cloudflare's proxy.
+
+## Open
+
+### Delivery through GHCR (research of 2026-12-07)
+
+**What works:**
+- A public package is pulled with no credential: an anonymous token from
+  `ghcr.io/token`, the manifest by tag, the blob by digest (a 307 redirect
+  to `pkg-containers.githubusercontent.com`). The host needs no secret.
+- "Has it changed" is a `HEAD` of the manifest, reading
+  `Docker-Content-Digest`; it plays the ETag's role in the freshness design,
+  which checks `not-after` first whatever the answer.
+- Custom media types are accepted (a single layer: the age file); 10 GB per
+  layer.
+- CI pushes with the job's own `GITHUB_TOKEN` (`packages: write`): no stored
+  secret.
+- No store, VM, tunnel or DMZ to run for delivery, and the self-delivery
+  deadlock disappears.
+
+The flow, with the maintainer holding no registry token:
+
+```
+ maintainer's machine            inventory (private, GitHub)           GHCR (public package)
+ ────────────────────            ───────────────────────────           ─────────────────────
+ fleetmgr deliver
+  · fetch tips, sign the
+    manifest tag delivery/<host> ──► tag pushed
+  · gh workflow run deliver ────────► Actions job on main
+                                      (GITHUB_TOKEN, packages: write,
+                                       package role: Write, not Admin)
+                                       · fetch host/<host> branches
+                                       · check the manifest matches
+                                       · git bundle, age to the host
+                                       · push one layer, tag <id> ──────► <owner>/<pkg>:<id>
+ users push user/<u> ─── the same job on a schedule picks them up ───►        │
+                                                                              │
+ fleet host                                                                   │
+ ──────────                                                                   │
+ stage 0  clock gate; recorded not-after checked first                        │
+ stage 1  (unprivileged) anonymous token; HEAD manifest ◄────────────────────┘
+          digest unchanged and window open → done
+          else GET manifest by digest, check it; GET blob (307 to
+          *.githubusercontent.com, no token sent), hash while streaming,
+          size capped; decrypt with the host's age identity
+ stage 2  (root) fetch the bundle with fsck into root's own repository,
+          verify the tag and commits, the manifest's host/id/window/tips,
+          the rollback records → mirrors → today's sync and switch
+```
+
+**What it costs, and the setup that limits it:**
+
+| Risk | How bad | What to do |
+|---|---|---|
+| Anyone can list a public package's tags: every host's delivery id and ciphertext can be downloaded | Medium: confidentiality rests on age alone (it always did for anyone who knew an id) | Treat ids as public; pad sizes if host count matters; a post-quantum recipient later (D4) against harvest-now-decrypt-later |
+| The package page shows the owner, publish times, per-version download counts, and possibly a linked repository's name and README | Low to medium; the linked private repository would break the rule of no private names in public | Do not link the package to the inventory (no `org.opencontainers.image.source`); create it by a first push, then grant the inventory access under "Manage Actions access"; check the page logged out before making it public; a neutral package name; ideally a dedicated account or organization that owns only this package |
+| Public is irreversible; over 5,000 downloads of a version, deleting needs GitHub support | Low | Accept |
+| Tags are mutable; there are no immutable tags or retention rules | Availability only: hosts' records refuse an older bundle | Withhold Admin from every token |
+| A token that can push can delete if it has Admin | Medium (history and availability) | Give the inventory's Actions the **Write** role only, never Admin (to test with a throwaway package: whether Write really blocks deletes is unconfirmed) |
+| The maintainer's push token: GHCR takes only classic PATs, and `write:packages` reaches every package the account can write | High if leaked | Maintainer pushes nothing: CI does every upload; the maintainer signs the manifest, pushes the tag, and starts the workflow (`gh workflow run`, the maintainer's normal `gh` login, not a registry token) |
+| GitHub sees hosts' addresses and polling times; free use is "currently free" with a month's notice of change, no documented rate limit | Low | Poll with jitter; the self-hosted store stays as a fallback |
+| A forged age file (age is public-key: anyone can encrypt to a host) | Integrity holds: the host checks the signed manifest before using anything | Already in the design: stage 1 unprivileged, root re-fetches with fsck |
+
+**The client a host needs** (in stage 1, unprivileged): the anonymous token;
+`HEAD` the manifest by tag; if the digest changed, `GET` the manifest by
+digest and check its hash; cap the manifest (about 64 KB), require exactly
+one layer of the expected media type with a capped size; `GET` the blob,
+following the redirect only to `*.githubusercontent.com` and never sending
+the token there; hash while streaming; refuse a mismatch.
+
+**Code it needs:** an OCI backend for `fleetmgr deliver` (CI uploads) and for
+the host's stage 1 fetch; `conf.fleet.delivery.url` taking an `oci://ghcr.io/
+<owner>/<name>` form beside `https://`. The manifest, the bundle and every
+host check stay as they are; `fleetmgr-store` stays as the alternative.
+
+**Docker Hub** is the weaker fallback: 100 anonymous pulls per 6 hours per
+address, and CI needs a stored token (OIDC needs a paid plan).
+
+### DNS and certificates on one domain (research of 2026-12-07)
+
+**How Cloudflare and deSEC share the domain.** Cloudflare cannot forward
+queries for its own zone to another provider. What works on the free plan:
+
+- **The zone stays on Cloudflare; one subdomain is delegated to deSEC**, for
+  example `lab.example.org`, with `NS` records (and a `DS` record for
+  DNSSEC) in the Cloudflare zone. Direct names live under it
+  (`app.lab.example.org`); tunnel names stay in the Cloudflare part
+  (`app.example.org`). **Recommended.**
+- Moving the whole zone to deSEC would lose Cloudflare Tunnel hostnames on
+  the free plan: a tunnel's `cfargotunnel.com` target only serves names in a
+  zone of the same Cloudflare account, and a "partial" setup needs a
+  Business plan.
+
+The layout, with the `CNAME` split (see "Dynamic records" below):
+
+```
+ registrar (Google Cloud Domains): NS for example.org → Cloudflare
+ │
+ ├─ Cloudflare zone  example.org                     (free plan, DNSSEC signed)
+ │    example.org, www …              proxied or tunnel names (Cloudflare ends TLS)
+ │    lab          NS  → ns1.desec.io, ns2.desec.org
+ │    lab          DS  → the deSEC child zone's key
+ │
+ └─ deSEC zone  lab.example.org                      (delegated, DNSSEC signed)
+      k8s          AAAA  2001:db8::…:aaaa  TTL 60     ◄ host's prefix watcher (dynDNS,
+      idp          AAAA  2001:db8::…:bbbb  TTL 60       prefix only, own scoped token)
+      vpn          AAAA  2001:db8::…:cccc  TTL 60
+      app1         CNAME k8s.lab.example.org         ◄ external-dns (webhook provider,
+      app2         CNAME k8s.lab.example.org           own scoped token)
+      _acme-challenge.app1  TXT  …                   ◄ cert-manager (deSEC webhook,
+                                                       token: TXT at these names only)
+```
+
+A prefix change rewrites three `AAAA` records; every `CNAME` stays as it
+is.
+
+**deSEC's limits that shape the design:**
+- **Minimum TTL** for records written through its API is about 3600 s (on
+  request, deSEC grants lower). Records written through its **dynDNS**
+  endpoint get 60 s, and that endpoint can update **just the prefix** of
+  existing `AAAA` records (`ipv6=<prefix>/64`), which fits VMs whose suffix
+  never changes.
+- **Rate limits:** 300 record writes per domain per day, 2,000 API requests
+  per account per day (reads included).
+- **Scoped tokens:** a token can be limited by domain, **exact** subname,
+  record type and write permission (no wildcards, so one policy per
+  `_acme-challenge.<name>`); a restricted token can still read every record;
+  a token allowed to manage tokens can lift its own limits, so none gets
+  that.
+
+**Dynamic records: who writes what.**
+- external-dns reaches deSEC through a community webhook provider (deSEC
+  is not built in): `desec-community/external-dns-desec-webhook-rs` (aware
+  of deSEC's rate limits and minimum TTL) or `michelangelomo/…` (still in
+  development).
+- If external-dns wrote every app's `AAAA`, a prefix change would leave
+  stale addresses for up to an hour (the 3600 s TTL), and it needs to see
+  the VM's current global address (see "k3d or native k3s").
+- **The split that avoids both:** the prefix watcher on the host (the same
+  one that rewrites the router's pinholes) keeps one `AAAA` per VM current
+  through deSEC's dynDNS endpoint, 60 s TTL, prefix only (for example
+  `k8s.lab.example.org`); external-dns manages each app's name as a `CNAME`
+  to it, which never changes with the prefix. Or ask deSEC for a lower
+  minimum TTL and let external-dns write `AAAA` directly.
+
+**Certificates (TLS ends in the cluster).**
+- **Cloudflare has no publicly trusted certificate an origin can install**
+  (its Origin CA is trusted only by its proxy; edge certificates are not
+  exportable).
+- **The CA:** either Let's Encrypt (free, no account) or **Google Trust
+  Services through the user's Google Cloud project** (free; an External
+  Account Binding key from `gcloud publicca external-account-keys create`,
+  used within 7 days, one ACME account per key; directory
+  `https://dv.acme-v02.api.pki.goog/directory`). That the domain is
+  registered at Google Cloud Domains does not matter: validation is by DNS.
+  cert-manager handles both, with `externalAccountBinding` for GTS.
+- **The DNS-01 challenge at deSEC:** no RFC2136 there, so a community
+  cert-manager webhook; `pr0ton11/cert-manager-desec-webhook` is the most
+  active (v0.1.7, October 2026; needs cert-manager 1.19+; arm64 and amd64).
+  cert-manager does not endorse webhooks: pin its version.
+- **Its token:** a deSEC token whose policies allow only `TXT` writes at the
+  exact `_acme-challenge.<name>` subnames in the `lab` zone, and nothing by
+  default. This is the single-domain way to narrow it: no second domain
+  needed. Stolen, it can still pass DNS-01 for those names, and read the
+  zone's records.
+- **The 3600 s TTL on `TXT` records** can make rapid ACME retries see a
+  stale value; a renewal every few weeks is fine. Use the CA's staging
+  directory while setting up.
+- **Plan for 45-day certificates** (Let's Encrypt's default falls to 64 days
+  in Feb 2027 and 45 in Feb 2028).
+- **CAA** in both zones: `issue "letsencrypt.org; validationmethods=dns-01;
+  accounturi=…"` or `issue "pki.goog"`, and check what Cloudflare actually
+  serves for its zone (it adds its own CAA records for Universal SSL). CAA
+  stops a stranger, not someone holding the DNS token.
+
+How a certificate is issued and renewed (inside the apps' VM):
+
+```
+ cert-manager (Certificate for app1.lab.example.org)
+   │ 1. new order ──────────────────────────────► ACME CA (Let's Encrypt, or GTS
+   │                                               with the Google Cloud EAB key)
+   │ 2. challenge: put TXT at _acme-challenge.app1 ◄─┘
+   │ 3. deSEC webhook ── scoped token ──► deSEC: TXT _acme-challenge.app1.lab…
+   │ 4. CA looks up the TXT (DNSSEC-signed) ──► deSEC
+   │ 5. certificate ◄── CA
+   ▼
+ Secret ──► Traefik serves app1.lab.example.org with it; renewed by cert-manager
+            well before the 45-day end
+```
+
+A visitor's request, end to end (IPv6, TLS ends in the cluster):
+
+```
+ browser ──DNS──► app1.lab.example.org CNAME k8s.lab… AAAA <current prefix>::aaaa
+    │
+    └──TLS (IPv6)──► router pinhole (to ::aaaa, port 443) ──► VM host (bridge or
+                     routed) ──► apps VM ──► Traefik (certificate from cert-manager)
+                                              ──► app1's Service ──► pod
+```
+
+**IPv4 clients** (not a priority, confirmed decision 11): behind CGNAT they
+cannot reach a direct name. When wanted, a tunneled name in the Cloudflare
+zone serves them, where Cloudflare sees plaintext. The identity provider
+keeps one issuer URL, so it stays on its direct name.
+
+### k3d or native k3s inside the VM (research of 2026-12-07)
+
+- **k3d has no first-class IPv6** (its issue is open; one user patched it
+  in), and its nodes are Docker containers: its load balancer would publish
+  container addresses, so external-dns would need a fixed `target`
+  annotation, which does not follow a prefix change.
+- **Native k3s** in the VM publishes the node's own addresses for a
+  `LoadBalancer` Service, by the Service's IP families (`PreferDualStack` or
+  IPv6 single-stack, or it publishes the private IPv4). Dual-stack must be
+  chosen when the cluster is created; with router advertisements supplying
+  the default route, `accept_ra=2`. A prefix change likely needs a k3s
+  restart to refresh node addresses (unconfirmed); the `CNAME` split above
+  makes that irrelevant for DNS.
+- **Inside a VM, k3d's isolation argument no longer applies** (the VM is the
+  boundary), so its IPv6 gaps decide it: **native k3s in the VM is the
+  better fit.** For the user to confirm.
+
+### Networking: two ways, chosen at implementation (confirmed decision 14)
+
+Common to both:
+- **Each VM has a fixed MAC and a stable interface identifier** (EUI-64 or a
+  static token; not the RFC 7217 "stable privacy" kind, which changes with
+  the prefix), so its global address is always "current prefix + its own
+  suffix".
+- **One prefix watcher on the host** (`ip -6 monitor address`, plus a
+  periodic check) reacts to a new prefix: it rewrites the router's
+  pinholes, updates the VMs' `AAAA` records at deSEC (dynDNS, prefix only),
+  and (Wi-Fi way only) the proxy entries and routes.
+- **The host keeps the VMs off the LAN:** a VM may reach the router and the
+  internet, not other LAN machines; LAN machines may not reach a VM, except
+  the maintainer's SSH where wanted. The rules differ by way (below).
+- IPv4 for the VMs: outbound only (CGNAT), through the router's NAT.
+
+What happens when the ISP changes the prefix:
+
+```
+ ISP: new /64 ──► router's RA ──► host's LAN link gets 2001:db8:new::/64
+                                    │
+                    ip -6 monitor address (prefix watcher on the host)
+                                    │ new prefix seen
+        ┌───────────────────────────┼──────────────────────────────┐
+        ▼                           ▼                              ▼
+ router updater               deSEC dynDNS                   way B only:
+ (one login, rewrite each     (prefix-only update of         proxy NDP entry and
+  VM's IPv6 pinhole to        k8s/idp/vpn AAAA, TTL 60;     /128 route per VM,
+  new prefix + its suffix,    CNAMEs untouched)              old ones removed
+  logout)
+        VMs: way A, SLAAC from the router; way B, radvd re-advertises the
+        new prefix on the VMs' bridge. Either way: new prefix + same suffix.
+```
+
+**A. Ethernet: VMs bridged onto the LAN.**
+- A host bridge holds the physical NIC; each VM's tap joins it. Each VM is
+  an ordinary LAN host: SLAAC from the router, which follows a prefix change
+  by itself.
+- Isolation: nftables rules in the `bridge` family on the host, per VM port
+  (allow the router's MAC and addresses, drop the LAN's IPv4 range and its
+  IPv6 /64 otherwise).
+- Changes needed: the bridge and the per-port rules in a fleet module; no
+  proxying, no radvd.
+
+```
+ router ──── LAN (Ethernet) ──── other LAN machines
+               │
+         ┌─────┴──────────────────────── VM host ──────────────────────────┐
+         │  eth0 ─┐                                                        │
+         │        br0 (bridge) ── nftables "bridge" rules per VM port:     │
+         │        │   │   │        VM ↔ router and internet: allowed       │
+         │      tap1 tap2 tap3     VM ↔ other LAN machines: dropped        │
+         │        │   │   │                                                │
+         │     apps  IdP  VPN   (each: its own MAC, SLAAC address from the │
+         │      VM    VM   VM    router = prefix + its EUI-64 suffix)      │
+         └─────────────────────────────────────────────────────────────────┘
+```
+
+**B. Wi-Fi: VMs routed behind the host.** A Wi-Fi client interface cannot
+join a bridge (it would need 4-address mode, which consumer routers do not
+offer), so:
+- an internal bridge for the VMs; radvd on it re-advertises whatever prefix
+  the LAN has (`prefix ::/64 { Base6Interface <lan>; }`, re-read on every
+  advertisement), so VMs follow a new prefix;
+- the prefix watcher adds one proxy-NDP entry on the LAN link and one `/128`
+  route to the bridge per VM, and drops the old ones (kernel and networkd
+  proxy NDP are per address). ndppd 0.2.x (in nixpkgs) can proxy a whole
+  prefix instead, but is in maintenance, and its 1.0 rewrite changes its
+  config format;
+- with forwarding on, `IPv6AcceptRA=yes` on the LAN link, or the host loses
+  its own address and route;
+- IPv4 for the VMs through NAT on the host;
+- isolation: ordinary `forward` rules on the host;
+- how the router reaches a VM: it asks "who has this address?" on the LAN,
+  the host answers for the VM (proxy NDP) with its own MAC, then routes the
+  packet to the bridge.
+
+```
+ router ──── LAN (Wi-Fi) ──── other LAN machines
+   │  "who has 2001:db8:…::aaaa?"
+   │        ▲ host answers with its own MAC (proxy NDP entry per VM)
+   ▼        │
+ ┌──────────┴──────────────────── VM host ─────────────────────────────────┐
+ │  wlan0 (LAN address by SLAAC, IPv6AcceptRA=yes, forwarding on)          │
+ │    │  routes: 2001:db8:…::aaaa/128 → brvm (one per VM)                  │
+ │    │  forward rules: VM ↔ internet allowed, VM ↔ LAN dropped; IPv4 NAT  │
+ │  brvm (internal bridge, fe80::1) ── radvd: advertises wlan0's prefix   │
+ │    │      │      │                                                      │
+ │  apps    IdP    VPN    (each: its own MAC, address = advertised prefix  │
+ │   VM      VM     VM     + its EUI-64 suffix, gateway fe80::1)           │
+ └─────────────────────────────────────────────────────────────────────────┘
+```
+
+**Considered: an OpenWrt VM as the VMs' router.** Its `odhcpd` can relay the
+LAN's /64 to the VMs behind it (router advertisements, DHCPv6 and proxy NDP
+in "relay" mode) and should follow a prefix change; its firewall can match
+only a VM's suffix (`dest_ip '::23/-64'` in rules), which survives prefix
+changes. But: its WAN must be bridged to Ethernet (so it does not help on
+Wi-Fi); relay mode is reported fragile; it is not NixOS, so not managed by
+the fleet (and not a microvm.nix guest); and **the TP-Link still filters
+inbound IPv6 first, so its pinholes are needed anyway.** Not recommended:
+way A or B on the NixOS host does the same with fewer parts.
+
+**The router updater.**
+
+- **The router's pinholes follow through a program** (confirmed decision
+  15). The router keys IPv6 rules on the full address, so each prefix
+  change needs each rule rewritten. The library has no named method for the
+  IPv6 rules, but its logged-in session reaches them (the user's working
+  client). The design:
+  - **one updater, on one trusted LAN host** (a fleet host, never a VM or
+    anything exposed): the prefix is the same for the whole LAN and each
+    VM's suffix is fixed, so one service computes every VM's new address and
+    rewrites every rule; one copy of the router's password;
+  - **triggered by the host seeing a new prefix** (`ip -6 monitor address`),
+    with a periodic check as a backstop;
+  - **the router's admin password** in that host's fleet secrets, read
+    through a systemd credential, in a sandboxed unit whose only network is
+    the router; HTTPS to the router if its firmware allows it. The password
+    controls the whole LAN (DNS, DHCP, forwards, firmware), so no other
+    machine holds it;
+  - one login per run, then `logout()`: the router allows one web session
+    at a time, and a held session locks out its web UI;
+  - packaged locally (`buildPythonPackage` from PyPI; its dependencies are
+    in nixpkgs), pinned to a version, since new firmware can break it.
+
+### The VPN for IPv4 clients
+
+With CGNAT, a VPN at home is reachable over IPv6 only. Options: a relay
+with a public IPv4 (a small VPS or a free cloud VM), an overlay that
+traverses NAT (Tailscale-style, or self-hosted Headscale published through
+the tunnel), or Cloudflare's private-network routing with WARP clients.
+
+### Which machine hosts the VMs
+
+pi1 was the first candidate, but the user said earlier it would not
+host VMs. To settle: which machine, KVM on it, and Ethernet (which makes
+bridged VMs possible).
+
+## Risks and caveats to keep in view
+
+**Where each secret lives, and what it gives if stolen:**
+
+| Secret | Lives on | Stolen, it gives |
+|---|---|---|
+| The router's admin password | the VM host only (the updater, as a systemd credential) | the whole router: DNS, DHCP, forwards, firmware |
+| The prefix watcher's deSEC token | the VM host | dynDNS updates of the VMs' `AAAA` records |
+| external-dns's deSEC token | the apps VM | the app names it manages in `lab` |
+| cert-manager's deSEC token | the apps VM | `TXT` at the exact `_acme-challenge` names: certificates for those names |
+| Certificate private keys | the apps VM (Kubernetes Secrets, encrypted at rest) | impersonating that app |
+| The IdP's signing keys and database | the IdP VM only | a login to every app that trusts it |
+| The tunnel credential (if a tunnel is used) | the VM that runs cloudflared | serving the tunnel's names |
+| `GITHUB_TOKEN` (CI) | the delivery job, for minutes | pushing bundles (Write role: no delete) |
+| A host's age identity | each fleet host, root only | that host's own bundle and secrets |
+| Deploy keys | fleet hosts (kept on the test Pi; unregistered when out, if flagged) | reading the inventory or secrets repository |
+
+None of them lives on more than one kind of machine, and none of the VMs
+holds the router's password or anything of the fleet's.
+
+**The identity provider (in its own VM, confirmed decision 10):**
+- **Its signing keys are the most valuable thing at home:** whoever gets
+  them can mint a login for every app that trusts it, and for the VPN if it
+  uses it. Its VM holds nothing else, and nothing else runs in it.
+- **Through the tunnel, Cloudflare sees its passwords, tokens and sessions.**
+  Directly over IPv6 with TLS in the cluster it does not, but then
+  IPv4-only clients cannot log in at all (CGNAT).
+- **Directly exposed, nothing filters in front of it:** rate limits and
+  lockouts against password guessing are the IdP's own job.
+- **Availability:** a host rebuild that restarts the cluster's VM, or a k3d
+  upgrade (which recreates the cluster), logs people out or stops logins.
+  Its database must live on a volume outside the k3d node containers, or a
+  recreate loses it; back it up off the machine.
+- **Lock-out:** if admin access or the VPN depend on the IdP and it is down,
+  keep a break-glass way in (local accounts, SSH keys).
+
+**Elsewhere:**
+- **One machine for every VM** is one point of failure: its reboot stops
+  everything; its disk needs backups off the machine.
+- **k3d upgrades recreate the cluster:** every app's data must sit on
+  mounted volumes.
+- **DNS tokens** (cert-manager's, external-dns's, the prefix watcher's) each
+  control DNS records if stolen; keep them separate and scoped (deSEC
+  token policies), and none allowed to manage tokens.
+- **Community webhooks** for cert-manager and external-dns at deSEC are not
+  endorsed by those projects: pin their versions and review them.
+- **deSEC's daily limits** (300 writes per domain, 2,000 requests per
+  account) cap how often records can change and how chatty external-dns may
+  be.
+- **The router's admin password,** if any automation holds it, controls the
+  whole LAN; keep it off exposed machines.
+- **Direct IPv6 names show the address** of what they point at.
+- **Clock:** tokens, certificates and the delivery window all need time sync.
+
+## Known facts that shape the design
+
+- **k3d** hard-codes privileged node containers, is meant for local
+  development, and upgrades by recreating the cluster (research of
+  2026-12-06). Acceptable only inside a VM, which is the boundary.
+- **k3s** needs about 1.6 GB of RAM before workloads, an SSD rather than an
+  SD card, and on a Pi 5 `cgroup_enable=memory` after the firmware's
+  `cgroup_disable=memory`. Pod security defaults to "privileged" and k3s
+  ships no network policies: both must be set.
+- **A host's rebuild restarts a microVM only if that VM's system changed**
+  (microvm.nix `restartIfChanged`); a restart is seconds to a minute; a host
+  reboot stops every VM. A VPN or identity provider drops sessions, so their
+  VMs can be restarted by hand at quiet times instead.
+- **A Cloudflare Tunnel always ends TLS at Cloudflare's edge.** It works with
+  CGNAT (it dials out) and for IPv4 and IPv6 visitors alike. It cannot carry
+  inbound UDP, so not a WireGuard VPN. Non-HTTP TCP needs `cloudflared` on
+  the client.
+
+## Dropped
+
+| Option | Why it was dropped |
+|---|---|
+| A dedicated DMZ machine for the store | No DMZ on the router; the user moved to VMs on a fleet host, then towards GHCR |
+| pi1 as a push-only device with its own sops secrets (sops-nix with its SSH host key) | Replaced by keeping it in the fleet with the switch, and manual updates |
+| k3d directly on a host | Privileged node containers: a pod escape is root on the host |
+| A store's host taking deliveries from it, with an opt-in | See confirmed decision 6 |
+| Cloudflare Access in front of the store | A stored secret in CI, in front of an endpoint that checks every request itself |
+| The identity provider inside the k3d cluster | A pod escape there would reach its signing keys; it gets its own VM |
+| A second domain for certificate validation | The user keeps a single root domain; a deSEC token scoped to the exact `_acme-challenge` names narrows the challenge token instead |
+| Moving the whole zone to deSEC | Loses Cloudflare Tunnel hostnames on the free plan; a delegated subdomain keeps both |
+| An OpenWrt VM routing for the other VMs | Needs Ethernet anyway, relay mode is fragile, not fleet-managed, and the router's pinholes are still needed |
+| A "CA from Cloudflare" for origin certificates | None exists that browsers trust; Cloudflare DNS is used for DNS-01 instead |
+
+## What is already built and merged
+
+Delivery (#75–#80): the manifest, `fleetmgr deliver`, `fleetmgr-store`, the
+host's two stages and mirrors, install and enrollment with `--delivery`,
+moving a host back to the forge, the free-plan workflow and the DMZ notes.
+The GHCR path adds a backend; the manifest, the bundle and every host check
+stay as they are.
