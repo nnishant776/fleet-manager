@@ -592,6 +592,88 @@ flowchart LR
   exact use to confirm) and the node VMs restarted (the group target makes
   that one command).
 
+### Node to node, inside the cluster (2026-12-08)
+
+Each node VM has two interfaces: one on `brk3s`, the host-only cluster
+bridge (fixed addresses, no uplink), and one on the LAN side (way A's bridge
+or way B's routed bridge) for going out, and for the ingress node, for
+coming in. **All node-to-node traffic uses `brk3s`:** `nodeIP` is the
+`brk3s` address and flannel's interface is the `brk3s` one, so the nodes
+never talk to each other over the LAN side.
+
+**What crosses `brk3s` between node VMs** (each allowed only between node
+VMs, by the host's `bridge` rules on that bridge):
+
+| Port | From → to | What it carries |
+|---|---|---|
+| 6443/TCP | agents → server | joining, and the API (k3s's supervisor shares the port) |
+| 10250/TCP | server → every node, nodes → nodes | the kubelet: logs, `exec`, metrics |
+| 8472/UDP | every node ↔ every node | flannel's VXLAN: all pod-to-pod traffic between nodes, encapsulated |
+| 2379–2380/TCP | servers ↔ servers | etcd, only with several servers (not at first) |
+| 443/TCP | node VMs → the IdP VM | the sign-in back channel (the IdP has a `brk3s` address too) |
+
+Pods talk to pods on other nodes inside VXLAN, so the host sees only
+node-to-node UDP 8472; which pod may talk to which is the cluster's
+NetworkPolicies' job. VXLAN is unencrypted, which is fine on a bridge that
+exists only in the host's memory; flannel's WireGuard backend would encrypt
+it once nodes span several physical machines.
+
+**What the node VMs may not do:**
+- reach each other over the LAN side (the host drops VM-to-VM traffic
+  there, so `brk3s` is the only path between VMs, and only on the ports
+  above);
+- reach any LAN machine, the router's admin page or the VM host;
+- be reached from the LAN.
+
+**Pods going out.** A pod's traffic to the internet leaves through its node:
+k3s rewrites it to the node's LAN-side address (masquerade), and it goes out
+like the node's own (way A: through the router; way B: through the host's
+NAT). Traffic from a pod to a LAN address is rewritten the same way, then
+dropped by the host's rules; a NetworkPolicy denying the private ranges
+stops it earlier, inside the cluster.
+
+**A visitor's request across nodes:** the router's pinhole → the ingress
+node's LAN-side interface, port 443 → Traefik (ServiceLB) → the app's
+Service → a pod, on this node or another, reached over VXLAN on `brk3s`.
+
+```mermaid
+flowchart TB
+    NET["Internet"]
+    R["Router<br/>pinhole: ingress node :443"]
+    LAN["LAN machines"]
+    subgraph host["VM host"]
+        LS["LAN side<br/>(way A bridge or way B routed)<br/>VM-to-VM dropped, LAN dropped"]
+        subgraph n1["ingress agent VM"]
+            n1l["LAN-side interface"]
+            T["Traefik, ServiceLB"]
+            n1k["brk3s 10.77.0.11"]
+        end
+        subgraph n2["agent VM"]
+            n2k["brk3s 10.77.0.12"]
+            P["app pod"]
+            n2l["LAN-side interface"]
+        end
+        subgraph s["server VM"]
+            sk["brk3s 10.77.0.10<br/>API :6443"]
+            sl["LAN-side interface"]
+        end
+        BR["brk3s bridge (host-only)<br/>allowed: 6443, 10250, 8472/UDP between nodes"]
+    end
+    NET --> R
+    R -- ":443" --> LS
+    LS --> n1l
+    n1l --> T
+    T -- "to the Service's pod" --> n1k
+    n1k -- "VXLAN 8472/UDP" --> BR
+    BR --> n2k
+    n2k --> P
+    n2k -- "kubelet, flannel" --- BR
+    sk -- "API, join" --- BR
+    n2l -- "pods' and nodes' egress:<br/>internet only" --> LS
+    sl -- "internet only" --> LS
+    LS -. "dropped" .-x LAN
+```
+
 ### Exposing apps through a Cloudflare Tunnel (2026-12-08)
 
 The user asked whether a tunnel inside one of the VMs, which works like a
