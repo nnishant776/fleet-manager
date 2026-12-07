@@ -50,7 +50,7 @@
     };
 
     dms = {
-      url = "github:AvengeMedia/DankMaterialShell/stable";
+      url = "github:nnishant776/dux-shell/stable";
       inputs.nixpkgs.follows = "nixpkgs";
     };
   };
