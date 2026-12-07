@@ -123,6 +123,9 @@ flowchart TB
     behind the host (Wi-Fi). The choice is made at implementation.
 15. **The router's IPv6 pinholes are kept current by a program** using the
     router's own API (see "Networking").
+16. **fleet-manager gets no VM handling** (2026-12-08): no fleet module for
+    VMs and no `fleetmgr vm` command. A VM host declares its VMs in its own
+    definition, with microvm.nix, as the `pi-gw` design does.
 
 The test Pi's switch (decisions 1 to 5):
 
@@ -159,10 +162,11 @@ stateDiagram-v2
 - **Bundle delivery through GHCR** (a public package) instead of the
   self-hosted store; details, risks and the setup that makes it safe are in
   "Open: delivery through GHCR".
-- **Apps in a Kubernetes cluster inside a VM** on a fleet host. The user
-  planned k3d; research recommends **native k3s in the VM** instead (see
-  "k3d or native k3s inside the VM"): k3d has no first-class IPv6 and would
-  hide the VM's global address from external-dns. For the user to confirm.
+- **Apps in a native k3s cluster in VMs** on a fleet host. The user planned
+  k3d, then asked about several k3s node VMs; the analysis ("k3d or native
+  k3s" and "The cluster's shape") suggests native k3s, starting with one
+  server VM and adding agent VMs when isolation or memory calls for it. For
+  the user to confirm.
 - **The `CNAME` split for DNS:** the host's prefix watcher keeps one `AAAA`
   per VM current at deSEC (60 s TTL), and external-dns publishes each app's
   name as a `CNAME` to it.
@@ -427,6 +431,43 @@ keeps one issuer URL, so it stays on its direct name.
   boundary), so its IPv6 gaps decide it: **native k3s in the VM is the
   better fit.** For the user to confirm.
 
+### The cluster's shape: one VM or several (2026-12-08)
+
+The user asked whether several VMs, each a native k3s node, would serve
+many different applications better than k3d in one VM.
+
+| | k3d in one VM | k3s, one VM | k3s across several VMs (one host) |
+|---|---|---|---|
+| IPv6, direct exposure | No first-class IPv6; Docker networking in between | Native; dual-stack set at creation | Native |
+| What external-dns sees | Container addresses: needs a fixed target | The VM's own address | The nodes' own addresses |
+| Isolation between apps | One kernel, privileged node containers: one escape reaches every app | One kernel: one escape reaches every app in the VM | Per node VM: an escape on one node does not reach pods on another (separate kernels); sensitive or public-facing apps pinned to their own nodes (taints, node selectors) |
+| Upgrades without downtime | Recreate the cluster | Restart the one node: everything stops briefly | Drain, upgrade and return one node at a time; apps with replicas on two nodes keep running |
+| Resource limits | One VM's | One VM's | Per node VM (its memory and CPUs) |
+| Survives the host failing | No | No | **No**: every node is on the one machine |
+| Memory | k3s plus Docker | About 1.6 GB for the server before workloads | The server plus about 0.3–0.5 GB per agent node, plus each VM's own kernel |
+| Storage | local paths | local paths (`local-path`) | `local-path` ties a pod's volume to one node; moving it needs shared storage (NFS from the host, or Longhorn, which is heavy) |
+| Networking | port mapping into Docker | one address, one pinhole | nodes talk to each other on the VMs' bridge (flannel VXLAN, the kubelet, the API); the public side goes through one chosen ingress node, so one pinhole |
+| Growth | none | add agent VMs later | the same cluster can later span several physical machines, which is the only way to real high availability |
+
+**k3d in one VM is limiting for this plan:** the plan's main path is direct
+IPv6 with external-dns, and k3d is weakest exactly there; all apps share
+one boundary; and every k3d upgrade recreates the cluster.
+
+**Several k3s node VMs on one host** add isolation between groups of apps,
+per-node resource limits and rolling upgrades, but not availability: the
+host is still one machine. They cost memory (a kernel and an agent per
+node), node-to-node networking inside the host, and either one storage
+location per app or shared storage.
+
+**Suggested path:** native k3s, starting with **one server VM** (SQLite, the
+default); add **agent VMs** when a reason appears: a group of public-facing
+or less trusted apps on a node of their own, or more memory than one VM
+should hold. Ingress (Traefik and ServiceLB) stays on one node, labelled for
+it, so there is one public address and one pinhole. Three servers with
+embedded etcd only when the cluster spans several physical machines. The
+IdP stays in its own VM, outside the cluster (confirmed decision 10). For
+the user to choose.
+
 ### Networking: two ways, chosen at implementation (confirmed decision 14)
 
 Common to both:
@@ -611,8 +652,9 @@ repository):
     VM from its flake, without touching the host or the other VMs. A VM can
     then follow its own nixpkgs pin, for example the IdP held back while the
     apps move on. Such an update bypasses the fleet's checks of signed
-    commits, so it needs the same checks added (a later `fleetmgr vm update`
-    would do them).
+    commits; fleet-manager will not handle VMs (confirmed decision 16), so
+    a VM updated this way relies on the person running `microvm -u` having
+    checked the flake's commit.
 - **No VM updates itself:** in the `pi-gw` design each VM boots from its own
   store image holding only its closure (no shared host store, no Nix inside
   the guest), so every change is built on the host.
@@ -628,11 +670,10 @@ repository):
   - in the IdP and VPN VMs the app is a NixOS service, so its version moves
     with that VM's system (its nixpkgs pin), at the time that VM is
     restarted.
-- **From the maintainer's machine** today: over SSH as support, `sudo
-  systemctl … microvm@<name>`. A `fleetmgr vm list|status|start|stop|
-  restart|update <host> <vm>` command could wrap it later; nothing in
-  fleet-manager handles VMs yet (`pi-gw` is a host's own design, not a fleet
-  module).
+- **From the maintainer's machine:** over SSH as support, `sudo systemctl …
+  microvm@<name>` or `microvm …`. fleet-manager does not handle VMs and
+  will not (confirmed decision 16); the VMs are declared in the host's own
+  definition, as the `pi-gw` design does.
 
 ## Risks and caveats to keep in view
 
