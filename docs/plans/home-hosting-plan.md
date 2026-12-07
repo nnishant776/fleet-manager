@@ -689,8 +689,8 @@ will forward to, and what its VM can reach.**
 
 | Risk | What closes it |
 |---|---|
-| **A remotely managed tunnel makes the Cloudflare account a remote control for the inside.** With a dashboard-managed tunnel (a token), whoever controls the account, or a stolen API token that can edit tunnels, can add a route from a public name to anything the VM reaches: the k3s API, the host, the router's admin page. With private-network routing ("WARP to tunnel") switched on, they can reach whole address ranges | **A locally managed tunnel:** its ingress rules in the VM's NixOS configuration (`services.cloudflared.tunnels.<id>.ingress`), a credentials file, `warp-routing` off. The dashboard can then change DNS, not where the tunnel goes |
-| **cloudflared's reach is its VM's reach** | Limit that VM's way out at the host: Cloudflare's tunnel ports (7844, 443) to the internet, the one origin it serves (Traefik's tunnel entrypoint), DNS and NTP; nothing on the LAN, not the router, not the host, not the k3s API or the IdP's internal address. Then even a bad route reaches nothing else |
+| **The Cloudflare account is a remote control for the tunnel.** Whoever controls the account, or an API token with tunnel or network write rights, can add a private-network route (a CIDR, "WARP to Tunnel") to it, and since cloudflared 2023.9.0 every connector proxies traffic to any routed range: the `warp-routing` switch is gone, and no connector-side setting refuses it. With a dashboard-managed tunnel (a token) they can also send any public name anywhere the VM reaches; whether the edge can push ingress rules to a locally managed one is not documented | **Bound cloudflared's reach; the account cannot be shut out.** A locally managed tunnel (ingress rules in the NixOS configuration, `services.cloudflared.tunnels.<id>.ingress`, a credentials file), no private routes in the account, and cloudflared in **a VM of its own** whose way out the host limits (next row). A route added in the account then reaches nothing new |
+| **cloudflared's reach is its VM's reach** | On the ingress node VM that reach includes the k3s API, the other nodes' kubelets and the IdP, which the node itself needs, so the host cannot take them away; only the unit's own `IPAddressDeny=` can, and root in that VM undoes it. In **its own VM** the host enforces it: out to Cloudflare's edge on 7844 TCP and UDP (443 is optional: update checks and error reports; cloudflared runs without it, with `--no-autoupdate` and updates from nixpkgs), DNS and NTP, and to the ingress node's tunnel entrypoint on `brk3s`; nothing on the LAN, not the router, not the host, no other VM or port |
 | **A wildcard route sends every name to Traefik**, so an app meant to stay internal becomes public as soon as it has a router under the zone | One explicit public name per app in the tunnel's ingress, no wildcard, and a **dedicated Traefik entrypoint** for tunnel traffic with only the public apps' routers attached; anything else answers 404 |
 | **Apps that trust the source address:** requests from the tunnel arrive from cloudflared, a local address, so an app (or a middleware) that treats local addresses as trusted would let anyone in | No trust by source address anywhere; the visitor's address comes from `CF-Connecting-IP`, believed only on the tunnel entrypoint; sign-in through the IdP for every app |
 | **The tunnel credential,** stolen, lets someone run a connector for the tunnel and take a share of its traffic | It lives only on the tunnel's VM, as a systemd credential, never in the Nix store; rotate it (a new tunnel credential) on any suspicion |
@@ -698,42 +698,52 @@ will forward to, and what its VM can reach.**
 | **The Cloudflare account itself** controls the zone's DNS and the tunnels | Hardware-key two-factor; API tokens scoped to the least they need |
 | **An admin app exposed by mistake** | Cloudflare Access (free for small teams) in front of admin-only names, as a second gate; the k3s API never through the tunnel |
 
-**Where to run cloudflared.** As a NixOS service on the **ingress node VM**,
-forwarding to Traefik's tunnel entrypoint on localhost, with the unit's own
-egress limited (`IPAddressDeny=` for the private ranges, `IPAddressAllow=`
-localhost) on top of the host's rules for that VM. Declarative,
-locally managed, and the smallest reach. (In a pod instead, a
-NetworkPolicy has to do the same limiting; in a VM of its own, the
-cleanest boundary at the cost of another VM.)
+**Where to run cloudflared: in a small VM of its own** (suggested; revised
+2026-12-08, as the `warp-routing` switch an earlier version relied on no
+longer exists). The tunnel VM joins `brk3s` with a fixed address (for
+example `10.77.0.30`), and the host's bridge rules let it reach only the
+ingress node's tunnel entrypoint (for example `10.77.0.11:8081`, Traefik's
+tunnel entrypoint, exposed by ServiceLB); its LAN-side interface may go out
+only to 7844. It holds no secret but the tunnel credential. A compromised
+cloudflared, a stolen account or a route added in the dashboard then all
+end at Traefik's public routers. The cost: one more VM of a few hundred MB.
+(On the ingress node VM instead, the LAN, the router and the host stay
+safe, by the host's rules, but the cluster's insides are guarded only by
+the unit's `IPAddressDeny=` inside that VM; in a pod, only by a
+NetworkPolicy.)
 
 ```mermaid
 flowchart LR
     V["Visitor (IPv4 or IPv6)"]
     CF["Cloudflare edge<br/>ends TLS, DDoS protection,<br/>optional Access"]
     subgraph host["VM host"]
+        subgraph tun["tunnel VM"]
+            CD["cloudflared (systemd)<br/>locally managed ingress:<br/>app1.example.org → 10.77.0.11:8081"]
+        end
         subgraph ing["ingress node VM"]
-            CD["cloudflared (systemd)<br/>locally managed ingress:<br/>app1.example.org → 127.0.0.1:8081<br/>warp-routing off"]
             T["Traefik<br/>tunnel entrypoint :8081<br/>(public apps' routers only)"]
         end
-        X["k3s API, IdP internal address,<br/>the host, other VMs"]
+        X["k3s API, kubelets, IdP,<br/>the host, other VMs and ports"]
     end
     LANR["LAN machines, the router's admin page"]
+    P["app1 pods"]
     V -- "HTTPS to app1.example.org" --> CF
-    CD -- "outbound only: 7844 / 443" --> CF
+    CD -- "outbound only: 7844 TCP and UDP" --> CF
     CF -. "requests come back<br/>down the tunnel" .-> CD
-    CD --> T
-    T -- "to the app's pods" --> P["app1 pods"]
-    CD -. "blocked by the unit and the host" .-x X
+    CD -- "brk3s, :8081 only" --> T
+    T -- "to the app's pods" --> P
+    CD -. "blocked by the host" .-x X
     CD -. "blocked by the host" .-x LANR
 ```
 
-**Verdict:** with a locally managed tunnel, explicit names, a dedicated
-entrypoint, its VM's way out limited at the host, and no trust by source
-address, the tunnel exposes exactly the listed apps, much as a pinhole to
-Traefik would, with Cloudflare's protection in front and its view of the
-plaintext as the price. The arrangement already keeps VMs off the LAN and
-the cluster's network host-only, which is what bounds the damage if
-cloudflared or an app is compromised.
+**Verdict:** with a locally managed tunnel, no private routes, explicit
+names, a dedicated entrypoint, cloudflared in its own VM limited at the
+host, and no trust by source address, the tunnel exposes exactly the listed
+apps, much as a pinhole to Traefik would, with Cloudflare's protection in
+front and its view of the plaintext as the price. What remains is outside
+the host's reach: the Cloudflare account (it controls the zone's DNS
+either way) and the tunnel credential (whoever holds it can serve the
+tunnel's names).
 
 ### Signing in: an app in the cluster, the IdP in its own VM (2026-12-08)
 
@@ -1009,7 +1019,10 @@ way A or B on the NixOS host does the same with fewer parts.
 With CGNAT, a VPN at home is reachable over IPv6 only. Options: a relay
 with a public IPv4 (a small VPS or a free cloud VM), an overlay that
 traverses NAT (Tailscale-style, or self-hosted Headscale published through
-the tunnel), or Cloudflare's private-network routing with WARP clients.
+the tunnel), or Cloudflare's private-network routing with WARP clients
+(that needs private routes, so a connector meant to reach the routed
+ranges, with its own VM and rules: not the app tunnel's VM, whose point is
+reaching nothing).
 
 ### Which machine hosts the VMs
 
@@ -1057,7 +1070,8 @@ flowchart TB
 | VM | In from the internet | In from other VMs | Out |
 |---|---|---|---|
 | k3s server | nothing | agents on `brk3s`: 6443 (API), 10250 (kubelet), 8472/UDP (flannel) | the internet (image pulls) 443, DNS, NTP; the IdP 443 on `brk3s`; agents on `brk3s` (kubelet, flannel) |
-| k3s ingress agent | 443 (and 80 for redirects) through its pinhole; or its tunnel, outbound only | the server and agents: the k3s ports | as the server, plus Cloudflare's tunnel ports if cloudflared runs there |
+| k3s ingress agent | 443 (and 80 for redirects) through its pinhole | the server and agents: the k3s ports; the tunnel VM: the tunnel entrypoint (8081) on `brk3s` | as the server |
+| tunnel VM (if a tunnel is used) | nothing (its tunnel is outbound) | nothing | Cloudflare's edge 7844 TCP and UDP, DNS, NTP; the ingress node's tunnel entrypoint on `brk3s` |
 | k3s agent | nothing | the server and agents: the k3s ports | as the server |
 | IdP | 443 through its pinhole | the node VMs: 443 on `brk3s` (the back channel) | the internet 443 (its ACME account, the CA), DNS, NTP; mail if it sends any |
 | VPN | its WireGuard UDP port through its pinhole | nothing | **what VPN clients may reach, listed explicitly** (for example some LAN machines, the apps' internal names); the internet if clients route through it |
@@ -1075,7 +1089,8 @@ flowchart TB
 - **Way B (routed):** the host's `forward` rules, plus `bridge` rules on the
   VMs' bridge for VM-to-VM traffic, which never reaches routing.
 - **`brk3s`:** `bridge` rules per interface: the k3s ports between node VMs,
-  443 from node VMs to the IdP, nothing else.
+  443 from node VMs to the IdP, the tunnel VM to the tunnel entrypoint,
+  nothing else.
 - **The host itself:** SSH from the maintainer's LAN address only; it runs no
   exposed service; VMs cannot reach it (DNS and NTP come from outside, or
   from a resolver on the host bound only to the VMs' bridges if chosen).
