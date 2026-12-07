@@ -590,6 +590,50 @@ pi1 was the first candidate, but the user said earlier it would not
 host VMs. To settle: which machine, KVM on it, and Ethernet (which makes
 bridged VMs possible).
 
+### Controlling the VMs, and upgrading them (2026-12-08)
+
+From microvm.nix's own options and CLI (the version pinned in this
+repository):
+
+- **Each VM is its own systemd service on the host**
+  (`microvm@<name>.service`): `systemctl start|stop|restart
+  microvm@<name>` acts on that VM alone. `autostart` (per VM, default on)
+  decides whether it starts at boot. `microvm -l` lists them.
+- **Each VM's system is upgraded in one of two ways**, chosen per VM:
+  - **Declared with the host** (`microvm.vms.<name>.config`, as the `pi-gw`
+    design does): built with every host rebuild. `restartIfChanged`
+    (default on for these) restarts the VM when its system changed. Set to
+    off, the new system is installed but takes effect only when that VM is
+    restarted, so each VM's upgrade happens when chosen (the VPN and the IdP
+    at a quiet hour).
+  - **From a flake of its own** (`microvm.vms.<name>.flake` and
+    `updateFlake`): `microvm -u <name> -R` rebuilds and restarts just that
+    VM from its flake, without touching the host or the other VMs. A VM can
+    then follow its own nixpkgs pin, for example the IdP held back while the
+    apps move on. Such an update bypasses the fleet's checks of signed
+    commits, so it needs the same checks added (a later `fleetmgr vm update`
+    would do them).
+- **No VM updates itself:** in the `pi-gw` design each VM boots from its own
+  store image holding only its closure (no shared host store, no Nix inside
+  the guest), so every change is built on the host.
+- **State survives upgrades** on the VM's volumes (for example `/var` as an
+  image); the rest is rebuilt from the store. Back the volumes up.
+- **Apps inside the VMs:**
+  - in the k3s VM, workloads are upgraded the Kubernetes way (new image
+    tags or chart versions, by `kubectl`, Helm or GitOps) with no NixOS
+    rebuild; only k3s itself and anything declared in `services.k3s.manifests`
+    move with the VM's system. So: the VM's OS, k3s and the base add-ons
+    (Traefik, cert-manager, external-dns) declared; the apps outside it.
+    GitOps from a private repository puts a read credential in the cluster;
+  - in the IdP and VPN VMs the app is a NixOS service, so its version moves
+    with that VM's system (its nixpkgs pin), at the time that VM is
+    restarted.
+- **From the maintainer's machine** today: over SSH as support, `sudo
+  systemctl … microvm@<name>`. A `fleetmgr vm list|status|start|stop|
+  restart|update <host> <vm>` command could wrap it later; nothing in
+  fleet-manager handles VMs yet (`pi-gw` is a host's own design, not a fleet
+  module).
+
 ## Risks and caveats to keep in view
 
 **Where each secret lives, and what it gives if stolen:**
