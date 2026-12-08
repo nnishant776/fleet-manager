@@ -130,6 +130,22 @@ flowchart TB
 16. **fleet-manager gets no VM handling** (2026-12-08): no fleet module for
     VMs and no `fleetmgr vm` command. A VM host declares its VMs in its own
     definition, with microvm.nix, as the `pi-gw` design does.
+17. **Native k3s, one VM per node** (2026-12-08). The public cluster starts
+    as one server, tainted ("Security fixes: H2"), and two agents that both
+    run apps and both serve as ingress ("The ingress"). A private cluster
+    may follow ("Two app clusters").
+18. **Bundles go through GHCR** (2026-12-08). The HTTP upload store
+    (`fleetmgr-store`) stays supported, for private deployments not on the
+    internet ("A local OCI registry").
+19. **No Cloudflare Tunnel at first** (2026-12-08): apps are reached
+    directly over IPv6. The tunnel VM ("Exposing apps through a Cloudflare
+    Tunnel") is for later, if IPv4 visitors are wanted.
+20. **Let's Encrypt is the CA** (2026-12-08), through cert-manager in the
+    cluster and `security.acme` on the IdP VM ("Let's Encrypt: the steps").
+21. **Every VM is declared with the host, with `restartIfChanged` off for
+    all of them** (2026-12-08). A host rebuild restarts no VM; the
+    maintainer rolls them, node by node, for upgrades without downtime
+    ("Zero-downtime upgrades").
 
 The test Pi's switch (decisions 1 to 5):
 
@@ -163,14 +179,6 @@ stateDiagram-v2
 
 ## Leaning
 
-- **Bundle delivery through GHCR** (a public package) instead of the
-  self-hosted store; details, risks and the setup that makes it safe are in
-  "Open: delivery through GHCR".
-- **Apps in a native k3s cluster, one VM per node,** on a fleet host. The
-  user planned k3d, then asked about k3s node VMs to simulate real nodes;
-  the comparison ("The cluster's shape") favours k3s node VMs: one server
-  and one or two agents to start, grouped so they start and stop together.
-  For the user to confirm.
 - **TLS terminated inside the cluster** (cert-manager, a publicly trusted
   CA), so clients reach the cluster directly over IPv6, not through
   Cloudflare's proxy.
@@ -178,6 +186,9 @@ stateDiagram-v2
 ## Open
 
 ### Delivery through GHCR (research of 2026-12-07)
+
+Decided: confirmed decision 18. The review's points on it are L4, under
+"Security fixes".
 
 **What works:**
 - A public package is pulled with no credential: an anonymous token from
@@ -357,11 +368,15 @@ is.
   cert-manager's own docs list `aellwein/cert-manager-webhook-desec`
   (releases November 2026). cert-manager does not endorse webhooks: pin
   whichever is chosen.
-- **Its token:** a deSEC token whose policies allow only `TXT` writes at the
-  exact `_acme-challenge.<name>` subnames in the `lab` zone, and nothing by
-  default. This is the single-domain way to narrow it: no second domain
-  needed. Stolen, it can still pass DNS-01 for those names, and read the
-  zone's records.
+- **Its token:** two ways ("Let's Encrypt: the steps").
+  - *Suggested:* `TXT` writes in the `lab` zone, denied at the fixed names
+    (the same deny policies as external-dns's token), so a new app needs no
+    new policy.
+  - *Stricter:* the exact `_acme-challenge.<app>` names only, at the cost
+    of one policy per new app.
+
+  Stolen, with the ACME account key beside it in the cluster, it can get
+  certificates for app names, never for `idp` or `vpn`.
 - **The minimum TTL on `TXT` records** can make rapid ACME retries see a
   stale value; a renewal every few weeks is fine. Use the CA's staging
   directory while setting up.
@@ -688,6 +703,9 @@ flowchart TB
 ```
 
 ### Exposing apps through a Cloudflare Tunnel (2026-12-08)
+
+Not used at first (confirmed decision 19); kept for when IPv4 visitors are
+wanted.
 
 The user asked whether a tunnel inside one of the VMs, which works like a
 hole through the router's firewall, is safe in this arrangement.
@@ -1155,7 +1173,9 @@ repository):
   VPN VMs stay outside the group. Stopping is a shutdown of each VM, with no
   drain: for a whole-cluster stop that is fine; for one node, drain it with
   `kubectl` first. Exact option names to confirm at implementation.
-- **Each VM's system is upgraded in one of two ways**, chosen per VM:
+- **Each VM's system is upgraded in one of two ways.** Decided: declared
+  with the host, with `restartIfChanged` off for every VM (confirmed
+  decision 21, "Zero-downtime upgrades"). The two ways:
   - **Declared with the host** (`microvm.vms.<name>.config`, as the `pi-gw`
     design does): built with every host rebuild. `restartIfChanged`
     (default on for these) restarts the VM when its system changed. Set to
@@ -1189,6 +1209,461 @@ repository):
   microvm@<name>` or `microvm …`. fleet-manager does not handle VMs and
   will not (confirmed decision 16); the VMs are declared in the host's own
   definition, as the `pi-gw` design does.
+
+### Two app clusters: public and private (2026-12-08)
+
+The user may run two app clusters:
+- **public:** apps on the internet;
+- **private:** apps reached only through the VPN.
+
+The VPN never reaches the public cluster. Its apps are public anyway, so they
+are reached by their public names. The two clusters never reach each other.
+Designed for now; built when wanted. The public cluster comes first.
+
+**Why two clusters, not one cluster with a private node pool.** One cluster
+shares a control plane, a CA, a datastore and its Secrets. A public app that
+breaks out, or a flaw in the API server, then reaches the private apps' data
+too, and one NetworkPolicy mistake exposes a private app. Two clusters share
+nothing but the VM host and the IdP.
+
+**The cost:**
+- **Upgrades:** two control planes to upgrade, and two cert-manager installs.
+- **Memory:** a second server, about 1.6 GB, plus its agent.
+
+The private cluster needs much less than the public one:
+- no external-dns, since its names are not in public DNS;
+- no pinholes;
+- no ingress failover;
+- it can start as a server and one agent.
+
+Rough sizing for both clusters, the IdP and the VPN: 16 GB of RAM on the
+VM host.
+
+**Networks.**
+- **`brk3s` (10.77.0.0/24):** the public cluster's host-only bridge, as
+  before.
+- **`brint` (10.78.0.0/24):** the private cluster's own host-only bridge.
+- **The IdP VM** has an address on each: 10.77.0.20 and 10.78.0.20. Each
+  cluster's back channel uses its own bridge, with the CoreDNS entry of
+  "Security fixes: M1" in each. The IdP does not forward between them
+  (forwarding is off in the VM), and the bridge rules allow only the nodes
+  to the IdP on 443.
+- **The VPN VM** is on `brint` only (10.78.0.40). One rule allows it to the
+  private ingress node at `10.78.0.11:443`. It is never on `brk3s`.
+  - The VPN VM masquerades its clients onto `brint`, so the private ingress
+    sees one source.
+  - This settles review L3.
+
+**Names and certificates for the private apps.**
+- **Not in public DNS:** no records name the private apps, and no private
+  addresses appear in public DNS. The VPN VM runs a resolver that answers
+  every name under `int.lab.example.org` with the private ingress:
+  ```nix
+  services.unbound.settings.server = {
+    interface = [ "10.79.0.1" ];          # its WireGuard address
+    access-control = [ "10.79.0.0/24 allow" ];
+    local-zone = [ ''"int.lab.example.org." redirect'' ];
+    local-data = [ ''"int.lab.example.org. A 10.78.0.11"'' ];
+  };
+  ```
+- **VPN clients:** a split tunnel. `AllowedIPs` covers the WireGuard subnet
+  and `10.78.0.0/24`, and DNS is the VPN VM. Public apps and the IdP's
+  sign-in pages go over the client's own internet.
+- **One wildcard certificate, `*.int.lab.example.org`,** from Let's Encrypt
+  by DNS-01, through the private cluster's own cert-manager.
+  - **The names stay private:** individual certificates would publish every
+    private app's name in Certificate Transparency logs, while the wildcard
+    publishes only `int`.
+  - **The trade-off:** its key is shared by the private apps. Inside the
+    VPN, that is accepted.
+- **The private cert-manager's deSEC token:** TXT at `_acme-challenge.int`
+  only.
+- **CAA at `int.lab.example.org`,** the nearest CAA for every name under
+  it. It allows the wildcard for the private account only, and nothing
+  else. RFC 8659 ignores `issue` for wildcard names once `issuewild` exists.
+  ```
+  0 issuewild "letsencrypt.org; validationmethods=dns-01; accounturi=https://acme-v02.api.letsencrypt.org/acme/acct/<private cert-manager>"
+  0 issue ";"
+  ```
+- **The public side's tokens:** add `int` and `_acme-challenge.int` to the
+  deny policies of external-dns's and cert-manager's tokens, and run
+  external-dns with `--exclude-domains=int.lab.example.org`.
+
+```mermaid
+flowchart LR
+    NET["Internet"]
+    VC["VPN clients<br/>(split tunnel)"]
+    R["Router<br/>pinholes: public VIP :443, IdP :443, VPN UDP"]
+    subgraph host["VM host"]
+        subgraph pub["public cluster, brk3s 10.77.0.0/24"]
+            PI["two ingress agents<br/>Traefik, keepalived VIP"]
+            PS["server"]
+        end
+        subgraph priv["private cluster, brint 10.78.0.0/24"]
+            QI["ingress agent 10.78.0.11"]
+            QS["server"]
+        end
+        IDP["IdP VM<br/>10.77.0.20 and 10.78.0.20"]
+        VPN["VPN VM 10.78.0.40<br/>resolver: *.int.lab.example.org"]
+    end
+    NET --> R
+    VC -. "over the internet" .-> R
+    R -- "443" --> PI
+    R -- "443" --> IDP
+    R -- "WireGuard" --> VPN
+    VPN -- "brint: 10.78.0.11:443 only" --> QI
+    PI -- "back channel on brk3s" --> IDP
+    QI -- "back channel on brint" --> IDP
+    VPN -. "never" .-x PI
+    QI -. "never" .-x PI
+```
+
+### The ingress: controller and failover (2026-12-08)
+
+The user asked about other load balancers and ingress controllers. Research
+of 2026-12-08, from the projects' docs and advisories; nothing tested yet.
+
+**The constraint is the address, not the controller.** With an IPv4-only pod
+network (review L5), a `hostPort` cannot carry IPv6 to a pod: the CNI
+portmap plugin does not forward across address families. So IPv6 must
+arrive at a proxy on the node's own network, whichever controller it is.
+
+Every Kubernetes load balancer that gives a floating address is ruled out:
+MetalLB L2, kube-vip, and Cilium's LB-IPAM with L2 announcements.
+- **They need a dual-stack cluster,** fixed when the cluster is created.
+- **They handle a prefix change badly:** MetalLB keeps a removed pool's
+  addresses until its Services are re-created.
+
+**The controllers, now:**
+
+| | Gateway API | Notes |
+|---|---|---|
+| Traefik (k3s's own, v3.7.19 in k3s v1.35.11) | conformant, v1.7.0 | no extra parts; frequent CVEs, so pin one patch ahead of k3s's (3.7.20 or later); vendor-led |
+| Envoy Gateway v1.10 | conformant, v1.6.1 | heavier; 2026 CVEs include unauthenticated xDS in one mode |
+| Istio 1.32 | conformant, v1.7.0 | a service mesh; ambient mode is light; worth it only for mTLS between pods; much more to run |
+| Cilium 1.20 | core, v1.6 | replaces flannel and kube-proxy; can bind `::` on the host network; about 440 MB per node |
+| NGINX Gateway Fabric 2.9 | conformant, v1.7.0 | F5; several 2026 config-injection CVEs |
+| HAProxy Unified Gateway 1.1 | v1.7.0, not on the conformance list | young (1.0 in March 2026) |
+| ingress-nginx | | retired: archived 2026-03-24, no more fixes |
+
+**Suggested: Traefik through the Gateway API,** run as a DaemonSet on the
+host network of the two ingress agents, listening on `::` and `0.0.0.0`.
+- **ServiceLB is not needed:** disable it with `--disable=servicelb` on the
+  server.
+- **The Gateway API helps external-dns and cert-manager:**
+  - external-dns reads the target annotation from the Gateway, so one
+    annotation on the public Gateway publishes every attached route;
+  - attaching an HTTPRoute to that Gateway is what makes an app public, and
+    `allowedRoutes` limits which namespaces may attach;
+  - cert-manager issues for the Gateway's listeners (`enableGatewayAPI` in
+    its controller configuration, "Let's Encrypt: the steps").
+- **Istio** can be added later for mTLS between pods, without changing the
+  ingress.
+
+```yaml
+# k3s: /var/lib/rancher/k3s/server/manifests/traefik-config.yaml (values to confirm against the chart)
+apiVersion: helm.cattle.io/v1
+kind: HelmChartConfig
+metadata: { name: traefik, namespace: kube-system }
+spec:
+  valuesContent: |-
+    deployment: { kind: DaemonSet }
+    hostNetwork: true
+    nodeSelector: { node.example.org/ingress: "true" }
+    image: { tag: v3.7.20 }                      # one patch ahead of the bundled one
+    providers: { kubernetesGateway: { enabled: true } }
+    service: { enabled: false }
+    ports:
+      web:       { port: 80 }
+      websecure: { port: 443 }                   # needs NET_BIND_SERVICE
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: Gateway
+metadata:
+  name: public
+  namespace: ingress
+  annotations:
+    external-dns.kubernetes.io/target: k8s.lab.example.org   # every attached route becomes this CNAME
+    cert-manager.io/cluster-issuer: le-prod
+spec:
+  gatewayClassName: traefik
+  listeners:
+    - name: grafana
+      hostname: grafana.lab.example.org
+      port: 443
+      protocol: HTTPS
+      tls: { certificateRefs: [ { name: grafana-tls } ] }
+      allowedRoutes: { namespaces: { from: Selector, selector: { matchLabels: { exposure: public } } } }
+```
+external-dns then runs with `--source=gateway-httproute` instead of
+`--source=traefik-proxy` ("Security fixes: M2").
+
+**Failover: keepalived on the two ingress agents, outside Kubernetes.**
+- **One address:** a virtual IPv6 address (the VIP) is the current prefix
+  plus a fixed suffix. It sits on whichever agent is active, and Traefik,
+  listening on `::`, serves it there.
+- **Failover takes about 4 s,** with VRRPv3 at a 1 s advert interval.
+- **Planned stops hand over at once:** a clean shutdown sends a priority-0
+  advert.
+- **Fewer things to keep current:** `k8s.lab.example.org` has one `AAAA`,
+  the VIP, and the router one pinhole for it. The agents' own addresses
+  need none.
+- **No dual-stack cluster** is needed.
+
+How it fits the rest:
+- **The prefix:** each ingress agent derives the VIP from its own prefix,
+  learnt from the router's advertisements, and rewrites and reloads
+  keepalived when the prefix changes. No channel from the host into the
+  VMs is needed. Expect a short gap at each prefix change.
+- **VRRP's own traffic** goes over `brk3s`, between the two agents only.
+  Give `brk3s` IPv6 addresses from a ULA (for example `fd77::11` and
+  `fd77::12`) for keepalived's unicast peers. The bridge rules allow IP
+  protocol 112 between those two ports. The LAN side's no-VM-to-VM rule
+  stays absolute. Exact keepalived configuration to confirm at build.
+- **In way B,** the host proxies the VIP like a VM's address.
+- **The fallback:** two `AAAA` records, one per agent, with no keepalived.
+  Simpler, but a dead address can stall a browser for the system's connect
+  timeout before it tries the other.
+
+```mermaid
+flowchart LR
+    V["Visitor, IPv6"]
+    R["Router<br/>one pinhole: the VIP :443"]
+    subgraph host["VM host"]
+        A1["ingress agent 1<br/>Traefik on the host network<br/>keepalived: holds the VIP"]
+        A2["ingress agent 2<br/>Traefik on the host network<br/>keepalived: standby"]
+    end
+    V --> R
+    R -- "VIP = prefix + fixed suffix" --> A1
+    R -. "after failover, about 4 s" .-> A2
+    A1 <-- "VRRP adverts over brk3s" --> A2
+```
+
+### Which IdP (2026-12-08)
+
+The user asked for alternatives to Kanidm, as a NixOS module, docker compose
+or a small Kubernetes deployment. Research of 2026-12-08: the projects'
+releases, GitHub security advisories, the OpenID Foundation's list, and
+nixpkgs.
+
+| | OpenID certified | Forward-auth | Config as code | 2026 advisories (critical/high) | nixpkgs | Notes |
+|---|---|---|---|---|---|---|
+| **Authelia** 4.39 | yes (2025) | native, Traefik included | YAML | 3 (0/0) | module | Go; issuer key in a file (sops); users in a YAML file or LDAP; no SAML |
+| **Kanidm** 1.12 | no | through oauth2-proxy | NixOS provisioning | 10 (1/3) | module | Rust; mostly one developer; upgrades one minor at a time; issuer per client |
+| **Rauthy** 0.38 | no | native | first boot only | 6 (0/1) | package only | Rust; the only one with a public audit; one maintainer |
+| Pocket ID 2.19 | yes (2026) | through a proxy | Terraform (dev) | 18 (1/6) | module | passkeys only, no TOTP; young |
+| Keycloak 26.8 | old (2022) | through a proxy | Terraform | 18 (1/12) | module | mature, CNCF; 2 GB, JVM; oversized here |
+| authentik 2026.11 | yes (2026) | native | blueprints | 35 (6/24) | none | heavy; forward-auth bypass criticals in November |
+| Zitadel 4.21 | old (2021) | | Terraform | 57 (7/33) | stale package | account-takeover advisories in 2026 |
+
+**Suggested: Authelia, as a NixOS module in the IdP VM.** Kanidm is the
+runner-up. For the user to confirm. Why Authelia:
+- **The record:** the cleanest of the group, and certified OIDC.
+- **Forward-auth:** native support with Traefik, for apps without OIDC, so
+  there is no oauth2-proxy to run.
+- **The OIDC signing key is a file,** so sops handles it and a restore does
+  not bring old keys back (review L6).
+
+What changes with Authelia:
+- **The issuer** is `https://idp.lab.example.org` itself (the per-client
+  issuer was Kanidm's).
+- **Users** are declared in its users file, through sops.
+- **Lockout:** its own limits cover the password step only.
+- **Forward-auth makes Traefik ask the IdP on every request,** over the
+  back channel. While the IdP VM restarts, apps behind forward-auth refuse
+  requests. Apps with their own OIDC only lose new sign-ins.
+
+### Let's Encrypt: the steps (2026-12-08, decided)
+
+There is no CA to create: Let's Encrypt is the CA. Each ACME client
+registers an **account** with it on its first run:
+- cert-manager in each cluster;
+- lego (`security.acme`) on the IdP VM.
+
+CAA then names exactly those accounts.
+
+Facts that shape the steps:
+- **Email:** optional everywhere (lego, cert-manager, nixpkgs); Let's
+  Encrypt no longer sends expiry mail, so monitor expiry yourself.
+- **Lifetimes:** 90 days now, 64 days from 2027-02-10, 45 days from
+  2028-02-16.
+- **Rate limits are counted on `example.org`,** shared with the apex:
+  - 50 certificates per 7 days;
+  - 5 per exact set of names per 7 days;
+  - 5 failed validations per name per hour.
+
+  Experiment on staging.
+- **CAA is checked before every issuance.** Staging accounts have their own
+  URIs, so a production-only `accounturi` blocks staging. Hence the order
+  below.
+
+The steps:
+1. **DNSSEC for `lab`:** the `DS` record at Cloudflare (review I7).
+2. **The deSEC tokens.** Each is a default-deny token with no rights to
+   manage tokens or domains ("Security fixes: M2" shows how).
+   - **cert-manager's:** two ways.
+     - *Suggested:* TXT writes at any subname, plus the same deny policies
+       as external-dns's token. A new app then needs no new policy.
+       external-dns's token already has that power, so little is added.
+     - *Stricter:* TXT at the exact `_acme-challenge.<app>` names only, at
+       the cost of one policy per new app.
+   - **The IdP VM's:** TXT at `_acme-challenge.idp` only.
+3. **cert-manager** v1.21.3, with the Gateway API on and, optionally,
+   renewal info (ARI):
+   ```sh
+   helm install cert-manager oci://quay.io/jetstack/charts/cert-manager --version v1.21.3 \
+     -n cert-manager --create-namespace --set crds.enabled=true \
+     --set config.apiVersion=controller.config.cert-manager.io/v1alpha1 \
+     --set config.kind=ControllerConfiguration --set config.enableGatewayAPI=true \
+     --set featureGates=ACMEUseARI=true
+   ```
+   (The Gateway API values to confirm against the chart.)
+4. **The deSEC webhook.**
+   - *Suggested:* `pr0ton11/cert-manager-desec-webhook` v0.1.7,
+     `oci://ghcr.io/pr0ton11/helm/cert-manager-desec-webhook`. It has the
+     longer history, and its role reads only the named Secret.
+   - *The other:* `aellwein/cert-manager-webhook-desec`, the one
+     cert-manager's docs list. It is two weeks old, and its role reads every
+     Secret in its namespace unless told otherwise.
+   - Both use a fixed 3600 s TTL.
+5. **Two ClusterIssuers,** staging and production. They differ in the
+   `server` URL and the Secret's name.
+   ```yaml
+   apiVersion: cert-manager.io/v1
+   kind: ClusterIssuer
+   metadata: { name: le-prod }
+   spec:
+     acme:
+       server: https://acme-v02.api.letsencrypt.org/directory   # staging: https://acme-staging-v02.api.letsencrypt.org/directory
+       privateKeySecretRef: { name: le-prod-account-key }       # the account key
+       # disableAccountKeyGeneration: true                      # set after the first registration
+       solvers:
+         - dns01:
+             webhook:
+               groupName: acme.pr0ton11.github.com
+               solverName: desec
+               config: { apiKeySecretRef: { name: desec-token, key: token } }
+   ```
+6. **Test on staging,** before any CAA exists: issue a test certificate.
+7. **Production.**
+   1. Issue once.
+   2. Read the account URI:
+      `kubectl get clusterissuer le-prod -o jsonpath='{.status.acme.uri}'`.
+   3. Back up the `le-prod-account-key` Secret, encrypted to the
+      maintainer's age recipient, off the host.
+   4. Set `disableAccountKeyGeneration: true`. A lost key then fails loudly,
+      instead of quietly making a new account that CAA would refuse.
+8. **The IdP VM:**
+   ```nix
+   security.acme.acceptTerms = true;
+   security.acme.certs."idp.lab.example.org" = {
+     dnsProvider = "desec";
+     credentialFiles.DESEC_TOKEN_FILE = "/run/secrets/desec-token";
+   };
+   ```
+   After its first run:
+   - read the account URI from lego's `account.json` under
+     `/var/lib/acme/.lego/accounts/` (lego 4.x, as pinned: `registration.uri`;
+     lego 5: `registration.accountURL`);
+   - back that directory up the same way.
+
+   Changing the email, key type or server makes a new account, with a new
+   URI.
+9. **CAA at `lab.example.org`:**
+   - lower the TTL first;
+   - one `issue` record per account (cert-manager production, the IdP VM),
+     each with `validationmethods=dns-01`, plus `issuewild ";"` ("Security
+     fixes: M2");
+   - while staging tests continue, add a staging record, then remove it.
+10. **Force a renewal on each client** to prove CAA lets it through:
+    `cmctl renew <certificate>`, or
+    `systemctl start acme-idp.lab.example.org.service`.
+
+**Rotating an account:** add the new account's CAA record first, and remove
+the old one last. A lock-out is fixed by editing CAA at deSEC, not through
+ACME.
+
+### Zero-downtime upgrades of the cluster (2026-12-08)
+
+Decided (confirmed decision 21): every VM is declared with the host, with
+`restartIfChanged` off. A host rebuild installs every VM's new system and
+restarts none of them. Each VM moves to its new system when it is
+restarted, one at a time, by the maintainer.
+
+**The roll, after a rebuild.** A small script in the VM host's definition
+does it; this is not fleetmgr (confirmed decision 16):
+1. The server first. The Kubernetes API is down while it restarts (about a
+   minute); the apps keep serving.
+2. Then each agent, one at a time:
+   1. drain it, which respects disruption budgets;
+   2. restart its VM;
+   3. wait for it to be Ready;
+   4. uncordon it.
+
+   An ingress agent's clean shutdown hands the VIP to the other one at once.
+
+k3s's version rule holds: servers before agents.
+```sh
+# a hint, not tested
+until kubectl get --raw /readyz >/dev/null 2>&1; do sleep 5; done
+systemctl restart microvm@k3s-server
+sleep 20; until kubectl get --raw /readyz >/dev/null 2>&1; do sleep 5; done
+for n in k3s-agent1 k3s-agent2; do
+  kubectl drain "$n" --ignore-daemonsets --delete-emptydir-data --timeout=10m
+  systemctl restart "microvm@$n"
+  kubectl wait --for=condition=Ready "node/$n" --timeout=10m
+  kubectl uncordon "$n"
+done
+```
+
+**What zero downtime needs:**
+- **Two ingress agents** with the VIP ("The ingress").
+- **Apps:** at least two replicas each, spread over the agents
+  (`topologySpreadConstraints`), with a `PodDisruptionBudget` each.
+- **Storage that does not tie an app to one node.** `local-path` does: a
+  stateful app on a restarting node is down until the node is back. Per
+  app, either accept that, use replicated storage (Longhorn), or use the
+  app's own replication.
+- **The control plane:** with one server, the API is down while the server
+  restarts. Running apps are unaffected, but nothing is scheduled or healed
+  in that minute. Three servers (embedded etcd) remove even that, at three
+  times the server's memory. Accepting the minute is suggested.
+
+**What cannot be zero-downtime on one machine:**
+- **The VM host's own reboot** (a kernel update) stops every VM.
+- **The IdP VM's restart:** while it restarts, there are no new sign-ins,
+  and apps behind forward-auth are down.
+- **The VPN VM's restart** drops the tunnels.
+
+Do these at a quiet hour.
+
+### A local OCI registry for private deployments (2026-12-08)
+
+Decided (confirmed decision 18): bundles go through GHCR, and the HTTP
+upload store (`fleetmgr-store`) stays supported, for private deployments not
+on the internet. Such a deployment could also use a local OCI registry, so
+that one client path serves GHCR and the LAN. Research of 2026-12-08:
+
+| | Anonymous pull, scoped push | Immutable tags | Referrers (for signatures later) | nixpkgs | Notes |
+|---|---|---|---|---|---|
+| **Zot** v2.1.24 | yes, per repository | yes (create-only) | yes | neither package nor module | one static binary, arm64; CNCF Sandbox; frequent advisories (25 in 2026, many in optional extensions) |
+| **CNCF Distribution** v3.1.3 | only with nginx in front (a GET/HEAD split) | no | no | `services.dockerRegistry`, but 3.1.1, behind two security releases | the simplest on NixOS |
+| Forgejo's packages | per owner | unclear | no | module | a whole forge for a few blobs |
+| Harbor | yes | yes | yes | none | 4 GB of RAM, several containers |
+
+To the bundles, any registry is untrusted transport: age encryption, the
+signed manifest and pulls by digest make it so. So the choice is about
+operations:
+- **Zot, suggested if an OCI registry is wanted.** It has exactly GHCR's
+  shape (anonymous read, scoped create-only push), at the cost of packaging
+  it (a derivation and a small module) and following its advisories.
+- **Distribution,** with nginx, if no packaging is wanted. Override it to
+  3.1.3.
+- **Or simply the existing HTTP store,** already built, which needs nothing
+  new.
+
+To choose when a private deployment comes. Its TLS name can live under
+`int.lab.example.org` ("Two app clusters").
 
 ## Security fixes from the review (2026-12-08)
 
@@ -1484,6 +1959,9 @@ There is no global shortcut:
 - `--force-default-targets` is deprecated.
 
 So: one annotation per app, which makes publishing a name a deliberate act.
+With the Gateway API ("The ingress"), the annotation sits once on the public
+Gateway instead, external-dns runs with `--source=gateway-httproute`, and
+attaching an HTTPRoute to that Gateway is what publishes it.
 
 The flags:
 ```
@@ -1804,11 +2282,9 @@ The right rule is that VMs reach nothing on the host:
 - in way A, a bridge-family `input` rule drops frames from VM ports to the
   host's MAC.
 
-**L3: the VPN's path to the apps.** The VPN VM is not on `brk3s`, and
-LAN-side VM-to-VM traffic is dropped, so VPN clients cannot reach the apps
-by an internal address. To decide, either:
-- put the VPN VM on `brk3s`, with one rule to `10.77.0.11:443`; or
-- have clients use the public names.
+**L3: the VPN's path to the apps:** settled by "Two app clusters". The VPN
+reaches only the private cluster, over `brint`; public apps are reached by
+their public names.
 
 **L4: GHCR, if chosen.**
 - **The first push** needs a classic PAT with `write:packages`, deleted the
