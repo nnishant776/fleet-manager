@@ -8,14 +8,20 @@
 #   its branch, on top of its last commit;
 # - a clone of one branch alone never sees the other host's files;
 # - a commit someone else pushed to a branch, unsigned, is not built on, and
-#   an unsigned main is not published.
+#   an unsigned main is not published;
+# - `fleetmgr inventory pin --publish` pins a newer fleet-manager and publishes
+#   the branches in one run, while `pin` alone leaves them as they were; a pin
+#   that was never published is published by `pin --publish`, `--sync` is
+#   refused without it, and an unsigned fleet-manager commit stops it before
+#   anything moves. fleet-manager is a signed stand-in, and the stub nix locks
+#   and evaluates.
 # Run it with `nix build .#checks.x86_64-linux.inventory-publish`.
 { pkgs, fleetmgr }:
 pkgs.runCommand "inventory-publish" {
   nativeBuildInputs = with pkgs; [ git openssh gnutar coreutils diffutils ];
 } ''
   set -euo pipefail
-  export HOME=$PWD/home XDG_STATE_HOME=$PWD/state
+  export HOME=$PWD/home XDG_STATE_HOME=$PWD/state XDG_DATA_HOME=$PWD/data
   mkdir -p "$HOME" bin
   git config --global user.name test
   git config --global user.email test@example.com
@@ -29,6 +35,18 @@ pkgs.runCommand "inventory-publish" {
   cat > bin/nix <<'EOF'
   #!/bin/sh
   case "$*" in
+    # What pin asks: a lock that moves fleet-manager's commit, and hosts whose
+    # systems follow the pin in the lock, as on a real evaluation. No Macs.
+    "flake lock"*)
+      rev=$(echo "$*" | sed 's/.*rev=//')
+      sed -i "s/\"rev\":\"[0-9a-f]*\"/\"rev\":\"$rev\"/" flake.lock ;;
+    *"#darwinConfigurations --apply cs: builtins.mapAttrs (_: c: c.config.system.build.toplevel"*)
+      echo "error: flake does not provide attribute 'darwinConfigurations'" >&2; exit 1 ;;
+    *"#nixosConfigurations --apply cs: builtins.mapAttrs (_: c: c.config.system.build.toplevel"*)
+      rev=$(sed -n 's/.*"rev":"\([0-9a-f]*\)".*/\1/p' "$(echo "$3" | sed 's/#.*//')/flake.lock")
+      echo "{\"alpha\":\"/nix/store/alpha-$rev.drv\",\"beta\":\"/nix/store/beta-$rev.drv\"}" ;;
+    # A branch's files alone, which publish evaluates before it publishes them.
+    *"path:"*"toplevel.drvPath"*) echo /nix/store/branch.drv ;;
     *"#fleetLayout"*) echo '{"hostBranches":true,"hosts":"config/hosts","users":"config/users","shared":["config/common"]}' ;;
     # Neither host delivers through a store (conf.fleet.delivery.url unset).
     *"conf.fleet.delivery"*) echo '{"alpha":null,"beta":null}' ;;
@@ -138,6 +156,108 @@ pkgs.runCommand "inventory-publish" {
   if publish --host beta > out 2>&1; then echo "published from an unsigned main"; exit 1; fi
   grep -q "is not signed by a key you trust" out || { cat out; exit 1; }
 
-  echo "publish: each host's branch holds its own files only"
+  # inventory pin --publish. fleet-manager is a stand-in with signed commits,
+  # at the address the inventory pins. The tools' own clone of it, which pin
+  # takes the new commit from, has its origin on this machine, so the copy of
+  # its keys and the commit you trusted last are kept for the pinned address,
+  # as repo add and repo sync keep them.
+  git init -q --bare fm-origin.git
+  git clone -q "file://$PWD/fm-origin.git" fm 2>/dev/null
+  fmpush() { git -C fm push -q "file://$PWD/fm-origin.git" HEAD:main; }
+  (cd fm && mkdir fleet && cp ../signers fleet/allowed_signers && echo 1 > version && git add -A && git commit -q -m "fleet-manager 1")
+  fmpush
+  fm1=$(git -C fm rev-parse HEAD)
+  (cd fm && echo 2 > version && git commit -qam "fleet-manager 2")
+  fmpush
+  fm2=$(git -C fm rev-parse HEAD)
+  git -C fm remote set-url origin https://github.com/nnishant776/fleet-manager
+  git -C fm update-ref refs/remotes/origin/main "$fm2"
+  ${fleetmgr}/bin/fleetmgr trust signers --flake fm --yes > trust.out 2>&1 || { cat trust.out; exit 1; }
+  fmclone=$XDG_DATA_HOME/fleet/repos/github.com/nnishant776/fleet-manager
+  fmstate=$XDG_STATE_HOME/fleet/repos/github.com/nnishant776/fleet-manager
+  mkdir -p "$(dirname "$fmclone")" "$fmstate/trusted"
+  git clone -q "file://$PWD/fm-origin.git" "$fmclone" 2>/dev/null
+  git -C "$fmclone" config gpg.ssh.allowedSignersFile "$PWD/signers"
+  echo "fleet-manager github.com/nnishant776/fleet-manager" > "$XDG_STATE_HOME/fleet/names"
+  echo "$fm1" > "$fmstate/trusted/main"
+  chmod 600 "$fmstate/trusted/main"
+
+  # An inventory of its own that pins fleet-manager's first commit, with no
+  # branch yet.
+  git init -q --bare pin-origin.git
+  git clone -q "file://$PWD/pin-origin.git" pinv 2>/dev/null
+  (
+    cd pinv
+    mkdir -p fleet config/hosts/alpha config/hosts/beta config/users/alice config/users/bob config/common
+    cp ../signers fleet/allowed_signers
+    echo '{ }' > flake.nix
+    printf '{"nodes":{"fleet-manager":{"locked":{"type":"git","url":"https://github.com/nnishant776/fleet-manager","rev":"%s"}},"root":{}},"root":"root","version":7}\n' "$fm1" > flake.lock
+    echo alpha > config/hosts/alpha/default.nix
+    echo beta > config/hosts/beta/default.nix
+    echo alice > config/users/alice/default.nix
+    echo bob > config/users/bob/default.nix
+    echo common > config/common/default.nix
+    git add -A
+    git commit -q -m inventory
+    git push -q origin main
+  )
+  ${fleetmgr}/bin/fleetmgr trust signers --flake pinv --yes > trust.out 2>&1 || { cat trust.out; exit 1; }
+  pin() { ${fleetmgr}/bin/fleetmgr inventory pin --flake pinv --yes "$@"; }
+  prev() { git -C pin-origin.git rev-parse "$1"; }
+  locked() { git -C pin-origin.git show "$1:flake.lock" | sed -n 's/.*"rev":"\([0-9a-f]*\)".*/\1/p'; }
+  signed() { git -C pin-origin.git -c gpg.ssh.allowedSignersFile="$PWD/signers" verify-commit "$1" 2>/dev/null; }
+
+  # Without --publish, pin moves main and leaves the hosts' branches, as it
+  # always did, and says to publish.
+  pin > out 2>&1 || { cat out; exit 1; }
+  [ "$(locked main)" = "$fm2" ] || { echo "pin did not move the lock on main"; cat out; exit 1; }
+  signed main || { echo "the pin commit on main is not signed"; exit 1; }
+  if git -C pin-origin.git rev-parse -q --verify refs/heads/host/alpha > /dev/null; then echo "pin alone published a branch"; exit 1; fi
+  grep -q "fleetmgr inventory publish --flake pinv" out || { echo "pin alone no longer says to publish"; cat out; exit 1; }
+
+  # The pin is on main and no branch has it: --publish finds nothing to pin,
+  # and publishes.
+  m1=$(prev main)
+  pin --publish > out 2>&1 || { cat out; exit 1; }
+  grep -q "nothing to do" out || { echo "did not find the pin made already"; cat out; exit 1; }
+  [ "$(prev main)" = "$m1" ] || { echo "main moved though it pinned the commit already"; exit 1; }
+  for h in alpha beta; do
+    [ "$(locked host/$h)" = "$fm2" ] || { echo "host/$h does not pin what main pins"; exit 1; }
+    signed "host/$h" || { echo "host/$h is not signed by the trusted key"; exit 1; }
+  done
+
+  # A newer fleet-manager commit: one run pins it, pushes main, then cuts and
+  # pushes each branch on top of its last, and no longer tells you to publish.
+  (cd fm && echo 3 > version && git commit -qam "fleet-manager 3")
+  fmpush
+  fm3=$(git -C fm rev-parse HEAD)
+  a2=$(prev host/alpha) b2=$(prev host/beta)
+  pin --publish > out 2>&1 || { cat out; exit 1; }
+  [ "$(locked main)" = "$fm3" ] || { echo "pin --publish did not move the lock on main"; cat out; exit 1; }
+  for h in alpha beta; do
+    [ "$(locked host/$h)" = "$fm3" ] || { echo "host/$h does not pin the new commit"; cat out; exit 1; }
+    signed "host/$h" || { echo "host/$h is not signed by the trusted key"; exit 1; }
+  done
+  [ "$(prev host/alpha^)" = "$a2" ] && [ "$(prev host/beta^)" = "$b2" ] || { echo "a branch is not on top of its last"; exit 1; }
+  git -C pin-origin.git log -1 --format=%B host/alpha | grep -q "Cut from main at $(prev main)" || { echo "a branch was not cut from the pin"; exit 1; }
+  if grep -q "Hosts fetch their own branches, not main" out; then echo "pin --publish still says to publish"; cat out; exit 1; fi
+  pushed=$(grep -n -m1 "push origin HEAD:refs/heads/main" out | cut -d: -f1 || true)
+  branches=$(grep -n -m1 "push --atomic" out | cut -d: -f1 || true)
+  [ -n "$pushed" ] && [ -n "$branches" ] && [ "$pushed" -lt "$branches" ] || { echo "the branches were not pushed after main"; cat out; exit 1; }
+
+  # --sync is for a run that publishes.
+  if pin --sync > out 2>&1; then echo "--sync was taken without --publish"; exit 1; fi
+  grep -q "give --publish as well" out || { cat out; exit 1; }
+
+  # An unsigned fleet-manager commit stops the pin before anything moves.
+  (cd fm && echo 4 > version && git -c commit.gpgSign=false commit -qam "fleet-manager unsigned")
+  fmpush
+  m3=$(prev main) a3=$(prev host/alpha) b3=$(prev host/beta)
+  if pin --publish > out 2>&1; then echo "pinned and published an unsigned fleet-manager commit"; exit 1; fi
+  grep -q "not signed by a key you trust" out || { cat out; exit 1; }
+  [ "$(prev main)" = "$m3" ] && [ "$(prev host/alpha)" = "$a3" ] && [ "$(prev host/beta)" = "$b3" ] \
+    || { echo "something moved though the pin was refused"; exit 1; }
+
+  echo "publish: each host's branch holds its own files only, and pin --publish pins and publishes in one run"
   touch $out
 ''
