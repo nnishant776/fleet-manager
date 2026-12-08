@@ -531,6 +531,38 @@ or Wi-Fi, and does not change when the ISP changes the prefix.
   back channel ("Signing in"), with bridge rules allowing only the nodes
   to reach it on 443.
 
+**Why a bridge of its own** (asked 2026-12-08):
+- **Addresses that never change.** k3s builds each node's address into
+  `nodeIP`, the server URL, the API certificate's names and flannel's
+  endpoints. On the LAN side, every IPv6 address changes with the prefix,
+  and IPv4 comes from the router's DHCP (way A) or the host (way B). On
+  `brk3s` the addresses are fixed, whatever the ISP, the router, or the
+  choice of Ethernet or Wi-Fi does.
+- **Cluster traffic off the LAN.** VXLAN carries pod traffic unencrypted
+  and unauthenticated: whatever can send UDP 8472 to a node can put packets
+  into the pod network. `brk3s` is attached to no physical interface, so
+  nothing on the LAN can reach it, whatever the rules say. On the LAN side,
+  the host's rules would be the only guard.
+- **Simple rules.** The LAN side keeps one absolute rule: no VM-to-VM
+  traffic. Everything between VMs is on `brk3s`, by port:
+  - the k3s ports;
+  - the IdP's back channel;
+  - the VIP's heartbeat;
+  - later, the tunnel VM, and `brint` for the private cluster.
+- **The cost:** a second interface per VM, and one bridge on the host.
+- **Without it,** nodes would talk over their LAN-side interfaces.
+  - In way A, that needs DHCP reservations on the router (the cluster
+    then breaks if the router is reset or replaced) or static addresses,
+    plus per-port exceptions to the no-VM-to-VM rule on the LAN side.
+  - In way B, `brvm` is already host-only and could carry the cluster with
+    fixed IPv4 addresses, so `brk3s` would be redundant there.
+
+  Keeping `brk3s` in both ways gives one design, whatever the machine.
+- **A further step it allows (not decided):** the server, and the agents
+  that serve no visitors, could drop their LAN-side interface and go out
+  through NAT on the host over `brk3s`. The host would then route for them
+  in way A too, under the same rules as "Security fixes: M4".
+
 ```mermaid
 flowchart TB
     LAN["LAN side (way A bridge or way B routed)<br/>outbound for every VM, pinholes: ingress node, IdP"]
