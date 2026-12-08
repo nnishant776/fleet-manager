@@ -1762,6 +1762,121 @@ done
 
 Do these at a quiet hour.
 
+### Node VMs across several machines (2026-12-08)
+
+The user asked whether the design holds when one cluster's node VMs run on
+different machines. It does, with changes in five places. It also brings
+what one machine cannot: a host's reboot no longer stops everything.
+
+**1. `brk3s` becomes routed: one subnet per host, joined by WireGuard
+between the hosts.** A host-only bridge cannot reach another machine. Each
+VM host:
+- keeps its own `brk3s`, with its own subnet (`10.77.1.0/24`,
+  `10.77.2.0/24`, plus ULA `/64`s for keepalived);
+- takes the `.1` address on it;
+- routes to the other hosts' subnets through a WireGuard tunnel, over the
+  LAN or a dedicated cable.
+
+Consequences:
+- **Node addresses stay fixed.** flannel's VXLAN needs only routes between
+  the nodes' addresses, so it works across subnets.
+- **On the LAN, cluster traffic is inside WireGuard:** authenticated and
+  encrypted, so nothing on the LAN can read or inject it. Without a tunnel
+  between the hosts, flannel's `wireguard-native` backend does the same,
+  node to node.
+- **The host's rules for traffic between hosts move** from the bridge to
+  its `forward` chain, with the same ports. The tunnel accepts only the
+  other hosts' keys.
+- **The hosts now route for the cluster,** and trust each other's cluster
+  traffic as much as their own.
+- **MTU:** WireGuard (80 bytes over IPv6) and VXLAN (50 bytes) shrink the
+  room in a packet. Set the node VMs' `brk3s` interface MTU to the
+  tunnel's (for example 1420), so flannel derives its own (1370) from it.
+  Otherwise large packets vanish.
+
+```nix
+# VM host 1 (host 2 mirrors it); a hint, not tested.
+systemd.network.netdevs."40-wg-k3s" = {
+  netdevConfig = { Kind = "wireguard"; Name = "wg-k3s"; MTUBytes = "1420"; };
+  wireguardConfig = { PrivateKeyFile = "/run/secrets/wg-k3s-key"; ListenPort = 51900; };
+  wireguardPeers = [ {
+    PublicKey = "<host 2's key>";
+    Endpoint = "192.0.2.12:51900";        # host 2's fixed LAN address (a reservation, or a ULA on the host)
+    AllowedIPs = [ "10.77.2.0/24" "fd77:2::/64" ];
+  } ];
+};
+systemd.network.networks."40-wg-k3s" = {
+  matchConfig.Name = "wg-k3s";
+  routes = [ { Destination = "10.77.2.0/24"; } { Destination = "fd77:2::/64"; } ];
+};
+systemd.network.networks."30-brk3s".address = [ "10.77.1.1/24" "fd77:1::1/64" ];
+```
+
+**2. The ingress across hosts.** Put one ingress agent on each host, so the
+VIP survives the loss of a host.
+- **Way A (bridged):** it works unchanged. The VIP's announcement moves the
+  router's traffic to the other host's VM, and keepalived's heartbeat goes
+  over the routed `brk3s` (unicast peers).
+- **Way B (routed):** the host that proxies the VIP must be the one whose VM
+  holds it, so keepalived's notify scripts would have to move the proxy
+  entry between hosts. Prefer Ethernet (way A) on hosts that run an
+  ingress agent.
+
+**3. The control plane.** One server stays the simplest choice. A reboot of
+its host takes the API away for a while, and the apps keep serving.
+Removing that gap needs three servers (embedded etcd) on three machines. On
+two machines, one host would hold two of the three servers, and losing it
+would stop etcd anyway.
+
+**4. Storage.** `local-path` still ties a volume to one node, and now to
+one machine. Replicated storage (Longhorn) copies over the link between the
+hosts, which wants Ethernet at 1 Gb/s or more, not Wi-Fi.
+
+**5. Where the cluster is declared.** Each VM host's definition still
+declares its own VMs (confirmed decision 16). What the cluster shares moves
+into one module in the private inventory that every VM host imports:
+- the node addresses;
+- the server's address;
+- the tokens. The agent token is encrypted to every VM host that runs an
+  agent.
+
+Nothing goes into fleetmgr.
+
+**Unchanged:**
+- the IdP and VPN VMs (each on one host, as before);
+- the DMZ policy, per host;
+- the prefix watcher and the router updater (one of each, on one host);
+- DNS (one VIP);
+- the security fixes.
+
+**Gained:** a host's reboot (a kernel update) no longer stops the apps,
+provided every app has replicas on both hosts and each host runs an ingress
+agent. That closes the one gap "Zero-downtime upgrades" could not.
+
+```mermaid
+flowchart LR
+    R["Router<br/>one pinhole: the VIP"]
+    subgraph h1["VM host 1"]
+        B1["brk3s 10.77.1.0/24"]
+        S["server 10.77.1.10"]
+        I1["ingress agent 10.77.1.11<br/>holds the VIP"]
+    end
+    subgraph h2["VM host 2"]
+        B2["brk3s 10.77.2.0/24"]
+        I2["ingress agent 10.77.2.11<br/>standby"]
+        A2["agent 10.77.2.12"]
+    end
+    WG["WireGuard between the hosts,<br/>over the LAN or a cable"]
+    R -- "VIP :443" --> I1
+    R -. "after failover" .-> I2
+    S --- B1
+    I1 --- B1
+    I2 --- B2
+    A2 --- B2
+    B1 <--> WG
+    WG <--> B2
+```
+
 ### A local OCI registry for private deployments (2026-12-08)
 
 Decided (confirmed decision 18): bundles go only through OCI registries,
