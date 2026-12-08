@@ -2008,6 +2008,67 @@ design, and none of them is lab code:
   copy of that code, of the guests' k3s settings and of the rules. That is
   acceptable for two hosts; revisit it if the number grows.
 
+### A repository of the lab's own (2026-12-08, explored)
+
+The user asked whether a separate repository for the lab, independent of
+the inventory and the secrets, would help, and whether fleet-manager could
+still manage it. fleet-manager is made for this:
+- **It is a library for private fleets.** A fleet is any private flake that
+  calls `fleet-manager.lib.mkFleet` on its folder of hosts
+  (`lib/mkFleet.nix`). The inventory is one such flake.
+- **`fleetmgr` works with several.** It keeps one clone per repository
+  (`$XDG_DATA_HOME/fleet/repos/<id>`) under a name (`--flake inventory`,
+  `--flake lab`), and checks trust per repository: a new commit is taken
+  only when a trusted key signed it.
+
+Three shapes:
+
+1. **The lab as a fleet of its own (suggested if wanted).** A private
+   repository, a flake calling `mkFleet` with only the lab's hosts: the VM
+   host, and later others.
+   - **Lab hosts follow it:** `conf.fleet.repo.url` points at it, and
+     `conf.secrets.repo.url` at a lab secrets repository, or at their own
+     branches in the existing one.
+   - **Lab code can be shared inside it,** between lab hosts: per-VM users,
+     the watcher, the cluster's values. It is the lab's own repository, not
+     the inventory and not fleet-manager. The duplication that decision 22
+     brings with several machines goes away.
+   - **`fleetmgr` works unchanged** (`--flake lab`): enrolling, syncing,
+     pinning fleet-manager, delivering, secrets.
+   - **The two fleets are isolated:** a compromise of one repository does
+     not reach the other fleet's hosts, since they do not follow it.
+   - **The costs:**
+     - two repositories, two trust setups, and two pins of fleet-manager to
+       move;
+     - the VM host leaves the inventory and enrolls in the lab fleet;
+     - the main fleet's tools see the lab's hosts only when run against
+       `lab`.
+   - **To confirm:** two fleets side by side on the maintainer's machine,
+     end to end. The tooling is designed for it, but the tests exercise one
+     inventory.
+   - Decision 22 would then read: the lab's code lives in the lab's
+     repository.
+2. **A lab repository as an input of the inventory: not suggested.** Each
+   host builds its own system from its checkout, so Nix would fetch the
+   private input on every host:
+   - that needs a credential for it;
+   - it happens outside fleet sync's checks;
+   - it cannot work for hosts on delivery bundles, which carry only the
+     inventory and the secrets.
+
+   It also brings back shared code imported into the inventory.
+3. **A repository for the cluster's workloads only:** Kubernetes manifests,
+   Helm values, the apps' settings.
+   - **Applied by GitOps (Flux) or by hand:** NixOS (the VM host, the VMs,
+     k3s) stays with fleet-manager, and the apps stay with Kubernetes'
+     tools.
+   - **Its secrets** would be sops-encrypted in that repository, with an
+     age key in the cluster: a secret path apart from the fleet's.
+   - **Useful in any layout,** with shape 1 or without it, once there are
+     enough apps for GitOps to pay.
+
+For the user to choose. Nothing changes until then.
+
 ### A local OCI registry for private deployments (2026-12-08)
 
 Decided (confirmed decision 18): bundles go only through OCI registries,
