@@ -150,7 +150,11 @@ flowchart TB
     directly over IPv6. The tunnel VM ("Exposing apps through a Cloudflare
     Tunnel") is for later, if IPv4 visitors are wanted.
 20. **Let's Encrypt is the CA** (2026-12-08), through cert-manager in the
-    cluster and `security.acme` on the IdP VM ("Let's Encrypt: the steps").
+    cluster and `security.acme` on the IdP VM. The user confirmed it on the
+    condition that the steps to obtain the certificates are final. The steps
+    ("Let's Encrypt: the steps") were checked against the pinned nixpkgs and
+    the projects' docs on 2026-12-08. One choice in them is still the
+    user's: the scope of cert-manager's token.
 21. **Every VM is declared with the host, with `restartIfChanged` off for
     all of them** (2026-12-08). A host rebuild restarts no VM; the
     maintainer rolls them, node by node, for upgrades without downtime
@@ -1422,8 +1426,8 @@ host network of the two ingress agents, listening on `::` and `0.0.0.0`.
     annotation on the public Gateway publishes every attached route;
   - attaching an HTTPRoute to that Gateway is what makes an app public, and
     `allowedRoutes` limits which namespaces may attach;
-  - cert-manager issues for the Gateway's listeners (`enableGatewayAPI` in
-    its controller configuration, "Let's Encrypt: the steps").
+  - cert-manager issues for the Gateway's listeners
+    (`config.gatewayAPI.enabled`, "Let's Encrypt: the steps").
 - **Istio** can be added later for mTLS between pods, without changing the
   ingress.
 
@@ -1604,115 +1608,171 @@ What changes with Authelia:
   back channel. While the IdP VM restarts, apps behind forward-auth refuse
   requests. Apps with their own OIDC only lose new sign-ins.
 
-### Let's Encrypt: the steps (2026-12-08, decided)
+### Let's Encrypt: the steps (2026-12-08, checked)
 
 There is no CA to create: Let's Encrypt is the CA. Each ACME client
 registers an **account** with it on its first run:
-- cert-manager in each cluster;
-- lego (`security.acme`) on the IdP VM.
+- cert-manager, in the cluster;
+- lego (`security.acme`), on the IdP VM.
 
 CAA then names exactly those accounts.
 
-Facts that shape the steps:
-- **Email:** optional everywhere (lego, cert-manager, nixpkgs); Let's
-  Encrypt no longer sends expiry mail, so monitor expiry yourself.
+Checked on 2026-12-08 against:
+- the pinned nixpkgs: k3s's `autoDeployCharts` and `manifests`;
+  `security.acme` with lego 4.35.2 (its units, its account directory);
+  `cmctl` 2.5.0;
+- cert-manager's docs, in its own repository;
+- the deSEC webhook's README;
+- lego's deSEC page;
+- Let's Encrypt's docs on CAA and rate limits.
+
+Untested: only the commands that talk to live services.
+
+**Facts that shape the steps:**
+- **Email is optional everywhere.** Let's Encrypt sends no expiry mail any
+  more, and nixpkgs uses a placeholder when none is set. Monitor expiry
+  yourself: cert-manager's metrics, or a check on the certificates' dates.
 - **Lifetimes:** 90 days now, 64 days from 2027-02-10, 45 days from
-  2028-02-16.
+  2028-02-16. Both clients renew on their own.
 - **Rate limits are counted on `example.org`,** shared with the apex:
   - 50 certificates per 7 days;
   - 5 per exact set of names per 7 days;
   - 5 failed validations per name per hour.
 
   Experiment on staging.
-- **CAA is checked before every issuance.** Staging accounts have their own
-  URIs, so a production-only `accounturi` blocks staging. Hence the order
-  below.
+- **CAA is checked before every issuance,** and staging accounts have URIs
+  of their own. So staging is tested before CAA exists (step 5), and CAA
+  comes last (step 8).
 
-The steps:
-1. **DNSSEC for `lab`:** the `DS` record at Cloudflare (review I7).
-2. **The deSEC tokens.** Each is a default-deny token with no rights to
-   manage tokens or domains ("Security fixes: M2" shows how).
-   - **cert-manager's:** two ways.
-     - *Suggested:* TXT writes at any subname, plus the same deny policies
-       as external-dns's token. A new app then needs no new policy.
-       external-dns's token already has that power, so little is added.
-     - *Stricter:* TXT at the exact `_acme-challenge.<app>` names only, at
-       the cost of one policy per new app.
-   - **The IdP VM's:** TXT at `_acme-challenge.idp` only.
-3. **cert-manager** v1.21.3, with the Gateway API on and, optionally,
-   renewal info (ARI):
-   ```sh
-   helm install cert-manager oci://quay.io/jetstack/charts/cert-manager --version v1.21.3 \
-     -n cert-manager --create-namespace --set crds.enabled=true \
-     --set config.apiVersion=controller.config.cert-manager.io/v1alpha1 \
-     --set config.kind=ControllerConfiguration --set config.enableGatewayAPI=true \
-     --set featureGates=ACMEUseARI=true
-   ```
-   (The Gateway API values to confirm against the chart.)
-4. **The deSEC webhook.**
-   - *Suggested:* `pr0ton11/cert-manager-desec-webhook` v0.1.7,
-     `oci://ghcr.io/pr0ton11/helm/cert-manager-desec-webhook`. It has the
-     longer history, and its role reads only the named Secret.
-   - *The other:* `aellwein/cert-manager-webhook-desec`, the one
-     cert-manager's docs list. It is two weeks old, and its role reads every
-     Secret in its namespace unless told otherwise.
-   - Both use a fixed 3600 s TTL.
-5. **Two ClusterIssuers,** staging and production. They differ in the
-   `server` URL and the Secret's name.
-   ```yaml
-   apiVersion: cert-manager.io/v1
-   kind: ClusterIssuer
-   metadata: { name: le-prod }
-   spec:
-     acme:
-       server: https://acme-v02.api.letsencrypt.org/directory   # staging: https://acme-staging-v02.api.letsencrypt.org/directory
-       privateKeySecretRef: { name: le-prod-account-key }       # the account key
-       # disableAccountKeyGeneration: true                      # set after the first registration
-       solvers:
-         - dns01:
-             webhook:
-               groupName: acme.pr0ton11.github.com
-               solverName: desec
-               config: { apiKeySecretRef: { name: desec-token, key: token } }
-   ```
-6. **Test on staging,** before any CAA exists: issue a test certificate.
-7. **Production.**
-   1. Issue once.
-   2. Read the account URI:
-      `kubectl get clusterissuer le-prod -o jsonpath='{.status.acme.uri}'`.
-   3. Back up the `le-prod-account-key` Secret, encrypted to the
-      maintainer's age recipient, off the host.
-   4. Set `disableAccountKeyGeneration: true`. A lost key then fails loudly,
-      instead of quietly making a new account that CAA would refuse.
-8. **The IdP VM:**
+**The one choice left, for the user: the scope of cert-manager's deSEC
+token.**
+- **(a) Suggested:** TXT at any name in `lab`, denied at the fixed names
+  (the same deny policies as external-dns's token). A new app needs
+  nothing new. external-dns's token already has this power.
+- **(b) Stricter:** TXT at the exact `_acme-challenge.<app>` names only. The
+  maintainer adds one policy for each new app.
+
+**The steps:**
+1. **DNSSEC for `lab`.** Add the `DS` record that deSEC shows for
+   `lab.example.org` at Cloudflare, in the `example.org` zone. deSEC may
+   delete an unsigned domain after four weeks (review I7).
+2. **Two deSEC tokens,** made once by the maintainer with the admin token,
+   using the commands in "Security fixes: M2" (`resp=…` and `pol`):
+   - **cert-manager's:** the default deny, then either (a) `TXT` at any
+     subname plus the deny pairs, or (b) `TXT` at each
+     `_acme-challenge.<app>`;
+   - **the IdP VM's:** the default deny, then only
+     `{"domain":"lab.example.org","subname":"_acme-challenge.idp","type":"TXT","perm_write":true}`.
+
+   Each secret is returned once: put it straight into sops.
+3. **cert-manager and the webhook, declared on the server VM.** k3s installs
+   them; the charts are fetched at build time, pinned by hash.
    ```nix
-   security.acme.acceptTerms = true;
-   security.acme.certs."idp.lab.example.org" = {
-     dnsProvider = "desec";
-     credentialFiles.DESEC_TOKEN_FILE = "/run/secrets/desec-token";
+   services.k3s.autoDeployCharts = {
+     cert-manager = {
+       repo = "oci://quay.io/jetstack/charts/cert-manager";
+       version = "v1.21.3";
+       hash = "sha256-…";                      # the first build prints it
+       targetNamespace = "cert-manager";
+       createNamespace = true;
+       values = {
+         crds.enabled = true;
+         config.gatewayAPI.enabled = true;    # only with the Gateway API ("The ingress")
+       };
+     };
+     desec-webhook = {
+       repo = "oci://ghcr.io/pr0ton11/helm/cert-manager-desec-webhook";
+       version = "0.1.7";
+       hash = "sha256-…";
+       targetNamespace = "cert-manager";
+     };
    };
    ```
-   After its first run:
-   - read the account URI from lego's `account.json` under
-     `/var/lib/acme/.lego/accounts/` (lego 4.x, as pinned: `registration.uri`;
-     lego 5: `registration.accountURL`);
-   - back that directory up the same way.
+   - The webhook needs cert-manager 1.19 or later; v1.21.3 is the current
+     stable release.
+   - With the Gateway API, its CRDs must exist before cert-manager starts,
+     or cert-manager must be restarted after they are installed.
+4. **The token into the cluster, by hand, once.** A Secret never goes in the
+   Nix store, which is where `manifests` would put it. The webhook reads
+   the Secret `desec-token`, key `token`, in the `cert-manager` namespace:
+   ```sh
+   sops -d --extract '["desec_cert_manager"]' <the maintainer's secrets file> \
+     | kubectl -n cert-manager create secret generic desec-token --from-file=token=/dev/stdin
+   ```
+5. **The issuers, declared, with staging tested first,** before any CAA:
+   ```nix
+   services.k3s.manifests.le-issuers.content = map (env: {
+     apiVersion = "cert-manager.io/v1";
+     kind = "ClusterIssuer";
+     metadata.name = "le-${env.name}";
+     spec.acme = {
+       server = env.server;
+       privateKeySecretRef.name = "le-${env.name}-account-key";   # the account key
+       solvers = [ { dns01.webhook = {
+         groupName = "acme.pr0ton11.github.com";
+         solverName = "desec";
+         config.apiKeySecretRef = { name = "desec-token"; key = "token"; };
+       }; } ];
+     };
+   }) [
+     { name = "staging"; server = "https://acme-staging-v02.api.letsencrypt.org/directory"; }
+     { name = "prod";    server = "https://acme-v02.api.letsencrypt.org/directory"; }
+   ];
+   ```
+   Then request a test `Certificate` for one app's name against
+   `le-staging`, and watch `kubectl describe certificate` until it is
+   Ready.
+6. **Production, once.** Request a `Certificate` against `le-prod` (or set
+   the Gateway's annotation), then:
+   - read the account URI:
+     `kubectl get clusterissuer le-prod -o jsonpath='{.status.acme.uri}'`;
+   - back up the account key, encrypted to the maintainer's age recipient,
+     off the host:
+     `kubectl -n cert-manager get secret le-prod-account-key -o yaml | age -r <recipient> > le-prod-account-key.yaml.age`;
+   - add `disableAccountKeyGeneration = true;` to the production issuer.
+     A lost key then fails loudly, instead of quietly making a new account
+     that CAA would refuse.
+7. **The IdP VM:**
+   ```nix
+   security.acme = {
+     acceptTerms = true;
+     certs."idp.lab.example.org" = {
+       dnsProvider = "desec";
+       credentialFiles.DESEC_TOKEN_FILE = "/run/credentials/…/desec-token";   # however the token reaches the VM
+       # server = "https://acme-staging-v02.api.letsencrypt.org/directory";  # for a first try
+     };
+   };
+   ```
+   After the first production run:
+   - the account URI is `registration.uri` in the `account.json` that
+     `find /var/lib/acme/.lego/accounts -name account.json` shows (lego
+     4.35.2, as pinned);
+   - back that directory up the same way as cert-manager's key.
 
-   Changing the email, key type or server makes a new account, with a new
-   URI.
-9. **CAA at `lab.example.org`:**
-   - lower the TTL first;
-   - one `issue` record per account (cert-manager production, the IdP VM),
-     each with `validationmethods=dns-01`, plus `issuewild ";"` ("Security
-     fixes: M2");
-   - while staging tests continue, add a staging record, then remove it.
-10. **Force a renewal on each client** to prove CAA lets it through:
-    `cmctl renew <certificate>`, or
-    `systemctl start acme-idp.lab.example.org.service`.
+   Changing the email, the key type or the server makes a new account,
+   with a new URI.
+8. **CAA at `lab.example.org`, last,** with the command in "Security fixes:
+   M2":
+   - one `issue` record per production account (cert-manager's, the IdP
+     VM's), each with `validationmethods=dns-01` and its `accounturi`;
+   - `issuewild ";"`;
+   - a short TTL while checking.
+9. **Prove that each client still gets through CAA.** Both must succeed:
+   - `cmctl renew <certificate> -n <namespace>`;
+   - on the IdP VM, `systemctl start acme-order-renew-idp.lab.example.org.service`
+     (the unit that orders and renews, in the pinned nixpkgs).
 
-**Rotating an account:** add the new account's CAA record first, and remove
-the old one last. A lock-out is fixed by editing CAA at deSEC, not through
-ACME.
+   Then raise the CAA TTL.
+
+**Later:**
+- **Rotating an account:** add the new account's CAA record first, and
+  remove the old one last. A lock-out is fixed by editing CAA at deSEC, not
+  through ACME.
+- **The private cluster, if built,** follows the same order (staging,
+  production, account backup, CAA, the renewal check), with:
+  - its own cert-manager and token (TXT at `_acme-challenge.int` only);
+  - one wildcard certificate;
+  - CAA at `int` ("Two app clusters").
 
 ### Zero-downtime upgrades of the cluster (2026-12-08)
 
