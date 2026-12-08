@@ -17,7 +17,8 @@ import (
 // InventoryPin moves a private inventory to a newer fleet-manager: it changes
 // the commit that the inventory's flake.lock pins for fleet-manager, checks
 // that every host still evaluates, and commits and pushes the lock. Hosts
-// fetch their own branches, so the inventory is published afterwards.
+// fetch their own branches, so the inventory is published afterwards, or in
+// the same run with --publish, which goes on through publish's own steps.
 var InventoryPin = &engine.Flow{
 	Path:  []string{"inventory", "pin"},
 	Title: "Pin a newer fleet-manager in the inventory",
@@ -30,15 +31,27 @@ var InventoryPin = &engine.Flow{
 		"Then it locks the new commit and evaluates every host, so that a host the new\n" +
 		"fleet-manager breaks is found now, not on the host. If all of them evaluate,\n" +
 		"it commits flake.lock, signed, and pushes it once you approve. The hosts take the new\n" +
-		"fleet-manager when you publish the inventory after that.",
+		"fleet-manager when you publish the inventory after that.\n\n" +
+		"With --publish, fleetmgr does that in the same run: once the pin is pushed it goes on\n" +
+		"with the last steps below, which are those of fleetmgr inventory publish, for every\n" +
+		"host, instead of telling you to publish. With --sync, as there, it then has each host\n" +
+		"whose branch changed sync. Every check of both commands stays, and each push is still\n" +
+		"asked about. If the inventory pins the commit already, there is nothing to pin, and\n" +
+		"--publish still publishes, so it also finishes a pin that was never published. If the\n" +
+		"publish fails, the pin stays pushed: run the same command again, which finds nothing\n" +
+		"to pin, or fleetmgr inventory publish.",
 	Example: "  fleetmgr inventory pin --flake inventory\n" +
+		"  fleetmgr inventory pin --publish --flake inventory\n" +
 		"  fleetmgr inventory pin --to 3f2a9c1 --flake inventory",
 	Inputs: []engine.Input{
 		fleetmgr.FlakeInput,
 		{Name: "to", Prompt: "Commit to pin", Help: "A fleet-manager commit or branch to pin; its newest main by default", Optional: true},
+		{Name: "publish", Prompt: "Publish the hosts' branches too?",
+			Help: "Once the pin is pushed, publish each host's branch as fleetmgr inventory publish does, so that the hosts take it", Bool: true},
+		pinSyncInput(),
 	},
 	Needs: []string{"git", "nix"},
-	Steps: []engine.Step{
+	Steps: append([]engine.Step{
 		{
 			Title: "Check the inventory",
 			Why: "The pin is committed on top of its main, so the checkout must be clean, level with origin's main, and that commit signed by a key you trust. " +
@@ -83,8 +96,51 @@ var InventoryPin = &engine.Flow{
 			Do: engine.Show("Hosts fetch their own branches, not main: publish them now, and each host takes the new fleet-manager at its next sync:\n" +
 				"  fleetmgr inventory publish --flake {{.flake_given}}\n" +
 				"Publish and sync the hosts at once: fleetmgr inventory publish --flake {{.flake_given}} --sync, or one host: fleetmgr host sync <host> --flake {{.flake_given}}"),
+			// A run that publishes needs no telling to.
+			Hide: func(x *engine.Ctx) bool { return x.Value("publish") == "true" },
 		}),
-	},
+		// Then, with --publish, the steps of fleetmgr inventory publish.
+	}, publishAfterPin()...),
+}
+
+// pinSyncInput is publish's --sync as pin takes it: with the same meaning, and
+// only together with --publish, since there is nothing to sync before the
+// branches are published.
+func pinSyncInput() engine.Input {
+	in := syncInput
+	in.Help = "With --publish: sync each host whose branch changed, once it is pushed"
+	in.Resolve = func(x *engine.Ctx, v string) (string, error) {
+		if v == "true" && x.Value("publish") != "true" {
+			return "", errors.New("it syncs the hosts once their branches are published: give --publish as well")
+		}
+		return v, nil
+	}
+	return in
+}
+
+// publishAfterPin is the steps of fleetmgr inventory publish, as the last
+// steps of pin --publish: publish's own, with their checks, and left out of
+// the run unless it publishes. They are read from the flow, so that a step
+// publish gains is taken too.
+func publishAfterPin() []engine.Step {
+	var steps []engine.Step
+	for _, s := range InventoryPublish.Steps {
+		steps = append(steps, whenPublishing(s))
+	}
+	return steps
+}
+
+// whenPublishing leaves one of publish's steps out of the run unless it publishes.
+func whenPublishing(s engine.Step) engine.Step {
+	hide := s.Hide
+	// Publish asks whether a host has a store before its first step, and keeps
+	// the answer. Here the pin changes the inventory first, so the step is shown
+	// and reads it when it runs.
+	if s.Title == deliverPublishedStep.Title {
+		hide = nil
+	}
+	s.Hide = func(x *engine.Ctx) bool { return x.Value("publish") != "true" || (hide != nil && hide(x)) }
+	return s
 }
 
 // unlessPinned leaves a step out when the inventory pins the commit already.
@@ -487,9 +543,17 @@ func pushPin(x *engine.Ctx) error {
 		return err
 	}
 	if x.Options.DryRun {
+		if x.Value("publish") == "true" {
+			x.UI.Note("dry run: the pin is not pushed, so the steps that publish look at main as it is now")
+		}
 		return nil
 	}
 	x.Kept("push pin", "")
+	if x.Value("publish") == "true" {
+		// A stop from here on leaves the pin on main with the hosts' branches as
+		// they were; the note shows only if the run stops.
+		x.Kept("publish pin", "the pin is pushed to main, but the hosts' branches are not all published: run this again, which finds nothing to pin, or fleetmgr inventory publish --flake {{.flake_given}}")
+	}
 	// What the tool pushed is what you trust on main now.
 	return fleetmgr.WriteTrusted(x.Value("inv_origin"), "main", commit)
 }

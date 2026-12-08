@@ -773,3 +773,274 @@ func TestVerifyFleetManagerPinWithRealGit(t *testing.T) {
 		t.Errorf("the record moved to %s", r)
 	}
 }
+
+// publishingEnv answers what the steps of publish ask besides what the pin
+// does: an inventory of two hosts, nas and pi, that has no branches yet and
+// whose main, once pushed, pins pin.
+func (e *pinEnv) publishing(pin string, sliceFails bool) func(engine.Spec) (engine.Result, error) {
+	return func(s engine.Spec) (engine.Result, error) {
+		args := strings.Join(s.Args, " ")
+		switch {
+		case s.Name == "nix" && strings.Contains(args, "#fleetLayout"):
+			return engine.Result{Stdout: `{"hostBranches":true,"hosts":"hosts","users":null,"shared":[]}`}, nil
+		case s.Name == "nix" && strings.Contains(args, "conf.users.accounts"):
+			if strings.Contains(args, "darwinConfigurations") {
+				return engine.Result{Stdout: `{}`}, nil
+			}
+			return engine.Result{Stdout: `{"nas":["alice"],"pi":["bob"]}`}, nil
+		case s.Name == "nix" && strings.Contains(args, "conf.fleet.delivery"):
+			return engine.Result{Stdout: `{"nas":null,"pi":null}`}, nil
+		case s.Name == "nix" && strings.Contains(args, "--raw") && strings.Contains(args, "nas.config"):
+			if sliceFails {
+				return engine.Result{Code: 1, Stderr: "error: attribute 'x' missing"}, errors.New("exited with code 1")
+			}
+		case s.Name != "git":
+		case strings.HasSuffix(args, "-C "+e.flake+" rev-parse HEAD"):
+			if e.committed {
+				return engine.Result{Stdout: pinDone + "\n"}, nil
+			}
+			return engine.Result{Stdout: pinHead + "\n"}, nil
+		case strings.Contains(args, " show ") && strings.HasSuffix(args, ":flake.lock"):
+			return engine.Result{Stdout: lockPinning(pin)}, nil
+		case strings.Contains(args, " branch -r --contains "):
+			return engine.Result{Stdout: "  origin/main\n"}, nil
+		case strings.HasSuffix(args, "write-tree"):
+			return engine.Result{Stdout: "tree-new\n"}, nil
+		case strings.Contains(args, " commit-tree "):
+			if strings.Contains(args, "publish: nas") {
+				return engine.Result{Stdout: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\n"}, nil
+			}
+			return engine.Result{Stdout: "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\n"}, nil
+		}
+		return e.respond(s)
+	}
+}
+
+// runPublishing runs pin with --publish, as far as the fake goes.
+func (e *pinEnv) runPublishing(flags map[string]string, pin string, sliceFails bool) (error, *engine.Fake, string) {
+	x, fake, out := newFakeCtx(e.publishing(pin, sliceFails))
+	flags["flake"], flags["publish"] = e.flake, "true"
+	err := engine.RunWith(x, InventoryPin, flags)
+	return err, fake, out.String()
+}
+
+// at is where the first command that holds all of the words was run, or -1.
+func at(fake *engine.Fake, words ...string) int {
+next:
+	for i, c := range fake.Commands() {
+		for _, w := range words {
+			if !strings.Contains(c, w) {
+				continue next
+			}
+		}
+		return i
+	}
+	return -1
+}
+
+func TestInventoryPinWithoutPublishRunsNoStepOfPublish(t *testing.T) {
+	e := newPinEnv(t, fleetmgr.UpstreamURL)
+	e.withFleetManager()
+	x, fake, out := newFakeCtx(e.publishing(pinNew, false))
+	if err := engine.RunWith(x, InventoryPin, map[string]string{"flake": e.flake}); err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	for _, c := range fake.Commands() {
+		for _, publish := range []string{"fleetLayout", "commit-tree", "--atomic", "conf.users.accounts"} {
+			if strings.Contains(c, publish) {
+				t.Errorf("ran a step of publish: %s", c)
+			}
+		}
+	}
+	for _, title := range []string{"Check main's newest commit", "Cut each host's branch", "Push the branches", "Sync the hosts whose branch changed"} {
+		if strings.Contains(out.String(), title) {
+			t.Errorf("the run shows %q:\n%s", title, out)
+		}
+	}
+	if !strings.Contains(out.String(), "fleetmgr inventory publish --flake "+e.flake) {
+		t.Errorf("it no longer says what to run next:\n%s", out)
+	}
+}
+
+func TestInventoryPinPublishGoesOnAfterThePush(t *testing.T) {
+	e := newPinEnv(t, fleetmgr.UpstreamURL)
+	e.withFleetManager()
+	err, fake, out := e.runPublishing(map[string]string{}, pinNew, false)
+	if err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	pushMain := at(fake, " push origin HEAD:refs/heads/main")
+	layout := at(fake, "fleetLayout")
+	cut := at(fake, "commit-tree")
+	pushBranches := at(fake, "push --atomic origin")
+	if pushMain < 0 || layout < pushMain || cut < layout || pushBranches < cut {
+		t.Errorf("not in order, push of main %d, layout %d, cut %d, push of branches %d:\n%s", pushMain, layout, cut, pushBranches, strings.Join(fake.Commands(), "\n"))
+	}
+	push := fake.Commands()[pushBranches]
+	for _, want := range []string{"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:refs/heads/host/nas", "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb:refs/heads/host/pi"} {
+		if !strings.Contains(push, want) {
+			t.Errorf("the push lacks %q: %s", want, push)
+		}
+	}
+	// Each branch is cut from the commit just pushed, and evaluated.
+	if c := at(fake, "commit-tree", "Cut from main at "+pinDone); c < 0 {
+		t.Errorf("no branch was cut from %s:\n%s", pinDone, strings.Join(fake.Commands(), "\n"))
+	}
+	if at(fake, "nix eval --raw", "nas.config") < 0 || at(fake, "nix eval --raw", "pi.config") < 0 {
+		t.Errorf("a branch was not evaluated:\n%s", strings.Join(fake.Commands(), "\n"))
+	}
+	// Whether a host has a store is read after the pin, once.
+	if d := at(fake, "conf.fleet.delivery"); d < pushMain {
+		t.Errorf("the stores were read at %d, before the push at %d", d, pushMain)
+	}
+	if r := trustedOf(t, invAddress, "host/nas"); r != "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" {
+		t.Errorf("the trusted host/nas is %q", r)
+	}
+	o := out
+	for _, want := range []string{"Check main's newest commit", "Cut each host's branch", "Push the branches", "Deliver the hosts that fetch from a store"} {
+		if !strings.Contains(o, want) {
+			t.Errorf("the run lacks the step %q:\n%s", want, o)
+		}
+	}
+	for _, not := range []string{"Sync the hosts whose branch changed", "Hosts fetch their own branches, not main"} {
+		if strings.Contains(o, not) {
+			t.Errorf("the run shows %q:\n%s", not, o)
+		}
+	}
+}
+
+func TestInventoryPinPublishStillPublishesWhenAlreadyPinned(t *testing.T) {
+	e := newPinEnv(t, fleetmgr.UpstreamURL)
+	e.withFleetManager()
+	e.ancestors = map[string]bool{}
+	// origin's main of fleet-manager is the pinned commit.
+	orig := e.publishing(pinOld, false)
+	x, fake, out := newFakeCtx(func(s engine.Spec) (engine.Result, error) {
+		if strings.HasPrefix(strings.Join(s.Args, " "), "-C "+e.fm+" rev-parse --verify -q refs/remotes/origin/main^{commit}") {
+			return engine.Result{Stdout: pinOld + "\n"}, nil
+		}
+		return orig(s)
+	})
+	if err := engine.RunWith(x, InventoryPin, map[string]string{"flake": e.flake, "publish": "true"}); err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	if !strings.Contains(out.String(), "nothing to do") {
+		t.Errorf("did not say there was nothing to pin:\n%s", out)
+	}
+	// Nothing is pinned: no lock, no commit, no push of main.
+	for _, c := range fake.Commands() {
+		if strings.HasPrefix(c, "nix flake") || strings.Contains(c, " commit ") || strings.HasSuffix(c, "push origin HEAD:refs/heads/main") {
+			t.Errorf("changed something: %s", c)
+		}
+	}
+	if at(fake, "push --atomic origin") < 0 || at(fake, "commit-tree", "Cut from main at "+pinHead) < 0 {
+		t.Errorf("did not publish:\n%s", strings.Join(fake.Commands(), "\n"))
+	}
+}
+
+func TestInventoryPinPublishesNothingWhenThePinFails(t *testing.T) {
+	e := newPinEnv(t, fleetmgr.UpstreamURL)
+	e.withFleetManager()
+	e.lockFails = true
+	err, fake, out := e.runPublishing(map[string]string{}, pinNew, false)
+	if err == nil || !strings.Contains(out, "host nas does not evaluate") {
+		t.Fatalf("went ahead, or without saying why: %v\n%s", err, out)
+	}
+	for _, c := range fake.Commands() {
+		for _, publish := range []string{"fleetLayout", "commit-tree", "--atomic", "conf.users.accounts"} {
+			if strings.Contains(c, publish) {
+				t.Errorf("ran a step of publish: %s", c)
+			}
+		}
+	}
+	// An unsigned commit under the pin stops it as before.
+	e = newPinEnv(t, fleetmgr.UpstreamURL)
+	e.withFleetManager()
+	e.sigs[pinOld+".."+pinNew] = sigLine(pinNew, "N", "", "unsigned")
+	err, fake, out = e.runPublishing(map[string]string{}, pinNew, false)
+	if err == nil || !strings.Contains(out, "unsigned") {
+		t.Fatalf("went ahead, or without saying why: %v\n%s", err, out)
+	}
+	if at(fake, "commit-tree") >= 0 || at(fake, "--atomic") >= 0 {
+		t.Errorf("published:\n%s", strings.Join(fake.Commands(), "\n"))
+	}
+}
+
+// A publish that fails once the pin is pushed says that the pin stays, and
+// what finishes the job.
+func TestInventoryPinPublishFailingAfterThePushSaysSo(t *testing.T) {
+	e := newPinEnv(t, fleetmgr.UpstreamURL)
+	e.withFleetManager()
+	err, fake, out := e.runPublishing(map[string]string{}, pinNew, true)
+	if err == nil || !strings.Contains(out, "nas does not build from its branch's files alone") {
+		t.Fatalf("went ahead, or without saying why: %v\n%s", err, out)
+	}
+	if at(fake, " push origin HEAD:refs/heads/main") < 0 || at(fake, "--atomic") >= 0 {
+		t.Errorf("the pin was not pushed, or a branch was:\n%s", strings.Join(fake.Commands(), "\n"))
+	}
+	if r := trustedOf(t, invAddress, "main"); r != pinDone {
+		t.Errorf("the trusted main is %q, want the pushed %s", r, pinDone)
+	}
+	for _, want := range []string{"kept: the pin is pushed to main, but the hosts' branches are not all published", "fleetmgr inventory publish --flake " + e.flake} {
+		if !strings.Contains(flat(out), want) {
+			t.Errorf("the output lacks %q:\n%s", want, out)
+		}
+	}
+}
+
+// A pin that fails before its push leaves nothing to say about publishing.
+func TestInventoryPinFailingBeforeThePushSaysNothingOfPublishing(t *testing.T) {
+	e := newPinEnv(t, fleetmgr.UpstreamURL)
+	e.withFleetManager()
+	e.lockFails = true
+	_, _, out := e.runPublishing(map[string]string{}, pinNew, false)
+	if strings.Contains(out, "the pin is pushed to main") {
+		t.Errorf("said the pin was pushed:\n%s", out)
+	}
+}
+
+func TestInventoryPinSyncNeedsPublish(t *testing.T) {
+	e := newPinEnv(t, fleetmgr.UpstreamURL)
+	e.withFleetManager()
+	err, fake, out := e.run(map[string]string{"sync": "true"}, true)
+	if err == nil || !strings.Contains(err.Error(), "give --publish as well") {
+		t.Fatalf("went ahead, or without saying why: %v\n%s", err, out)
+	}
+	if len(fake.Ran) != 0 {
+		t.Errorf("ran %v", fake.Commands())
+	}
+	// --sync=false is no request to sync.
+	if err, _, out := e.run(map[string]string{"sync": "false"}, true); err != nil {
+		t.Fatalf("--sync=false: %v\n%s", err, out)
+	}
+}
+
+// With --sync the step that syncs the hosts is part of the run; a dry run
+// shows it without reaching any host.
+func TestInventoryPinPublishSyncAddsTheSyncStep(t *testing.T) {
+	e := newPinEnv(t, fleetmgr.UpstreamURL)
+	e.withFleetManager()
+	// This machine trusts the pin the inventory has now, from an earlier run.
+	if err := fleetmgr.WriteTrusted(fleetmgr.UpstreamURL, "main", pinOld); err != nil {
+		t.Fatal(err)
+	}
+	x, fake, out := newFakeCtx(e.publishing(pinNew, false))
+	x.Options.DryRun = true
+	if err := engine.RunWith(x, InventoryPin, map[string]string{"flake": e.flake, "publish": "true", "sync": "true"}); err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	for _, want := range []string{"Sync the hosts whose branch changed", "each host whose branch changed would be synced once pushed"} {
+		if !strings.Contains(out.String(), want) {
+			t.Errorf("the output lacks %q:\n%s", want, out)
+		}
+	}
+	changedNothing(t, fake)
+	for _, c := range fake.Commands() {
+		if strings.Contains(c, "commit-tree") || strings.HasPrefix(c, "ssh") {
+			t.Errorf("changed something: %s", c)
+		}
+	}
+	if !strings.Contains(flat(out.String()), "the steps that publish look at main as it is now") {
+		t.Errorf("did not say what the publish steps look at:\n%s", out)
+	}
+}

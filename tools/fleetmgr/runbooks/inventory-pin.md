@@ -14,10 +14,20 @@ fleet-manager breaks is found now, not on the host. If all of them evaluate,
 it commits flake.lock, signed, and pushes it once you approve. The hosts take the new
 fleet-manager when you publish the inventory after that.
 
+With --publish, fleetmgr does that in the same run: once the pin is pushed it goes on
+with the last steps below, which are those of fleetmgr inventory publish, for every
+host, instead of telling you to publish. With --sync, as there, it then has each host
+whose branch changed sync. Every check of both commands stays, and each push is still
+asked about. If the inventory pins the commit already, there is nothing to pin, and
+--publish still publishes, so it also finishes a pin that was never published. If the
+publish fails, the pin stays pushed: run the same command again, which finds nothing
+to pin, or fleetmgr inventory publish.
+
 ```
 fleetmgr inventory pin [flags]
 
 fleetmgr inventory pin --flake inventory
+fleetmgr inventory pin --publish --flake inventory
 fleetmgr inventory pin --to 3f2a9c1 --flake inventory
 ```
 
@@ -27,6 +37,8 @@ fleetmgr inventory pin --to 3f2a9c1 --flake inventory
 |---|---|
 | `--flake` | A checkout or a flake reference, or the name of a repository (fleetmgr repo list), which means the tool's own clone of it; defaults to this directory's flake, then /etc/nixos |
 | `--to` | A fleet-manager commit or branch to pin; its newest main by default |
+| `--publish` | Once the pin is pushed, publish each host's branch as fleetmgr inventory publish does, so that the hosts take it |
+| `--sync` | With --publish: sync each host whose branch changed, once it is pushed |
 
 Every command also takes `--dry-run` (show every step and command; look, but
 change nothing), `-y`/`--yes` (run changes without asking) and `--verbose`.
@@ -57,5 +69,15 @@ A value that is neither given nor has a default is asked for on a terminal.
    > Hosts fetch their own branches, not main: publish them now, and each host takes the new fleet-manager at its next sync:
    > fleetmgr inventory publish --flake FLAKE_GIVEN
    > Publish and sync the hosts at once: fleetmgr inventory publish --flake FLAKE_GIVEN --sync, or one host: fleetmgr host sync \<host> --flake FLAKE_GIVEN
+
+11. **Check main's newest commit.** Every branch is cut from it, so it must be signed by a key you trust and pushed, and the checkout clean.
+
+12. **Cut each host's branch.** With the host's own files only. A branch whose files did not change gets no commit.
+
+13. **Push the branches.** Hosts fetch their branch on their next sync. A push that is not a fast-forward is refused: then someone else changed the branch.
+
+14. **Deliver the hosts that fetch from a store.** A host whose conf.fleet.delivery.url is set takes only what a manifest you signed for it names, the tag delivery/\<host>: its branch, its branch of the secrets, and its users' branches as they are now or later. As fleetmgr deliver does: a manifest that no longer names the tips, or runs out within half its window, is signed anew and pushed, and each host whose store holds something else gets its bundle, encrypted to it alone. A user's branch that was rewritten keeps the manifest as it is, and says so.
+
+15. **Sync the hosts whose branch changed.** Each host is told to sync now, instead of at its next timer, and its revision is checked against the commit just pushed. A host that fails does not stop the others.
 
 It needs `git`, `nix` on the PATH; `fleetmgr doctor` says where to get them.
