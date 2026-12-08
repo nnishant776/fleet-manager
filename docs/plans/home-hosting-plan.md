@@ -134,9 +134,12 @@ flowchart TB
     as one server, tainted ("Security fixes: H2"), and two agents that both
     run apps and both serve as ingress ("The ingress"). A private cluster
     may follow ("Two app clusters").
-18. **Bundles go through GHCR** (2026-12-08). The HTTP upload store
-    (`fleetmgr-store`) stays supported, for private deployments not on the
-    internet ("A local OCI registry").
+18. **Bundles go through OCI registries only** (2026-12-08, revised the
+    same day). GHCR serves the public fleet, and a self-hosted registry on
+    the LAN serves a private deployment ("A local OCI registry"). The HTTP
+    upload store (`fleetmgr-store`) is removed once the OCI path works;
+    nothing uses it yet, since it was never deployed. The deploy-key method
+    stays as it is.
 19. **No Cloudflare Tunnel at first** (2026-12-08): apps are reached
     directly over IPv6. The tunnel VM ("Exposing apps through a Cloudflare
     Tunnel") is for later, if IPv4 visitors are wanted.
@@ -267,7 +270,8 @@ the host's stage 1 fetch; `conf.fleet.delivery.url` taking an `oci://ghcr.io/
 <owner>/<name>` form beside `https://`. The manifest and the bundle stay as they are, and so do the host checks,
 except that three of those checks accept only
 `https://` today and must learn `oci://` first ("Security fixes", review
-L4); `fleetmgr-store` stays as the alternative.
+L4); `fleetmgr-store` is removed once the OCI path works (confirmed
+decision 18).
 
 **Docker Hub** is the weaker fallback: 100 anonymous pulls per 6 hours per
 address, and CI needs a stored token (OIDC needs a paid plan).
@@ -1639,10 +1643,9 @@ Do these at a quiet hour.
 
 ### A local OCI registry for private deployments (2026-12-08)
 
-Decided (confirmed decision 18): bundles go through GHCR, and the HTTP
-upload store (`fleetmgr-store`) stays supported, for private deployments not
-on the internet. Such a deployment could also use a local OCI registry, so
-that one client path serves GHCR and the LAN. Research of 2026-12-08:
+Decided (confirmed decision 18): bundles go only through OCI registries,
+so one client path serves GHCR and the LAN. A private deployment uses a
+local registry. Research of 2026-12-08:
 
 | | Anonymous pull, scoped push | Immutable tags | Referrers (for signatures later) | nixpkgs | Notes |
 |---|---|---|---|---|---|
@@ -1659,11 +1662,34 @@ operations:
   it (a derivation and a small module) and following its advisories.
 - **Distribution,** with nginx, if no packaging is wanted. Override it to
   3.1.3.
-- **Or simply the existing HTTP store,** already built, which needs nothing
-  new.
 
 To choose when a private deployment comes. Its TLS name can live under
 `int.lab.example.org` ("Two app clusters").
+
+**Pushes to a LAN-only registry come from the LAN:** the maintainer's
+machine, or a runner at home. GitHub's runners cannot reach it. The
+credentials are scoped per repository: Zot's htpasswd users or mTLS, or
+nginx's push password in front of Distribution.
+
+**Tests need a local registry anyway:** NixOS VM tests cannot reach GHCR.
+Distribution, already in nixpkgs, is the easy registry for the test suite,
+whichever registry the private deployment uses.
+
+**Order of work:**
+1. **The OCI path,** in `fleetmgr deliver` (push) and the host's stage 1
+   (pull).
+   - The three `https://`-only checks learn `oci://` (review L4).
+   - The fetch handles the registry's token step and redirects safely
+     (review L4).
+   - It is tested against Distribution in a VM test.
+2. **Hosts move** to `oci://` URLs, through a normal fleet update.
+3. **`fleetmgr-store` is removed:**
+   - its command and its `internal/store` package;
+   - its NixOS module and its tests;
+   - its runbooks and flows;
+   - the book's pages on it.
+
+   The deploy-key method is untouched.
 
 ## Security fixes from the review (2026-12-08)
 
