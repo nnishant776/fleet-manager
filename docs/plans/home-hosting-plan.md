@@ -562,6 +562,31 @@ or Wi-Fi, and does not change when the ISP changes the prefix.
   that serve no visitors, could drop their LAN-side interface and go out
   through NAT on the host over `brk3s`. The host would then route for them
   in way A too, under the same rules as "Security fixes: M4".
+- **How the clouds compare** (their docs, read 2026-12-08). The clouds
+  allow all traffic between a cluster's nodes:
+  - EKS's cluster security group allows inbound "All / All / Self": "the
+    default rules allow all traffic to flow freely between your cluster and
+    nodes".
+  - GKE creates `gke-…-vms` (TCP and UDP 1–65535, and ICMP, from the node
+    range) and `gke-…-all` (all protocols from the pod range, "as required
+    by the Kubernetes networking model").
+
+  They need it: their pods have real network addresses (the AWS VPC CNI,
+  GKE's VPC-native alias ranges), so pod traffic crosses between nodes on
+  any port. Here, flannel wraps all pod traffic in VXLAN, so three ports
+  between nodes suffice. Only components on a node's own network that are
+  reached from other nodes need more: for example node-exporter's 9100,
+  added when such a component comes.
+
+  | In the cloud | Here |
+  |---|---|
+  | the private subnet the nodes sit in | `brk3s` |
+  | the node security group or firewall rules: everything between nodes | the host's bridge rules on `brk3s`: 6443, 10250 and 8472/UDP between nodes (stricter) |
+  | the managed control plane, in the provider's own network, running no workloads of yours | the server VM, tainted ("Security fixes: H2") |
+  | the hypervisor refusing forged source addresses | the host's anti-spoofing rules, per port |
+  | a managed load balancer: a stable address, health checks | the keepalived VIP and the router's one pinhole ("The ingress") |
+  | a NAT gateway for nodes with no public address | NAT on the host over `brk3s` (the further step above) |
+  | the public subnet, or a node's public interface | the LAN-side interface |
 
 ```mermaid
 flowchart TB
