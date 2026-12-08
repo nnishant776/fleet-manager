@@ -1364,6 +1364,70 @@ host network of the two ingress agents, listening on `::` and `0.0.0.0`.
 - **Istio** can be added later for mTLS between pods, without changing the
   ingress.
 
+**Where Traefik runs, and how a request reaches a pod.**
+
+"Host network" here means Kubernetes' `hostNetwork: true`: the Traefik pod
+shares the network of the node it runs on. **That node is the ingress agent
+VM, not the VM host.**
+
+**Traefik is still a pod in the cluster.** k3s deploys it as a DaemonSet in
+`kube-system`, on the two ingress agents only. It watches the Kubernetes
+API for Gateways, HTTPRoutes and their Services' endpoints. Only its
+sockets are the VM's own: it listens on `[::]:443` and `0.0.0.0:443` in the
+VM. That covers:
+- the agent's own address;
+- the VIP, while that agent holds it;
+- its `brk3s` address.
+
+**Traefik reaches pods as a proxy.** It ends the visitor's connection, then
+opens a new one to a pod's address (`10.42.x.y`), taken from the Service's
+endpoints. The node's routes send that connection:
+- to the local pod bridge, if the pod is on the same node;
+- otherwise through flannel's VXLAN over `brk3s`, to the pod's node.
+
+These are two connections, so the visitor's IPv6 and the pod's IPv4 never
+meet in one packet. That is what a `hostPort` cannot do: it rewrites the
+address of the same packet. Traefik also sees each visitor's real address,
+with no NAT in between.
+
+**The VM host runs no proxy.**
+- In way A, it switches the frames to the ingress agent's port.
+- In way B, it routes them.
+
+Either way, its rules allow 443 to that port and nothing else.
+
+```mermaid
+sequenceDiagram
+    autonumber
+    actor B as Visitor's browser
+    participant R as Router
+    participant H as VM host (bridge or routes)
+    participant T as Traefik, on ingress agent 1's own network
+    participant P as Grafana pod on agent 2
+    B->>R: TCP to the VIP, port 443 (IPv6)
+    R->>H: the pinhole allows it, to agent 1's MAC
+    H->>T: the host's rules allow 443 to agent 1's port
+    Note over T: ends TLS with Grafana's certificate,<br/>matches the HTTPRoute,<br/>picks a pod from the Service's endpoints
+    T->>P: a new connection to 10.42.2.15:3000 (IPv4),<br/>flannel VXLAN from 10.77.0.11 to 10.77.0.12 over brk3s
+    P-->>T: the response
+    T-->>B: the response, on the visitor's connection
+```
+
+- **Pod Security:** Traefik in `kube-system` is exempt (`hostNetwork` is
+  refused everywhere else). It is trusted infrastructure, pinned, and the
+  only pod on the host network. From there it reaches what its node
+  reaches, much as any pod would: the API at 6443 (still needing
+  credentials), the IdP, the internet.
+- **Traefik's other entrypoints bind to `127.0.0.1` only:** its API and
+  dashboard, metrics, and ping. On the host network they would otherwise
+  listen on every address of the VM, `brk3s` included.
+- **keepalived also watches Traefik,** through a `vrrp_script` on its ping
+  endpoint. A dead Traefik on a live VM then hands the VIP over too.
+- **The alternative is Traefik, or HAProxy, as a plain NixOS service on the
+  ingress VM,** outside Kubernetes. It would have to be told about every
+  app and its certificate by hand. Inside the cluster, it reads them from
+  the API.
+
 ```yaml
 # k3s: /var/lib/rancher/k3s/server/manifests/traefik-config.yaml (values to confirm against the chart)
 apiVersion: helm.cattle.io/v1
