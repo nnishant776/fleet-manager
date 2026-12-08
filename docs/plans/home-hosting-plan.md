@@ -1675,6 +1675,62 @@ nginx's push password in front of Distribution.
 Distribution, already in nixpkgs, is the easy registry for the test suite,
 whichever registry the private deployment uses.
 
+**How pushes and pulls authenticate.** The API is the same on every
+registry. A registry answers an unauthenticated request with `401` and a
+`WWW-Authenticate` challenge, of one of two kinds:
+- **`Bearer`** (GHCR, and Zot if set up so): the client asks the named token
+  service for a short-lived token for `repository:<name>:pull` or
+  `repository:<name>:push,pull`, anonymously or with a username and
+  password, then retries with that token.
+- **`Basic`** (Distribution's htpasswd, Zot's htpasswd): the username and
+  password go with each request.
+
+One client handles both and looks credentials up by registry host: for
+example `oras-go`, in Go, which also reads Docker-style credential stores
+and helpers. Each deployment's hosts point at one registry
+(`conf.fleet.delivery.url = "oci://…"`). A push names its registry the same
+way, so pushing to GHCR or to the LAN registry is only a different URL and
+a different stored credential.
+
+| | Hosts pull | CI pushes | The maintainer pushes |
+|---|---|---|---|
+| **GHCR** (a public package) | an anonymous token: no credentials on hosts | the workflow's `GITHUB_TOKEN`, with `packages: write`, granted Write under "Manage Actions access"; it dies with the job | a classic PAT with `write:packages` only (no `delete:packages`) and an expiry; fine-grained PATs do not work with GHCR. Better: push to GHCR only from CI |
+| **Zot** on the LAN | anonymous (`anonymousPolicy: read` on the bundle repositories) | a runner at home, as an htpasswd user | an htpasswd user, or a client certificate (mTLS) |
+| **Distribution** on the LAN | anonymous, through nginx passing only `GET` and `HEAD` | nginx's push password | the same |
+
+- **What a pusher may do:** create and update, since each host's tag moves
+  with every delivery; never delete.
+- **What registry credentials guard:** availability and freshness, not the
+  bundles. The content is age-encrypted and the manifest is signed. A
+  stolen push credential can at worst retag a host's bundle to an older or
+  junk version, which hosts catch (`delivery-behind`, then `rollback`;
+  review I8).
+- **Where the maintainer's credentials live:** in a credential helper (the
+  desktop keyring or `pass`), not in plain text in `~/.docker/config.json`.
+- **TLS:** a LAN registry still needs HTTPS, since OCI clients refuse plain
+  HTTP unless told otherwise. Use a Let's Encrypt certificate for its name
+  under `int`, with its own CAA allowance at that name ("Two app
+  clusters").
+
+A hint for Zot's access rules (keys to confirm against its docs at build):
+```json
+{
+  "http": {
+    "address": "::", "port": "5000",
+    "tls": { "cert": "/run/credentials/zot.service/cert", "key": "/run/credentials/zot.service/key" },
+    "auth": { "htpasswd": { "path": "/run/credentials/zot.service/htpasswd" } },
+    "accessControl": {
+      "repositories": {
+        "fleet/**": {
+          "anonymousPolicy": ["read"],
+          "policies": [ { "users": ["deliver"], "actions": ["read", "create", "update"] } ]
+        }
+      }
+    }
+  }
+}
+```
+
 **Order of work:**
 1. **The OCI path,** in `fleetmgr deliver` (push) and the host's stage 1
    (pull).
