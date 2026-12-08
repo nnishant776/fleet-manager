@@ -1982,9 +1982,31 @@ Where each piece goes:
 - **Facts that several hosts share** (several machines): plain values in
   each host's definition ("Node VMs across several machines", point 5).
 
-What fleet-manager does change is the fleet's own product, which every host
-uses, not lab code: OCI delivery and the store's removal (confirmed decision
-18).
+**What is shared, then.** Nothing for the lab. Three things are shared by
+design, and none of them is lab code:
+- **fleet-manager itself,** used by every host. Its planned changes are
+  fleet features that any host can use:
+  - OCI delivery and the store's removal (confirmed decision 18);
+  - for the test Pi's switch (confirmed decisions 2 and 5), a flag in
+    `fleetmgr` to deregister deploy keys, and the assertion that a host
+    cannot clear only `conf.fleet.repo.url`. Neither exists yet: today's
+    assertions on the repository URLs are delivery's only.
+- **Upstream projects, used as they are:** nixpkgs (the k3s,
+  `security.acme`, Authelia and Kanidm modules), microvm.nix, and the Helm
+  charts. We configure them; we do not change them.
+- **Code shared between the VMs of one host,** such as the agents' k3s
+  settings: an ordinary `let` binding inside that host's definition, still
+  confined to it.
+
+**The cost: copies instead of sharing.**
+- **`pi-gw`'s per-VM users code** exists twice: in fleet-manager's `pi-gw`
+  host, and in the VM host's definition. A microvm.nix change that breaks
+  it breaks both. Each copy's VM test catches that, and the fix is made
+  twice.
+- **On one machine,** nothing else is duplicated.
+- **On several machines** (explored only), each VM host would carry its own
+  copy of that code, of the guests' k3s settings and of the rules. That is
+  acceptable for two hosts; revisit it if the number grows.
 
 ### A local OCI registry for private deployments (2026-12-08)
 
