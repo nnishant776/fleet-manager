@@ -6,6 +6,11 @@ when the direction changed, and again the same day with three research
 results (OCI delivery, certificates, IPv6 prefixes and the router). Nothing
 here is built yet, apart from what is merged on main (delivery, #75–#80).
 
+**Status: exploring, not final.** Only the user marks this plan final. Until
+then:
+- the decisions below are choices made so far, and can still change;
+- the open sections are options under evaluation.
+
 How to read it: **Confirmed** is what the user has stated or chosen.
 **Leaning** is the current direction, not yet final. **Open** is still under
 discussion, with what research found. **Dropped** keeps the options we left,
@@ -130,10 +135,11 @@ flowchart TB
 16. **fleet-manager gets no VM handling** (2026-12-08): no fleet module for
     VMs and no `fleetmgr vm` command. A VM host declares its VMs in its own
     definition, with microvm.nix, as the `pi-gw` design does.
-17. **Native k3s, one VM per node** (2026-12-08). The public cluster starts
-    as one server, tainted ("Security fixes: H2"), and two agents that both
-    run apps and both serve as ingress ("The ingress"). A private cluster
-    may follow ("Two app clusters").
+17. **Native k3s, one VM per node** (2026-12-08). Its shape is suggested,
+    not yet confirmed: one server, tainted ("Security fixes: H2"), and two
+    agents that both run apps and both serve as ingress ("The ingress"). A
+    private cluster may follow ("Two app clusters"), also not yet
+    confirmed.
 18. **Bundles go through OCI registries only** (2026-12-08, revised the
     same day). GHCR serves the public fleet, and a self-hosted registry on
     the LAN serves a private deployment ("A local OCI registry"). The HTTP
@@ -1763,6 +1769,10 @@ done
 Do these at a quiet hour.
 
 ### Node VMs across several machines (2026-12-08)
+
+**Explored, not chosen.** The user builds on one machine first. This is a
+viable alternative to switch to later, kept here so that the switch is
+understood.
 
 The user asked whether the design holds when one cluster's node VMs run on
 different machines. It does, with changes in five places. It also brings
