@@ -2067,6 +2067,52 @@ Three shapes:
    - **Useful in any layout,** with shape 1 or without it, once there are
      enough apps for GitOps to pay.
 
+4. **A lab flake managed by hand, outside fleetmgr** (the user's plan,
+   2026-12-08; exploring). Its host definitions follow the fleet's format,
+   code shared within the flake is fine, and fleetmgr does not manage it.
+   It works as things are, checked against fleet-manager's code:
+   - **The flake:** `inputs.fleet-manager`, pinned in its own lock file,
+     and its outputs from
+     `fleet-manager.lib.mkFleet { inherit self; hosts = ./hosts; }`.
+     - The lab's shared code sits in the flake (for example `./modules/`),
+       and its hosts import it by relative path.
+     - Any extra inputs of its own reach host modules as
+       `inputs.self.inputs.<name>`.
+   - **Out of the fleet:** each lab host sets `conf.fleet.repo.url = null`
+     and `conf.secrets.repo.url = null`. The fleet's sync, bootstrap,
+     secrets and delivery wiring then switch off, since each is gated on
+     those URLs. This is the test Pi's state when it is out.
+   - **Secrets:** sops-nix used directly. Every fleet host already imports
+     it (`lib/mkHost.nix`); the fleet sets its file only when a secrets
+     repository is set. An encrypted file in the lab flake
+     (`sops.defaultSopsFile = ./secrets/<host>.yaml`), encrypted to the
+     host's age key and the maintainer's.
+   - **Deploying,** either:
+     - from the maintainer's machine:
+       `nixos-rebuild switch --flake .#<host> --target-host <admin>@<host> --sudo`,
+       with `NIX_SSHOPTS` naming the key;
+     - or on the host, from a checkout.
+
+     The VMs then roll, as in "Zero-downtime upgrades".
+   - **Updates:** `nix flake update fleet-manager` in the lab flake brings
+     fleet-manager's nixpkgs and modules; then deploy, and roll. Nothing
+     updates by itself.
+   - **What is given up, compared with a fleet host:**
+     - the check of signed commits before a change is applied. The
+       maintainer checks by hand instead: `git verify-commit`, with signed
+       commits required on the repository;
+     - automatic updates;
+     - sync's rollback records;
+     - delivery.
+   - **The weight of that:** these are the most exposed machines. Without
+     automatic updates, keeping Traefik, the IdP, k3s and the kernel
+     current is the maintainer's routine: a fixed cadence (weekly), plus
+     the projects' advisories.
+   - **The way back is open:** the hosts follow the fleet's format and the
+     flake calls `mkFleet`, so making the lab a fleet later means setting
+     the URLs and enrolling, not rewriting.
+   - Decision 22 would then read: the lab's code lives in the lab flake.
+
 For the user to choose. Nothing changes until then.
 
 ### A local OCI registry for private deployments (2026-12-08)
