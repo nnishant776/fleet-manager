@@ -1015,8 +1015,8 @@ way A or B on the NixOS host does the same with fewer parts.
     logs in only on a change ("Security fixes: M5");
   - **the router's admin password** in that host's fleet secrets, read
     through a systemd credential, in a sandboxed unit whose only network is
-    the router; HTTPS to the router with its own certificate trusted, and its
-    MAC pinned on the host ("Security fixes: M5"). The password
+    the router; HTTPS to the router, pinned to its certificate's
+    fingerprint, and its MAC pinned on the host ("Security fixes: M5"). The password
     controls the whole LAN (DNS, DHCP, forwards, firmware), so no other
     machine holds it;
   - one login per run, then `logout()`: the router allows one web session
@@ -1698,22 +1698,55 @@ systemd.network.networks."40-lan".neighbors = [
   { Address = "fe80::1";   LinkLayerAddress = "aa:bb:cc:dd:ee:ff"; }
 ];
 ```
-Use HTTPS to the router, trusting its own certificate only. Turn on the
-router's HTTPS management, then see which names its certificate carries:
-```sh
-openssl s_client -connect 192.0.2.1:443 </dev/null | openssl x509 -noout -subject -ext subjectAltName
-```
-- Connect by a name in that certificate, mapped to the router in
-  `/etc/hosts` (`networking.hosts`).
-- If it carries no usable name, pinning needs a small custom adapter
-  instead. Unverified for this router.
+**Use HTTPS to the router, pinned to its certificate's fingerprint.** The
+router's certificate (checked 2026-12-08) is self-signed, with an empty
+subject and no extensions. It carries no name, so normal verification
+cannot pass, whatever CA bundle is given. The pin replaces it:
+- `verify_ssl=False` turns off the chain and name checks;
+- urllib3's `assert_fingerprint` refuses every certificate but the router's
+  own.
+
+Tested 2026-12-08 against a local server whose certificate has the same
+shape, with the pinned nixpkgs (requests 2.33.1, urllib3 2.7.0) and the
+library's own `from requests import post`:
+- the right pin connects;
+- a wrong pin is refused;
+- normal verification is refused.
+
+Before building:
+1. **Take the fingerprint once,** from the VM host after its neighbour pin
+   is in place, or from a machine cabled to the router. It is not a secret;
+   it goes in the host's configuration.
+   ```sh
+   openssl s_client -connect 192.0.2.1:443 </dev/null 2>/dev/null | openssl x509 -noout -fingerprint -sha256 -dates
+   ```
+2. **Check that it survives a router reboot,** and look again after a
+   firmware update. If it changes, the updater refuses to log in (it fails
+   closed) until it is re-pinned.
+3. **Check the protocol and the key:** Python needs TLS 1.2 or later.
+   ```sh
+   openssl s_client -connect 192.0.2.1:443 </dev/null 2>/dev/null | grep -E 'Protocol|Cipher|public key'
+   ```
+4. **Try the working client over HTTPS with the pin,** once, by hand.
 
 Log in only on a real change, and always log out. The library's `with
-router:` form has no implementation, so call `logout()` in `finally`:
+router:` form has no implementation, so call `logout()` in `finally`. The
+pin applies to every connection the process makes, which is right: this
+process talks only to the router.
 ```python
-os.environ["REQUESTS_CA_BUNDLE"] = "/etc/router/router-cert.pem"   # the router's own certificate
+import os, ipaddress, urllib3, requests.adapters
+from tplinkrouterc6u import TplinkRouterProvider
+
+# Every HTTPS connection in this process must present the router's own certificate.
+_init = requests.adapters.HTTPAdapter.init_poolmanager
+def _pinned(self, *args, **kwargs):
+    kwargs["assert_fingerprint"] = os.environ["ROUTER_PIN"]   # SHA-256, as openssl prints it
+    return _init(self, *args, **kwargs)
+requests.adapters.HTTPAdapter.init_poolmanager = _pinned
+urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)   # verification is off; the pin checks instead
+
 prefix = ipaddress.IPv6Network(open("/run/prefix-watcher/current").read().strip())
-router = TplinkRouterProvider.get_client("https://router.lan", password)   # verify_ssl stays True
+router = TplinkRouterProvider.get_client("https://192.0.2.1", password, verify_ssl=False)
 try:
     router.authorize()
     set_pinholes(router, prefix)        # the user's working client code
@@ -1729,6 +1762,7 @@ systemd.services.router-pinholes.serviceConfig = {
   Type = "oneshot";
   DynamicUser = true;
   LoadCredential = "router-password:/run/secrets/router-password";
+  Environment = [ "ROUTER_PIN=AB:CD:…" ];   # the router certificate's SHA-256 fingerprint
   IPAddressDeny = "any";
   IPAddressAllow = [ "192.0.2.1" ];
 };
@@ -1902,6 +1936,9 @@ and credentials.
 
 ## Known facts that shape the design
 
+- **The router's HTTPS certificate** is self-signed, with an empty subject
+  and no extensions (checked 2026-12-08), so the router updater pins its
+  fingerprint ("Security fixes: M5").
 - **k3d** hard-codes privileged node containers, is meant for local
   development, and upgrades by recreating the cluster (research of
   2026-12-06). Acceptable only inside a VM, which is the boundary.
