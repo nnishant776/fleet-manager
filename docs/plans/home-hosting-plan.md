@@ -2097,7 +2097,8 @@ Three shapes:
    - **Updates:** `nix flake update fleet-manager` in the lab flake brings
      fleet-manager's nixpkgs and modules; then deploy, and roll. Nothing
      updates by itself.
-   - **What is given up, compared with a fleet host:**
+   - **What is given up, compared with a fleet host,** while the host-side
+     sync stays off (see the next point for turning it on):
      - the check of signed commits before a change is applied. The
        maintainer checks by hand instead: `git verify-commit`, with signed
        commits required on the repository;
@@ -2108,6 +2109,50 @@ Three shapes:
      automatic updates, keeping Traefik, the IdP, k3s and the kernel
      current is the maintainer's routine: a fixed cadence (weekly), plus
      the projects' advisories.
+   - **Automation without copying any logic** (asked 2026-12-08). The lab
+     hosts carry fleet-manager's host-side sync, because `mkFleet` builds
+     them; it is off only because the URLs are null. Pointed at the lab
+     repository, it runs without the `fleetmgr` CLI:
+     - **The options:**
+       - `conf.fleet.repo.url` set to the lab repository, with `ref`
+         `main`;
+       - `conf.fleet.signing.allowedSignersFile` set to a file in the lab
+         flake holding the maintainer's key: sync checks the fetched
+         commit's signature before building anything;
+       - `conf.fleet.autoUpdate`: a timer (04:00 by default) and
+         `rollbackOnFailure`, on by default.
+     - **What that brings back:**
+       - automatic updates;
+       - the signed-commit check;
+       - the records that stop an older commit being applied;
+       - a rollback to the previous generation when a new one fails.
+     - **The price, for a private repository:** it is fetched over SSH with
+       the host's own deploy key, which the host makes as part of its
+       identity, and that needs `conf.secrets.repo.url`. So the lab would
+       also have a secrets repository in the fleet's layout (its own),
+       synced by the fleet's secrets sync. Its files would be kept with
+       sops by hand, without `fleetmgr secrets`, and the deploy keys
+       registered by hand from the host's enrollment file.
+     - **The simpler alternative:** NixOS's own `system.autoUpgrade`,
+       pointed at the lab repository. It pulls and switches on a timer, but
+       checks no signatures and keeps no records of what it applied.
+     - **CI's part: propose, never deploy.** GitHub's runners cannot reach
+       the VM host, and a runner at home with SSH to it would be a standing
+       key on the LAN. Instead, a scheduled workflow in the lab repository:
+       1. bumps `fleet-manager` (and so nixpkgs) in the lock file;
+       2. builds every lab host's system;
+       3. opens a pull request.
+
+       The maintainer reviews it and merges it with a signed commit. The
+       host takes it at its next sync. CI holds no signing key, so a
+       compromise of CI cannot push configuration to the host. (If the
+       runner's architecture is not the host's, the build is checked on
+       the host instead.)
+     - **Delivery is not needed for the lab.** It exists so that a host
+       needs no access to the forge. A lab host fetching its repository
+       with a read-only deploy key is the forge path, which sync already
+       follows. Making bundles would need `fleetmgr deliver`, the one piece
+       that only the CLI does.
    - **The way back is open:** the hosts follow the fleet's format and the
      flake calls `mkFleet`, so making the lab a fleet later means setting
      the URLs and enrolling, not rewriting.
