@@ -134,9 +134,10 @@ checkouts, which points there. On hosts, `/var/lib/fleet` and
 `/var/lib/fleet-sync` stay too. The configuration still says `conf.fleet`, since
 it is about the fleet, not the tool.
 
-A host gets the new program names when its inventory pins a fleet-manager commit
-that has them; until then it still has the old ones. Move the pin before you
-enroll a new host with `fleetmgr host enroll`.
+A host gets the new program names when its branch of the inventory pins a
+fleet-manager commit that has them; until then it still has the old ones. Move
+the pin and publish the branches with `fleetmgr inventory pin --publish` before
+you enroll a new host with `fleetmgr host enroll`.
 
 <!-- book:bottom -->
 ---

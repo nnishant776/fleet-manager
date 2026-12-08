@@ -287,7 +287,7 @@ flowchart TB
 | Adoption | `fleetmgr host adopt` | the owner's password hash and keys, to the secrets | as for secrets | [Personal machines and adoption](#personal-machines-and-adoption) |
 | The maintainer's trust | `fleetmgr setup`, `trust signers`, `repo add`, `repo sync` | keys and trusted commits, into the maintainer's own state | the maintainer, who reviews each change | [The maintainer's machine](#the-maintainers-machine) |
 | Reaching a host | `fleetmgr host check`, `host sync`, `host secret`, `support-key rotate` | commands over SSH, as `support` | the host's key, already known | [Reaching a host](#reaching-a-host) |
-| A newer fleet-manager | `fleetmgr inventory pin` | the pin in the inventory's `flake.lock` | every commit since the last pin signed and trusted | [A newer fleet-manager, CI and releases](#a-newer-fleet-manager-ci-and-releases) |
+| A newer fleet-manager | `fleetmgr inventory pin --publish` | the pin in the inventory's `flake.lock`, then each host's branch | every commit since the last pin signed and trusted; then publish's own checks | [A newer fleet-manager, CI and releases](#a-newer-fleet-manager-ci-and-releases) |
 | The weekly flake update | CI, every Monday | a pull request that updates fleet-manager's `flake.lock` | `check-purity`; the commit is not signed | [A newer fleet-manager, CI and releases](#a-newer-fleet-manager-ci-and-releases) |
 | The tool's releases | CI, on a push to main that changes the tool | static `fleetmgr` binaries | `SHA256SUMS` and attestations | [A newer fleet-manager, CI and releases](#a-newer-fleet-manager-ci-and-releases) |
 | The tests | `nix flake check`, by hand; CI for the tool only | nothing leaves the machine | the checks themselves | [A newer fleet-manager, CI and releases](#a-newer-fleet-manager-ci-and-releases) |
@@ -731,7 +731,10 @@ brings fleet-manager's clone up to date and takes its newest main, or a commit
 you name. It lists the commits the pin moves over, and pins only if each is
 signed by a key you trust. It evaluates every host before and after, naming
 the hosts whose system changes, then commits `flake.lock`, signed, and pushes
-it. Hosts take the new fleet-manager when you publish.
+it. Hosts take the new fleet-manager when their branches are published, and
+`fleetmgr inventory pin --publish` does that in the same run, with the steps and
+the checks of `fleetmgr inventory publish`; without `--publish` it stops at main
+and says to publish.
 `fleetmgr inventory publish`, `fleetmgr install prep` and `fleetmgr host enroll` check
 the pin the same way. See
 [Moving to a newer fleet-manager](private-fleet.md#moving-to-a-newer-fleet-manager)

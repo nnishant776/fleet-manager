@@ -166,15 +166,24 @@ push and pull request.
 
 The inventory pins one
 commit of fleet-manager in its `flake.lock`. To move it, run
-`fleetmgr inventory pin --flake inventory` (the name of the clone, or a checkout),
-then publish as above. It takes fleet-manager's newest main, or the commit
+`fleetmgr inventory pin --publish --flake inventory` (the name of the clone, or
+a checkout). It takes fleet-manager's newest main, or the commit
 you give with `--to`, only if a key you trust signed it. It shows the commits
 the pin moves over, and pins only if each is signed by a key you trust. It
 evaluates every host before and after, and names the hosts whose system
 changes. Then it commits `flake.lock`, signed, and pushes it once you
-approve. Hosts take the new fleet-manager when you publish, not with the
-commit on main. `publish`, `install prep` and `host enroll` check the pin the
-same way, so an unsigned or older commit is never pinned by mistake.
+approve. Hosts take the new fleet-manager when their branches are published,
+not with the commit on main, and `--publish` does that in the same run. It goes
+on with the steps of `fleetmgr inventory publish`, which make every check
+described above and ask before they push the branches. Add `--sync` to sync
+each host whose branch changed afterwards.
+
+Without `--publish` the pin stops at main and tells you to publish, and the hosts
+get nothing until you do. If a pin was made that way and never published,
+`pin --publish` finds nothing to pin and publishes. If the publish fails after
+the pin was pushed, the pin stays on main: run the same command again, or
+`fleetmgr inventory publish`. `publish`, `install prep` and `host enroll` check
+the pin the same way, so an unsigned or older commit is never pinned by mistake.
 
 ## Installing a host from it
 

@@ -58,7 +58,7 @@ In this chapter:
 - **A fleet-manager new enough to know `conf.fleet.delivery`,** pinned in the
   inventory. To install a host from its store, one whose `bootstrap` carries the
   line `# delivery-installs: 1`, which install prep checks. If it is not new
-  enough, run `fleetmgr inventory pin` first.
+  enough, run `fleetmgr inventory pin --publish` first.
 - **Your own machine set up as the maintainer's** with `fleetmgr setup`: a
   signing key that is in `fleet/allowed_signers` and in your agent, and the
   tools' own clones of the inventory and the secrets repository, named
