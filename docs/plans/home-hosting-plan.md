@@ -1723,10 +1723,8 @@ Before building:
 2. **Check that it survives a router reboot,** and look again after a
    firmware update. If it changes, the updater refuses to log in (it fails
    closed) until it is re-pinned.
-3. **Check the protocol and the key:** Python needs TLS 1.2 or later.
-   ```sh
-   openssl s_client -connect 192.0.2.1:443 </dev/null 2>/dev/null | grep -E 'Protocol|Cipher|public key'
-   ```
+3. **Check the protocol and the key:** done 2026-12-08. TLS 1.3,
+   `TLS_AES_256_GCM_SHA384`, a 2048-bit key: Python's defaults accept it.
 4. **Try the working client over HTTPS with the pin,** once, by hand.
 
 Log in only on a real change, and always log out. The library's `with
@@ -1937,8 +1935,10 @@ and credentials.
 ## Known facts that shape the design
 
 - **The router's HTTPS certificate** is self-signed, with an empty subject
-  and no extensions (checked 2026-12-08), so the router updater pins its
-  fingerprint ("Security fixes: M5").
+  and no extensions, served over TLS 1.3 (`TLS_AES_256_GCM_SHA384`) with a
+  2048-bit key (checked 2026-12-08). So the router updater pins its
+  fingerprint ("Security fixes: M5"). Still to check: whether the
+  fingerprint survives a reboot.
 - **k3d** hard-codes privileged node containers, is meant for local
   development, and upgrades by recreating the cluster (research of
   2026-12-06). Acceptable only inside a VM, which is the boundary.
