@@ -116,8 +116,12 @@ flowchart TB
 12. **A single root domain.** Everything (names, certificate validation,
     dynamic records) works within the one domain.
 13. **DNS records are managed by external-dns in the cluster, at deSEC**
-    (desec.io), for the dynamic `A`/`AAAA` records; how deSEC and the
-    Cloudflare zone share the one domain is in "Open: DNS and certificates".
+    (desec.io); how deSEC and the Cloudflare zone share the one domain is in
+    "Open: DNS and certificates". Refined 2026-12-08: external-dns manages
+    **the app names only, each a `CNAME` to `k8s.lab.example.org`** (an
+    annotation per app); the fixed names (`k8s`, `idp`, `vpn`) and their
+    `AAAA` records belong to the host's prefix watcher, and external-dns's
+    token cannot write them ("Security fixes: M2").
 14. **The machine is not chosen yet, and may or may not have Ethernet.** The
     plan documents both: VMs bridged onto the LAN (Ethernet), and VMs routed
     behind the host (Wi-Fi). The choice is made at implementation.
@@ -167,9 +171,6 @@ stateDiagram-v2
   the comparison ("The cluster's shape") favours k3s node VMs: one server
   and one or two agents to start, grouped so they start and stop together.
   For the user to confirm.
-- **The `CNAME` split for DNS:** the host's prefix watcher keeps one `AAAA`
-  per VM current at deSEC (60 s TTL), and external-dns publishes each app's
-  name as a `CNAME` to it.
 - **TLS terminated inside the cluster** (cert-manager, a publicly trusted
   CA), so clients reach the cluster directly over IPv6, not through
   Cloudflare's proxy.
@@ -252,8 +253,10 @@ the token there; hash while streaming; refuse a mismatch.
 
 **Code it needs:** an OCI backend for `fleetmgr deliver` (CI uploads) and for
 the host's stage 1 fetch; `conf.fleet.delivery.url` taking an `oci://ghcr.io/
-<owner>/<name>` form beside `https://`. The manifest, the bundle and every
-host check stay as they are; `fleetmgr-store` stays as the alternative.
+<owner>/<name>` form beside `https://`. The manifest and the bundle stay as they are, and so do the host checks,
+except that three of those checks accept only
+`https://` today and must learn `oci://` first ("Security fixes", review
+L4); `fleetmgr-store` stays as the alternative.
 
 **Docker Hub** is the weaker fallback: 100 anonymous pulls per 6 hours per
 address, and CI needs a stored token (OIDC needs a paid plan).
@@ -306,8 +309,9 @@ A prefix change rewrites three `AAAA` records; every `CNAME` stays as it
 is.
 
 **deSEC's limits that shape the design:**
-- **Minimum TTL** for records written through its API is about 3600 s (on
-  request, deSEC grants lower). Records written through its **dynDNS**
+- **Minimum TTL** for records written through its API: 900 s by default in
+  deSEC's source (earlier 3600, which older domains may keep; read
+  `minimum_ttl` from `GET /api/v1/domains/lab.example.org/`). Records written through its **dynDNS**
   endpoint get 60 s, and that endpoint can update **just the prefix** of
   existing `AAAA` records (`ipv6=<prefix>/64`), which fits VMs whose suffix
   never changes.
@@ -321,18 +325,20 @@ is.
 
 **Dynamic records: who writes what.**
 - external-dns reaches deSEC through a community webhook provider (deSEC
-  is not built in): `desec-community/external-dns-desec-webhook-rs` (aware
-  of deSEC's rate limits and minimum TTL) or `michelangelomo/…` (still in
-  development).
+  is not built in): **`desec-community/external-dns-desec-webhook-rs`,
+  chosen** (v0.1.3; aware of deSEC's rate limits and minimum TTL; needs
+  `--txt-prefix=externaldns-%{record_type}.`), pinned by digest;
+  `michelangelomo/external-dns-desec-provider` is the other (in
+  external-dns's README, but still in development). The setup and the
+  token's policies: "Security fixes: M2".
 - If external-dns wrote every app's `AAAA`, a prefix change would leave
-  stale addresses for up to an hour (the 3600 s TTL), and it needs to see
+  stale addresses for up to an hour (the minimum TTL), and it needs to see
   the VM's current global address (see "k3d or native k3s").
 - **The split that avoids both:** the prefix watcher on the host (the same
   one that rewrites the router's pinholes) keeps one `AAAA` per VM current
   through deSEC's dynDNS endpoint, 60 s TTL, prefix only (for example
   `k8s.lab.example.org`); external-dns manages each app's name as a `CNAME`
-  to it, which never changes with the prefix. Or ask deSEC for a lower
-  minimum TTL and let external-dns write `AAAA` directly.
+  to it, which never changes with the prefix (confirmed decision 13).
 
 **Certificates (TLS ends in the cluster).**
 - **Cloudflare has no publicly trusted certificate an origin can install**
@@ -347,22 +353,27 @@ is.
   cert-manager handles both, with `externalAccountBinding` for GTS.
 - **The DNS-01 challenge at deSEC:** no RFC2136 there, so a community
   cert-manager webhook; `pr0ton11/cert-manager-desec-webhook` is the most
-  active (v0.1.7, October 2026; needs cert-manager 1.19+; arm64 and amd64).
-  cert-manager does not endorse webhooks: pin its version.
+  active (v0.1.7, October 2026; needs cert-manager 1.19+; arm64 and amd64);
+  cert-manager's own docs list `aellwein/cert-manager-webhook-desec`
+  (releases November 2026). cert-manager does not endorse webhooks: pin
+  whichever is chosen.
 - **Its token:** a deSEC token whose policies allow only `TXT` writes at the
   exact `_acme-challenge.<name>` subnames in the `lab` zone, and nothing by
   default. This is the single-domain way to narrow it: no second domain
   needed. Stolen, it can still pass DNS-01 for those names, and read the
   zone's records.
-- **The 3600 s TTL on `TXT` records** can make rapid ACME retries see a
+- **The minimum TTL on `TXT` records** can make rapid ACME retries see a
   stale value; a renewal every few weeks is fine. Use the CA's staging
   directory while setting up.
 - **Plan for 45-day certificates** (Let's Encrypt's default falls to 64 days
   in Feb 2027 and 45 in Feb 2028).
-- **CAA** in both zones: `issue "letsencrypt.org; validationmethods=dns-01;
-  accounturi=…"` or `issue "pki.goog"`, and check what Cloudflare actually
-  serves for its zone (it adds its own CAA records for Universal SSL). CAA
-  stops a stranger, not someone holding the DNS token.
+- **CAA is required in the `lab` zone** (review M2 and M3): `issue` only
+  for your own ACME accounts (`accounturi`), only by `dns-01`, no wildcards;
+  the records, and where to find the account URIs, are in "Security fixes:
+  M2". In the Cloudflare zone, check what Cloudflare actually serves (it
+  adds its own CAA records for Universal SSL). With `accounturi`, CAA stops
+  even someone holding a DNS token, unless they can point a name at a
+  domain of their own with a `CNAME` (see M2).
 
 How a certificate is issued and renewed (inside the apps' VM):
 
@@ -537,9 +548,9 @@ maintainer's machine is a cluster-admin credential.
   and the **agent token** (`agentTokenFile` on the server, `tokenFile` on
   each agent). An agent token lets a node join as an agent, never as a
   server.
-- **Pinning the server's CA.** A bare token makes an agent's first join
-  trust whatever CA answers (trust on first use; on a host-only bridge, a
-  small risk). To pin it, bring the server up first, then take its full
+- **Pinning the server's CA.** With a bare token an agent "implicitly
+  trusts the CA bundle presented by the server" (k3s docs), on every join,
+  not only the first (on a host-only bridge, a small risk). To pin it, bring the server up first, then take its full
   agent token (format `K10<the CA's hash>::node:<secret>`, in the server's
   `/var/lib/rancher/k3s/server/`), and store that as the agents' token:
   agents then check the server's CA on every join. So the first bring-up
@@ -607,7 +618,7 @@ VMs, by the host's `bridge` rules on that bridge):
 | Port | From → to | What it carries |
 |---|---|---|
 | 6443/TCP | agents → server | joining, and the API (k3s's supervisor shares the port) |
-| 10250/TCP | server → every node, nodes → nodes | the kubelet: logs, `exec`, metrics |
+| 10250/TCP | metrics-server's node → every node | the kubelet's metrics; logs and `exec` go through the agents' tunnel to 6443, so nothing else needs it |
 | 8472/UDP | every node ↔ every node | flannel's VXLAN: all pod-to-pod traffic between nodes, encapsulated |
 | 2379–2380/TCP | servers ↔ servers | etcd, only with several servers (not at first) |
 | 443/TCP | node VMs → the IdP VM | the sign-in back channel (the IdP has a `brk3s` address too) |
@@ -622,11 +633,13 @@ it once nodes span several physical machines.
 - reach each other over the LAN side (the host drops VM-to-VM traffic
   there, so `brk3s` is the only path between VMs, and only on the ports
   above);
-- reach any LAN machine, the router's admin page or the VM host;
+- reach any LAN machine, the router (beyond DHCP and neighbour discovery:
+  "Security fixes: M4") or the VM host;
 - be reached from the LAN.
 
 **Pods going out.** A pod's traffic to the internet leaves through its node:
-k3s rewrites it to the node's LAN-side address (masquerade), and it goes out
+k3s rewrites it to the node's LAN-side address (masquerade; for IPv6 only
+with `--flannel-ipv6-masq`, review L5), and it goes out
 like the node's own (way A: through the router; way B: through the host's
 NAT). Traffic from a pod to a LAN address is rewritten the same way, then
 dropped by the host's rules; a NetworkPolicy denying the private ranges
@@ -704,7 +717,7 @@ longer exists). The tunnel VM joins `brk3s` with a fixed address (for
 example `10.77.0.30`), and the host's bridge rules let it reach only the
 ingress node's tunnel entrypoint (for example `10.77.0.11:8081`, Traefik's
 tunnel entrypoint, exposed by ServiceLB); its LAN-side interface may go out
-only to 7844. It holds no secret but the tunnel credential. A compromised
+only to Cloudflare's edge on 7844, DNS and NTP. It holds no secret but the tunnel credential. A compromised
 cloudflared, a stolen account or a route added in the dashboard then all
 end at Traefik's public routers. The cost: one more VM of a few hundred MB.
 (On the ingress node VM instead, the LAN, the router and the host stay
@@ -763,8 +776,8 @@ Kanidm, which has a NixOS module).
   `https://grafana.lab.example.org/login/generic_oauth`, and the scopes
   `openid profile email`.
 - In Grafana (cluster config and a Kubernetes Secret): the IdP's issuer URL
-  `https://idp.lab.example.org`, the client id and secret, the same redirect
-  URI.
+  (with Kanidm, per client: `https://idp.lab.example.org/oauth2/openid/grafana`),
+  the client id and secret, the same redirect URI.
 - Certificates: Grafana's from cert-manager in the cluster; the IdP's from
   the IdP VM's own ACME client (NixOS `security.acme`, whose lego library has
   a deSEC provider; a deSEC token limited to `TXT` at
@@ -822,31 +835,24 @@ flowchart LR
     GP -- "back channel: steps 10–13<br/>only allowed VM-to-VM path" --> IDP
 ```
 
-**What the host must allow between VMs:** on a shared bridge, VM-to-VM
-packets never reach the host's routing, so they are filtered at the bridge
-(nftables `bridge` family, per VM interface) in both ways A and B:
-- the cluster's node VMs to the IdP VM, TCP 443: allowed (the back channel);
-- node VMs among themselves: what k3s needs (6443, 10250, flannel's VXLAN
-  8472/UDP);
-- everything else between VMs, and between VMs and other LAN machines:
-  dropped.
-**DNS goes out; the packets stay in.** The back channel uses the IdP's
-public name, so its certificate matches. Resolving that name goes out like
-any lookup (the pod's CoreDNS → the VM's resolver → the internet → deSEC,
-cached for the record's TTL), but the address it returns is the IdP VM's
-own, on the same /64 as the cluster's VMs, so the connection stays inside
-the host and never goes out through the router. Two consequences:
-- **Sign-ins depend on outside DNS:** if the internet or deSEC is down and
-  the answer is no longer cached, the back channel cannot find the IdP,
-  even though it is next door.
-- **Just after a prefix change,** a cached old address (up to the 60 s
-  TTL) points nowhere until it expires.
-Both go away with a stable internal address for the IdP (on the cluster's
-internal network, below) and a local answer for its name: a CoreDNS
-`hosts` entry in the cluster mapping `idp.lab.example.org` to that internal
-address. The name, and so the certificate, stay the same; only the lookup
-becomes local. Optional; the plain public lookup works when the internet
-does.
+**What the host must allow between VMs** (revised 2026-12-08, "Security
+fixes: M1"): VM-to-VM traffic crosses only `brk3s`, filtered per port
+(nftables `bridge` family):
+- the cluster's node VMs to the IdP VM at `10.77.0.20`, TCP 443: allowed
+  (the back channel);
+- node VMs among themselves: what k3s needs ("Node to node");
+- everything else between VMs, including all VM-to-VM traffic on the LAN
+  side, and between VMs and other LAN machines: dropped.
+
+**The lookup stays in, and so do the packets.** The back channel uses the
+IdP's public name, so its certificate matches, but the cluster answers that
+name itself: a CoreDNS entry maps `idp.lab.example.org` to `10.77.0.20`, the
+IdP's address on `brk3s`. **This entry is required:** looked up publicly,
+the name gives the IdP's address on the LAN side, where VM-to-VM traffic is
+dropped, and sign-ins time out at the token exchange. It also ends two
+weaknesses of the public lookup: sign-ins no longer depend on outside DNS,
+and a prefix change no longer leaves a stale address cached. The snippets
+are in "Security fixes: M1".
 
 **Variations:**
 - **Apps with no OIDC of their own** sit behind Traefik's `forwardAuth`
@@ -872,11 +878,13 @@ Common to both:
   the prefix), so its global address is always "current prefix + its own
   suffix".
 - **One prefix watcher on the host** (`ip -6 monitor address`, plus a
-  periodic check) reacts to a new prefix: it rewrites the router's
+  periodic check) reacts to a new prefix, once it has held and only if the
+  router announced it ("Security fixes: M3"): it rewrites the router's
   pinholes, updates the VMs' `AAAA` records at deSEC (dynDNS, prefix only),
   and (Wi-Fi way only) the proxy entries and routes.
-- **The host keeps the VMs off the LAN:** a VM may reach the router and the
-  internet, not other LAN machines; LAN machines may not reach a VM, except
+- **The host keeps the VMs off the LAN:** a VM may reach the internet, and
+  the router only for DHCP and neighbour discovery ("Security fixes: M4"),
+  not other LAN machines; LAN machines may not reach a VM, except
   the maintainer's SSH where wanted. The rules differ by way (below).
 - IPv4 for the VMs: outbound only (CGNAT), through the router's NAT.
 
@@ -1003,10 +1011,12 @@ way A or B on the NixOS host does the same with fewer parts.
     VM's suffix is fixed, so one service computes every VM's new address and
     rewrites every rule; one copy of the router's password;
   - **triggered by the host seeing a new prefix** (`ip -6 monitor address`),
-    with a periodic check as a backstop;
+    with a periodic check as a backstop that compares prefixes locally and
+    logs in only on a change ("Security fixes: M5");
   - **the router's admin password** in that host's fleet secrets, read
     through a systemd credential, in a sandboxed unit whose only network is
-    the router; HTTPS to the router if its firmware allows it. The password
+    the router; HTTPS to the router with its own certificate trusted, and its
+    MAC pinned on the host ("Security fixes: M5"). The password
     controls the whole LAN (DNS, DHCP, forwards, firmware), so no other
     machine holds it;
   - one login per run, then `logout()`: the router allows one web session
@@ -1075,7 +1085,7 @@ flowchart TB
 | k3s agent | nothing | the server and agents: the k3s ports | as the server |
 | IdP | 443 through its pinhole | the node VMs: 443 on `brk3s` (the back channel) | the internet 443 (its ACME account, the CA), DNS, NTP; mail if it sends any |
 | VPN | its WireGuard UDP port through its pinhole | nothing | **what VPN clients may reach, listed explicitly** (for example some LAN machines, the apps' internal names); the internet if clients route through it |
-| every VM | | | never the router's admin page, never the VM host, never other LAN machines (the VPN's list aside) |
+| every VM | | | the router only for DHCP and neighbour discovery ("Security fixes: M4"), never the VM host, never other LAN machines (the VPN's list aside) |
 
 **How the host enforces it:**
 - **Anti-spoofing first:** each VM's interface may send only from that VM's
@@ -1180,6 +1190,659 @@ repository):
   will not (confirmed decision 16); the VMs are declared in the host's own
   definition, as the `pi-gw` design does.
 
+## Security fixes from the review (2026-12-08)
+
+An independent review of this plan (Fable, 2026-12-08; its full text, with
+sources, is kept beside the local plans as `home-hosting-review.md`) found
+two high and five medium issues. **The fixes below are requirements for the
+build.** Where an earlier section says otherwise, this section wins, and
+those sections point here.
+
+The snippets are hints for whoever builds it. They have been written, not
+run. Placeholders throughout:
+- `192.0.2.1`: the router;
+- `aa:bb:cc:dd:ee:ff`: the router's MAC;
+- `fe80::1`: the router's link-local address;
+- `br0`: the host's LAN link (`wlan0` in way B);
+- `vm-*`: the VMs' LAN-side taps;
+- `k3-*`: the VMs' taps on `brk3s`.
+
+Where the code goes:
+- the VM host's definition and the guests' configurations, in the private
+  inventory (confirmed decision 16; nothing in fleetmgr);
+- the cluster's manifests;
+- one-off settings at deSEC and on the router.
+
+### H1: one host user per VM
+
+**The issue.** microvm.nix runs every VM's QEMU as one host user, `microvm`
+in group `kvm`:
+- it is hardcoded in `nixos-modules/host/default.nix` and
+  `nixos-modules/microvm/interfaces.nix` (the latter with a "TODO: don't
+  hardcode");
+- `/var/lib/microvms` and every VM's directory are `0775 microvm:kvm`.
+
+To the host, all the VMs are one user.
+
+**The attack.** An attacker:
+1. compromises an app on the ingress node;
+2. gets root in that VM;
+3. escapes into its QEMU process through a device-emulation bug (rare, but
+   they exist: CVE-2020-14364, CVE-2021-3929).
+
+As `microvm`, they can then:
+- read the IdP's disk (its signing keys);
+- read the k3s server's disk (the cluster CA, every Secret, the admin
+  kubeconfig);
+- read the VPN's private key and every VM's credential files;
+- in way A, open another VM's tap and send as that VM.
+
+High for the impact; the likelihood is low.
+
+**The fix: copy `pi-gw`'s.** This repository already has it, with a test.
+The files, adapted to this host's VMs:
+- `hosts/pi-gw/vm-users.nix`: the host side;
+- `hosts/pi-gw/vms/host-user.nix`: each guest's tap set-up;
+- `hosts/pi-gw/vms/names.nix`;
+- the test, `tests/pi-gw/vm-users.nix`.
+
+What it does:
+- **users:** one system user and group per VM, `guest-<vm>`; each VM's
+  `microvm@` and `microvm-set-booted@` units run as it;
+- **state:** `/var/lib/microvms` is root's, `0755`; each VM's directory is
+  its own user's, `0700`;
+- **credentials:** each VM's credential files are readable by its group
+  only;
+- **taps:** each tap is owned by its VM's user;
+- **sandbox:** each `microvm@` unit writes only its own directory, opens
+  only the devices its VM uses, and has no capabilities.
+
+```nix
+# The VM host (from hosts/pi-gw/vm-users.nix): a user per VM, private state, a confined QEMU.
+users.users = forEach (name: { "guest-${name}" = { isSystemUser = true; group = "guest-${name}"; }; });
+users.groups = forEach (name: { "guest-${name}" = { }; });
+
+systemd.tmpfiles.settings."10-microvm" = {
+  "/var/lib/microvms".d = { user = lib.mkForce "root"; group = lib.mkForce "root"; mode = lib.mkForce "0755"; };
+  "/var/lib/microvms/idp".d = { user = lib.mkForce "guest-idp"; group = lib.mkForce "guest-idp"; mode = lib.mkForce "0700"; };
+  # … one per VM
+};
+
+systemd.services."microvm@idp".serviceConfig = {
+  User = "guest-idp"; Group = "guest-idp";
+  ProtectSystem = "strict"; ReadWritePaths = [ "/var/lib/microvms/idp" ];
+  DevicePolicy = "closed"; DeviceAllow = [ "/dev/kvm rw" "/dev/net/tun rw" ];
+  CapabilityBoundingSet = ""; NoNewPrivileges = true; RestrictAddressFamilies = [ "AF_UNIX" ];
+  # … the rest as in pi-gw
+};
+```
+```nix
+# Each guest (from hosts/pi-gw/vms/host-user.nix), for each of its taps:
+# the tap belongs to the VM's own host user.
+microvm.binScripts.tap-up = lib.mkForce ''
+  ip tuntap add name 'vm-idp' mode tap user 'guest-idp' vnet_hdr
+  ip link set 'vm-idp' up
+'';
+```
+The test fails if a microvm.nix update undoes an override:
+```python
+host.fail("runuser -u guest-a -- head -c1 /var/lib/microvms/b/var.img")
+host.fail("runuser -u guest-a -- tun-attach vm-b")
+```
+- With this in place, the credential snippet in "The cluster's internals"
+  (`group = "guest-k3s-agent1"`) is right as written: the group exists.
+- Keep `tap.vhost` off on the internet-facing VMs. It is off by default in
+  the pinned microvm.nix. With it on, their packets would drive
+  host-kernel vhost code.
+
+### H2: no app pods on the k3s server
+
+**The issue.** A k3s server also runs a kubelet, and takes pods unless told
+not to. Nothing in the plan stops the scheduler placing an app there.
+
+The server VM holds what an agent does not:
+- the cluster CA's private keys (`/var/lib/rancher/k3s/server/tls/`);
+- every Secret in its datastore (the deSEC tokens, TLS keys, OIDC client
+  secrets);
+- the server and agent tokens;
+- the admin kubeconfig.
+
+A compromised agent is bounded: the Node authorizer gives a node only its
+own pods' Secrets. A compromised server is the whole cluster.
+
+**The attack.** An app pod escapes to its node, which happens to be the
+server VM. The attacker:
+- reads every Secret;
+- runs privileged pods on every node;
+- mints client certificates from the CA. These stay valid after cleanup,
+  until the CA is rotated (`k3s certificate rotate-ca`).
+
+**The fix.** Taint the server, and make Pod Security `restricted` the
+default:
+```nix
+microvm.vms.k3s-server.config = {
+  services.k3s = {
+    role = "server";
+    nodeTaint = [ "node-role.kubernetes.io/control-plane:NoSchedule" ];
+    extraFlags = [ "--kube-apiserver-arg=admission-control-config-file=/etc/rancher/k3s/psa.yaml" ];
+  };
+  environment.etc."rancher/k3s/psa.yaml".text = ''
+    apiVersion: apiserver.config.k8s.io/v1
+    kind: AdmissionConfiguration
+    plugins:
+    - name: PodSecurity
+      configuration:
+        apiVersion: pod-security.admission.config.k8s.io/v1
+        kind: PodSecurityConfiguration
+        defaults: { enforce: restricted, enforce-version: latest, warn: restricted, warn-version: latest }
+        exemptions: { namespaces: [ kube-system ] }
+  '';
+};
+```
+- **Check it:** `kubectl describe node k3s-server | grep Taints`.
+- **What still runs on the server:** k3s's own system pods tolerate the
+  taint. DaemonSets that tolerate every taint (`operator: Exists`) also
+  land there, so keep those few and trusted.
+- **Namespaces that need more:** one that needs more than `restricted` gets
+  its own `pod-security.kubernetes.io/enforce` label, case by case.
+- **`NET_RAW`:** `restricted` also drops it, which stops pods ARP-spoofing
+  on a node's bridge (review L1).
+- **Why not `disableAgent`:** `services.k3s.disableAgent = true` is
+  stricter, but it takes the server off the pod network, and admission
+  webhooks such as cert-manager's may then fail (untested). The taint is
+  the choice.
+
+### M1: the sign-in back channel goes over `brk3s` only
+
+**What was missed.** The DMZ allows node VMs to reach the IdP only at
+`10.77.0.20:443`, on `brk3s`. The earlier "Signing in" text had the back
+channel resolve `idp.lab.example.org` through public DNS. That returns the
+IdP's public IPv6 address, on its LAN-side interface. The packet then
+leaves the node by its LAN-side interface, where VM-to-VM traffic is
+dropped:
+- in way A, it is VM to VM on `br0`;
+- in way B, its destination is inside the LAN's /64.
+
+So the port was allowed on one path, and the traffic took the other.
+- **What breaks:** sign-ins would time out at the token exchange.
+- **Why it matters for security:** the obvious repair is a LAN-side allow
+  keyed on the IdP's public address. That opens a second VM-to-VM path,
+  whose rule must be rewritten at every prefix change.
+- **Other failures of the public path:** an IPv4-only pod cannot use an
+  IPv6-only name, and a dual-stack pod's IPv6 leaves unmasqueraded
+  (review L5).
+
+```mermaid
+flowchart LR
+    subgraph host["VM host"]
+        subgraph node["a node VM"]
+            GP["Grafana pod"]
+            CD["CoreDNS<br/>idp.lab.example.org → 10.77.0.20"]
+        end
+        BR["brk3s<br/>allowed: nodes → 10.77.0.20:443"]
+        LS["LAN side<br/>VM to VM: dropped"]
+        IDP["IdP VM<br/>10.77.0.20 on brk3s,<br/>its public address on the LAN side"]
+    end
+    GP -- "lookup" --> CD
+    GP -- "back channel, 443" --> BR
+    BR --> IDP
+    GP -. "to the public address (the old text)" .-x LS
+```
+
+**The fix.** The CoreDNS entry, which the earlier text called optional, is
+required, and `brk3s` is the only path.
+
+The IdP VM has an interface on `brk3s`, and serves its public name there
+too. It listens on all addresses, so the same certificate is served on
+both.
+```nix
+microvm.vms.idp.config = {
+  microvm.interfaces = [
+    { type = "tap"; id = "vm-idp"; mac = "02:00:00:00:00:20"; }   # LAN side: its pinhole
+    { type = "tap"; id = "k3-idp"; mac = "02:00:00:00:01:20"; }   # brk3s
+  ];
+  systemd.network.networks."20-brk3s" = {
+    matchConfig.MACAddress = "02:00:00:00:01:20";
+    address = [ "10.77.0.20/24" ];
+  };
+};
+```
+CoreDNS answers the name locally. k3s imports extra server blocks from the
+`coredns-custom` ConfigMap. Put this file in
+`/var/lib/rancher/k3s/server/manifests/` on the server, so k3s applies it:
+```yaml
+apiVersion: v1
+kind: ConfigMap
+metadata: { name: coredns-custom, namespace: kube-system }
+data:
+  idp.server: |
+    idp.lab.example.org:53 {
+      hosts {
+        10.77.0.20 idp.lab.example.org
+      }
+    }
+```
+- A server block of its own avoids a second `hosts` in k3s's main block.
+- `AAAA` queries for the name get an empty answer, so pods cannot take the
+  public path by accident.
+
+The nodes' own processes do not use CoreDNS. If the k3s API server signs
+`kubectl` users in through the IdP, the server VM also needs:
+```nix
+networking.hosts."10.77.0.20" = [ "idp.lab.example.org" ];
+```
+The host's rules on `brk3s` keep one line for the back channel. The full
+rule set per port is still to be written (review L1).
+```nft
+table bridge brk3s {
+  set nodes { type ifname; elements = { "k3-srv", "k3-ing", "k3-ag2" } }
+  chain forward {
+    type filter hook forward priority 0; policy drop;
+    ct state established,related accept
+    iifname @nodes oifname "k3-idp" ip daddr 10.77.0.20 meta l4proto tcp tcp dport 443 accept   # the back channel
+    # … the k3s ports between @nodes, ARP, and the anti-spoofing rules
+  }
+}
+```
+
+### M2: external-dns publishes app names as CNAMEs, with a token that cannot touch the IdP
+
+This is how confirmed decision 13 (refined 2026-12-08) is built.
+
+**The issue.** external-dns creates app names that are not known in
+advance. So its deSEC token needs `CNAME` and `TXT` write at any subname of
+`lab`: deSEC policies have no wildcards. With `TXT` write anywhere, the
+token could write `_acme-challenge.idp` and get a certificate for the IdP's
+name. With that certificate and a network position, an attacker
+impersonates the IdP to every app's users. The earlier secrets table ("the
+app names it manages") understated this.
+
+**How external-dns publishes CNAMEs** (external-dns v0.24.0, 2026-10-23): a
+target that is not an IP address is published as a `CNAME`. Each app's
+IngressRoute, or Ingress, carries the annotation. The annotation prefix
+changed in v0.22: the old `external-dns.alpha.kubernetes.io/` names are
+ignored unless `--enable-legacy-annotation-prefix` is set.
+```yaml
+apiVersion: traefik.io/v1alpha1
+kind: IngressRoute
+metadata:
+  name: grafana
+  annotations:
+    external-dns.kubernetes.io/target: k8s.lab.example.org
+spec:
+  routes:
+    - match: Host(`grafana.lab.example.org`)
+      # …
+```
+This gives `grafana.lab.example.org CNAME k8s.lab.example.org`, plus its
+ownership `TXT` at `externaldns-cname.grafana.lab.example.org`.
+
+There is no global shortcut:
+- for IngressRoutes, `--default-targets` cannot apply: no annotation means
+  no record;
+- for Ingresses, it applies only when the Ingress has no status addresses;
+- `--force-default-targets` is deprecated.
+
+So: one annotation per app, which makes publishing a name a deliberate act.
+
+The flags:
+```
+--provider=webhook
+--source=traefik-proxy                      # and --source=ingress if plain Ingresses are used
+--policy=sync                               # required since v0.22; with the TXT registry it deletes only what it owns
+--registry=txt
+--txt-owner-id=lab-k3s
+--txt-prefix=externaldns-%{record_type}.    # required by the deSEC webhook below
+--domain-filter=lab.example.org
+--managed-record-types=CNAME                # never A or AAAA, so no internal address is ever published
+--exclude-domains=k8s.lab.example.org       # each name and everything under it
+--exclude-domains=idp.lab.example.org
+--exclude-domains=vpn.lab.example.org
+```
+- **Never `--registry=noop`.** With `sync`, it deletes every record it did
+  not create, the `k8s` `AAAA` included.
+- **The webhook:** `desec-community/external-dns-desec-webhook-rs`, pinned
+  by digest. It is at v0.1.3, under deSEC's community organisation, with
+  CNAME and TXT handling tested and arm64 images.
+  `michelangelomo/external-dns-desec-provider` is the other: listed in
+  external-dns's README, but it says it is still under development, and it
+  has open rate-limit issues.
+- **TTLs:** set app TTLs at or above the domain's `minimum_ttl`. App CNAMEs
+  never change, so a long TTL costs nothing. Unconfirmed: a provider
+  issue's workaround (a 1 h TTL) suggests that a TTL below the minimum
+  makes it rewrite on every loop, burning the 300 daily writes.
+- **Placement:** run external-dns on a non-ingress agent (node affinity),
+  with a NetworkPolicy that allows only the API server, DNS, and HTTPS out.
+- **The flags guard against mistakes only.** A stolen token ignores them;
+  the token's own policies are the control.
+
+**The token, scoped so the deny wins.** deSEC applies exactly one policy
+per record, the most specific. A policy that names a subname (any type)
+beats one that names a type (any subname). The maintainer makes the token
+once, with the admin token (API paths from deSEC's docs):
+```sh
+api=https://desec.io/api/v1; auth="Authorization: Token $ADMIN"
+resp=$(curl -sf -X POST $api/auth/tokens/ -H "$auth" -H 'Content-Type: application/json' \
+  -d '{"name":"external-dns","max_unused_period":"30 00:00:00"}')
+id=$(jq -r .id <<<"$resp")
+# The secret, jq -r .token <<<"$resp", is returned only once: straight into sops.
+pol() { curl -sf -X POST "$api/auth/tokens/$id/policies/rrsets/" -H "$auth" -H 'Content-Type: application/json' -d "$1"; }
+pol '{"domain":null,"subname":null,"type":null,"perm_write":false}'                # the default: deny (required first)
+pol '{"domain":"lab.example.org","subname":null,"type":"CNAME","perm_write":true}'
+pol '{"domain":"lab.example.org","subname":null,"type":"TXT","perm_write":true}'
+for s in idp vpn k8s _acme-challenge.idp _acme-challenge.vpn _acme-challenge.k8s; do
+  pol "{\"domain\":\"lab.example.org\",\"subname\":\"$s\",\"type\":null,\"perm_write\":false}"
+done
+```
+- **Deny every type at `_acme-challenge.<name>`:** ACME's DNS-01 follows a
+  CNAME placed there, so TXT alone is not enough.
+- **New fixed names:** every new fixed name (not an app) needs its own pair
+  of deny policies, one for the name and one for its `_acme-challenge.`
+  name.
+- **`perm_manage_tokens`:** never. Such a token "is able to free itself
+  from its restrictions".
+- **`allowed_subnets`:** does not fit. The prefix changes, and IPv4 is
+  CGNAT.
+
+**CAA is required in the `lab` zone.** Only your own ACME accounts may
+issue, only by DNS-01, and no wildcards:
+```sh
+curl -sf -X POST $api/domains/lab.example.org/rrsets/ -H "$auth" -H 'Content-Type: application/json' -d '{
+  "subname": "", "type": "CAA", "ttl": 3600, "records": [
+    "0 issue \"letsencrypt.org; validationmethods=dns-01; accounturi=https://acme-v02.api.letsencrypt.org/acme/acct/<cert-manager>\"",
+    "0 issue \"letsencrypt.org; validationmethods=dns-01; accounturi=https://acme-v02.api.letsencrypt.org/acme/acct/<idp-vm>\"",
+    "0 issuewild \";\"" ]}'
+```
+- **Where to find the account URIs:**
+  - cert-manager's: `kubectl get clusterissuer letsencrypt -o
+    jsonpath='{.status.acme.uri}'`;
+  - the IdP VM's: lego's `account.json` under `/var/lib/acme/.lego/accounts/`,
+    the field `registration.uri`;
+  - with GTS, the `pki.goog` equivalents.
+- **Who honours it:** Let's Encrypt and GTS both honour `accounturi` and
+  `validationmethods` (RFC 8657).
+- **The TTL:** at or above `minimum_ttl`.
+
+**What remains, by design.** The token can still repoint any app name to a
+server of the attacker's: writing those names is its job. CAA does not stop
+the certificate that follows. RFC 8659 looks CAA up "chasing aliases", so a
+`CNAME` to the attacker's domain brings the attacker's own CAA. The result
+is a man-in-the-middle on that app's name.
+
+It does not reach the IdP:
+- its name is denied to the token;
+- a fake app cannot use an authorization code without the app's client
+  secret and PKCE verifier.
+
+To shrink what remains:
+- keep the token's pod off the ingress node, with narrow egress (above);
+- optionally, alert when a record under `lab` points anywhere but `k8s`.
+
+### M3: only the router may announce the prefix
+
+**The issue.** The prefix watcher acts on any new prefix it sees. A router
+advertisement (RA) can come from any LAN device, and in way A from a VM. One
+forged RA rewrites the `AAAA` records at deSEC and the router's pinholes:
+- at the least, an outage;
+- with a prefix that routes to the attacker, `idp.lab.example.org` resolves
+  to them, and without CAA an HTTP-01 certificate follows.
+
+networkd's `RouterAllowList=` filters on the RA's source address, which can
+be forged, so it is only a second layer.
+
+**The fix.** On the host's LAN link, accept RAs only from the router's MAC
+and link-local address:
+```nft
+table inet raguard {
+  chain input {
+    type filter hook input priority -10; policy accept;
+    iifname "br0" icmpv6 type nd-router-advert ether saddr != aa:bb:cc:dd:ee:ff drop
+    iifname "br0" icmpv6 type nd-router-advert ip6 saddr != fe80::1 drop
+  }
+}
+```
+```nix
+systemd.network.networks."40-lan".ipv6AcceptRAConfig.RouterAllowList = [ "fe80::1" ];
+```
+VMs never announce: no RAs, redirects or DHCP replies from a VM port. The
+rules go in both the bridge's `forward` and `input` hooks, because
+multicast is flooded to the other ports and also delivered to the host:
+```nft
+iifname "vm-*" icmpv6 type { nd-router-advert, nd-redirect } drop
+iifname "vm-*" udp sport { 67, 547 } drop
+```
+The watcher:
+- acts only on a prefix that has held for two minutes;
+- updates all three names in one dynDNS call. deSEC throttles dynDNS to 2
+  requests per 2 minutes per domain, and `myipv4=preserve` keeps the call
+  from touching `A` records (review L7);
+- has internet access, for deSEC, but no router password. It hands the
+  prefix to the router updater, a separate unit that reaches only the
+  router (M5).
+
+```python
+def current_prefix(dev="br0"):
+    info = json.loads(subprocess.check_output(["ip", "-j", "-6", "addr", "show", "dev", dev, "scope", "global"]))
+    for a in info[0]["addr_info"]:
+        if a.get("dynamic") and not a.get("deprecated") and not a.get("tentative"):
+            return ipaddress.IPv6Network(f"{a['local']}/64", strict=False)
+
+seen, since, pushed = None, 0.0, load_state()
+while True:
+    p = current_prefix()
+    if p != seen:
+        seen, since = p, time.monotonic()
+    elif p and p != pushed and time.monotonic() - since >= 120:
+        update_desec(p)        # one call: hostname=k8s.lab.example.org,idp.lab.example.org,vpn.lab.example.org, ipv6=<p>, myipv4=preserve
+        update_lan6_set(p)     # M4
+        hand_to_router(p)      # writes p to /run/prefix-watcher/current, starts router-pinholes.service (M5)
+        pushed = p; save_state(p)
+    time.sleep(30)
+```
+CAA (M2) is the backstop if a forged prefix ever gets through.
+
+### M4: UPnP off, and the router is a LAN machine to the VMs
+
+**The issue.** The earlier text let VMs reach the router, forbidding only
+its admin page. TP-Link routers ship with UPnP on. A compromised VM could
+ask the router to open ports for itself:
+- IPv4 port maps, for certain;
+- IPv6 pinholes to its own 6443 or 10250, if the firmware offers IGDv2 or
+  PCP. Whether this router does is unverified.
+
+**The fix.**
+- **On the router:** turn UPnP off on its UPnP page.
+- **On the host:** VMs reach the router only for DHCP and neighbour
+  discovery.
+- **DNS:** VMs use a resolver that is not the router: the host's own, on
+  the VMs' bridges, or a public one.
+```nft
+table bridge vmguard {
+  set lan4 { type ipv4_addr; flags interval; elements = { 192.0.2.0/24 } }
+  set lan6 { type ipv6_addr; flags interval; }               # the current /64, kept by the prefix watcher
+  chain forward {
+    type filter hook forward priority 0; policy accept;
+    iifname "vm-*" udp sport 68 udp dport 67 accept           # DHCPv4 in way A, renewals included
+    iifname "vm-*" ip daddr @lan4 drop                        # the router too: admin page, DNS, PCP
+    iifname "vm-*" ip6 daddr @lan6 drop                       # the router's public address, other VMs
+    iifname "vm-*" ip6 daddr fe80::/10 meta l4proto != ipv6-icmp drop
+    iifname "vm-*" ip daddr 239.255.255.250 drop              # SSDP, UPnP's discovery
+    iifname "vm-*" ip6 daddr { ff02::c, ff05::c } drop
+  }
+}
+```
+- The watcher's `update_lan6_set(p)` runs `nft flush set bridge vmguard
+  lan6`, then `nft add element bridge vmguard lan6 { <p> }`.
+- In way B, the same rules go in the host's `inet forward` chain, for
+  traffic from `brvm`.
+
+### M5: the router updater
+
+**The issue.** Each login sends the router's admin password over TP-Link's
+web protocol:
+- the library fetches an RSA key from the router and encrypts the password
+  with it;
+- nothing proves that the router sent that key.
+
+The attack works over plain HTTP, and over HTTPS with verification off,
+which is the library's usual way with a self-signed certificate. A LAN
+device answers ARP or neighbour discovery for the router's address and so
+receives the login. It decrypts the password and owns the router. The
+earlier periodic check made this happen on a schedule.
+
+**The fix.** Pin the router's MAC on the host, so no LAN device can pose as
+it:
+```nix
+systemd.network.networks."40-lan".neighbors = [
+  { Address = "192.0.2.1"; LinkLayerAddress = "aa:bb:cc:dd:ee:ff"; }
+  { Address = "fe80::1";   LinkLayerAddress = "aa:bb:cc:dd:ee:ff"; }
+];
+```
+Use HTTPS to the router, trusting its own certificate only. Turn on the
+router's HTTPS management, then see which names its certificate carries:
+```sh
+openssl s_client -connect 192.0.2.1:443 </dev/null | openssl x509 -noout -subject -ext subjectAltName
+```
+- Connect by a name in that certificate, mapped to the router in
+  `/etc/hosts` (`networking.hosts`).
+- If it carries no usable name, pinning needs a small custom adapter
+  instead. Unverified for this router.
+
+Log in only on a real change, and always log out. The library's `with
+router:` form has no implementation, so call `logout()` in `finally`:
+```python
+os.environ["REQUESTS_CA_BUNDLE"] = "/etc/router/router-cert.pem"   # the router's own certificate
+prefix = ipaddress.IPv6Network(open("/run/prefix-watcher/current").read().strip())
+router = TplinkRouterProvider.get_client("https://router.lan", password)   # verify_ssl stays True
+try:
+    router.authorize()
+    set_pinholes(router, prefix)        # the user's working client code
+finally:
+    router.logout()
+```
+- **When it runs:** the watcher starts it only when the prefix changes
+  (M3). The periodic check compares prefixes locally and never logs in
+  otherwise.
+- **What it reaches:** the router only.
+```nix
+systemd.services.router-pinholes.serviceConfig = {
+  Type = "oneshot";
+  DynamicUser = true;
+  LoadCredential = "router-password:/run/secrets/router-password";
+  IPAddressDeny = "any";
+  IPAddressAllow = [ "192.0.2.1" ];
+};
+```
+
+### Lower findings still open
+
+From the review, for the build. Each has a short fix; the details are in
+the review. Corrected in place already: deSEC's minimum TTL, the k3s
+token's trust wording, port 10250 between nodes, the Kanidm issuer URL, the
+cert-manager webhook names, the tunnel VM's egress, the "host checks stay
+as they are" claim for GHCR.
+
+**L1: write the anti-spoofing rule set down** as a table per VM port, and
+test it. In the bridge family, `iifname` is the port (the tap). It must
+cover:
+- **the VMs' addresses:**
+  - privacy addresses off in the VMs (`networking.tempAddresses =
+    "disabled"`);
+  - `::` sources for duplicate address detection;
+  - `ff02::/16` for neighbour discovery and MLD;
+  - each VM's IPv4, by DHCP reservation (way A) or static (way B);
+- **inbound:** ICMPv6 echo, packet-too-big and neighbour discovery;
+- **drops from VM ports:**
+  - RAs and DHCP replies;
+  - ARP for others' addresses (`arp saddr ip`);
+  - neighbour advertisements for others' targets (`icmpv6 taddr`);
+- **fragments:** non-first IPv6 fragments cannot be matched on ports. For
+  the WireGuard VM, accept `ip6 nexthdr ipv6-frag` from the router's MAC,
+  or use `ct state`, which reassembles;
+- **transport matches:** write them as `meta l4proto tcp tcp dport 443`,
+  never `ip6 nexthdr tcp`.
+
+**L2: "VMs cannot reach the host" overstates it.** The host has addresses
+on the VMs' bridges: the `kubectl` forward to `brk3s`, and way B's gateway.
+The right rule is that VMs reach nothing on the host:
+- the host's `input` chain accepts from VM ports only:
+  - neighbour discovery and router solicitations (way B);
+  - the optional resolver's port;
+  - established replies;
+- in way A, a bridge-family `input` rule drops frames from VM ports to the
+  host's MAC.
+
+**L3: the VPN's path to the apps.** The VPN VM is not on `brk3s`, and
+LAN-side VM-to-VM traffic is dropped, so VPN clients cannot reach the apps
+by an internal address. To decide, either:
+- put the VPN VM on `brk3s`, with one rule to `10.77.0.11:443`; or
+- have clients use the public names.
+
+**L4: GHCR, if chosen.**
+- **The first push** needs a classic PAT with `write:packages`, deleted the
+  same hour. Then:
+  1. "Manage Actions access" gives the inventory's workflows the Write role;
+  2. check the package page logged out;
+  3. only then make it public (irreversible).
+- **Who owns the package:** "a dedicated account that owns only the
+  package" conflicts with the workflow's own `GITHUB_TOKEN`, which is
+  granted to same-owner repositories only. An organization holding both
+  the private inventory and the public package satisfies both.
+- **The host side changes after all.** Three checks accept only `https://`
+  today:
+  - the manifest's `store:` is validated as `https://` (`validStore` in
+    `manifest.go`);
+  - `fleetmgr-delivery check` compares it with `--store`;
+  - `delivery.nix` asserts `https://` on `conf.fleet.delivery.url`.
+
+  All three must learn `oci://` before any host moves, inside `format: 1`.
+- **Write cannot delete** (confirmed: deleting needs Admin), but it can
+  retag. Hosts' records cover that: `delivery-behind`, then `rollback`
+  (review I8). Keep the workflow on first-party actions, pinned by commit.
+- **Every host's ciphertext history becomes public and permanent.** Move D4
+  (a post-quantum recipient) earlier, and pad sizes.
+- **The OCI fetch must not follow redirects blindly:**
+  - check that `Location` is `https://`, on a `*.githubusercontent.com`
+    host;
+  - fetch it without the `Authorization` header.
+
+**L5: pods' IPv6 egress is not masqueraded** unless `--flannel-ipv6-masq`
+is in each node's `extraFlags`. Without it, the anti-spoofing drops it
+(fail-closed). Either add the flag, or keep pods IPv4-only, with IPv6 at
+the ingress only.
+
+**L6: backups of the VM volumes are backups of the keys:** the IdP's
+database, the server's CA and Secrets, the VPN's key.
+- Encrypt them to the maintainer's age recipient.
+- Keep them off the VM host.
+- Treat restoring the IdP's database as a key event: it brings old keys
+  back.
+
+**L8: in way B the old prefix stays on the VMs after a change.** radvd
+stops listing a prefix, but deprecates it only at shutdown. So the VMs'
+outbound traffic breaks for the old prefix's remaining lifetime. Either:
+- keep the advertised preferred lifetime short (minutes); or
+- have the watcher deprecate the old prefix itself.
+
+Availability only.
+
+**The info findings:**
+- **I2:** leave the NixOS cloudflared module's `warp-routing.enabled`
+  unset. cloudflared has ignored it since 2023.9.0, and the module already
+  runs with `--no-autoupdate`.
+- **I3:** "Risks" still speaks of k3d. Rewrite it once the k3s node VMs
+  are confirmed.
+- **I4:** the VM host runs no Docker, Podman or libvirt. They turn on
+  forward filtering and load `br_netfilter`, which sends bridged VM frames
+  through rules meant for containers. Give the host a minimal role, as
+  `pi-gw` has.
+- **I5:** systemd credentials protect the hand-off, not the state. The
+  server writes its tokens and CA keys to its volume, and agents their
+  certificates and node password. Hence H1 and L6.
+- **I7:** deSEC requires DNSSEC to work. Without the `DS` record at
+  Cloudflare for `lab`, deSEC may warn and then delete the domain four
+  weeks later. The `DS` record is a setup step, not an option.
+
 ## Risks and caveats to keep in view
 
 **Where each secret lives, and what it gives if stolen:**
@@ -1188,9 +1851,9 @@ repository):
 |---|---|---|
 | The router's admin password | the VM host only (the updater, as a systemd credential) | the whole router: DNS, DHCP, forwards, firmware |
 | The prefix watcher's deSEC token | the VM host | dynDNS updates of the VMs' `AAAA` records |
-| external-dns's deSEC token | the apps VM | the app names it manages in `lab` |
-| cert-manager's deSEC token | the apps VM | `TXT` at the exact `_acme-challenge` names: certificates for those names |
-| Certificate private keys | the apps VM (Kubernetes Secrets, encrypted at rest) | impersonating that app |
+| external-dns's deSEC token | the cluster (a Secret; its pod on a non-ingress agent) | repointing any app name in `lab`, and a certificate for it; never `k8s`, `idp`, `vpn` or CAA ("Security fixes: M2") |
+| cert-manager's deSEC token | the cluster | `TXT` at the exact `_acme-challenge` names: certificates for those names |
+| Certificate private keys | the cluster (Kubernetes Secrets on the server VM, encrypted at rest) | impersonating that app |
 | The IdP's signing keys and database | the IdP VM only | a login to every app that trusts it |
 | The tunnel credential (if a tunnel is used) | the VM that runs cloudflared | serving the tunnel's names |
 | `GITHUB_TOKEN` (CI) | the delivery job, for minutes | pushing bundles (Write role: no delete) |
@@ -1198,7 +1861,10 @@ repository):
 | Deploy keys | fleet hosts (kept on the test Pi; unregistered when out, if flagged) | reading the inventory or secrets repository |
 
 None of them lives on more than one kind of machine, and none of the VMs
-holds the router's password or anything of the fleet's.
+holds the router's password or anything of the fleet's. That holds only
+with one host user per VM ("Security fixes: H1"): as microvm.nix ships,
+every VM's QEMU runs as the same host user, which can read every VM's disk
+and credentials.
 
 **The identity provider (in its own VM, confirmed decision 10):**
 - **Its signing keys are the most valuable thing at home:** whoever gets
