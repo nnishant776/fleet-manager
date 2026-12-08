@@ -2148,6 +2148,39 @@ Three shapes:
        compromise of CI cannot push configuration to the host. (If the
        runner's architecture is not the host's, the build is checked on
        the host instead.)
+     - **Where updates come from, in the fleet and in the lab.** nixpkgs
+       reaches every host through fleet-manager's pin (`mkFleet` builds
+       hosts with fleet-manager's inputs). Fleet hosts do not take the
+       newest fleet-manager on their own either:
+       1. `fleetmgr inventory pin` moves the inventory's pin. It checks
+          that every fleet-manager commit it moves over is signed by a
+          trusted key, evaluates every host, and commits `flake.lock`,
+          signed.
+       2. `fleetmgr inventory publish` pushes that commit.
+       3. Each host's timer fetches it, checks its signature, and builds
+          exactly what its lock file pins.
+
+       The lab works the same way: moving the pin in the lab flake is a
+       signed commit, and lab hosts with the sync on take it at their next
+       run. The pin can be moved:
+       - by hand: `nix flake update fleet-manager`, check the new
+         fleet-manager commits' signatures and build the lab's hosts, then
+         commit signed;
+       - from CI's pull request (above);
+       - or by `fleetmgr inventory pin --flake lab`, if one `fleetmgr`
+         command on the lab is acceptable. It is generic over any flake
+         that calls `mkFleet`, but is untested on a repository that is not
+         the inventory. It needs the lab repository known to `fleetmgr`,
+         with its trust.
+     - **Why hosts must not take the newest fleet-manager themselves** (for
+       example by overriding the input when they build):
+       - sync checks the signatures of the repository it follows, not of
+         fleet-manager, so a commit taken at build time would be applied
+         unchecked. A stolen GitHub account would then reach the most
+         exposed machines directly;
+       - nothing would have built the lab's hosts against it first;
+       - the machine would run a combination that no commit records, so
+         `/etc/nixos`'s `HEAD` would no longer describe it.
      - **Delivery is not needed for the lab.** It exists so that a host
        needs no access to the forge. A lab host fetching its repository
        with a read-only deploy key is the forge path, which sync already
