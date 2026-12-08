@@ -1842,15 +1842,19 @@ would stop etcd anyway.
 one machine. Replicated storage (Longhorn) copies over the link between the
 hosts, which wants Ethernet at 1 Gb/s or more, not Wi-Fi.
 
-**5. Where the cluster is declared.** Each VM host's definition still
-declares its own VMs (confirmed decision 16). What the cluster shares moves
-into one module in the private inventory that every VM host imports:
-- the node addresses;
-- the server's address;
-- the tokens. The agent token is encrypted to every VM host that runs an
-  agent.
+**5. Where the cluster is declared.** There is no shared module: the
+inventory holds host configuration, not logic, and this lab's wiring is not
+a library. Each VM host's definition states, as plain values, what it
+needs:
+- its own VMs and their addresses (confirmed decision 16);
+- the other hosts' WireGuard keys, endpoints and `brk3s` subnets;
+- in its agents' configuration, the server's address;
+- in its own secrets, the agent token, encrypted to each VM host that runs
+  an agent.
 
-Nothing goes into fleetmgr.
+A few constants (the server's address, the subnets) then appear in more
+than one host's definition. A mismatch fails closed: a node does not join,
+or the tunnel does not come up. Nothing goes into fleetmgr.
 
 **Unchanged:**
 - the IdP and VPN VMs (each on one host, as before);
@@ -1886,6 +1890,36 @@ flowchart LR
     B1 <--> WG
     WG <--> B2
 ```
+
+### Where the lab's code lives (2026-12-08, open)
+
+The user's rule: the private inventory holds host configuration, not logic,
+and this lab's infrastructure is not to become a library.
+
+Configuration stays in the VM host's definition:
+- the VMs and their addresses;
+- the nftables rules;
+- k3s settings;
+- values such as keys, subnets and the router's MAC.
+
+Code does not. The code the plan has the VM host run:
+- per-VM host users ("Security fixes: H1", `pi-gw`'s module);
+- the prefix watcher and the router updater (M3, M5);
+- keepalived's VIP script ("The ingress");
+- the roll script ("Zero-downtime upgrades").
+
+Options, for the user to choose:
+1. **Upstream what is generic.** Per-VM users is a limitation of
+   microvm.nix, which its own source marks "TODO: don't hardcode". A fix
+   there serves everyone, and leaves only an option to set here.
+2. **A private repository for this lab's code:** a flake with its few
+   programs and modules. The inventory's lock file pins it like any input,
+   so the fleet's signed-commit checks cover it through the pin. The host's
+   definition then only enables and configures.
+3. **Each program packaged on its own,** in its own repository, configured
+   by values in the host's definition.
+4. **Small pieces of code in the VM host's definition,** as the earlier text
+   said. This goes against the rule.
 
 ### A local OCI registry for private deployments (2026-12-08)
 
@@ -2012,7 +2046,9 @@ run. Placeholders throughout:
 
 Where the code goes:
 - the VM host's definition and the guests' configurations, in the private
-  inventory (confirmed decision 16; nothing in fleetmgr);
+  inventory (confirmed decision 16; nothing in fleetmgr). Only their
+  configuration goes there. Where the code itself lives (per-VM users, the
+  watcher, the updater) is open: see "Where the lab's code lives";
 - the cluster's manifests;
 - one-off settings at deSEC and on the router.
 
