@@ -159,6 +159,10 @@ flowchart TB
     all of them** (2026-12-08). A host rebuild restarts no VM; the
     maintainer rolls them, node by node, for upgrades without downtime
     ("Zero-downtime upgrades").
+22. **The lab's code lives in the host definitions that run it**
+    (2026-12-08). There is no shared library code for the lab, in the
+    inventory or in fleet-manager, and nothing is upstreamed for general
+    use ("Where the lab's code lives").
 
 The test Pi's switch (decisions 1 to 5):
 
@@ -998,7 +1002,8 @@ flowchart TB
 - Isolation: nftables rules in the `bridge` family on the host, per VM port
   (allow the router's MAC and addresses, drop the LAN's IPv4 range and its
   IPv6 /64 otherwise).
-- Changes needed: the bridge and the per-port rules in a fleet module; no
+- Changes needed: the bridge and the per-port rules, in the VM host's own
+  definition (no fleet module: confirmed decisions 16 and 22); no
   proxying, no radvd.
 
 ```mermaid
@@ -1110,8 +1115,9 @@ way A or B on the NixOS host does the same with fewer parts.
     machine holds it;
   - one login per run, then `logout()`: the router allows one web session
     at a time, and a held session locks out its web UI;
-  - packaged locally (`buildPythonPackage` from PyPI; its dependencies are
-    in nixpkgs), pinned to a version, since new firmware can break it.
+  - the library packaged in that host's own definition
+    (`buildPythonPackage` from PyPI; its dependencies are in nixpkgs),
+    pinned to a version, since new firmware can break it.
 
 ### The VPN for IPv4 clients
 
@@ -1951,35 +1957,34 @@ flowchart LR
     WG <--> B2
 ```
 
-### Where the lab's code lives (2026-12-08, open)
+### Where the lab's code lives (2026-12-08, decided)
 
-The user's rule: the private inventory holds host configuration, not logic,
-and this lab's infrastructure is not to become a library.
+Decided (confirmed decision 22): the lab's code lives inside the host
+definitions that run it, in the private inventory, beside their
+configuration. Nothing becomes shared code for the lab:
+- no shared module in the inventory;
+- no module or library in fleet-manager;
+- nothing upstreamed for general use.
 
-Configuration stays in the VM host's definition:
-- the VMs and their addresses;
-- the nftables rules;
-- k3s settings;
-- values such as keys, subnets and the router's MAC.
+Where each piece goes:
+- **Per-VM host users** ("Security fixes: H1"): `pi-gw`'s files are copied
+  into the VM host's definition and adapted, not imported from
+  fleet-manager. Its VM test moves with them.
+- **The prefix watcher and the router updater** (M3, M5), with the router
+  library's package expression: in the definition of the host that runs
+  them.
+- **keepalived's VIP script:** in the ingress agents' configuration, which
+  the VM host's definition declares ("The ingress").
+- **The roll script:** in the VM host's definition ("Zero-downtime
+  upgrades").
+- **A LAN registry's package and service (Zot):** in the definition of the
+  host that runs it ("A local OCI registry").
+- **Facts that several hosts share** (several machines): plain values in
+  each host's definition ("Node VMs across several machines", point 5).
 
-Code does not. The code the plan has the VM host run:
-- per-VM host users ("Security fixes: H1", `pi-gw`'s module);
-- the prefix watcher and the router updater (M3, M5);
-- keepalived's VIP script ("The ingress");
-- the roll script ("Zero-downtime upgrades").
-
-Options, for the user to choose:
-1. **Upstream what is generic.** Per-VM users is a limitation of
-   microvm.nix, which its own source marks "TODO: don't hardcode". A fix
-   there serves everyone, and leaves only an option to set here.
-2. **A private repository for this lab's code:** a flake with its few
-   programs and modules. The inventory's lock file pins it like any input,
-   so the fleet's signed-commit checks cover it through the pin. The host's
-   definition then only enables and configures.
-3. **Each program packaged on its own,** in its own repository, configured
-   by values in the host's definition.
-4. **Small pieces of code in the VM host's definition,** as the earlier text
-   said. This goes against the rule.
+What fleet-manager does change is the fleet's own product, which every host
+uses, not lab code: OCI delivery and the store's removal (confirmed decision
+18).
 
 ### A local OCI registry for private deployments (2026-12-08)
 
@@ -1999,7 +2004,8 @@ signed manifest and pulls by digest make it so. So the choice is about
 operations:
 - **Zot, suggested if an OCI registry is wanted.** It has exactly GHCR's
   shape (anonymous read, scoped create-only push), at the cost of packaging
-  it (a derivation and a small module) and following its advisories.
+  it (a derivation and its service, in the registry host's own definition)
+  and following its advisories.
 - **Distribution,** with nginx, if no packaging is wanted. Override it to
   3.1.3.
 
@@ -2106,9 +2112,8 @@ run. Placeholders throughout:
 
 Where the code goes:
 - the VM host's definition and the guests' configurations, in the private
-  inventory (confirmed decision 16; nothing in fleetmgr). Only their
-  configuration goes there. Where the code itself lives (per-VM users, the
-  watcher, the updater) is open: see "Where the lab's code lives";
+  inventory, code included (confirmed decisions 16 and 22: nothing in
+  fleetmgr, no shared modules);
 - the cluster's manifests;
 - one-off settings at deSEC and on the router.
 
@@ -2138,8 +2143,9 @@ As `microvm`, they can then:
 
 High for the impact; the likelihood is low.
 
-**The fix: copy `pi-gw`'s.** This repository already has it, with a test.
-The files, adapted to this host's VMs:
+**The fix: copy `pi-gw`'s** into the VM host's definition, adapted. The
+files are copied, not imported from fleet-manager (confirmed decision 22).
+This repository already has them, with a test:
 - `hosts/pi-gw/vm-users.nix`: the host side;
 - `hosts/pi-gw/vms/host-user.nix`: each guest's tap set-up;
 - `hosts/pi-gw/vms/names.nix`;
