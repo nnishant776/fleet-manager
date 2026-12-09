@@ -98,7 +98,6 @@ in {
           "rd.systemd.show_status=false"
           "systemd.show_status=false"
         ];
-        initrd.verbose = false;
 
         # The generation menu is hidden; it is still one key away. On
         # systemd-boot, press Space (or any key) repeatedly as the machine
