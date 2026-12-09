@@ -1,5 +1,6 @@
-{ config, ... }:
+{ config, lib, ... }:
 {
   networking.hostName = config.conf.host.name;
-  system.stateVersion = 6;
+  # Only for a Mac whose folder sets none; a declared host sets its own.
+  system.stateVersion = lib.mkDefault 6;
 }

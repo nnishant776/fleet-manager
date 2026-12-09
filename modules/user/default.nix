@@ -15,7 +15,7 @@
   news.display = lib.mkDefault "silent";
 
   home = {
-    stateVersion = lib.mkDefault "26.05";
+    stateVersion = lib.mkDefault "26.11";
     enableNixpkgsReleaseCheck = lib.mkDefault false;
   };
 

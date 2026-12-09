@@ -3,4 +3,4 @@
 # installed with another release, or brought in with its own configuration,
 # sets its own. Also published as lib.defaultStateVersion, which fleetmgr
 # host adopt shows beside what an adopted machine says.
-"26.05"
+"26.11"

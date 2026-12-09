@@ -1,5 +1,8 @@
 { config, pkgs, lib, ... }: {
   nixpkgs.hostPlatform = "aarch64-darwin";
+  # The nix-darwin state version this host was set up with, never left to the
+  # flake's default.
+  system.stateVersion = 6;
 
   conf = {
     role = "developer";
