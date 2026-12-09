@@ -269,6 +269,54 @@ dnsmasq 2.93; systemd 262; keepalived 2.4.3; the kernel's bridge code):
 - **The server's name** is not added to its certificate unless the VM's
   hostname is that full name, hence `--tls-san`.
 
+**A VM's life, with names (2026-12-09).** The user asked whether joining,
+adding VMs and naming work out of the box. They do, apart from two lines.
+
+Adding a k3s agent VM: its host definition declares the VM, its name and
+role. Its MAC, tap name and hostname are computed from the name. Then, on
+their own:
+1. **Address:** dnsmasq hands it a lease from the bridge's range. There is no
+   list of clients to update.
+2. **Name:** the VM's DHCP request carries its hostname, and dnsmasq
+   registers `<vm>.brk3s.home.arpa`. dnsmasq does not invent names; it takes
+   the one the VM sends.
+3. **Join:** k3s reaches `k3s-server.brk3s.home.arpa` (the same line on every
+   agent), takes its node IP from the bridge interface, and joins under its
+   hostname. Started before the server has a lease, it retries until the
+   name resolves, so the boot order does not matter.
+4. **Rules:** written by role (every `k3-*` port may reach the server's
+   6443), or generated from the VM list, they cover the new VM unedited.
+5. **Token:** its copy of the agent token comes from the VM host's secrets,
+   generated from the VM list (as "The cluster's internals" already has).
+
+Restarts and caches:
+- dnsmasq answers its own names with a TTL of 0 by default, so neither
+  resolved nor CoreDNS keeps an old address.
+- The lease file keeps the names, so they survive a restart of dnsmasq or of
+  the VM host.
+- A stopped VM's name goes when its lease expires: right, as nothing
+  should reach it.
+
+The two lines that are not out of the box:
+1. **dnsmasq offers itself as the default gateway.** The VMs would send
+   internet traffic into the bridge, which the host does not forward. One
+   line on either side: no router option in dnsmasq, or `UseGateway=no` in
+   the VM's DHCP client for `brk3s`. The default route stays on the LAN side.
+2. **A VM rebuilt under the same name.** k3s pairs a node name with a
+   password the VM keeps in `/etc/rancher/node`. A fresh disk makes a new
+   one, and the server refuses it as a duplicate. Keep `/etc/rancher/node`
+   on the VM's persistent volume (automatic), or run `kubectl delete node`
+   first.
+
+Smaller points:
+- **VM names** must be unique and valid DNS labels; the hostname is set from
+  the name.
+- **Removing a VM** leaves its Node object until `kubectl delete node`; k3s
+  does not clean it up.
+
+These come from k3s's and dnsmasq's documentation; not checked in their
+sources.
+
 **What stays written by hand, and why:**
 1. **One IPv4 prefix per bridge** (for example `10.77.0.0/24`, the host
    taking `.1`). Something has to choose it; one line per bridge.
@@ -299,9 +347,27 @@ reservations.
     2.4.0+, nixpkgs ships 2.4.3) stops that, with a shared key.
   - **Unicast peers over WireGuard:** needs the peers' addresses, so fixed
     addresses come back for exactly these two VMs.
-- **WireGuard between the hosts:** each peer host's endpoint, by name if the
-  LAN resolves host names, otherwise its address. The only per-machine
-  address left, and only when several machines are used.
+- **WireGuard between the hosts stays** (2026-12-09, the user asked). It
+  carries everything between the hosts:
+  - cluster traffic between nodes on different hosts (the API, kubelets,
+    flannel's pod network);
+  - the sign-in back channel, when the IdP is on the other host;
+  - name lookups for the other host's VMs (the forwarded subdomains);
+  - keepalived's adverts, only with the unicast option above.
+
+  Per host, it needs:
+  - its own key (a secret, not an address);
+  - each peer host's endpoint, by name if the LAN resolves host names,
+    otherwise its address. The only per-machine address left, and only
+    when several machines are used;
+  - each peer's bridge range (for example `10.77.2.0/24`), for the tunnel's
+    `AllowedIPs` and the routes: the bridge prefix already written once,
+    reused.
+
+  Adding or removing a VM changes nothing in the tunnel: its lease falls in
+  a range the tunnel already routes. flannel's own WireGuard backend would
+  not replace it: the nodes sit on host-only bridges, so the hosts must
+  route between them anyway, and both would run.
 
 **Considered: the cluster directly on the LAN** (no `brk3s`, no dnsmasq).
 The least code, but it drops the isolation from the LAN that the DMZ
