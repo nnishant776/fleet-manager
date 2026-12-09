@@ -14,8 +14,8 @@ in {
     (lib.mkIf (cfg.enable && cfg.greeter.wallpaper != null) {
       # A plain value, not mkDefault: markers inside freeform TOML data would be
       # serialised into the file. A host wanting another fit uses lib.mkForce on
-      # programs.regreet.settings.background.fit.
-      programs.regreet.settings.background = {
+      # services.displayManager.regreet.settings.background.fit.
+      services.displayManager.regreet.settings.background = {
         path = "${cfg.greeter.wallpaper}";
         fit = "Cover";
       };

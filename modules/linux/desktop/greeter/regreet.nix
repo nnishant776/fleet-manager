@@ -19,18 +19,17 @@ let
   hasX11 = config.services.xserver.enable;
 
   # Any of these alongside regreet means two greeters fighting over the seat.
-  # The two `or false` entries are genuinely optional: dms-greeter and
-  # noctalia-greeter come from flake inputs a host need not have.
+  # dux-greeter and noctalia-greeter are nixpkgs' own greeters.
   otherDisplayManagers = [
     config.services.displayManager.gdm.enable
     config.services.displayManager.sddm.enable
     config.services.xserver.displayManager.lightdm.enable
-    (config.services.displayManager.dms-greeter.enable or false)
-    (config.programs.noctalia-greeter.enable or false)
+    config.services.displayManager.dux-greeter.enable
+    config.services.displayManager.noctalia-greeter.enable
   ];
 in {
   config = lib.mkIf cfg.enable {
-    programs.regreet.enable = true;
+    services.displayManager.regreet.enable = true;
 
     # The regreet module's own command, with the greeter's output sent to the
     # journal (journalctl -t greeter). greetd connects the greeter's stdout and
@@ -42,15 +41,15 @@ in {
       "${pkgs.systemd}/bin/systemd-cat --identifier=greeter --"
       "${pkgs.dbus}/bin/dbus-run-session"
       (lib.getExe pkgs.cage)
-      (lib.escapeShellArgs config.programs.regreet.cageArgs)
+      (lib.escapeShellArgs config.services.displayManager.regreet.cageArgs)
       "--"
-      (lib.getExe config.programs.regreet.package)
+      (lib.getExe config.services.displayManager.regreet.package)
     ];
 
     # Set as a whole `settings` value rather than
     # settings.commands.x11_prefix = lib.mkIf ..., since a property inside
     # freeform TOML data would serialise the override marker into the file.
-    programs.regreet.settings = lib.mkIf hasX11 {
+    services.displayManager.regreet.settings = lib.mkIf hasX11 {
       commands.x11_prefix = [
         "${pkgs.xorg.xinit}/bin/startx"
         "${pkgs.coreutils}/bin/env"
