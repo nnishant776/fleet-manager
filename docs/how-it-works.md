@@ -950,10 +950,10 @@ input follows its upstream's default branch.
 
 | Input | Branch | Purpose |
 |---|---|---|
-| `nixpkgs` | nixos-26.05 | base packages and modules |
+| `nixpkgs` | nixos-26.11 | base packages and modules |
 | `nixpkgs-unstable` | nixos-unstable | declared, not used by any module |
-| `nix-darwin` | nix-darwin-26.05 | macOS support |
-| `home-manager` | release-26.05 | per-user environments |
+| `nix-darwin` | nix-darwin-26.11 | macOS support |
+| `home-manager` | release-26.11 | per-user environments |
 | `dms` | stable | DankMaterialShell |
 | `noctalia` | default | Noctalia shell |
 | `caelestia-shell` | default | Caelestia shell |
