@@ -17,7 +17,7 @@ in {
       enable = lib.mkDefault true;
       nssmdns4 = lib.mkDefault true;
       openFirewall = lib.mkDefault true;
-      publish.enable = lib.mkDefault false;
+      settings.publish.disable-publishing = lib.mkDefault true;
     };
   };
 }
