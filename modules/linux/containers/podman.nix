@@ -4,7 +4,7 @@ let
 in {
   config = lib.mkIf cfg.enable {
     virtualisation.containers.enable = true;
-    virtualisation.containers.registries.search = cfg.registries;
+    virtualisation.containers.registries.settings.unqualified-search-registries = cfg.registries;
     # Images come only from the registries above. This governs podman, skopeo
     # and buildah; Docker has no equivalent short of content trust.
     virtualisation.containers.policy = {
