@@ -83,7 +83,11 @@ pkgs.writeShellApplication {
 
     passfile=""
     ramState=""
+    signersFile=""
     cleanup() {
+      if [ -n "$signersFile" ]; then
+        rm -f "$signersFile"
+      fi
       if [ -n "$passfile" ]; then
         rm -f "$passfile"
       fi
@@ -440,8 +444,10 @@ pkgs.writeShellApplication {
       secretsRepo = c.conf.secrets.repo.url;
       secretsRef = c.conf.secrets.repo.ref;
       statePath = c.conf.secrets.statePath;
-      signers = let f = c.conf.fleet.signing.allowedSignersFile; in
-        if f == null then null else toString f;
+      # The file text, not its path: the store path it names need not
+      # exist on this machine (under Nix 2.35 it did not).
+      signersText = let f = c.conf.fleet.signing.allowedSignersFile; in
+        if f == null then null else builtins.readFile f;
       repo = c.conf.fleet.repo.url;
       repoRef = c.conf.fleet.repo.ref;
     }')"
@@ -616,7 +622,12 @@ pkgs.writeShellApplication {
 
       secretsRepo="$(jq -r '.secretsRepo' <<<"$facts")"
       secretsRef="$(jq -r '.secretsRef' <<<"$facts")"
-      signers="$(jq -r '.signers // empty' <<<"$facts")"
+      signers=""
+      if [ "$(jq -r '.signersText != null' <<<"$facts")" = true ]; then
+        signersFile="$(mktemp /run/os-install-signers.XXXXXX)"
+        jq -j '.signersText' <<<"$facts" > "$signersFile"
+        signers="$signersFile"
+      fi
       if $delivery; then
         # Every record the host's first sync compares with, from what was
         # checked above: its configuration's, its secrets' and its users',
