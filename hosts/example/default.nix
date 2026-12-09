@@ -343,7 +343,8 @@
       autoUpdate = {
         # null turns it on when `repo.url` is set.
         enable = null;
-        # systemd `OnCalendar` expression for the sync timer.
+        # systemd `OnCalendar` expression for the sync timer; null syncs by
+        # hand only: no timer, and the sync runs when something starts it.
         dates = "04:00";
         # Random delay added to each run, so a fleet does not hit the cache at once.
         randomizedDelaySec = 1800;

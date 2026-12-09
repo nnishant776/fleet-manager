@@ -340,6 +340,9 @@ timer: daily at 04:00 by default, with up to 30 minutes of random delay
 `fleetmgr-sync-now` at the machine starts it at once, and so do these commands on
 the maintainer's machine: `fleetmgr host sync`, `fleetmgr inventory publish --sync`,
 `fleetmgr host enroll`, `fleetmgr host secret --sync` and `fleetmgr support-key rotate`.
+A host with `conf.fleet.autoUpdate.dates = null` has no timer and syncs only
+when one of these starts it; `fleetmgr host check` then reports it as synced by
+hand, not its timer as stopped.
 Each run goes through these steps, and stops at the first that fails:
 
 1. **Secrets first**, on a host with secrets. It fetches the host's branch of

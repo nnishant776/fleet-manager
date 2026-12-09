@@ -519,7 +519,9 @@ sync sooner: `sudo systemctl start config-auto-update`. For hosts where a day is
 too slow, set `conf.fleet.autoUpdate.dates = "hourly";` in the host's
 configuration, once. A sync with nothing new is cheap (a fetch and a check, a few
 seconds), and every secrets change, revocations included, then lands within
-about an hour.
+about an hour. A host that syncs by hand (`conf.fleet.autoUpdate.dates = null`)
+takes a change only when it is synced: follow every change for it with
+`fleetmgr host sync <host>`.
 
 **When the host cannot sync** (no network, the forge is down):
 

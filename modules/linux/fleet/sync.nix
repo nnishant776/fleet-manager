@@ -540,7 +540,9 @@ in
       };
     };
 
-    systemd.timers.config-auto-update = {
+    # None with autoUpdate.dates = null: the host syncs by hand only, and the
+    # unit above runs only when something starts it.
+    systemd.timers.config-auto-update = lib.mkIf (au.dates != null) {
       description = "Timer for ${cfg.localPath} configuration sync";
       wantedBy = [ "timers.target" ];
       timerConfig = {

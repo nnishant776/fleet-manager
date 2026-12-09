@@ -193,9 +193,22 @@
         '';
       };
       dates = lib.mkOption {
-        type = lib.types.str;
+        type = lib.types.nullOr lib.types.str;
         default = "04:00";
-        description = "systemd `OnCalendar` expression for the sync timer.";
+        example = null;
+        description = ''
+          systemd `OnCalendar` expression for the sync timer.
+
+          `null` syncs by hand only: there is no timer, and the sync runs
+          only when it is started, by `fleetmgr host sync` or
+          `fleetmgr inventory publish --sync` on the maintainer's machine, or
+          `fleetmgr-sync-now` on the host. Each run checks and builds what it
+          takes as a timed run does. Unlike `enable = false`, which removes
+          the sync, this keeps it. What runs at each sync, such as the repair
+          of the support account, waits for the next one, and
+          `fleetmgr host check` reports the host as synced by hand rather
+          than its timer as stopped.
+        '';
       };
       randomizedDelaySec = lib.mkOption {
         type = lib.types.int;

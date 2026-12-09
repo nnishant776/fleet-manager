@@ -276,6 +276,35 @@ func TestHostCheckAsksWhetherTheTimerIsStoppedAfterAnOldSync(t *testing.T) {
 	}
 }
 
+func TestHostCheckOnAHostThatSyncsByHand(t *testing.T) {
+	answers := healthyPi()
+	// conf.fleet.autoUpdate.dates = null: the sync is there, its timer is
+	// not, and nothing triggers the sync. Its last run was 20 days ago, which
+	// a host with a timer is asked about.
+	answers["config-auto-update.timer"] = "by-hand\n"
+	answers["systemctl show -p LoadState"] = "loaded\nsuccess\nSun 2026-10-18 18:21:40 IST\nage 864000000000 2592000.50\nnow inactive Sun 2026-10-18 18:20:02 IST\ntrigger \n"
+	err, _, out := runHostCheck(t, answers)
+	if err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	for _, want := range []string{
+		"✓ sync timer: none: the host syncs by hand (autoUpdate.dates = null)",
+		"✓ last sync: succeeded, at Sun 2026-10-18 18:21:40 IST, started by hand",
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("output lacks %q:\n%s", want, out)
+		}
+	}
+
+	// The same old sync on a host whose timer triggers it is still asked about.
+	answers["config-auto-update.timer"] = "active\nenabled\n"
+	answers["systemctl show -p LoadState"] = "loaded\nsuccess\nSun 2026-10-18 18:21:40 IST\nage 864000000000 2592000.50\ntrigger config-auto-update.timer\n"
+	err, _, out = runHostCheck(t, answers)
+	if err == nil || !strings.Contains(out, "is its timer stopped?") {
+		t.Errorf("a timed host's old sync was not asked about: %v\n%s", err, out)
+	}
+}
+
 func TestHostCheckShowsWhatADeliveryHostTook(t *testing.T) {
 	answers := healthyPi()
 	answers["systemctl show -p LoadState"] = "loaded\nsuccess\nSun 2026-10-18 18:21:40 IST\nage 50000000000 100000\n" +

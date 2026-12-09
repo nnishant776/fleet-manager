@@ -286,7 +286,7 @@ default `""`); no module reads them yet.
 | `fleet.support.keysFromSecrets` | bool | `false` | Accept the keys in the support account's file on the host's branch (`users/support/<host>.yaml`, `authorized_keys`), so they change without a rebuild. Required on a host with secrets, where `sshKeys` has to be empty; requires `conf.secrets.repo.url`. Set them with `fleetmgr secrets user-keys support <host> --authorized-keys FILE`, or let `fleetmgr support-key rotate` do it |
 | `fleet.support.consolePassword` | bool | `false` | Also take a password hash for the account from `hosts/<host>.yaml` (`support_password`), for console login without a network |
 | `fleet.autoUpdate.enable` | nullOr bool | `null` | Periodic sync and rebuild. `null` means on when `repo.url` is set |
-| `fleet.autoUpdate.dates` | str | `"04:00"` | systemd `OnCalendar` expression |
+| `fleet.autoUpdate.dates` | nullOr str | `"04:00"` | systemd `OnCalendar` expression for the sync timer. `null` syncs by hand only: no timer, and the sync runs when `fleetmgr host sync`, `inventory publish --sync` or `fleetmgr-sync-now` starts it. Unlike `enable = false`, which removes the sync, it keeps it |
 | `fleet.autoUpdate.randomizedDelaySec` | int | `1800` | Jitter, so a fleet does not sync simultaneously |
 | `fleet.autoUpdate.allowReboot` | bool | `false` | Reboot when the kernel or initrd changed |
 | `fleet.autoUpdate.resetLocalChanges` | bool | `true` | Discard local edits and local branches in the checkout before building |

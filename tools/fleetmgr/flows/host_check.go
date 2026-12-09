@@ -96,8 +96,12 @@ var hostConfigStep = engine.Step{
 			// asked for, so the state of a sync under way has a line of its own.
 			// On a delivery host, also its freshness record: what the last
 			// delivery it took said.
+			// What triggers the sync, too: its timer, or nothing on a host
+			// that syncs by hand (conf.fleet.autoUpdate.dates = null), whose
+			// last sync may be as old as its owner lets it be.
 			Cmd: fleetmgr.OnHost(`systemctl show -p LoadState,Result,ExecMainExitTimestamp --value config-auto-update.service; m=$(systemctl show -p ExecMainExitTimestampMonotonic --value config-auto-update.service); echo "age $m $(cut -d' ' -f1 /proc/uptime)"; ` +
 				`echo "now $(systemctl show -p ActiveState --value config-auto-update.service) $(systemctl show -p ExecMainStartTimestamp --value config-auto-update.service)"; ` +
+				`echo "trigger $(systemctl show -p TriggeredBy --value config-auto-update.service)"; ` +
 				`if systemctl cat fleetmgr-delivery-fetch.service >/dev/null 2>&1; then echo delivery; sudo -n cat /var/lib/fleet-sync/delivery/last 2>/dev/null | sed 's/^/delivery /'; fi`),
 			Expect: func(out string) (string, error) {
 				sync, delivery, isDelivery := splitDelivery(out)
@@ -116,12 +120,18 @@ var hostConfigStep = engine.Step{
 					return "no sync on this host", nil
 				}
 				var age, now string
+				byHand := false
 				for _, line := range f[3:] {
 					if strings.HasPrefix(line, "age ") {
 						age = line
 					}
 					if rest, ok := strings.CutPrefix(line, "now "); ok {
 						now = rest
+					}
+					// "trigger" alone: nothing starts the sync but a person.
+					// A host that does not say is judged as one with a timer.
+					if strings.TrimSpace(line) == "trigger" {
+						byHand = true
 					}
 				}
 				// While a sync runs, systemd has already reset its result and
@@ -142,6 +152,9 @@ var hostConfigStep = engine.Step{
 				if f[1] != "success" {
 					return "", fmt.Errorf("%s, at %s", f[1], ended)
 				}
+				if byHand {
+					return withDelivery("succeeded, at " + ended + ", started by hand")
+				}
 				if days, ok := syncAgeDays(age); ok && days > maxSyncAgeDays {
 					return "", fmt.Errorf("the last sync ran %d days ago: is its timer stopped?", days)
 				}
@@ -150,11 +163,16 @@ var hostConfigStep = engine.Step{
 		},
 		engine.Probe{
 			What: "sync timer",
-			Cmd:  fleetmgr.OnHost(`systemctl cat config-auto-update.timer >/dev/null 2>&1 || { echo none; exit 0; }; systemctl is-active config-auto-update.timer || true; systemctl is-enabled config-auto-update.timer 2>/dev/null || true`),
+			// No timer but a sync: a host that syncs by hand
+			// (conf.fleet.autoUpdate.dates = null).
+			Cmd: fleetmgr.OnHost(`systemctl cat config-auto-update.timer >/dev/null 2>&1 || { if systemctl cat config-auto-update.service >/dev/null 2>&1; then echo by-hand; else echo none; fi; exit 0; }; systemctl is-active config-auto-update.timer || true; systemctl is-enabled config-auto-update.timer 2>/dev/null || true`),
 			Expect: func(out string) (string, error) {
 				f := strings.Fields(out)
 				if len(f) > 0 && f[0] == "none" {
 					return "none (no sync on this host)", nil
+				}
+				if len(f) > 0 && f[0] == "by-hand" {
+					return "none: the host syncs by hand (autoUpdate.dates = null)", nil
 				}
 				active, enabled := "unknown", "unknown"
 				if len(f) > 0 {
@@ -354,7 +372,8 @@ func syncRunning(state string) bool {
 }
 
 // maxSyncAgeDays is how long a host may go without a sync before it is worth
-// asking whether its timer is stopped; the timer runs daily.
+// asking whether its timer is stopped; the timer runs daily by default. A
+// host that syncs by hand has no timer to ask about, and is not judged by it.
 const maxSyncAgeDays = 3
 
 // syncAgeDays reads the line "age <microseconds since boot of the last exit>

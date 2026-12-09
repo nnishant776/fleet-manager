@@ -152,14 +152,20 @@ pkgs.testers.runNixOSTest {
       # that a sync started after it ends surely finds it still running.
       services.logind.settings.Login.UserStopDelaySec = 60;
 
-      # The test makes the checkout and runs the sync itself.
+      # The test makes the checkout and runs the sync itself: a host that
+      # syncs by hand, with no timer.
       systemd.services.fleetmgr-bootstrap.enable = false;
-      systemd.timers.config-auto-update.enable = false;
+      conf.fleet.autoUpdate.dates = null;
     }];
   };
 
   testScript = ''
     checkout.wait_for_unit("multi-user.target")
+
+    # autoUpdate.dates = null: no timer, and the sync stays, for whoever
+    # starts it.
+    checkout.fail("systemctl cat config-auto-update.timer")
+    checkout.succeed("systemctl cat config-auto-update.service")
 
     def sync():
         checkout.execute("systemctl start config-auto-update.service")

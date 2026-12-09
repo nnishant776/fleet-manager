@@ -50,13 +50,14 @@ let
           enable = true;
           inherit ownerPrivileged;
         };
+        # A personal host whose owner takes updates by hand: no sync timer.
+        autoUpdate.dates = null;
       };
       # What modules/linux/sharing/ssh.nix sets on a host with secrets, which
       # this one is not: no account reads keys from its home, so only the
       # fleet-local match lets the owner do it.
       services.openssh.authorizedKeysInHomedir = false;
       systemd.services.fleetmgr-bootstrap.enable = false;
-      systemd.timers.config-auto-update.enable = false;
     }
     # What the inventory holds once `fleetmgr host adopt` has run: the owner
     # declared with no uid, personal mode off. NixOS keeps the uid she has. The password comes
