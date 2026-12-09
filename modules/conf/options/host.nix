@@ -14,6 +14,18 @@
       default = "Asia/Kolkata";
       description = "Timezone string.";
     };
+    stateVersion = lib.mkOption {
+      type = lib.types.strMatching "[0-9]{2}\\.(05|11)";
+      default = import ../../../lib/state-version.nix;
+      example = "26.05";
+      description = ''
+        The release this host was installed with. On NixOS it sets
+        `system.stateVersion`; the host's homes take it as Home Manager's
+        `home.stateVersion`. Every declared host sets its own and never
+        changes it; the default is for hosts installed from now on. A Mac's
+        `system.stateVersion` is nix-darwin's own number, set apart.
+      '';
+    };
     locale = lib.mkOption {
       type = lib.types.str;
       default = "en_IN";

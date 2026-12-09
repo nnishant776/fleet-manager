@@ -47,12 +47,12 @@ let
   # NixOS VM test can build a node from a host directory.
   modulesFor = args: {
     modules = commonModulesFor args ++ [
-      {
-        # A default: a machine brought in with its own configuration keeps
-        # the stateVersion it was installed with.
-        system.stateVersion = lib.mkDefault (import ./state-version.nix);
+      ({ config, ... }: {
+        # From conf.host.stateVersion, as a default: a machine brought in
+        # with its own configuration keeps the system.stateVersion it sets.
+        system.stateVersion = lib.mkDefault config.conf.host.stateVersion;
         conf.platform = "nixos";
-      }
+      })
       ../modules/linux
       inputs.home-manager.nixosModules.home-manager
       inputs.noctalia.nixosModules.default

@@ -1,13 +1,15 @@
 { config, pkgs, lib, ... }: {
   nixpkgs.hostPlatform = "aarch64-darwin";
-  # The nix-darwin state version this host was set up with, never left to the
-  # flake's default.
+  # nix-darwin's own state version, a number apart from conf.host.stateVersion.
   system.stateVersion = 6;
 
   conf = {
     role = "developer";
 
     host.name = "generic-darwin";
+    # The release this host's homes were set up with; they keep it when the
+    # fleet moves to a newer release.
+    host.stateVersion = "26.05";
 
     users.accounts.admin = {
       fullName = "Administrator";

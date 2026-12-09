@@ -6,10 +6,12 @@
 { config, pkgs, lib, osConfig, ... }:
 let
   # A home is as old as the machine it was set up on, so Home Manager's state
-  # version follows the host's. A Mac's system.stateVersion is nix-darwin's
-  # own number, not a NixOS release, so a Mac's homes take the flake's
-  # default (lib/state-version.nix).
-  hostStateVersion = osConfig.system.stateVersion or null;
+  # version is the host's: its system.stateVersion on NixOS (set from
+  # conf.host.stateVersion, or by the host directly), and on a Mac, whose
+  # system.stateVersion is nix-darwin's own number, conf.host.stateVersion.
+  hostStateVersion =
+    if builtins.isString (osConfig.system.stateVersion or null) then osConfig.system.stateVersion
+    else osConfig.conf.host.stateVersion or (import ../../lib/state-version.nix);
 in {
   imports = [
     ./packages.nix
@@ -22,8 +24,7 @@ in {
   news.display = lib.mkDefault "silent";
 
   home = {
-    stateVersion = lib.mkDefault
-      (if builtins.isString hostStateVersion then hostStateVersion else import ../../lib/state-version.nix);
+    stateVersion = lib.mkDefault hostStateVersion;
     enableNixpkgsReleaseCheck = lib.mkDefault false;
   };
 

@@ -240,14 +240,19 @@
         inherit self inputs;
         pkgs = nixpkgs.legacyPackages.x86_64-linux;
       };
-      # mkHost's system.stateVersion is a default, which a host's own wins over.
+      # conf.host.stateVersion sets the system's stateVersion and its homes',
+      # and defaults to lib/state-version.nix. A system.stateVersion the host
+      # sets directly wins, and its homes follow that.
       mkhost-state-version =
         let
           host = (import ./lib/mkHost.nix { inherit inputs; }) { hostName = "checkout"; hostDir = ./tests/fleet/host; };
+          declared = host.extendModules { modules = [{ conf.host.stateVersion = "25.11"; }]; };
           own = host.extendModules { modules = [{ system.stateVersion = "24.11"; }]; };
+          both = h: [ h.config.system.stateVersion h.config.home-manager.users.bob.home.stateVersion ];
         in
-        assert host.config.system.stateVersion == "26.11";
-        assert own.config.system.stateVersion == "24.11";
+        assert both host == [ "26.11" "26.11" ];
+        assert both declared == [ "25.11" "25.11" ];
+        assert both own == [ "24.11" "24.11" ];
         nixpkgs.legacyPackages.x86_64-linux.emptyFile;
       # The store machine is never a delivery host: services.fleetmgr-store
       # refuses a host with conf.fleet.delivery.url, and takes one without.

@@ -1,15 +1,15 @@
 { config, pkgs, lib, ... }:
 {
   nixpkgs.hostPlatform = "x86_64-linux";
-  # The release this host was installed with. It stays when the fleet moves
-  # to a newer NixOS, so it is never left to the flake's default.
-  system.stateVersion = "26.05";
 
   conf = {
     role = "workstation";
     machineType = "vm";
 
     host.name = "virtual";
+    # The release this host was installed with; its system and homes keep it
+    # when the fleet moves to a newer NixOS.
+    host.stateVersion = "26.05";
 
     users.accounts.admin = {
       fullName = "Administrator";
