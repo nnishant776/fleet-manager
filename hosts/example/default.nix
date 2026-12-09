@@ -26,6 +26,9 @@
       # The release this host was installed with; its system and homes keep
       # it when the fleet moves to a newer NixOS. Never change it.
       stateVersion = "26.05";
+      # The nixpkgs branch: "stable" (the default) or "unstable". The build
+      # reads it from this file before anything else: keep it a plain value.
+      # channel = "unstable";
     };
 
     users = {

@@ -41,6 +41,31 @@ In this chapter:
 | `host.timezone` | str | `"Asia/Kolkata"` | Timezone. NixOS only |
 | `host.locale` | str | `"en_IN"` | Locale; also sets the `LC_*` variables. NixOS only |
 | `host.stateVersion` | release, e.g. `"26.05"` | `lib/state-version.nix` (`"26.11"`) | Release the host was installed with: sets `system.stateVersion` on NixOS and the homes' `home.stateVersion`. Every declared host sets its own and never changes it |
+| `host.channel` | enum: `stable`/`unstable` | `"stable"` | nixpkgs branch the host runs on; set it in the host's `default.nix` |
+
+### Stable or unstable
+
+A host runs on the stable nixpkgs release by default.
+`conf.host.channel = "unstable";` puts it on nixos-unstable.
+
+```nix
+conf.host = {
+  name = "laptop3";
+  channel = "unstable";
+};
+```
+
+- Home Manager and nix-darwin follow the host's branch. Self-managed homes do too.
+- Write the value in the host's `default.nix`, as a plain value. The build
+  reads it there before anything else, as it reads `nixpkgs.hostPlatform`. Set
+  anywhere else (another file, or inside `mkIf`), the build stops and says so.
+- Moving a host to unstable is a large update. Most packages change.
+- Moving back to stable makes programs older. Some programs keep their data in
+  a newer format that an older version cannot read. Check before moving a host
+  back.
+- Raspberry Pi hosts have only been tried on stable.
+- Noctalia comes from nixpkgs, so its version follows the host's branch:
+  unstable gets new releases first.
 
 ## `conf.users`
 
@@ -175,7 +200,7 @@ The firewall, interface names, Wi-Fi networks and hotspots are explained in [Net
 | `desktop.enable` | toggle | `false` | GUI stack and greeter |
 | `desktop.environments.gnome.enable` | toggle | `false` | Make GNOME available |
 | `desktop.environments.hyprland.enable` | toggle | `false` | Make Hyprland available |
-| `desktop.environments.hyprland.shell` | enum: `none`/`caelestia`/`noctalia`/`dms` | `"none"` | Desktop shell on Hyprland |
+| `desktop.environments.hyprland.shell` | enum: `none`/`caelestia`/`noctalia`/`dms` | `"none"` | Desktop shell on Hyprland. Noctalia's version follows `host.channel` |
 | `desktop.environments.sway.enable` | toggle | `false` | Make Sway available |
 | `desktop.greeter.wallpaper` | nullOr path | *bundled image* | Background image for the login screen; `null` for ReGreet's plain background |
 | `desktop.packages` | listOf package | `[]` | **Replaces** the default desktop application set |

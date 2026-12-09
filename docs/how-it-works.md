@@ -795,9 +795,8 @@ address on a network you trust, or put TLS in front of Loki. See
 Besides the flake and its inputs, code reaches the machines in these ways:
 
 - **Binary caches.** Nix takes what is already built from `cache.nixos.org`,
-  checked against the cache's signing key, and from the Noctalia cache on
-  hosts with that shell. A Raspberry Pi image's kernel comes from the
-  nixos-raspberrypi cache, for trusted users only.
+  checked against the cache's signing key. A Raspberry Pi image's kernel
+  comes from the nixos-raspberrypi cache, for trusted users only.
 - **Firmware**, from fwupd on laptops and desktops.
 - **Flatpak apps**, where `conf.flatpak` is on, as their users install them.
 - **On a Mac**, Homebrew packages and Mac App Store apps the host lists, and,
@@ -951,11 +950,12 @@ input follows its upstream's default branch.
 | Input | Branch | Purpose |
 |---|---|---|
 | `nixpkgs` | nixos-26.11 | base packages and modules |
-| `nixpkgs-unstable` | nixos-unstable | declared, not used by any module |
+| `nixpkgs-unstable` | nixos-unstable | base packages and modules for hosts on unstable (`conf.host.channel`) |
 | `nix-darwin` | nix-darwin-26.11 | macOS support |
+| `nix-darwin-unstable` | master | macOS support for hosts on unstable |
 | `home-manager` | release-26.11 | per-user environments |
+| `home-manager-unstable` | master | per-user environments for hosts on unstable |
 | `dms` | stable | DankMaterialShell |
-| `noctalia` | default | Noctalia shell |
 | `caelestia-shell` | default | Caelestia shell |
 | `disko` | default | declarative disk partitioning |
 | `apple-fonts` | default | SF Pro and SF Mono |
