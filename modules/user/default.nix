@@ -3,7 +3,14 @@
 # Values here use lib.mkDefault so per-user organisation config
 # (users/<name>/, homeConfig) and, where permitted, the user's own config
 # can override them instead of colliding.
-{ config, pkgs, lib, ... }: {
+{ config, pkgs, lib, osConfig, ... }:
+let
+  # A home is as old as the machine it was set up on, so Home Manager's state
+  # version follows the host's. A Mac's system.stateVersion is nix-darwin's
+  # own number, not a NixOS release, so a Mac's homes take the flake's
+  # default (lib/state-version.nix).
+  hostStateVersion = osConfig.system.stateVersion or null;
+in {
   imports = [
     ./packages.nix
     ./shell.nix
@@ -15,7 +22,8 @@
   news.display = lib.mkDefault "silent";
 
   home = {
-    stateVersion = lib.mkDefault "26.11";
+    stateVersion = lib.mkDefault
+      (if builtins.isString hostStateVersion then hostStateVersion else import ../../lib/state-version.nix);
     enableNixpkgsReleaseCheck = lib.mkDefault false;
   };
 
