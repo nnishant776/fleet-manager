@@ -246,7 +246,7 @@ sudo -n true 2>/dev/null && echo sudo=true || echo sudo=false
 command -v fleetmgr-secrets-sync >/dev/null && echo has_tooling=true || echo has_tooling=false
 sudo -n test -f /var/lib/fleet/age.key && echo has_identity=true || echo has_identity=false
 sudo -n test -f /var/lib/fleet/config_deploy_key && echo has_config_key=true || echo has_config_key=false
-test -d /etc/nixos/.git && echo has_checkout=true || echo has_checkout=false
+sudo -n test -d /etc/nixos/.git && echo has_checkout=true || echo has_checkout=false
 g() { sudo -n git -c safe.directory=/etc/nixos -C /etc/nixos "$@"; }
 echo "origin=$(g remote get-url origin 2>/dev/null)"
 if sudo -n test -d /etc/nixos/.git; then echo etc_nixos=git
@@ -429,13 +429,18 @@ func needsSwitch(x *engine.Ctx) (bool, string) {
 }
 
 // The read-only commands that list what /etc/nixos holds, for the person to
-// see: a checkout, or plain files.
+// see: a checkout, or plain files. When /etc/nixos is a link, as when a
+// checkout elsewhere was linked there, they say so first: the remake deletes
+// the link, and what it points to stays (remake-etc-nixos.sh, rm -rf of the
+// link itself; the first-boot clone does the same).
 const (
-	checkoutListing = `g() { sudo -n git -c safe.directory=/etc/nixos -C /etc/nixos "$@"; }
+	etcNixosLink = `if [ -L /etc/nixos ]; then echo "/etc/nixos is a link to $(readlink /etc/nixos): only the link is deleted, not what it points to"; fi
+`
+	checkoutListing = etcNixosLink + `g() { sudo -n git -c safe.directory=/etc/nixos -C /etc/nixos "$@"; }
 echo "origin: $(g remote get-url origin 2>/dev/null)"
 b=$(g symbolic-ref -q --short HEAD 2>/dev/null) && echo "branch: $b" || echo "detached at $(g rev-parse --short HEAD 2>/dev/null)"
 echo "uncommitted or untracked entries: $(g status --porcelain 2>/dev/null | wc -l)"`
-	filesListing = `sudo -n ls -A /etc/nixos | head -20
+	filesListing = etcNixosLink + `sudo -n ls -A /etc/nixos | head -20
 n=$(sudo -n ls -A /etc/nixos | wc -l); if [ "$n" -gt 20 ]; then echo "and $((n - 20)) more"; fi`
 )
 
@@ -488,7 +493,10 @@ var remakeEtcNixosScript string
 
 // remakeEtcNixos replaces /etc/nixos with the configuration repository's
 // checkout, made by the first-boot clone (remake-etc-nixos.sh), and checks
-// that it is at the commit the host was switched to. The script runs as a
+// that it is at the commit the host was switched to. It logs in as the
+// support account, as every step after the confirmation does: on the new
+// system the admin account may no longer take the key it logged in with
+// (its keys may now come only from the secrets). The script runs as a
 // unit on the host, as the switch does: a dropped connection must not leave
 // /etc/nixos deleted with no clone started.
 func remakeEtcNixos(x *engine.Ctx) error {
@@ -502,23 +510,23 @@ func remakeEtcNixos(x *engine.Ctx) error {
 		checkoutOf = deliveryMirror
 	}
 	x.Values["remake_args"] = engine.Quote(checkoutOf) + " " + map[bool]string{true: "true", false: "false"}[x.Value("etc_nixos") == "git"]
-	if _, err := fleetmgr.OnAdmin("sudo -n sh -c 'umask 077 && cat > /run/fleetmgr-enroll-remake.sh'").
+	if _, err := fleetmgr.OnHost("sudo -n sh -c 'umask 077 && cat > /run/fleetmgr-enroll-remake.sh'").
 		StdinFrom("remake_script").StdinNote("remake-etc-nixos.sh").Run(x); err != nil {
 		return err
 	}
-	if _, err := fleetmgr.StillRunning(fleetmgr.OnAdmin(`sudo -n systemctl reset-failed fleetmgr-enroll-remake 2>/dev/null; `+
+	if _, err := fleetmgr.StillRunning(fleetmgr.OnHost(`sudo -n systemctl reset-failed fleetmgr-enroll-remake 2>/dev/null; `+
 		`sudo -n systemd-run --wait --collect --unit=fleetmgr-enroll-remake `+
 		`--setenv=PATH=/run/wrappers/bin:/run/current-system/sw/bin `+
 		`sh /run/fleetmgr-enroll-remake.sh {{.remake_args}}; s=$?; `+
 		`sudo -n journalctl -u fleetmgr-enroll-remake -o cat -n 15 --no-pager; `+
 		`sudo -n rm -f /run/fleetmgr-enroll-remake.sh; exit $s`).OK("/etc/nixos is the checkout of {{.config_url}}"),
-		"the new checkout", "fleetmgr-enroll-remake", "{{.admin}}").Run(x); err != nil {
+		"the new checkout", "fleetmgr-enroll-remake", "{{.user}}").Run(x); err != nil {
 		return err
 	}
 	if x.Options.DryRun {
 		return nil
 	}
-	res, err := fleetmgr.OnAdmin("sudo -n git -c safe.directory=/etc/nixos -C /etc/nixos rev-parse HEAD").ReadOnly().Quiet().Run(x)
+	res, err := fleetmgr.OnHost("sudo -n git -c safe.directory=/etc/nixos -C /etc/nixos rev-parse HEAD").ReadOnly().Quiet().Run(x)
 	if err != nil {
 		return err
 	}

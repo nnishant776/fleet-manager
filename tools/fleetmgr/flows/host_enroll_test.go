@@ -340,6 +340,50 @@ func TestEnrollWarnsThenReplacesEtcNixos(t *testing.T) {
 	}
 }
 
+// After the confirmation every step logs in as support with nothing
+// forwarded, the remake of /etc/nixos too: on the new system the admin
+// account may no longer take its key. The look at the host tests for the
+// checkout with sudo, which can see into a home a linked /etc/nixos points
+// at, and the warning says when /etc/nixos is a link, whose target stays.
+func TestEnrollRemakesEtcNixosAsSupport(t *testing.T) {
+	err, fake, out := runSwitch(t, listsEtcNixos(withEtcNixos(noTooling(enrollHost(false, false, false)), "git", true, "https://example.org/mine.git"),
+		"origin: https://example.org/mine.git\nbranch: main\nuncommitted or untracked entries: 3\n"))
+	if err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	confirmed := -1
+	for i, s := range fake.Ran {
+		if strings.Contains(s.String(), "stop fleetmgr-trial-rollback.timer") {
+			confirmed = i
+		}
+	}
+	if confirmed < 0 {
+		t.Fatalf("the switch was not confirmed:\n%s", strings.Join(fake.Commands(), "\n"))
+	}
+	remade := 0
+	for _, s := range fake.Ran[confirmed:] {
+		c := s.String()
+		if !strings.Contains(c, "fleetmgr-enroll-remake") && !strings.Contains(c, "-C /etc/nixos rev-parse HEAD") {
+			continue
+		}
+		remade++
+		if !strings.Contains(c, "support@pi") || !strings.Contains(c, "ForwardAgent=no") || strings.Contains(c, "admin@pi") || strings.Contains(c, "SSH_AUTH_SOCK") {
+			t.Errorf("after the confirmation, not as support with nothing forwarded: %s", c)
+		}
+	}
+	if remade != 3 {
+		t.Errorf("the remake ran %d commands as support, want 3 (write, run, read HEAD)", remade)
+	}
+	looks := ranMatching(fake, "echo has_tooling")
+	if len(looks) == 0 || !strings.Contains(looks[0].String(), "sudo -n test -d /etc/nixos/.git && echo has_checkout=true") {
+		t.Errorf("the look at the host does not test for the checkout with sudo: %v", looks)
+	}
+	listings := ranMatching(fake, "symbolic-ref")
+	if len(listings) == 0 || !strings.Contains(listings[0].String(), `if [ -L /etc/nixos ]; then echo "/etc/nixos is a link to`) {
+		t.Errorf("the warning does not say when /etc/nixos is a link: %v", listings)
+	}
+}
+
 func switchedAt(fake *engine.Fake) int {
 	for i, s := range fake.Ran {
 		if strings.Contains(s.String(), "trial-switch.sh /nix/store") {
