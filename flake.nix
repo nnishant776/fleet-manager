@@ -44,10 +44,12 @@
       inputs.nixpkgs.follows = "nixpkgs";
     };
 
-    noctalia = {
-      url = "github:noctalia-dev/noctalia";
-      inputs.nixpkgs.follows = "nixpkgs";
-    };
+    # Noctalia's binary cache holds its builds against the nixpkgs pinned in its
+    # own flake.lock, so this input keeps that nixpkgs rather than following ours.
+    # The cachix branch only moves to commits whose builds are already cached.
+    # `nix flake update` (all inputs, or just noctalia) takes that pin; a plain
+    # `nix flake lock` after changing this input does not.
+    noctalia.url = "github:noctalia-dev/noctalia/cachix";
 
     dms = {
       url = "github:nnishant776/dux-shell/stable";
