@@ -26,12 +26,15 @@ in
       KillExcludeUsers = lib.concatStringsSep " " ([ "root" ] ++ lib.optional hasSupport support.user);
     };
 
-    # NixOS neither restarts nor reloads logind on a switch, so a changed
-    # logind.conf would wait for the next boot. A reload reads it again and
-    # keeps every session.
-    systemd.services.systemd-logind.reloadTriggers = [
-      config.environment.etc."systemd/logind.conf".source
-    ];
+    # A changed logind.conf reloads logind on a switch: a reload reads it
+    # again and keeps every session. With reloadIfChanged, a change to the
+    # unit, its triggers included, is a reload and never a restart, which
+    # would end every session. NixOS 26.11 sets reloadIfChanged for logind
+    # itself; it is set here too, so this never rests on that default.
+    systemd.services.systemd-logind = {
+      reloadIfChanged = true;
+      restartTriggers = [ config.environment.etc."systemd/logind.conf".source ];
+    };
 
     # systemd lets any account turn lingering on for itself. Here only wheel
     # can; anyone else is refused, and an administrator grants it with
