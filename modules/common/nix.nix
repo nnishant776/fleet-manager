@@ -1,6 +1,6 @@
 { config, pkgs, lib, ... }:
 let
-  isLinux = pkgs.stdenv.isLinux;
+  isLinux = pkgs.stdenv.hostPlatform.isLinux;
   lixpkgs = pkgs.lixPackageSets;
 
   # Which kind of system this configuration is being deployed to. Declared by
