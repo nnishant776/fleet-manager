@@ -629,8 +629,11 @@ func Set(file, key, value, note string) *engine.Command {
 // signersOutsideCheckout prints "inside FILE" when git's
 // gpg.ssh.allowedSignersFile lies inside a git checkout, where a pushed commit
 // could add the key that signs it; fleetmgr setup points it at your own copy
-// (fleetmgr trust signers).
+// (fleetmgr trust signers). It goes by what rev-parse prints, not by its exit
+// status: in a folder git finds a bare repository from, such as a home whose
+// .git points at a bare dotfiles repository, it prints false and exits 0, and
+// the folder is no checkout.
 const signersOutsideCheckout = `f="$(git config --get gpg.ssh.allowedSignersFile)" || exit 0
 case "$f" in \~/*) f="$HOME/${f#\~/}" ;; esac
 case "$f" in /*) ;; *) f="$(git rev-parse --show-toplevel)/$f" ;; esac
-if git -C "$(dirname "$f")" rev-parse --is-inside-work-tree >/dev/null 2>&1; then echo "inside $f"; fi`
+if [ "$(git -C "$(dirname "$f")" rev-parse --is-inside-work-tree 2>/dev/null)" = true ]; then echo "inside $f"; fi`
