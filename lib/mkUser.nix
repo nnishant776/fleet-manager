@@ -2,6 +2,7 @@
 let
   lib = inputs.nixpkgs.lib;
   buildUser = import ./buildUser.nix;
+  channels = import ./channels.nix { inherit inputs; };
   flakeLib = import ./flakeLib.nix { inherit lib; };
 
   mkUser =
@@ -21,8 +22,11 @@ let
       # `osConfig` just as the NixOS integration does, so a self-managed home
       # reaches the same answers as an organisation-managed one.
     , osConfig ? null
+      # The host's conf.host.channel: the home is built with that branch's
+      # Home Manager, as the host's own homes are (lib/channels.nix).
+    , channel ? "stable"
     }:
-    inputs.home-manager.lib.homeManagerConfiguration {
+    channels.${channel}.home-manager.lib.homeManagerConfiguration {
       inherit pkgs;
       extraSpecialArgs = { inherit inputs flakeLib osConfig; };
       modules = [
@@ -48,6 +52,7 @@ let
           inherit username dirName;
           userCfg = u;
           pkgs = hostCfg.pkgs;
+          channel = hostCfg.config.conf.host.channel;
           osConfig = hostCfg.config;
         }) enabledUsers
     ) hostConfigs);
@@ -55,7 +60,7 @@ let
   entryToUser = usersDir: e:
     mkUser {
       inherit usersDir;
-      inherit (e) username pkgs osConfig;
+      inherit (e) username pkgs osConfig channel;
       extraModules = [ e.userCfg.homeConfig ];
     };
 

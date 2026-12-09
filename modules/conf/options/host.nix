@@ -26,6 +26,16 @@
         `system.stateVersion` is nix-darwin's own number, set apart.
       '';
     };
+    channel = lib.mkOption {
+      type = lib.types.enum [ "stable" "unstable" ];
+      default = "stable";
+      description = ''
+        The nixpkgs branch the host runs on: the stable release, or unstable.
+        Home Manager and nix-darwin follow it. lib/mkHost.nix reads it before
+        it evaluates the host, so set it in the host's `default.nix`, as a
+        plain value.
+      '';
+    };
     locale = lib.mkOption {
       type = lib.types.str;
       default = "en_IN";

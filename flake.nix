@@ -265,6 +265,26 @@
         assert both declared == [ "25.11" "25.11" ];
         assert both own == [ "24.11" "24.11" ];
         nixpkgs.legacyPackages.x86_64-linux.emptyFile;
+      # A host builds on its own branch (conf.host.channel), with nixpkgs and
+      # Home Manager both from it. Set anywhere but default.nix, the value
+      # cannot reach mkHost, and the build stops.
+      mkhost-channel =
+        let
+          mk = import ./lib/mkHost.nix { inherit inputs; };
+          stable = mk { hostName = "checkout"; hostDir = ./tests/fleet/host; };
+          unstable = mk { hostName = "checkout"; hostDir = ./tests/fleet/host-unstable; };
+          release = h: h.config.system.nixos.release;
+          hmFrom = h: input: lib.hasPrefix "${input}/" (builtins.head h.options.home-manager.useGlobalPkgs.declarations);
+          moved = stable.extendModules { modules = [{ conf.host.channel = "unstable"; }]; };
+          stopped = h: builtins.any (a: !a.assertion && lib.hasInfix "lib/mkHost.nix read" a.message) h.config.assertions;
+        in
+        assert release stable == inputs.nixpkgs.lib.trivial.release;
+        assert release unstable == inputs.nixpkgs-unstable.lib.trivial.release;
+        assert hmFrom stable inputs.home-manager;
+        assert hmFrom unstable inputs.home-manager-unstable;
+        assert !stopped stable && !stopped unstable;
+        assert stopped moved;
+        nixpkgs.legacyPackages.x86_64-linux.emptyFile;
       # The store machine is never a delivery host: services.fleetmgr-store
       # refuses a host with conf.fleet.delivery.url, and takes one without.
       store-not-a-delivery-host =
