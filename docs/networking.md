@@ -72,7 +72,7 @@ the adapter is plugged in, or read the MAC printed on the adapter.
 
 Virtual interfaces (bridges, VLANs, VPNs, container networks), interfaces a
 program names itself, and adapters without a fixed MAC keep their names. This
-needs the systemd initrd, which is the default here.
+relies on the systemd initrd, the only one since NixOS 26.11.
 
 ## Wi-Fi networks with networkd
 

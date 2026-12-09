@@ -18,8 +18,8 @@
 # the initrd names devices whose driver is built in (the Pi 5's Ethernet)
 # before this rule exists, and the real system's replay of the device events
 # must still rename them. That replay comes before anything brings the
-# interface up only with the systemd initrd, which cleans up udev's records
-# when it hands over; hence the assertion.
+# interface up because the systemd initrd, the only one since NixOS 26.11,
+# cleans up udev's records when it hands over.
 { config, lib, pkgs, ... }:
 let
   cfg = config.conf.networking;
@@ -60,10 +60,5 @@ in {
       PROGRAM="${macHex} $attr{address}", NAME="$env{MAC_NAME_KIND}$env{MAC_NAME_BUS}$result"
       LABEL="mac_names_end"
     '';
-
-    assertions = [{
-      assertion = config.boot.initrd.systemd.enable;
-      message = "conf.networking.macNames on '${config.conf.host.name}' needs the systemd initrd (boot.initrd.systemd.enable): with the scripted one, an interface the initrd named can be up before the real system renames it, and the rename then fails.";
-    }];
   };
 }
