@@ -41,7 +41,6 @@ In this chapter:
 | `host.timezone` | str | `"Asia/Kolkata"` | Timezone. NixOS only |
 | `host.locale` | str | `"en_IN"` | Locale; also sets the `LC_*` variables. NixOS only |
 | `host.stateVersion` | release, e.g. `"26.05"` | `lib/state-version.nix` (`"26.11"`) | Release the host was installed with: sets `system.stateVersion` on NixOS and the homes' `home.stateVersion`. Every declared host sets its own and never changes it |
-| `host.homeStateVersion` | null or release (`"26.05"`) | `null` | Home Manager state version of the host's homes. Unset, NixOS homes follow `system.stateVersion`; a Mac sets it, since its `system.stateVersion` is nix-darwin's number |
 
 ## `conf.users`
 

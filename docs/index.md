@@ -97,7 +97,6 @@ In this chapter: [A](#a) · [B](#b) · [C](#c) · [D](#d) · [E](#e) · [F](#f) 
 - `conf.homebrew.onActivation.autoUpdate`: **[A › `conf.flatpak` and `conf.homebrew`](configuration.md#confflatpak-and-confhomebrew)**
 - `conf.homebrew.onActivation.cleanup`: **[A › `conf.flatpak` and `conf.homebrew`](configuration.md#confflatpak-and-confhomebrew)**
 - `conf.homebrew.onActivation.upgrade`: **[A › `conf.flatpak` and `conf.homebrew`](configuration.md#confflatpak-and-confhomebrew)**
-- `conf.host.homeStateVersion`: **[A › `conf.host`](configuration.md#confhost)**
 - `conf.host.locale`: **[A › `conf.host`](configuration.md#confhost)**
 - `conf.host.name`: **[A › `conf.host`](configuration.md#confhost)**, [11 › Data formats](delivery-internals.md#data-formats), [B › The flake](things-to-know.md#the-flake)
 - `conf.host.stateVersion`: **[A › `conf.host`](configuration.md#confhost)**
