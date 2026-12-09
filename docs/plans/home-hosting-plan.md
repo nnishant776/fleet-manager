@@ -202,6 +202,113 @@ stateDiagram-v2
 
 ## Open
 
+### Addressing: automatic by default (2026-12-09, exploring)
+
+**The user's concern:** the plan writes fixed addresses everywhere, and the
+user does not want to manage addresses in the lab's Nix code. A fixed value
+only where it is truly needed: for outside traffic, or for dedicated
+routing. Everything else should be automatic, with as little code as
+possible.
+
+**Why the plan had fixed addresses.** Nobody chose them. `brk3s` is a
+host-only bridge with no router and no DHCP, so the first drafts wrote each
+VM's address by hand to make the pieces concrete. Everything after was
+built on those addresses and never questioned: the k3s join address, the
+firewall table, the IdP's CoreDNS entry, keepalived's peers, the ULA
+prefixes, the WireGuard subnets. The LAN side already avoided them (SLAAC
+and the prefix watcher), apart from the VIP and the fixed MACs.
+
+**The rule: names and ports instead of addresses.**
+- **A VM is known by its name** (DNS on the bridge), not by its address.
+- **A VM's firewall identity is its port** (the tap, named after the VM),
+  not its address. A rule says "the ingress agent's port may reach the
+  server's port on 6443". A VM that changes its source address gains
+  nothing.
+- **What cannot be discovered is derived in Nix** from the VM's name: its
+  MAC addresses (microvm.nix requires one per interface), so nobody writes
+  them.
+
+**What does the work, on each VM host:**
+- **dnsmasq on each bridge** (`brk3s`, `brint`), as libvirt's default
+  network does: it hands out IPv4 leases, and makes each VM's name
+  resolvable as `<vm>.brk3s.home.arpa` (`home.arpa` is reserved for home
+  networks). The VMs learn the server and the domain by DHCP, and
+  systemd-resolved sends only `*.brk3s.home.arpa` to it.
+- **IPv6 on `brk3s`: link-local only.** It comes by itself and is enough
+  for keepalived. The ULA prefixes go.
+
+**Each fixed value, and what replaces it:**
+
+| Was | Becomes |
+|---|---|
+| Node addresses (`10.77.0.10`, `.11`, `.12`) | DHCP leases from dnsmasq; nothing reads them |
+| Agents join `https://10.77.0.10:6443` | `https://k3s-server.brk3s.home.arpa:6443`, with that name in the server's `--tls-san` |
+| `nodeIP` per VM | `--flannel-iface` alone: with no `--node-ip`, k3s takes the node IP from that interface (its one IPv4). The interface gets a fixed name in the VM from a networkd `.link` matching its derived MAC |
+| Bridge rules by address (`set nodes`, `ip daddr 10.77.0.20`) | rules by port name in an nftables `bridge` table, default drop: `iifname "k3-ing" oifname "k3-srv" tcp dport 6443 accept`. Not the bridge's `isolated` flag: the kernel drops isolated-to-isolated frames before nftables sees them, so no rule could allow a pair |
+| Anti-spoofing by address (L1) | per port: source MAC = the VM's derived MAC; on the LAN side, the IPv6 interface ID = the EUI-64 of that MAC (a masked match, independent of the prefix) |
+| CoreDNS `hosts` entry `idp → 10.77.0.20` | a CoreDNS block for the IdP's name forwarding to the bridge's dnsmasq (the bridge's `.1`). dnsmasq answers it with `cname=idp.lab.example.org,idp.brk3s.home.arpa`, which follows the IdP VM's lease |
+| keepalived unicast peers `fd77::11`, `fd77::12` | multicast VRRP on `brk3s` (`ff02::12`), sent from the interface's own link-local address: no peers, no addresses. keepalived only logs an info line that the first VIP is not link-local |
+| Fixed MACs (`02:00:00:00:01:20`) | derived from the VM's name and the interface, by one small Nix function |
+| unbound `local-data` `int.lab… A 10.78.0.11` | forwarded to `brint`'s dnsmasq, by name |
+| `lan4` = the LAN's IPv4 range | the private ranges (RFC 1918), a constant; `lan6` stays with the prefix watcher |
+| Pinholes and DNS for each VM's LAN address | prefix + EUI-64 of the derived MAC, computed by the updater from the VM names |
+
+**Checked in the sources** (k3s v1.36.6, the version in nixpkgs 26.11;
+dnsmasq 2.93; systemd 262; keepalived 2.4.3; the kernel's bridge code):
+- **Names:** dnsmasq serves each DHCP client's hostname under `domain=`
+  (networkd's DHCP client sends the hostname by default). A `cname=` may
+  point at a lease name, and resolves while that lease lives.
+- **Routing in the VM:** `UseDomains=route` makes the DHCP domain a routing
+  domain. resolved then sends `*.brk3s.home.arpa` only to `brk3s`'s DNS, and
+  everything else to the LAN link.
+- **Do addresses stay put?** Mostly, and nothing depends on them. dnsmasq
+  reuses a client's lease by its MAC, and otherwise picks the address from
+  a hash of the MAC; a clash in the hash can move it. The leases are kept in
+  `/var/lib/dnsmasq`. k3s puts the node's current addresses in the server's
+  certificate by itself; only the server's name needs `--tls-san`.
+- **The server's name** is not added to its certificate unless the VM's
+  hostname is that full name, hence `--tls-san`.
+
+**What stays written by hand, and why:**
+1. **One IPv4 prefix per bridge** (for example `10.77.0.0/24`, the host
+   taking `.1`). Something has to choose it; one line per bridge.
+2. **The VIP's suffix.** Outside traffic needs one address: the `AAAA`
+   record and the router's pinhole point at it.
+3. **The router's address, MAC and certificate fingerprint.** They are
+   pinned on purpose, so no LAN device can pose as the router (M3, M5).
+4. **VPN clients' addresses.** WireGuard has no DHCP: each client is one
+   `AllowedIPs` line. (Headscale would assign them by itself, at the cost of
+   running it.)
+
+**Code:** less than before. Added: dnsmasq's settings (about ten lines per
+bridge), the MAC function, a DHCP client on each VM's `brk3s` interface.
+Removed: the address tables, the address sets in the rules, the CoreDNS
+hosts entry, keepalived's peers, the ULA prefixes and their routes, the IPv4
+reservations.
+
+**Across several machines** ("Node VMs across several machines"):
+- **Per host:** its own bridge prefix, and its dnsmasq under its own
+  subdomain (`h1.brk3s.home.arpa`), forwarding the other hosts' subdomains
+  to them.
+- **keepalived:** multicast does not cross the WireGuard routing. Two ways:
+  - **VRRP on the LAN side, where the VIP lives** (textbook VRRP): no
+    addresses, and the heartbeat fails together with the visitors' path, so
+    no split brain from a broken tunnel. It needs one exception to "no
+    VM-to-VM on the LAN side": protocol 112, multicast, from the two ingress
+    ports only. LAN devices could forge adverts; `auth_hmac` (keepalived
+    2.4.0+, nixpkgs ships 2.4.3) stops that, with a shared key.
+  - **Unicast peers over WireGuard:** needs the peers' addresses, so fixed
+    addresses come back for exactly these two VMs.
+- **WireGuard between the hosts:** each peer host's endpoint, by name if the
+  LAN resolves host names, otherwise its address. The only per-machine
+  address left, and only when several machines are used.
+
+**Considered: the cluster directly on the LAN** (no `brk3s`, no dnsmasq).
+The least code, but it drops the isolation from the LAN that the DMZ
+section builds, and node addresses depend on the router's DHCP. Unless the
+router serves local DNS for its DHCP clients (not checked for this router),
+the server would again be found by address. Not suggested.
+
 ### Delivery through GHCR (research of 2026-12-07)
 
 Decided: confirmed decision 18. The review's points on it are L4, under
