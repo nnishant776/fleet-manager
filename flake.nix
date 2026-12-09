@@ -10,6 +10,17 @@
       inputs.nixpkgs.follows = "nixpkgs";
     };
 
+    # Hosts on the unstable branch take nix-darwin and Home Manager from their
+    # master branches: a release branch works only with its own nixpkgs release.
+    nix-darwin-unstable = {
+      url = "github:nix-darwin/nix-darwin";
+      inputs.nixpkgs.follows = "nixpkgs-unstable";
+    };
+    home-manager-unstable = {
+      url = "github:nix-community/home-manager";
+      inputs.nixpkgs.follows = "nixpkgs-unstable";
+    };
+
     # Follows ours: its own nixpkgs only unpacks the fonts, and was a whole
     # second, months-old nixpkgs in the lock.
     apple-fonts = {
