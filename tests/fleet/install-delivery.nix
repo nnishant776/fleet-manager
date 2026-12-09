@@ -73,7 +73,7 @@ let
     pkgs.makeBinaryWrapper
   ] ++ lib.concatMap (u: [ (inputsOf u.home.activationPackage) (inputsOf u.home-files) ])
     (lib.attrValues desk1.config.home-manager.users)
-  ++ [ "${self}" ] ++ map (i: "${i}") (with inputs; [ nixpkgs home-manager disko sops-nix noctalia dms ]);
+  ++ [ "${self}" ] ++ map (i: "${i}") (with inputs; [ nixpkgs home-manager disko sops-nix dms ]);
 
   # The inventory pins fleet-manager at the stand-in's commit, as the install
   # test's does.

@@ -94,7 +94,7 @@ let
     (lib.attrValues desk1.config.home-manager.users)
   # The inventory's inputs, which nix takes from the store by their hash:
   # fleet-manager, and those of its inputs a host's evaluation reads.
-  ++ [ "${self}" ] ++ map (i: "${i}") (with inputs; [ nixpkgs home-manager disko sops-nix noctalia dms ]);
+  ++ [ "${self}" ] ++ map (i: "${i}") (with inputs; [ nixpkgs home-manager disko sops-nix dms ]);
 
   # The inventory pins fleet-manager at the stand-in repository's commit,
   # which install prep checks, by the hash of the fleet-manager under test,

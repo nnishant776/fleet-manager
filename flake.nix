@@ -60,13 +60,6 @@
       inputs.nixpkgs.follows = "nixpkgs";
     };
 
-    # Noctalia's binary cache holds its builds against the nixpkgs pinned in its
-    # own flake.lock, so this input keeps that nixpkgs rather than following ours.
-    # The cachix branch only moves to commits whose builds are already cached.
-    # `nix flake update` (all inputs, or just noctalia) takes that pin; a plain
-    # `nix flake lock` after changing this input does not.
-    noctalia.url = "github:noctalia-dev/noctalia/cachix";
-
     dms = {
       url = "github:nnishant776/dux-shell/stable";
       inputs.nixpkgs.follows = "nixpkgs";
@@ -267,7 +260,8 @@
         nixpkgs.legacyPackages.x86_64-linux.emptyFile;
       # A host builds on its own branch (conf.host.channel), with nixpkgs and
       # Home Manager both from it. Set anywhere but default.nix, the value
-      # cannot reach mkHost, and the build stops.
+      # cannot reach mkHost, and the build stops. Noctalia is the host's own
+      # pkgs.noctalia on either branch, so it brings no second package set.
       mkhost-channel =
         let
           mk = import ./lib/mkHost.nix { inherit inputs; };
@@ -277,6 +271,11 @@
           hmFrom = h: input: lib.hasPrefix "${input}/" (builtins.head h.options.home-manager.useGlobalPkgs.declarations);
           moved = stable.extendModules { modules = [{ conf.host.channel = "unstable"; }]; };
           stopped = h: builtins.any (a: !a.assertion && lib.hasInfix "lib/mkHost.nix read" a.message) h.config.assertions;
+          noctaliaOn = h:
+            let withShell = h.extendModules {
+              modules = [{ conf.desktop = { enable = true; environments.hyprland = { enable = true; shell = "noctalia"; }; }; }];
+            };
+            in map (p: p.outPath) (builtins.filter (p: (p.pname or "") == "noctalia") withShell.config.environment.systemPackages);
         in
         assert release stable == inputs.nixpkgs.lib.trivial.release;
         assert release unstable == inputs.nixpkgs-unstable.lib.trivial.release;
@@ -284,6 +283,8 @@
         assert hmFrom unstable inputs.home-manager-unstable;
         assert !stopped stable && !stopped unstable;
         assert stopped moved;
+        assert noctaliaOn stable == [ stable.pkgs.noctalia.outPath ];
+        assert noctaliaOn unstable == [ unstable.pkgs.noctalia.outPath ];
         nixpkgs.legacyPackages.x86_64-linux.emptyFile;
       # The store machine is never a delivery host: services.fleetmgr-store
       # refuses a host with conf.fleet.delivery.url, and takes one without.

@@ -89,7 +89,6 @@ let
       })
       ../modules/linux
       pick.home-manager.nixosModules.home-manager
-      inputs.noctalia.nixosModules.default
       inputs.disko.nixosModules.disko
       inputs.sops-nix.nixosModules.sops
       inputs.dms.nixosModules.dank-material-shell
