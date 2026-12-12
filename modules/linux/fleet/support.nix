@@ -77,6 +77,19 @@ in
     # useless on a host that does not run sshd.
     conf.sharing.ssh.enable = true;
 
+    # What the maintainer's way in is on this system: the account, and the
+    # file sshd reads its keys from. The sync (fleet/sync.nix) reads it from
+    # the system it runs to check support after an activation, and from a new
+    # system it has just switched to, to tell whether that one still has
+    # support and so must keep it working. A system without it has no
+    # support account.
+    environment.etc."fleet/support".text = ''
+      user=${cfg.user}
+      keys=${if cfg.keysFromSecrets
+        then "/run/secrets/users/${cfg.user}/authorized_keys"
+        else "/etc/ssh/authorized_keys.d/${cfg.user}"}
+    '';
+
     # Console login for when there is no network. neededForUsers puts the hash
     # in place before accounts are created.
     sops.secrets.support_password = lib.mkIf cfg.consolePassword {

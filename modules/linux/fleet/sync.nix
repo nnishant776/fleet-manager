@@ -38,17 +38,6 @@ let
   # conf.secrets.repo.ref says.
   secretsRef = if delivery.on then "host/${config.conf.host.name}" else config.conf.secrets.repo.ref;
 
-  # The support account (fleet/support.nix) is repaired on every run, not only
-  # when the configuration or the secrets change. Enabled by the same rule.
-  sup = cfg.support;
-  supportOn =
-    (if sup.enable != null then sup.enable else config.conf.secrets.repo.url != null)
-    && config.conf.platform == "nixos";
-  supportKeys =
-    if sup.keysFromSecrets
-    then "/run/secrets/users/${sup.user}/authorized_keys"
-    else "/etc/ssh/authorized_keys.d/${sup.user}";
-
   syncScript = pkgs.writeShellApplication {
     name = "config-auto-update";
     runtimeInputs = [
@@ -137,45 +126,62 @@ let
         log "the activation failed while ''${gone% } stopped; activating again"
         settle
         "$@"
-      }${lib.optionalString supportOn ''
+      }
 
-        # Whether the maintainer can still log in: the account and its keys, the
-        # sudo rule, sshd's configuration and sshd itself. Activation restores
-        # all of it, but only runs when the configuration or the secrets change,
-        # so what a user with root broke would otherwise stay. Sets problem to
-        # what is wrong. sudoers and sshd_config are compared by content with
-        # what the system was built with, whether NixOS links or copies them.
+      # Whether the maintainer can still log in: the account and its keys, the
+      # sudo rule, sshd's configuration and sshd itself. Activation restores
+      # all of it, but only runs when the configuration or the secrets change,
+      # so what a user with root broke would otherwise stay. Sets problem to
+      # what is wrong. sudoers and sshd_config are compared by content with
+      # what the system was built with, whether NixOS links or copies them.
+      # Which account, and which file holds its keys, the system says in
+      # etc/fleet/support (fleet/support.nix), so a new system is checked as
+      # it defines support; a system without that file has no support account,
+      # and nothing to check.
+      problem=""
+      support_intact() {  # support_intact SYSTEM
+        local marker="$1/etc/fleet/support" user keys
         problem=""
-        support_intact() {
-          problem=""
-          if ! getent passwd ${lib.escapeShellArg sup.user} >/dev/null; then
-            problem="the account ${sup.user} does not exist"
-          elif [ ! -s ${lib.escapeShellArg supportKeys} ]; then
-            problem="the keys file ${supportKeys} is missing or empty"
-          elif ! cmp -s /etc/sudoers /etc/static/sudoers; then
-            problem="/etc/sudoers differs from the one the system was built with"
-          elif ! cmp -s /etc/ssh/sshd_config /etc/static/ssh/sshd_config; then
-            problem="/etc/ssh/sshd_config differs from the one the system was built with"
-          elif ! systemctl is-active --quiet sshd.service; then
-            problem="sshd is not running"
-          fi
-          [ -z "$problem" ]
-        }
-        # For a run that found the system already right: activate it again if
-        # support is broken, and stop if that does not mend it.
-        repair_support() {
-          support_intact && return 0
-          log "support access is broken ($problem); activating the running system again to repair it"
-          "$running/bin/switch-to-configuration" test || true
-          systemctl start sshd.service || true
-          if support_intact; then
-            log "repaired support access"
-          else
-            log "support access is still broken: $problem"
-            stop support "Support access to this machine is broken and could not be repaired: $problem. Updates still apply; the maintainer cannot log in to help."
-          fi
-        }
-      ''}${lib.optionalString delivery.on ''
+        [ -r "$marker" ] || return 0
+        user="$(sed -n 's/^user=//p' "$marker")"
+        keys="$(sed -n 's/^keys=//p' "$marker")"
+        if ! getent passwd "$user" >/dev/null; then
+          problem="the account $user does not exist"
+        elif [ ! -s "$keys" ]; then
+          problem="the keys file $keys is missing or empty"
+        elif ! cmp -s /etc/sudoers /etc/static/sudoers; then
+          problem="/etc/sudoers differs from the one the system was built with"
+        elif ! cmp -s /etc/ssh/sshd_config /etc/static/ssh/sshd_config; then
+          problem="/etc/ssh/sshd_config differs from the one the system was built with"
+        elif ! systemctl is-active --quiet sshd.service; then
+          problem="sshd is not running"
+        fi
+        [ -z "$problem" ]
+      }
+      # Right after an activation, sshd may still be on its way up: support
+      # counts as broken only when it stays so for half a minute.
+      support_settles() {  # support_settles SYSTEM
+        local waited=0
+        until support_intact "$1"; do
+          [ "$waited" -lt 30 ] || return 1
+          sleep 3
+          waited=$((waited + 3))
+        done
+      }
+      # For a run that found the system already right: activate it again if
+      # support is broken, and stop if that does not mend it.
+      repair_support() {
+        support_intact "$running" && return 0
+        log "support access is broken ($problem); activating the running system again to repair it"
+        "$running/bin/switch-to-configuration" test || true
+        systemctl start sshd.service || true
+        if support_intact "$running"; then
+          log "repaired support access"
+        else
+          log "support access is still broken: $problem"
+          stop support "Support access to this machine is broken and could not be repaired: $problem. Updates still apply; the maintainer cannot log in to help."
+        fi
+      }${lib.optionalString delivery.on ''
 
         # This machine takes its commits from the store (fleet/delivery.nix):
         # the delivery step downloads and checks its file, and only then puts
@@ -454,31 +460,37 @@ let
           # system is activated again, so they reach /run/secrets and the units
           # that use them restart. test, not switch: the boot entry is right.
           log "secrets changed to $(snapshot); activating the running system again"
-          if ! activate "$running/bin/switch-to-configuration" test; then
-            # The snapshot it ran with comes back and is activated again, so
-            # neither the running system nor the next boot is left with
-            # secrets it failed to start with. The next run tries again.
-            log "activation with the new secrets failed"
-            if go_back; then
-              if activate "$running/bin/switch-to-configuration" test; then
-                record_applied
-                log "running $after again with the secrets of $(snapshot)"
-                stop activation "This machine could not start with its new secrets, so it went back to the ones it had. It keeps running its current configuration."
-              fi
-              log "activating it again with the secrets of $(snapshot) failed too"
+          if activate "$running/bin/switch-to-configuration" test; then
+            if support_settles "$running"; then
+              record_applied
+              log "running $after with the secrets of $(snapshot)"
+              rm -f "$status"
+              exit 0
             fi
-            stop activation "This machine could not start with its new secrets, and going back to the ones it had failed too. Some services may not be running."
+            kind=support-rollback
+            failed="Support access to this machine broke with its new secrets ($problem)"
+          else
+            kind=activation
+            failed="This machine could not start with its new secrets"
           fi
-          record_applied
-          log "running $after with the secrets of $(snapshot)"${lib.optionalString supportOn ''
-
-          repair_support''}
-          rm -f "$status"
-          exit 0
+          # The snapshot it ran with comes back and is activated again, so
+          # neither the running system nor the next boot is left with secrets
+          # it failed to start with, or that locked the maintainer out. The
+          # next run tries again.
+          log "$failed"
+          if go_back; then
+            if activate "$running/bin/switch-to-configuration" test; then
+              systemctl start sshd.service || true
+              record_applied
+              log "running $after again with the secrets of $(snapshot)"
+              stop "$kind" "$failed, so it went back to the ones it had. It keeps running its current configuration."
+            fi
+            log "activating it again with the secrets of $(snapshot) failed too"
+          fi
+          stop "$kind" "$failed, and going back to the ones it had failed too. Some services may not be running."
         fi''}
-        log "already running the configuration at $after"${lib.optionalString supportOn ''
-
-        repair_support''}
+        log "already running the configuration at $after"
+        repair_support
         rm -f "$status"
         exit 0
       fi
@@ -503,6 +515,32 @@ let
           && activate "$systemProfile/bin/switch-to-configuration" switch
       }
 
+      # A new system that still has a support account (it says so in
+      # etc/fleet/support) must leave the maintainer able to log in. If it
+      # does not, the switch is undone, whether rollbackOnFailure is on or
+      # not: losing access to a machine is not acceptable, and a machine
+      # nobody can reach cannot be fixed from afar. A new system that turns
+      # support off is left as it is. The next run tries the switch again,
+      # as after a failed activation.
+      support_or_roll_back() {
+        support_settles "$newSystem" && return 0
+        broke="$problem"
+        log "support access is broken after the switch ($broke); returning to generation $previousGen, whatever rollbackOnFailure says"
+        if ! roll_back; then
+          log "ROLLBACK FAILED; the system may be in a mixed state"
+          stop support "The latest configuration broke support access to this machine ($broke), and going back to the previous one failed. This machine may be partly updated, and the maintainer may not be able to log in to help."
+        fi
+        systemctl start sshd.service || true${lib.optionalString secretsOn ''
+
+        record_applied''}
+        if support_intact "$(readlink -f "$systemProfile")"; then
+          log "rolled back to generation $previousGen; support access works again"
+          stop support-rollback "The latest configuration broke support access to this machine ($broke), so it went back to its previous one. It keeps running that until a fixed configuration arrives."
+        fi
+        log "support access is still broken after the rollback: $problem"
+        stop support "The latest configuration broke support access to this machine ($broke), and going back to the previous one did not mend it ($problem). The maintainer cannot log in to help."
+      }
+
       if ! activate nixos-rebuild switch --flake "$repo#$host"; then
         ${if au.rollbackOnFailure then ''
           log "activation failed — returning to generation $previousGen"
@@ -517,22 +555,20 @@ let
             stop activation "The latest configuration failed to start, and going back to the previous one failed too. This machine may be partly updated."
           fi
         '' else ''
-          # The new snapshot stays with the new generation, which the next
-          # boot starts, and which it was checked against.
+          # Left as it is, unless that leaves the maintainer locked out. The
+          # new snapshot stays with the new generation, which the next boot
+          # starts, and which it was checked against.
+          support_or_roll_back
           log "activation failed at $after and rollbackOnFailure is off —"
           log "leaving the system as it is, which may be partially activated"
           stop activation "The latest configuration failed to start. This machine may be partly updated."
         ''}
-      fi${lib.optionalString secretsOn ''
+      fi
+
+      support_or_roll_back${lib.optionalString secretsOn ''
 
       record_applied''}
-      rm -f "$status"${lib.optionalString supportOn ''
-
-      # Reported and recorded, not acted on, like the state below.
-      if ! support_intact; then
-        log "warning: support access is broken after the switch ($problem)"
-        record support "Support access to this machine is broken: $problem. Updates still apply; the maintainer cannot log in to help."
-      fi''}
+      rm -f "$status"
 
       # Reported, not acted on: rolling back on any degraded state would put a
       # machine with one pre-existing failed unit into a rollback loop on every
