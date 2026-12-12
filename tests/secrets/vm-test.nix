@@ -20,6 +20,12 @@
 # Dave changes his own password, login key and secrets with fleetmgr user, from a
 # directory and home of his own with his identity and signing key, signed by
 # him, and the host hands him his secret with fleetmgr-user-secret, to him alone.
+# Last, the host never loses support's access. With a stand-in for the real
+# system that declares its secrets: a commit that seals support's file to
+# another key, one that deletes it, secrets the system fails to start with, a
+# new configuration that fails with new secrets, and a switch that breaks
+# support access each leave the host with the secrets and the system it had,
+# and support logs in over SSH, after a reboot too.
 # No network and no hosting service are involved. Run it with
 # `nix build .#checks.x86_64-linux.secrets-sync` (see README.md).
 { pkgs, inputs, self }:
@@ -319,6 +325,117 @@ let
     git push -q origin HEAD:refs/heads/user/erin
   '';
 
+  # For subtests 34 to 39, a stand-in for the real system, as in
+  # tests/fleet/sync-status.nix, so that the sync can build it: a flake with no
+  # inputs that declares the secrets the real system declares (declared.json,
+  # made from the fleet node's configuration), whose system links to all of
+  # the real one but its switch-to-configuration. That activates the real
+  # system again, which decrypts the secrets in use into /run/secrets as at
+  # boot, and points /run/current-system at the stand-in, so that the next
+  # sync finds it running. It notes each call and the stand-in's tag, fails
+  # when the host secret activation is "fails" (a service that cannot start
+  # with the value it is given), and with breaks-support in its system it
+  # removes support's keys, as a configuration that lost them would.
+  standInReal = pkgs.writeText "flake.nix" ''
+    {
+      outputs = _: {
+        nixosConfigurations.${hostName}.config = {
+          system.build = {
+            toplevel = ./system;
+            nixos-rebuild = ./system;
+          };
+          sops.secrets = builtins.fromJSON (builtins.readFile ./declared.json);
+        };
+      };
+    }
+  '';
+  standInRealSwitch = pkgs.writeScript "switch-to-configuration" ''
+    #!/bin/sh
+    c=${pkgs.coreutils}/bin
+    here="$("$c/dirname" "$("$c/dirname" "$("$c/readlink" -f "$0")")")"
+    echo "$1 $("$c/cat" "$here/tag")" >> /var/lib/stc/calls
+    "$("$c/cat" /var/lib/stc/real)/bin/switch-to-configuration" test || exit
+    value="$(SOPS_AGE_KEY_FILE=/var/lib/fleet/age.key ${pkgs.sops}/bin/sops -d --extract '["activation"]' \
+      /var/lib/fleet/secrets/hosts/${hostName}.yaml 2>/dev/null || true)"
+    [ "$value" != fails ] || exit 4
+    if [ -e "$here/breaks-support" ]; then
+      "$c/rm" -f /run/secrets/users/support/authorized_keys
+    fi
+    "$c/ln" -sfn "$here" /run/current-system
+  '';
+
+  # Run on the forge as the git account, playing the maintainer: a signed
+  # commit on the host's branch, in a clone of its own of the forge's tip.
+  # wrong-key seals support's file to the recovery key and a key that is not
+  # this host's; drop-support deletes it; support writes it again as it was;
+  # activation VALUE sets the host secret the stand-in reads.
+  hostCommit = pkgs.writeShellScript "host-commit" ''
+    set -eu
+    export SOPS_AGE_KEY_FILE=/home/git/recovery.key
+    w="$(mktemp -d /home/git/host-commit.XXXXXX)"
+    git clone -q -b host/${hostName} /var/lib/forge/secrets.git "$w/r"
+    cd "$w/r"
+    support=users/support/${hostName}.yaml
+    case "$1" in
+      wrong-key)
+        age-keygen -o "$w/wrong.key" 2>/dev/null
+        sops -d "$support" > "$w/plain.yaml"
+        cp "$w/plain.yaml" "$support"
+        sops --encrypt --in-place --age "$(age-keygen -y "$w/wrong.key"),$(cat ${fixtures}/recovery.pub)" "$support"
+        ;;
+      drop-support)
+        git rm -q "$support"
+        ;;
+      support)
+        mkdir -p users/support
+        { echo "authorized_keys: |"; sed 's/^/  /' ${fixtures}/support_ed25519.pub; } > "$support"
+        sops --encrypt --in-place --age "$(cat ${fixtures}/host.pub),$(cat ${fixtures}/recovery.pub)" "$support"
+        ;;
+      activation)
+        sops set hosts/${hostName}.yaml '["activation"]' "\"$2\""
+        ;;
+    esac
+    git add -A
+    git -c gpg.format=ssh -c user.signingkey=/home/git/signing_ed25519 -c commit.gpgsign=true \
+      -c user.name=maintainer -c user.email=maintainer@test commit -q -m "$*"
+    git push -q origin HEAD:refs/heads/host/${hostName}
+    cd /
+    rm -rf "$w"
+  '';
+
+  # Run on the forge as the config account: a signed commit on the
+  # configuration branch whose tree is the stand-in for the real system, at
+  # REAL with the entries NAMES, declaring the secrets in DECLARED, tagged
+  # TAG, and with breaks-support in its system when EXTRA says so (or "-").
+  # The same arguments make the same tree, and so the same system.
+  configCommit = pkgs.writeShellScript "config-commit" ''
+    set -eu
+    tag=$1 extra=$2 declared=$3 real=$4
+    shift 4
+    w="$(mktemp -d /home/config/config-commit.XXXXXX)"
+    git clone -q /var/lib/forge/config.git "$w"
+    cd "$w"
+    git rm -q -r -f .
+    cp ${standInReal} flake.nix
+    cp "$declared" declared.json
+    mkdir system
+    for name in "$@"; do
+      [ "$name" = bin ] || ln -s "$real/$name" "system/$name"
+    done
+    install -D -m 755 ${standInRealSwitch} system/bin/switch-to-configuration
+    echo "$tag" > system/tag
+    if [ "$extra" = breaks-support ]; then
+      touch system/breaks-support
+    fi
+    git add -A
+    git -c user.name=maintainer -c user.email=maintainer@test -c gpg.format=ssh \
+      -c user.signingKey=/home/config/signing_ed25519 -c commit.gpgSign=true \
+      commit -q -m "stand-in $tag"
+    git push -q origin HEAD:main
+    cd /
+    rm -rf "$w"
+  '';
+
   secretsUrl = "ssh://git@forge/var/lib/forge/secrets.git";
   # A private configuration repository, as a fleet's inventory is: its own account
   # on the forge, which takes the host's configuration key and no other.
@@ -408,6 +525,9 @@ pkgs.testers.runNixOSTest {
         # The test framework turns switching off unless a test asks for it;
         # step 3 runs the activation by hand.
         system.switch.enable = lib.mkForce true;
+        # What the syncs build stays across a reboot, as on a real host: the
+        # stand-in system of subtests 34 to 39 must still be there after one.
+        virtualisation.writableStoreUseTmpfs = false;
         # No ESP and no bootable disk in the test VM; the bootloader installer run by the switch
         # would fail on its mount point check.
         boot.loader.systemd-boot.enable = lib.mkForce false;
@@ -477,7 +597,15 @@ pkgs.testers.runNixOSTest {
     };
   };
 
-  testScript = ''
+  testScript = { nodes, ... }:
+    let
+      # The secrets the fleet node's system declares, for the stand-in of
+      # subtests 34 to 39 to declare too, as the check reads them.
+      declared = pkgs.writeText "declared.json" (builtins.toJSON (lib.mapAttrs
+        (_: s: { sopsFile = toString s.sopsFile; inherit (s) key; })
+        nodes.fleet.config.sops.secrets));
+    in
+    ''
     sync_cmd = (
         "fleetmgr-secrets-sync sync --state /var/lib/fleet --host ${hostName}"
         " --repo ${secretsUrl} --ref host/${hostName} --signers ${fixtures}/allowed_signers"
@@ -1411,5 +1539,190 @@ pkgs.testers.runNixOSTest {
         assert out == "tok-123", out
         status, _ = forge.execute(ssh_login.format(key="dave_login", user="alice", command="true"))
         assert status != 0, "dave's key logged in as alice"
+
+    # The host never loses support's access. The stand-in for the real system
+    # (standInReal) declares its secrets, so the sync checks every snapshot
+    # against them, and activating it decrypts them into /run/secrets as the
+    # real system does. After each case, support logs in over SSH, and again
+    # after a reboot: the VM always boots the real system, whose activation
+    # at boot decrypts the snapshot in use, all of it or nothing.
+    def support_logs_in():
+        # While a sync has stopped, the notice comes first.
+        out = forge.succeed(ssh_login.format(key="support_ed25519", user="support", command="sudo -n id -u")).strip()
+        assert out.splitlines()[-1] == "0", f"sudo id -u printed '{out}'"
+
+    def host_commit(*args):
+        as_git("${hostCommit} " + " ".join(args))
+
+    real = fleet.succeed("readlink -f /run/booted-system").strip()
+    names = " ".join(fleet.succeed(f"ls {real}").split())
+
+    def config_commit(tag, extra="-"):
+        forge.succeed(f"su config -c '${configCommit} {tag} {extra} ${declared} {real} {names}'")
+
+    def status_field(name):
+        return fleet.succeed(f"sed -n 's/^{name}=//p' /var/lib/fleet-sync/status").strip()
+
+    seen = []
+
+    def new_calls():
+        # The stand-in's activations since the last look.
+        lines = fleet.succeed("cat /var/lib/stc/calls 2>/dev/null || true").splitlines()
+        fresh = lines[len(seen):]
+        seen.extend(fresh)
+        return fresh
+
+    def current():
+        return fleet.succeed("readlink -f /run/current-system").strip()
+
+    def rebooted():
+        fleet.shutdown()
+        fleet.start()
+        fleet.wait_for_unit("sshd.service")
+        forge.wait_until_succeeds(ssh_login.format(key="support_ed25519", user="support", command="true"))
+        support_logs_in()
+        fleet.succeed("test -s /run/secrets/users/support/authorized_keys")
+        # The stand-in is the real system and its activation: it is what
+        # would have booted, had the VM booted from its profile.
+        fleet.succeed(f"ln -sfn {stand_in} /run/current-system")
+
+    with subtest("34: a stand-in that declares the real system's secrets becomes the running system"):
+        # Dave's systemd, left from his login in 33, stops first: an
+        # activation that meets it stopping is tried twice, which the calls
+        # below would count.
+        dave_uid = fleet.succeed("id -u dave").strip()
+        fleet.succeed("loginctl terminate-user dave || true")
+        fleet.wait_until_fails(f"systemctl is-active --quiet user@{dave_uid}.service")
+        # Back to the real system from dave's specialisation of 33, and its
+        # path for the stand-in to activate.
+        fleet.succeed(
+            "/run/booted-system/bin/switch-to-configuration test",
+            f"echo {real} > /var/lib/stc/real",
+            "rm -f /var/lib/stc/calls",
+        )
+        config_commit("b")
+        status, out = run_sync()
+        assert status == 0, out
+        assert new_calls() == ["switch b"], seen
+        stand_in = current()
+        assert stand_in != real and fleet.succeed(f"cat {stand_in}/tag").strip() == "b", stand_in
+        assert fleet.succeed("readlink -f /nix/var/nix/profiles/system").strip() == stand_in
+        fleet.fail("test -e /var/lib/fleet-sync/status")
+        assert applied() == link(), (applied(), link())
+        support_logs_in()
+
+    with subtest("35: a snapshot with a file sealed to another key is refused, and support still logs in"):
+        before = link()
+        snapshots = fleet.succeed("ls /var/lib/fleet/snapshots")
+        host_commit("wrong-key")
+        status, out = run_sync()
+        assert status != 0, out
+        assert "users/support/${hostName}.yaml does not decrypt with this host's key" in out, out
+        assert status_field("kind") == "secrets-key", status_field("kind")
+        assert link() == before and applied() == before, (link(), applied(), before)
+        assert new_calls() == [], seen
+        # The snapshot it refused is gone.
+        assert fleet.succeed("ls /var/lib/fleet/snapshots") == snapshots
+        support_logs_in()
+        rebooted()
+        assert link() == before
+        # A fixed commit on top of it is taken.
+        host_commit("support")
+        status, out = run_sync()
+        assert status == 0, out
+        assert link() != before and applied() == link(), (link(), applied())
+        assert new_calls() == ["test b"], seen
+        fleet.fail("test -e /var/lib/fleet-sync/status")
+        support_logs_in()
+
+    with subtest("36: a snapshot that lacks a secret the configuration declares is refused, and support still logs in"):
+        before = link()
+        host_commit("drop-support")
+        status, out = run_sync()
+        assert status != 0, out
+        assert "users/support/${hostName}.yaml" in out and "missing" in out, out
+        assert status_field("kind") == "secrets-missing", status_field("kind")
+        assert link() == before and applied() == before, (link(), applied(), before)
+        assert new_calls() == [], seen
+        support_logs_in()
+        rebooted()
+        assert link() == before
+        host_commit("support")
+        status, out = run_sync()
+        assert status == 0, out
+        assert link() != before and applied() == link(), (link(), applied())
+        assert new_calls() == ["test b"], seen
+        support_logs_in()
+
+    with subtest("37: an activation that fails with new secrets goes back to the ones it had, and support still logs in"):
+        before = link()
+        host_commit("activation", "fails")
+        status, out = run_sync()
+        assert status != 0, out
+        assert f"going back to the secrets of {before}" in out, out
+        assert status_field("kind") == "activation", status_field("kind")
+        assert "so it went back to the ones it had" in status_field("message"), status_field("message")
+        # Activated with the new snapshot, which failed, then with the old one.
+        assert new_calls() == ["test b", "test b"], seen
+        assert link() == before and applied() == before, (link(), applied(), before)
+        assert current() == stand_in
+        support_logs_in()
+        rebooted()
+        assert link() == before
+        host_commit("activation", "works")
+        status, out = run_sync()
+        assert status == 0, out
+        assert link() != before and applied() == link(), (link(), applied())
+        assert new_calls() == ["test b"], seen
+        fleet.fail("test -e /var/lib/fleet-sync/status")
+        support_logs_in()
+
+    with subtest("38: a new configuration that fails with new secrets goes back to the generation and the secrets it had"):
+        before = link()
+        config_commit("b3")
+        host_commit("activation", "fails")
+        status, out = run_sync()
+        assert status != 0, out
+        assert f"going back to the secrets of {before}" in out and "rolled back to generation" in out, out
+        assert status_field("kind") == "activation", status_field("kind")
+        assert new_calls() == ["switch b3", "switch b"], seen
+        assert link() == before and applied() == before, (link(), applied(), before)
+        assert current() == stand_in
+        assert fleet.succeed("readlink -f /nix/var/nix/profiles/system").strip() == stand_in
+        support_logs_in()
+        rebooted()
+        assert link() == before
+        # The same tree as the stand-in's is the same system: the secrets
+        # alone change.
+        config_commit("b")
+        host_commit("activation", "works")
+        status, out = run_sync()
+        assert status == 0, out
+        assert new_calls() == ["test b"], seen
+        assert link() != before and applied() == link(), (link(), applied())
+        support_logs_in()
+
+    with subtest("39: a switch that breaks support access is rolled back, and support still logs in"):
+        config_commit("b2", "breaks-support")
+        status, out = run_sync()
+        assert status != 0, out
+        assert "whatever rollbackOnFailure says" in out, out
+        assert status_field("kind") == "support-rollback", status_field("kind")
+        assert "keys file /run/secrets/users/support/authorized_keys is missing" in status_field("message"), status_field("message")
+        assert new_calls() == ["switch b2", "switch b"], seen
+        assert current() == stand_in
+        assert fleet.succeed("readlink -f /nix/var/nix/profiles/system").strip() == stand_in
+        fleet.succeed("test -s /run/secrets/users/support/authorized_keys")
+        support_logs_in()
+        rebooted()
+        # The configuration that works again: already running, and nothing
+        # is left to report.
+        config_commit("b")
+        status, out = run_sync()
+        assert status == 0, out
+        assert "already running" in out, out
+        assert new_calls() == [], seen
+        fleet.fail("test -e /var/lib/fleet-sync/status")
+        support_logs_in()
   '';
 }

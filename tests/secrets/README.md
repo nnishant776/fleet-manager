@@ -75,6 +75,16 @@ Erin is enrolled with `fleetmgr secrets user-enroll` and retired with
 `user-retire`, and the host's sync reads what those commands leave: her file from
 her branch, signed by her own key.
 
+Last, the test checks that the host never loses support's access. The VM
+cannot build the real system, so a stand-in takes its place: it declares the
+same secrets and activates the real system again. A commit that seals
+support's file to another key, one that deletes it, secrets the system fails
+to start with, a new configuration that fails with new secrets, and a switch
+that breaks support's keys each leave the host with the secrets and the
+system it had, with the notice that says why. After each, support logs in
+over SSH, and again after a reboot, when the system decrypts the snapshot in
+use at boot.
+
 The maintainer's tools keep the commit they trusted last on each branch (see
 the README, Signing commits for a fleet). The test has the forge serve
 `host/scratch-secrets` again at an older signed commit, as someone who can push
