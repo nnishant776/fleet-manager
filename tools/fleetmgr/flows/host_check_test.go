@@ -35,6 +35,7 @@ func healthyPi() hostAnswers {
 		"fleet-sync/user-problems":        "",
 		"readlink /var/lib/fleet/secrets": "snapshots/a32bf3e3cc506d937af8934906ba14e80762d028\n",
 		"find -H /run/secrets":            "hotspot/wls1a2b3c4d5e6f\nwifi_psk\n",
+		"recipient: age1":                 "own age1pq1hostrecipient\n",
 		"is-system-running":               "running\n",
 	}
 }
@@ -70,6 +71,7 @@ func TestHostCheckOnAHealthyHost(t *testing.T) {
 		"✓ secrets snapshot: commit a32bf3e3cc50",
 		"✓ users' own secrets: all up to date",
 		"✓ decrypted secrets: hotspot/wls1a2b3c4d5e6f, wifi_psk",
+		"✓ every file is encrypted to post-quantum keys only",
 		"✓ system state: running, no failed units",
 	} {
 		if !strings.Contains(out, want) {
@@ -93,7 +95,7 @@ func TestHostCheckReportsEveryProblem(t *testing.T) {
 	answers["fleet-sync/status"] = "kind=signature\ncommit=abc\nsince=2026-10-19T04:25:00+05:30\nmessage=The latest configuration change is not signed by a trusted key.\n"
 	answers["is-system-running"] = "degraded\nhostapd-x.service\n"
 	err, fake, out := runHostCheck(t, answers)
-	if err == nil || !strings.Contains(err.Error(), "2 of 5 steps") {
+	if err == nil || !strings.Contains(err.Error(), "2 of 6 steps") {
 		t.Fatalf("got %v\n%s", err, out)
 	}
 	for _, want := range []string{
@@ -106,8 +108,8 @@ func TestHostCheckReportsEveryProblem(t *testing.T) {
 			t.Errorf("output lacks %q:\n%s", want, out)
 		}
 	}
-	if len(fake.Ran) != 10 {
-		t.Errorf("ran %d probes, want all 10", len(fake.Ran))
+	if len(fake.Ran) != 11 {
+		t.Errorf("ran %d probes, want all 11", len(fake.Ran))
 	}
 }
 
@@ -169,7 +171,7 @@ func TestHostCheckReportsEachUserWhoseSecretsCouldNotBeUpdated(t *testing.T) {
 	answers := healthyPi()
 	answers["fleet-sync/user-problems"] = "dave commit abc on user/dave is not signed by the user's key or an allowed signer\nerin has no branch user/erin\n"
 	err, _, out := runHostCheck(t, answers)
-	if err == nil || !strings.Contains(err.Error(), "1 of 5 steps") {
+	if err == nil || !strings.Contains(err.Error(), "1 of 6 steps") {
 		t.Fatalf("got %v\n%s", err, out)
 	}
 	for _, want := range []string{
@@ -235,7 +237,7 @@ func TestHostCheckReportsAStoppedSyncTimer(t *testing.T) {
 		answers := healthyPi()
 		answers["config-auto-update.timer"] = timer
 		err, _, out := runHostCheck(t, answers)
-		if err == nil || !strings.Contains(err.Error(), "1 of 5 steps") {
+		if err == nil || !strings.Contains(err.Error(), "1 of 6 steps") {
 			t.Fatalf("%s: got %v\n%s", name, err, out)
 		}
 		if !strings.Contains(out, "✗ sync timer:") || !strings.Contains(out, "no sync will run until it is active and enabled") {
@@ -261,7 +263,7 @@ func TestHostCheckAsksWhetherTheTimerIsStoppedAfterAnOldSync(t *testing.T) {
 	// The last exit was 20 days of uptime ago (uptime 30 days, exit at day 10).
 	answers["systemctl show -p LoadState"] = "loaded\nsuccess\nSun 2026-10-18 18:21:40 IST\nage 864000000000 2592000.50\n"
 	err, _, out := runHostCheck(t, answers)
-	if err == nil || !strings.Contains(err.Error(), "1 of 5 steps") {
+	if err == nil || !strings.Contains(err.Error(), "1 of 6 steps") {
 		t.Fatalf("got %v\n%s", err, out)
 	}
 	if !strings.Contains(out, "✗ last sync: the last sync ran 20 days ago: is its timer stopped?") {
@@ -343,7 +345,7 @@ func TestHostCheckReportsAStaleDelivery(t *testing.T) {
 	answers["fleet-sync/status"] = "kind=stale\ncommit=\nsince=2020-03-16T04:25:00+00:00\n" +
 		"message=The update this machine has from the store is past the date the maintainer vouched for it until.\ndelivery_format=1\n"
 	err, _, out := runHostCheck(t, answers)
-	if err == nil || !strings.Contains(err.Error(), "1 of 5 steps") {
+	if err == nil || !strings.Contains(err.Error(), "1 of 6 steps") {
 		t.Fatalf("got %v\n%s", err, out)
 	}
 	for _, want := range []string{
