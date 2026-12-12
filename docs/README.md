@@ -170,6 +170,7 @@ written from the command itself.
   - [Scaling and evolution](delivery-internals.md#scaling-and-evolution)
 - [12. The fleetmgr tool](fleetmgr.md)
   - [Installing it](fleetmgr.md#installing-it)
+  - [The menu](fleetmgr.md#the-menu)
   - [Without prompts](fleetmgr.md#without-prompts)
   - [A run that stops](fleetmgr.md#a-run-that-stops)
   - [Runbooks](fleetmgr.md#runbooks)

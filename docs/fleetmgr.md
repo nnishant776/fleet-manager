@@ -10,14 +10,15 @@ what it does and why, shows the exact command, asks before it changes
 anything, and checks the result. `fleetmgr` alone shows a menu, and
 `fleetmgr <command> --help` explains a command.
 
-This chapter covers installing it, running it without prompts, what a run
-that stops leaves behind, and how the installer gets it. Each command has a
-page of its own in the [runbooks](../tools/fleetmgr/runbooks/README.md).
+This chapter covers installing it, the menu, running it without prompts, what
+a run that stops leaves behind, and how the installer gets it. Each command has
+a page of its own in the [runbooks](../tools/fleetmgr/runbooks/README.md).
 
 <!-- book:sections -->
 In this chapter:
 
 - [Installing it](#installing-it)
+- [The menu](#the-menu)
 - [Without prompts](#without-prompts)
 - [A run that stops](#a-run-that-stops)
 - [Runbooks](#runbooks)
@@ -46,12 +47,49 @@ checkout of your own, run `git verify-commit HEAD` first. For the same reason,
 fleetmgr reads hosts only from `--flake`, this directory's flake or `/etc/nixos`,
 and asks for `--flake` when there is none.
 
-A command run from the menu asks which configuration to work on each time,
-unless `FLEETMGR_FLAKE` names one. It offers this directory's flake or
-`/etc/nixos` first, then the repositories the tools keep clones of that hold a
-flake (`fleetmgr repo list`), such as your inventory, and a last row for typing
-a checkout or a flake reference. So a host that only the inventory defines can
-be checked or synced from the menu too.
+## The menu
+
+`fleetmgr` alone shows its commands as a tree, the same tree as the command
+line's. The top holds the groups, such as `host` and `secrets`, and the
+commands that stand alone, such as `doctor`. Enter or → opens a group or a
+command, and Esc, ← or Backspace goes back up. The line at the top shows where
+you are, such as `fleetmgr › host`. The panel on the right explains the row you
+are on: a group lists its commands, and a command shows how to type it, what it
+does and its steps. `/` searches every command by its whole name, such as
+`host sync`, and `?` lists the keys. Commands that are not on the everyday
+list, such as `fleetmgr docs`, come last, under More.
+
+A command opens its options: one row for each of its flags, in the order the
+command takes them. A row with a default starts with it, marked "(default)",
+and a row the command needs is marked until it has a value. A switch is a box
+that Space ticks. A choice from a short fixed list, such as `uefi` or `bios`,
+is a row of buttons, of which one is on. A choice from a longer list, such as
+the hosts, opens the list on Enter. A flag that may be given more than once
+takes one value per line. `x` puts a row back to its default. The last rows are
+the switches every command takes: `--dry-run`, `--yes` and `--verbose`. A row
+that the values above it make useless, such as a question for another case, is
+left out. Secrets are not among the options: the command asks for them when it
+runs, so they never show in a command line.
+
+Under the options is the command line they make: the arguments, then each flag
+whose value is not its default. It is the command you would type for the same
+run. A value that will not do is marked, and the command does not run until
+every row will do. Run, or `r`, first shows the command line again with the
+steps it will take, leaving out those the values skip, and what it will ask for
+as it runs. Run there starts it, and Back goes back to the options. The command
+then runs exactly as that line would, typed: it asks only what the typed
+command would ask. When it is done, Enter goes back to the menu, at the same
+place.
+
+A command that reads a configuration has the configuration as its first
+option. It starts with this directory's flake or `/etc/nixos`, and it is always
+in the command line, so you see which one the command will use. Enter on it
+offers the repositories the tools keep clones of that hold a flake (`fleetmgr
+repo list`), such as your inventory, and a last row for typing a checkout or a
+flake reference. So a host that only the inventory defines can be checked or
+synced from the menu too. When `FLEETMGR_FLAKE` names a configuration, the
+option starts with that one and stays out of the command line unless you change
+it.
 
 ## Without prompts
 
@@ -74,8 +112,9 @@ input, and never what it had done, since the steps look again. Running the
 same command again for the same subject, with no other flags, offers them; a
 run with flags of its own only says they are there, since what it leaves out
 is left out on purpose. `--resume` takes them without asking, flags given then
-winning, and `--forget` drops them. The menu lists unfinished runs first. Kept
-answers expire after 14 days.
+winning, and `--forget` drops them. The menu lists unfinished runs first, and
+opening one fills in its options with the answers it kept. Kept answers expire
+after 14 days.
 
 ## Runbooks
 
