@@ -54,21 +54,21 @@ var HostNew = &engine.Flow{
 		fleetmgr.FlakeInput,
 		{Name: "host", Prompt: "Name of the new host", Pattern: secrets.NamePattern,
 			Help: "Its name in the inventory and its hostname: lowercase letters, digits and -"},
-		{Name: "platform", Prompt: "Its platform", Pattern: `^(x86_64-linux|aarch64-linux)$`,
-			Help: "The platform, nixpkgs.hostPlatform: x86_64-linux or aarch64-linux", Choices: fixedChoices("x86_64-linux", "aarch64-linux")},
-		{Name: "role", Prompt: "Its role", Pattern: `^(` + strings.Join(adoptRoles, "|") + `)$`,
-			Help: "The role, conf.role: " + strings.Join(adoptRoles, ", "), Choices: fixedChoices(adoptRoles...)},
-		{Name: "machine-type", Prompt: "Its machine type", Pattern: `^(` + strings.Join(adoptMachineTypes, "|") + `)$`,
-			Help: "The machine type, conf.machineType: " + strings.Join(adoptMachineTypes, ", "), Choices: fixedChoices(adoptMachineTypes...)},
-		{Name: "boot", Prompt: "How it boots", Pattern: `^(uefi|bios)$`,
-			Help: "How it boots: uefi, with systemd-boot, or bios, with GRUB on its disk", Choices: fixedChoices("uefi", "bios")},
+		{Name: "platform", Prompt: "Its platform", OneOf: []string{"x86_64-linux", "aarch64-linux"},
+			Help: "The platform, nixpkgs.hostPlatform: x86_64-linux or aarch64-linux"},
+		{Name: "role", Prompt: "Its role", OneOf: adoptRoles,
+			Help: "The role, conf.role: " + strings.Join(adoptRoles, ", ")},
+		{Name: "machine-type", Prompt: "Its machine type", OneOf: adoptMachineTypes,
+			Help: "The machine type, conf.machineType: " + strings.Join(adoptMachineTypes, ", ")},
+		{Name: "boot", Prompt: "How it boots", OneOf: []string{"uefi", "bios"},
+			Help: "How it boots: uefi, with systemd-boot, or bios, with GRUB on its disk"},
 		{Name: "disk", Prompt: "Its disk", Pattern: `^/dev/[A-Za-z0-9/_.:-]+$`,
 			Help: "The disk the installer lays out, such as /dev/nvme0n1; os-install -d can name another at install time, except on a BIOS host, whose GRUB installs to this one"},
 		{Name: "encrypt", Prompt: "Encrypt its disk?", Bool: true,
 			Help:    "Whether LUKS2 encrypts its disk, with a passphrase asked at install time (default true; --encrypt=false for a VM)",
 			Default: func(*engine.Ctx) (string, error) { return "true", nil }},
-		{Name: "network", Prompt: "Its network backend", Pattern: `^(networkmanager|networkd)$`,
-			Help: "The network backend: networkmanager or networkd", Choices: fixedChoices("networkmanager", "networkd")},
+		{Name: "network", Prompt: "Its network backend", OneOf: []string{"networkmanager", "networkd"},
+			Help: "The network backend: networkmanager or networkd"},
 		{Name: "timezone", Prompt: "Its timezone", Pattern: adoptTimezone.String(),
 			Help: "Such as Europe/Berlin; by default the one the inventory's hosts share", Default: sharedHostValue("conf.host.timezone")},
 		{Name: "locale", Prompt: "Its locale", Pattern: adoptLocale.String(),
@@ -218,11 +218,6 @@ var newHostPart2 = []engine.Step{
 		Why:   "What is left to do on the installer, and after the first boot.",
 		Do:    engine.Func(showNewHostNext),
 	},
-}
-
-// fixedChoices is a list to choose from that does not depend on anything.
-func fixedChoices(options ...string) func(*engine.Ctx) ([]string, error) {
-	return func(*engine.Ctx) ([]string, error) { return options, nil }
 }
 
 // sharedHostValue is the value of a host option every host of the inventory

@@ -103,6 +103,34 @@ func TestPatternIsEnforced(t *testing.T) {
 	}
 }
 
+// A fixed set takes only its own values, each of them when the flag may be
+// given more than once.
+func TestOneOfTakesOnlyItsValues(t *testing.T) {
+	f := &Flow{Title: "t", Inputs: []Input{
+		{Name: "boot", OneOf: []string{"uefi", "bios"}},
+		{Name: "net", OneOf: []string{"networkd", "networkmanager"}, Many: true, Optional: true},
+	}, Steps: []Step{{Do: Cmd("true")}}}
+	for _, tc := range []struct {
+		flags map[string]string
+		bad   string
+	}{
+		{map[string]string{"boot": "uefi"}, ""},
+		{map[string]string{"boot": "bios", "net": "networkd\nnetworkmanager"}, ""},
+		{map[string]string{"boot": "UEFI"}, `boot: "UEFI" is not one of uefi, bios`},
+		{map[string]string{"boot": "bios", "net": "networkd\nwicd"}, `net: "wicd" is not one of networkd, networkmanager`},
+		{map[string]string{"boot": ""}, "boot must not be empty"},
+	} {
+		x, _, _ := newCtx(Options{Yes: true}, nil)
+		err := RunWith(x, f, tc.flags)
+		switch {
+		case tc.bad == "" && err != nil:
+			t.Errorf("%v: %v", tc.flags, err)
+		case tc.bad != "" && (err == nil || err.Error() != tc.bad):
+			t.Errorf("%v: got %v, want %s", tc.flags, err, tc.bad)
+		}
+	}
+}
+
 func TestDryRunRunsNothingButShowsEverything(t *testing.T) {
 	x, fake, out := newCtx(Options{DryRun: true}, nil)
 	f := &Flow{Title: "t", Inputs: []Input{hostInput}, Steps: []Step{
