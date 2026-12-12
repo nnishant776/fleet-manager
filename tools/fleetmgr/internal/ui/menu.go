@@ -12,28 +12,49 @@ import (
 	"github.com/charmbracelet/x/ansi"
 )
 
-// MenuRow is one choice of a Menu.
-type MenuRow struct {
-	Section string // set on the first row of its section
-	Label   string // the command's title
-	Path    string // the command, such as "host check"; the filter matches it too
-	Guide   Guide  // shown beside the list while the row is highlighted
+// MenuNode is one row of the menu's command tree: a group, whose rows are a
+// level below it, or a command.
+type MenuNode struct {
+	Section  string      // set on the first row of a section
+	Name     string      // its word on the command line, such as "check"
+	Label    string      // what it is: a command's title, a group's description
+	Path     string      // the whole command, such as "host check"; the filter matches it
+	Guide    Guide       // shown beside the list while the row is highlighted
+	Children []*MenuNode // a group's rows, the group's own command first when it is one too
+	// Shortcut marks a second way to a command found elsewhere in the tree,
+	// such as an unfinished run of it: the filter leaves it out.
+	Shortcut bool
+	// Form is a command's options, which open when it is chosen; without
+	// one, choosing it is running it.
+	Form Form
 }
 
-// Menu is a full-screen choice of commands: the list on the left, the
-// highlighted command's guide on the right. It returns the index of the
-// chosen row, or ErrCancelled. start is the row to highlight first. The
-// screen is restored when it returns, so the command then runs in the normal
-// scrollback.
-func (u *UI) Menu(title string, rows []MenuRow, start int) (int, error) {
+// group says whether the node has rows below it.
+func (n *MenuNode) group() bool { return len(n.Children) > 0 }
+
+// MenuChoice is what the menu returns: the command chosen, and the values
+// its options were given that the command line takes (see Form.Line).
+type MenuChoice struct {
+	Node    *MenuNode
+	Answers map[string]string
+}
+
+// Menu is a full-screen walk down the command tree: the rows of one level on
+// the left, the highlighted row's guide on the right, and a breadcrumb at the
+// top. A command with options opens them, as a form, with the command they
+// make at the bottom. It returns the command chosen and its answers, or
+// ErrCancelled. start is the path of the command to highlight first, such as
+// "host check". The screen is restored when it returns, so the command then
+// runs in the normal scrollback.
+func (u *UI) Menu(title string, tree []*MenuNode, start string) (MenuChoice, error) {
 	if !u.tty || u.in == nil {
-		return 0, ErrNoTerminal
+		return MenuChoice{}, ErrNoTerminal
 	}
 	if u.menuPrefs == nil {
 		p := LoadMenuPrefs()
 		u.menuPrefs = &p
 	}
-	m := newMenu(title, rows, start, u.look)
+	m := newMenu(title, tree, start, u.look)
 	m.prefs = *u.menuPrefs
 	p := tea.NewProgram(m, tea.WithContext(u.ctx), tea.WithInput(u.in), tea.WithOutput(u.out))
 	_, err := p.Run()
@@ -43,9 +64,9 @@ func (u *UI) Menu(title string, rows []MenuRow, start int) (int, error) {
 	}
 	if err != nil {
 		if u.ctx.Err() != nil || errors.Is(err, tea.ErrInterrupted) || errors.Is(err, tea.ErrProgramKilled) {
-			return 0, ErrCancelled
+			return MenuChoice{}, ErrCancelled
 		}
-		return 0, err
+		return MenuChoice{}, err
 	}
 	return m.result()
 }
@@ -55,42 +76,84 @@ func (u *UI) Menu(title string, rows []MenuRow, start int) (int, error) {
 // messages and read View.
 type menuModel struct {
 	title string
-	rows  []MenuRow
+	tree  []*MenuNode
 	look  Look
 
 	answeredDark bool // what the terminal said its background is; dark until it does
 	width        int
 	height       int
 
-	cursor     int // index into rows; -1 when the filter leaves nothing
-	listTop    int // first entry shown in the list
-	scroll     int // first line shown of the guide
+	stack      []*MenuNode // the groups walked down into, from the root
+	sel        *MenuNode   // the highlighted row; nil when there is none
+	listTop    int         // first entry shown in the list
+	scroll     int         // first line shown of the guide
 	guideFocus bool
 	filtering  bool
 	filter     string
 	prefs      MenuPrefs // the commands panel's width, and the docs hidden or not
 	showKeys   bool      // the list of keys (?) covers the screen
 
+	form    *formModel               // the options of the command opened, if one is
+	forms   map[*MenuNode]*formModel // each command's options as they were left
+	confirm *confirmModel            // the confirmation before the command runs
+	choice  *MenuChoice
+
 	done      bool
 	cancelled bool
 }
 
-func newMenu(title string, rows []MenuRow, start int, look Look) *menuModel {
-	m := &menuModel{title: title, rows: rows, look: look, answeredDark: true}
-	if start >= 0 && start < len(rows) {
-		m.cursor = start
-	}
-	if len(rows) == 0 {
-		m.cursor = -1
-	}
+func newMenu(title string, tree []*MenuNode, start string, look Look) *menuModel {
+	m := &menuModel{title: title, tree: tree, look: look, answeredDark: true, forms: map[*MenuNode]*formModel{}}
+	m.goTo(start)
 	return m
 }
 
-func (m *menuModel) result() (int, error) {
-	if m.done && !m.cancelled && m.cursor >= 0 {
-		return m.cursor, nil
+// goTo highlights the node whose path is path, a level down in its groups:
+// the command rather than a group of the same name, and never a shortcut. The
+// root's first row when there is none.
+func (m *menuModel) goTo(path string) {
+	m.stack, m.sel = nil, nil
+	trail := find(m.tree, path, true)
+	if trail == nil {
+		trail = find(m.tree, path, false)
 	}
-	return 0, ErrCancelled
+	if len(trail) > 0 {
+		m.stack, m.sel = trail[:len(trail)-1], trail[len(trail)-1]
+	}
+	if rows := m.rows(); m.sel == nil && len(rows) > 0 {
+		m.sel = rows[0]
+	}
+}
+
+// find is the way from the root to the node whose path is path: its groups,
+// then the node; with leaf, only a command will do.
+func find(nodes []*MenuNode, path string, leaf bool) []*MenuNode {
+	if path == "" {
+		return nil
+	}
+	for _, n := range nodes {
+		if n.Shortcut {
+			continue
+		}
+		if n.Path == path && (!leaf || !n.group()) {
+			return []*MenuNode{n}
+		}
+		if t := find(n.Children, path, leaf); t != nil {
+			return append([]*MenuNode{n}, t...)
+		}
+	}
+	return nil
+}
+
+func (m *menuModel) result() (MenuChoice, error) {
+	switch {
+	case !m.done || m.cancelled:
+	case m.choice != nil:
+		return *m.choice, nil
+	case m.sel != nil && !m.sel.group() && m.sel.Form == nil:
+		return MenuChoice{Node: m.sel}, nil
+	}
+	return MenuChoice{}, ErrCancelled
 }
 
 // Init asks the terminal for its background colour.
@@ -98,50 +161,54 @@ func (m *menuModel) Init() tea.Cmd { return tea.RequestBackgroundColor }
 
 func (m *menuModel) dark() bool { return m.look.Dark(m.answeredDark) }
 
-// entry is one line of the list: a section's name (row -1) or a command.
-type entry struct {
-	section string
-	row     int
+// level is the rows of the group walked into, or the root's.
+func (m *menuModel) level() []*MenuNode {
+	if len(m.stack) == 0 {
+		return m.tree
+	}
+	return m.stack[len(m.stack)-1].Children
 }
 
-// matches reports whether the filter lets row i through.
-func (m *menuModel) matches(i int) bool {
+// rows are the rows the list shows: the level's, or, while there is a
+// filter, every command of the tree that matches it.
+func (m *menuModel) rows() []*MenuNode {
 	if m.filter == "" {
-		return true
+		return m.level()
 	}
 	f := strings.ToLower(m.filter)
-	return strings.Contains(strings.ToLower(m.rows[i].Label), f) ||
-		strings.Contains(strings.ToLower(m.rows[i].Path), f)
-}
-
-// entries is the list as shown: the commands that match, each section's name
-// before its first one.
-func (m *menuModel) entries() []entry {
-	var out []entry
-	section, shown := "", true
-	for i, r := range m.rows {
-		if r.Section != "" {
-			section, shown = r.Section, false
+	var out []*MenuNode
+	var walk func([]*MenuNode)
+	walk = func(nodes []*MenuNode) {
+		for _, n := range nodes {
+			switch {
+			case n.Shortcut:
+			case n.group():
+				walk(n.Children)
+			case strings.Contains(strings.ToLower(n.Path), f) || strings.Contains(strings.ToLower(n.Label), f):
+				out = append(out, n)
+			}
 		}
-		if !m.matches(i) {
-			continue
-		}
-		if !shown {
-			out = append(out, entry{section: section, row: -1})
-			shown = true
-		}
-		out = append(out, entry{row: i})
 	}
+	walk(m.tree)
 	return out
 }
 
-// commands are the rows the cursor can be on, in order.
-func (m *menuModel) commands() []int {
-	var out []int
-	for _, e := range m.entries() {
-		if e.row >= 0 {
-			out = append(out, e.row)
+// entry is one line of the list: a section's name, or a row.
+type entry struct {
+	section string
+	node    *MenuNode
+}
+
+// entries is the list as shown: the rows, each section's name before its
+// first one. The filter's matches come from all over the tree, so they have
+// no sections.
+func (m *menuModel) entries() []entry {
+	var out []entry
+	for _, n := range m.rows() {
+		if n.Section != "" && m.filter == "" {
+			out = append(out, entry{section: n.Section})
 		}
+		out = append(out, entry{node: n})
 	}
 	return out
 }
@@ -160,6 +227,9 @@ const (
 )
 
 func (m *menuModel) geometry() geometry {
+	if m.form != nil {
+		return m.formGeometry()
+	}
 	g := geometry{wide: m.width >= 72 && m.height >= 16 && !m.prefs.DocsHidden, height: max(m.height-2, 3)}
 	if !g.wide {
 		g.left, g.right = m.width, m.width
@@ -167,20 +237,30 @@ func (m *menuModel) geometry() geometry {
 	}
 	g.left = m.prefs.ListWidth
 	if g.left == 0 {
-		g.left = min(max(m.fitWidth(), 28), 44, m.width*40/100)
+		g.left = min(max(m.fitWidth(), 28), 52, m.width*45/100)
 	}
 	g.left = min(max(g.left, minListWidth), m.width-minDocsWidth)
 	g.right = m.width - g.left
 	return g
 }
 
-// fitWidth is the commands panel's width that shows every title whole.
+// fitWidth is the commands panel's width that shows every row of every level
+// whole: the column of names, and its title.
 func (m *menuModel) fitWidth() int {
 	longest := 0
-	for _, r := range m.rows {
-		longest = max(longest, lipgloss.Width(r.Label))
+	var walk func([]*MenuNode)
+	walk = func(nodes []*MenuNode) {
+		names := 0
+		for _, n := range nodes {
+			names = max(names, lipgloss.Width(m.nameOf(n)))
+		}
+		for _, n := range nodes {
+			longest = max(longest, names+2+lipgloss.Width(n.Label))
+			walk(n.Children)
+		}
 	}
-	return longest + 6
+	walk(m.tree)
+	return longest + 4
 }
 
 // resize sets the commands panel's width, within what leaves room for the
@@ -203,49 +283,103 @@ func (m *menuModel) guideWidth() int {
 	return max(m.width-2, 1)
 }
 
-func (m *menuModel) setCursor(i int) {
-	if i != m.cursor {
+func (m *menuModel) setSel(n *MenuNode) {
+	if n != m.sel {
 		m.scroll = 0
 	}
-	m.cursor = i
+	m.sel = n
+}
+
+// index is where n is among the rows, or -1.
+func index(rows []*MenuNode, n *MenuNode) int {
+	for i, r := range rows {
+		if r == n {
+			return i
+		}
+	}
+	return -1
 }
 
 func (m *menuModel) move(delta int) {
-	cmds := m.commands()
-	if len(cmds) == 0 {
+	rows := m.rows()
+	if len(rows) == 0 {
 		return
 	}
-	pos := -1
-	for p, r := range cmds {
-		if r == m.cursor {
-			pos = p
-		}
-	}
-	if pos < 0 {
-		m.setCursor(cmds[0])
+	i := index(rows, m.sel)
+	if i < 0 {
+		m.setSel(rows[0])
 		return
 	}
-	m.setCursor(cmds[min(max(pos+delta, 0), len(cmds)-1)])
+	m.setSel(rows[min(max(i+delta, 0), len(rows)-1)])
 }
 
-// settle keeps the cursor on a row that is shown and the list scrolled to it.
-func (m *menuModel) settle() {
-	cmds := m.commands()
-	found := false
-	for _, r := range cmds {
-		found = found || r == m.cursor
+// open goes down into the highlighted group, or opens the highlighted
+// command's options, as they were left if they were opened before; a command
+// without options is chosen at once.
+func (m *menuModel) open() tea.Cmd {
+	switch {
+	case m.sel == nil:
+		return nil
+	case m.sel.group():
+		m.stack = append(m.stack, m.sel)
+		m.filtering, m.filter = false, ""
+		m.setSel(m.sel.Children[0])
+		m.listTop = 0
+		return nil
+	case m.sel.Form != nil:
+		m.scroll, m.guideFocus = 0, false
+		if f := m.forms[m.sel]; f != nil {
+			m.form = f
+			return nil
+		}
+		m.form = newForm(m.sel)
+		m.forms[m.sel] = m.form
+		return m.form.work()
 	}
-	if !found {
-		if len(cmds) > 0 {
-			m.setCursor(cmds[0])
+	m.done = true
+	return tea.Quit
+}
+
+// formByID is the form a result is for, open or left.
+func (m *menuModel) formByID(id int) *formModel {
+	for _, f := range m.forms {
+		if f.id == id {
+			return f
+		}
+	}
+	return nil
+}
+
+// up goes back to the group above, with the one it leaves highlighted.
+func (m *menuModel) up() {
+	if len(m.stack) == 0 {
+		return
+	}
+	g := m.stack[len(m.stack)-1]
+	m.stack = m.stack[:len(m.stack)-1]
+	m.setSel(g)
+}
+
+// settle keeps the highlighted row one that is shown and the list scrolled
+// to it.
+func (m *menuModel) settle() {
+	if m.form != nil {
+		m.form.settle()
+		m.scroll = min(max(m.scroll, 0), m.maxScroll())
+		return
+	}
+	rows := m.rows()
+	if index(rows, m.sel) < 0 {
+		if len(rows) > 0 {
+			m.setSel(rows[0])
 		} else {
-			m.setCursor(-1)
+			m.setSel(nil)
 		}
 	}
 	entries := m.entries()
 	ci := -1
 	for i, e := range entries {
-		if e.row == m.cursor && e.row >= 0 {
+		if e.node != nil && e.node == m.sel {
 			ci = i
 		}
 	}
@@ -257,8 +391,8 @@ func (m *menuModel) settle() {
 		if ci >= m.listTop+ih {
 			m.listTop = ci - ih + 1
 		}
-		// The name of the section stays with its first command.
-		if ci > 0 && entries[ci-1].row < 0 && m.listTop > ci-1 {
+		// The name of the section stays with its first row.
+		if ci > 0 && entries[ci-1].node == nil && m.listTop > ci-1 {
 			m.listTop = ci - 1
 		}
 	}
@@ -267,28 +401,52 @@ func (m *menuModel) settle() {
 }
 
 func (m *menuModel) maxScroll() int {
-	if m.cursor < 0 {
+	if m.form != nil {
+		_, lines := m.formGuide(m.guideWidth())
+		return max(len(lines)-m.geometry().inner(), 0)
+	}
+	if m.sel == nil {
 		return 0
 	}
-	return max(len(m.guideLines(m.rows[m.cursor].Guide, m.guideWidth()))-m.geometry().inner(), 0)
+	return max(len(m.guideLines(m.sel.Guide, m.guideWidth()))-m.geometry().inner(), 0)
 }
 
 func (m *menuModel) scrollBy(d int) { m.scroll = min(max(m.scroll+d, 0), m.maxScroll()) }
 
 // Update handles a message.
 func (m *menuModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	var cmd tea.Cmd
 	switch msg := msg.(type) {
 	case tea.WindowSizeMsg:
 		m.width, m.height = msg.Width, msg.Height
 	case tea.BackgroundColorMsg:
 		m.answeredDark = msg.IsDark()
-	case tea.KeyPressMsg:
-		if cmd := m.key(msg); cmd != nil {
-			return m, cmd
+	case workedMsg:
+		if f := m.formByID(msg.id); f != nil {
+			cmd = f.worked(msg)
 		}
+	case choicesMsg:
+		if f := m.formByID(msg.id); f != nil {
+			f.chosen(msg)
+		}
+	case planMsg:
+		if c := m.confirm; c != nil && c.form.id == msg.id {
+			c.plan = &msg.plan
+		}
+	case tea.PasteMsg:
+		if m.form != nil && m.form.edit != nil {
+			m.form.insert(msg.Content)
+		}
+	case tea.KeyPressMsg:
+		cmd = m.key(msg)
 	}
 	m.settle()
-	return m, nil
+	return m, cmd
+}
+
+func (m *menuModel) quit() tea.Cmd {
+	m.cancelled, m.done = true, true
+	return tea.Quit
 }
 
 func (m *menuModel) key(msg tea.KeyPressMsg) tea.Cmd {
@@ -299,21 +457,30 @@ func (m *menuModel) key(msg tea.KeyPressMsg) tea.Cmd {
 		m.showKeys = false
 		return nil
 	}
+	if m.confirm != nil {
+		return m.confirmKey(k)
+	}
+	if m.form != nil && k != "ctrl+c" {
+		return m.formKey(msg)
+	}
 	switch k {
 	case "ctrl+c":
-		m.cancelled, m.done = true, true
-		return tea.Quit
+		return m.quit()
 	case "esc":
-		if m.filtering {
+		switch {
+		case m.filtering:
 			m.filtering, m.filter = false, ""
-			return nil
+		case len(m.stack) > 0:
+			m.up()
+		default:
+			return m.quit()
 		}
-		m.cancelled, m.done = true, true
-		return tea.Quit
-	case "enter":
-		if m.cursor >= 0 {
-			m.done = true
-			return tea.Quit
+		return nil
+	case "enter", "right":
+		return m.open()
+	case "left":
+		if !m.filtering {
+			m.up()
 		}
 	case "tab":
 		m.guideFocus = !m.guideFocus && !m.prefs.DocsHidden
@@ -324,27 +491,28 @@ func (m *menuModel) key(msg tea.KeyPressMsg) tea.Cmd {
 	case "home":
 		if m.guideFocus {
 			m.scroll = 0
-		} else if cmds := m.commands(); len(cmds) > 0 {
-			m.setCursor(cmds[0])
+		} else if rows := m.rows(); len(rows) > 0 {
+			m.setSel(rows[0])
 		}
 	case "end":
 		if m.guideFocus {
 			m.scroll = m.maxScroll()
-		} else if cmds := m.commands(); len(cmds) > 0 {
-			m.setCursor(cmds[len(cmds)-1])
+		} else if rows := m.rows(); len(rows) > 0 {
+			m.setSel(rows[len(rows)-1])
 		}
 	case "pgup", "ctrl+u":
 		m.scrollBy(-half)
 	case "pgdown", "ctrl+d":
 		m.scrollBy(half)
 	case "backspace":
-		if m.filtering {
-			if m.filter == "" {
-				m.filtering = false
-			} else {
-				r := []rune(m.filter)
-				m.filter = string(r[:len(r)-1])
-			}
+		switch {
+		case m.filtering && m.filter == "":
+			m.filtering = false
+		case m.filtering:
+			r := []rune(m.filter)
+			m.filter = string(r[:len(r)-1])
+		default:
+			m.up()
 		}
 	default:
 		if m.filtering {
@@ -355,8 +523,7 @@ func (m *menuModel) key(msg tea.KeyPressMsg) tea.Cmd {
 		}
 		switch k {
 		case "q":
-			m.cancelled, m.done = true, true
-			return tea.Quit
+			return m.quit()
 		case "/":
 			m.filtering = true
 		case "?":
@@ -379,9 +546,70 @@ func (m *menuModel) key(msg tea.KeyPressMsg) tea.Cmd {
 			m.step(-1)
 		case "j":
 			m.step(1)
+		case "l":
+			return m.open()
+		case "h":
+			m.up()
 		}
 	}
 	return nil
+}
+
+// formKey handles a key on the options screen: the keys the whole menu has,
+// unless a field is typed in or a list is open, then the form's own.
+func (m *menuModel) formKey(msg tea.KeyPressMsg) tea.Cmd {
+	f := m.form
+	k := msg.String()
+	if f.edit == nil && f.choose == nil {
+		half := max(m.geometry().inner()/2, 1)
+		switch k {
+		case "tab":
+			m.guideFocus = !m.guideFocus && !m.prefs.DocsHidden
+			return nil
+		case "pgup", "ctrl+u":
+			m.scrollBy(-half)
+			return nil
+		case "pgdown", "ctrl+d":
+			m.scrollBy(half)
+			return nil
+		case "?":
+			m.showKeys = true
+			return nil
+		case "d":
+			m.prefs.DocsHidden = !m.prefs.DocsHidden
+			m.guideFocus = false
+			return nil
+		case "q":
+			return m.quit()
+		}
+		if m.guideFocus {
+			switch k {
+			case "up", "k":
+				m.scrollBy(-1)
+			case "down", "j":
+				m.scrollBy(1)
+			case "home":
+				m.scroll = 0
+			case "end":
+				m.scroll = m.maxScroll()
+			case "esc":
+				m.guideFocus = false
+			}
+			return nil
+		}
+	}
+	was := f.cur
+	cmd, act := f.key(msg)
+	if f.cur != was {
+		m.scroll = 0
+	}
+	switch act {
+	case leave:
+		m.form, m.scroll = nil, 0
+	case run:
+		return m.confirmOpen()
+	}
+	return cmd
 }
 
 // step is up or down: through the list, or through the guide when it has the
@@ -424,17 +652,34 @@ func padRight(s string, w int) string {
 	return s
 }
 
+// crumbs is where the menu is: fleetmgr and the groups walked into.
+func (m *menuModel) crumbs() string {
+	if len(m.stack) == 0 {
+		return " fleetmgr " + m.ascii("·", "-") + " " + m.title
+	}
+	words := []string{" fleetmgr"}
+	for _, g := range m.stack {
+		words = append(words, g.Name)
+	}
+	return strings.Join(words, " "+m.ascii("›", ">")+" ")
+}
+
 func (m *menuModel) render() string {
 	if m.width <= 0 || m.height <= 0 {
 		return ""
+	}
+	if m.confirm != nil {
+		return m.renderConfirm()
+	}
+	if m.form != nil {
+		return m.renderForm()
 	}
 	bold := lipgloss.NewStyle().Bold(true)
 	dim := lipgloss.NewStyle().Foreground(Dim)
 	g := m.geometry()
 
 	var lines []string
-	head := " fleetmgr " + m.ascii("·", "-") + " " + m.title
-	lines = append(lines, bold.Render(padRight(ansi.Truncate(head, m.width, ""), m.width)))
+	lines = append(lines, bold.Render(padRight(ansi.Truncate(m.crumbs(), m.width, ""), m.width)))
 
 	showList := g.wide || !m.guideFocus
 	showGuide := g.wide || m.guideFocus
@@ -444,9 +689,12 @@ func (m *menuModel) render() string {
 	}
 	if showGuide {
 		title, body := "", []string(nil)
-		if m.cursor >= 0 {
-			title = m.rows[m.cursor].Label
-			body = m.guideBody(m.guideLines(m.rows[m.cursor].Guide, m.guideWidth()), g.inner())
+		if m.sel != nil {
+			title = m.sel.Label
+			if m.sel.group() {
+				title = m.sel.Path
+			}
+			body = m.guideBody(m.guideLines(m.sel.Guide, m.guideWidth()), g.inner())
 		}
 		guide = m.panel(title, body, g.right, g.height, m.guideFocus)
 	}
@@ -463,7 +711,12 @@ func (m *menuModel) render() string {
 		lines = append(lines, list...)
 	}
 	lines = append(lines, dim.Render(padRight(m.keyLine(), m.width)))
+	return m.finish(lines)
+}
 
+// finish fits the screen's lines to the terminal: none too wide, as many as
+// it is high.
+func (m *menuModel) finish(lines []string) string {
 	for i, l := range lines {
 		if ansi.StringWidth(l) > m.width {
 			lines[i] = ansi.Truncate(l, m.width, "")
@@ -475,32 +728,17 @@ func (m *menuModel) render() string {
 	return strings.Join(lines[:m.height], "\n")
 }
 
-func (m *menuModel) keyLine() string {
+// hint is a key the key line shows, with its rank: when the line is too
+// long, the lowest ranked go first.
+type hint struct {
+	text string
+	rank int
+}
+
+// fitHints joins the hints that fit in the width, dropping the lowest ranked
+// first; those of rank 0 always stay. ? lists every key.
+func (m *menuModel) fitHints(hints []hint) string {
 	sep := " " + m.ascii("·", "|") + " "
-	if m.filtering {
-		return " filter: " + m.filter + m.ascii("▏", "_") + sep + "esc clear"
-	}
-	if m.showKeys {
-		return " any key: back"
-	}
-	// The keys that apply now, in the order shown, each with its rank: when
-	// the line is too long, the lowest ranked go first. ? lists them all.
-	type hint struct {
-		text string
-		rank int
-	}
-	docs := "d hide docs"
-	if m.prefs.DocsHidden {
-		docs = "d show docs"
-	}
-	hints := []hint{{m.ascii("↑↓", "up/down") + " move", 0}, {"enter run", 0}, {"/ filter", 3}, {docs, 2}}
-	if !m.prefs.DocsHidden {
-		hints = append(hints, hint{"tab docs", 5}, hint{"pgup/pgdn scroll", 6})
-	}
-	if m.geometry().wide {
-		hints = append(hints, hint{"< > width", 4})
-	}
-	hints = append(hints, hint{"? keys", 1}, hint{"q quit", 0})
 	for drop := 6; ; drop-- {
 		var shown []string
 		for _, h := range hints {
@@ -515,22 +753,60 @@ func (m *menuModel) keyLine() string {
 	}
 }
 
+func (m *menuModel) keyLine() string {
+	sep := " " + m.ascii("·", "|") + " "
+	if m.filtering {
+		return " filter: " + m.filter + m.ascii("▏", "_") + sep + "esc clear"
+	}
+	if m.showKeys {
+		return " any key: back"
+	}
+	docs := "d hide docs"
+	if m.prefs.DocsHidden {
+		docs = "d show docs"
+	}
+	open := "enter open"
+	if m.sel != nil && !m.sel.group() {
+		open = "enter run"
+	}
+	hints := []hint{{m.ascii("↑↓", "up/down") + " move", 0}, {open, 0}}
+	if len(m.stack) > 0 {
+		hints = append(hints, hint{"esc back", 0})
+	}
+	hints = append(hints, hint{"/ filter", 3}, hint{docs, 2})
+	if !m.prefs.DocsHidden {
+		hints = append(hints, hint{"tab docs", 5}, hint{"pgup/pgdn scroll", 6})
+	}
+	if m.geometry().wide {
+		hints = append(hints, hint{"< > width", 4})
+	}
+	hints = append(hints, hint{"? keys", 1}, hint{"q quit", 0})
+	return m.fitHints(hints)
+}
+
 // keysBody is the list of every key, for ?.
 func (m *menuModel) keysBody() []string {
-	bold := lipgloss.NewStyle().Bold(true)
 	keys := [][2]string{
-		{m.ascii("↑ ↓", "up down") + "  j k", "move through the commands"},
-		{"home end", "the first or the last command"},
-		{"enter", "run the highlighted command"},
-		{"/", "filter the commands by typing; esc clears"},
+		{m.ascii("↑ ↓", "up down") + "  j k", "move through the list"},
+		{"home end", "the first or the last row"},
+		{"enter " + m.ascii("→", "right") + "  l", "open the highlighted group, or run the highlighted command"},
+		{"esc " + m.ascii("←", "left") + " backspace  h", "back up to the group above"},
+		{"/", "filter every command by its path or its title; esc clears"},
 		{"tab", "move into the docs to scroll them with " + m.ascii("↑ ↓", "up down") + ", and back"},
 		{"pgup pgdn", "scroll the docs (ctrl+u ctrl+d too)"},
 		{"d", "hide or show the docs; hidden, the commands fill the screen"},
 		{"< >", "narrow or widen the commands panel"},
-		{"=", "fit the commands panel to its longest title"},
+		{"=", "fit the commands panel to its longest row"},
 		{"?", "this list"},
-		{"q esc", "quit"},
+		{"q", "quit; esc too, at the top"},
 	}
+	return append(keyRows(keys), "", "  The width and whether the docs are shown are kept for the next time.")
+}
+
+// keyRows lays out keys and what each does in two columns, after a blank
+// line.
+func keyRows(keys [][2]string) []string {
+	bold := lipgloss.NewStyle().Bold(true)
 	width := 0
 	for _, k := range keys {
 		width = max(width, ansi.StringWidth(k[0]))
@@ -539,7 +815,7 @@ func (m *menuModel) keysBody() []string {
 	for _, k := range keys {
 		out = append(out, "  "+bold.Render(padRight(k[0], width))+"   "+k[1])
 	}
-	return append(out, "", "  The width and whether the docs are shown are kept for the next time.")
+	return out
 }
 
 // panel draws a box with title in its top border; body lines are cut or
@@ -577,27 +853,53 @@ func (m *menuModel) panel(title string, body []string, w, h int, focused bool) [
 	return out
 }
 
+// nameOf is a row's name as the list shows it: its word, or while filtering
+// its whole path; a group's is followed by a mark that there is more below.
+func (m *menuModel) nameOf(n *MenuNode) string {
+	name := n.Name
+	if m.filter != "" {
+		name = n.Path
+	}
+	if n.group() {
+		name += " " + m.ascii("›", ">")
+	}
+	return name
+}
+
 func (m *menuModel) listBody(g geometry) []string {
 	iw := max(g.left-2, 1)
 	entries := m.entries()
+	dim := lipgloss.NewStyle().Foreground(Dim)
 	if len(entries) == 0 {
-		return []string{lipgloss.NewStyle().Foreground(Dim).Render("  no match")}
+		return []string{dim.Render("  no match")}
 	}
+	// The names make a column, and the titles follow, cut to what is left.
+	nameW := 0
+	for _, e := range entries {
+		if e.node != nil {
+			nameW = max(nameW, ansi.StringWidth(m.nameOf(e.node)))
+		}
+	}
+	nameW = min(nameW, max(iw-4, 1))
 	section := m.look.Section(m.dark())
 	var out []string
 	for _, e := range entries[min(m.listTop, len(entries)):] {
 		if len(out) >= g.inner() {
 			break
 		}
-		if e.row < 0 {
+		if e.node == nil {
 			out = append(out, section.Render(m.cut(" "+e.section, iw)))
 			continue
 		}
-		label := m.cut(m.rows[e.row].Label, max(iw-2, 1))
-		if e.row == m.cursor {
-			out = append(out, m.look.Highlight(m.dark()).Render(padRight(m.look.Selector()+label, iw)))
+		name := padRight(m.cut(m.nameOf(e.node), nameW), nameW)
+		label := ""
+		if room := iw - 2 - nameW - 2; room > 1 {
+			label = m.cut(e.node.Label, room)
+		}
+		if e.node == m.sel {
+			out = append(out, m.look.Highlight(m.dark()).Render(padRight(m.look.Selector()+name+"  "+label, iw)))
 		} else {
-			out = append(out, "  "+label)
+			out = append(out, "  "+name+"  "+dim.Render(label))
 		}
 	}
 	return out
@@ -645,6 +947,14 @@ func (m *menuModel) guideLines(g Guide, w int) []string {
 		}
 		return out
 	}
+	items := func(title string, list []GuideItem) []string {
+		out := []string{bold.Render(title)}
+		for _, f := range list {
+			out = append(out, bold.Render(f.Name))
+			out = append(out, hang("  ", "  ", f.Text, w)...)
+		}
+		return out
+	}
 
 	if g.Usage != "" {
 		blocks = append(blocks, styled(lipgloss.NewStyle().Bold(true).Foreground(m.look.Accent()), wrap(g.Usage, w)))
@@ -667,6 +977,9 @@ func (m *menuModel) guideLines(g Guide, w int) []string {
 	if len(about) > 0 {
 		blocks = append(blocks, about)
 	}
+	if len(g.Commands) > 0 {
+		blocks = append(blocks, items("Commands", g.Commands))
+	}
 	if len(g.Steps) > 0 {
 		steps := []string{bold.Render("Steps")}
 		digits := len(strconv.Itoa(len(g.Steps)))
@@ -682,12 +995,7 @@ func (m *menuModel) guideLines(g Guide, w int) []string {
 		blocks = append(blocks, steps)
 	}
 	if len(g.Flags) > 0 {
-		flags := []string{bold.Render("Flags")}
-		for _, f := range g.Flags {
-			flags = append(flags, bold.Render(f.Name))
-			flags = append(flags, hang("  ", "  ", f.Text, w)...)
-		}
-		blocks = append(blocks, flags)
+		blocks = append(blocks, items("Flags", g.Flags))
 	}
 	if len(g.Needs) > 0 {
 		blocks = append(blocks, styled(dim, wrap("Needs: "+strings.Join(g.Needs, ", "), w)))

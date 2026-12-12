@@ -35,6 +35,10 @@ type Input struct {
 	Bool     bool   // a yes/no switch: --NAME, asked as a yes/no question; "true" or "false"
 	Short    string // a one-letter flag as well, such as "H" for -H
 	Many     bool   // the flag may be given more than once; the values are joined by newlines
+	// OneOf, when set, is every value the input may take, a fixed set such as
+	// uefi and bios: the value must be one of them. A prompt offers them as a
+	// list, and the menu as radio buttons.
+	OneOf []string
 	// Skip, if set, leaves the input out when it does not apply, such as a
 	// value that will be read from the host instead.
 	Skip func(*Ctx) bool
@@ -440,10 +444,12 @@ func ask(c *Ctx, in Input, def string) (string, error) {
 			return "", errors.New("the two entries differ")
 		}
 		return v, nil
-	case in.Choices != nil:
-		options, err := in.Choices(c)
-		if err != nil {
-			return "", fmt.Errorf("%s: %w", in.Name, err)
+	case in.Choices != nil || len(in.OneOf) > 0:
+		options := in.OneOf
+		if in.Choices != nil {
+			if options, err = in.Choices(c); err != nil {
+				return "", fmt.Errorf("%s: %w", in.Name, err)
+			}
 		}
 		if in.Other != "" {
 			if def != "" && !slices.Contains(options, def) {
@@ -468,15 +474,15 @@ func check(in Input, v string) error {
 		}
 		return fmt.Errorf("%s must not be empty", in.Name)
 	}
-	if in.Pattern == "" {
-		return nil
-	}
 	values := []string{v}
 	if in.Many {
 		values = strings.Split(v, "\n")
 	}
 	for _, v := range values {
-		if !regexp.MustCompile(in.Pattern).MatchString(v) {
+		if len(in.OneOf) > 0 && !slices.Contains(in.OneOf, v) {
+			return fmt.Errorf("%s: %q is not one of %s", in.Name, v, strings.Join(in.OneOf, ", "))
+		}
+		if in.Pattern != "" && !regexp.MustCompile(in.Pattern).MatchString(v) {
 			return fmt.Errorf("%s: %q does not match %s", in.Name, v, in.Pattern)
 		}
 	}
