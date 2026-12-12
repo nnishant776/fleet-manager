@@ -86,7 +86,7 @@ func TestFormWorksOutTheValues(t *testing.T) {
 	for name, want := range map[string]ui.FieldState{
 		"flake":    {Default: "/etc/nixos", Prompt: "Configuration"},
 		"host":     {Err: "host must not be empty", Prompt: "Which host?"},
-		"address":  {Err: "address must not be empty", Prompt: "Address of "},
+		"address":  {Err: "address must not be empty", Prompt: "Address of HOST"},
 		"kind":     {Default: "hardware", Prompt: "Kind"},
 		"pin-file": {Hidden: true},
 		"sync":     {Default: "false", Prompt: "Sync?"},
@@ -204,5 +204,39 @@ func TestFixedSet(t *testing.T) {
 		if got := fixedSet(tc.in); !reflect.DeepEqual(got, tc.want) {
 			t.Errorf("%+v: got %q", tc.in, got)
 		}
+	}
+}
+
+// The plan is the steps a run would show, filled in with the values, those
+// it hides left out, and the secrets it will ask for.
+func TestFormPlan(t *testing.T) {
+	hides := 0
+	f := &Flow{Path: []string{"t"}, Inputs: []Input{
+		{Name: "host"},
+		{Name: "password", Prompt: "Password for {{.host}}", Secret: true},
+		{Name: "admin-password", Prompt: "Sudo password", Secret: true, Optional: true},
+		{Name: "pin", Prompt: "PIN", Secret: true, Skip: func(x *Ctx) bool { return x.Value("host") != "pi9" }},
+		{Name: "sync", Bool: true},
+	}, Steps: []Step{
+		{Title: "Reach {{.host}}"},
+		{Title: "Sync it", Hide: func(x *Ctx) bool { hides++; return x.Value("sync") != "true" }},
+		{Title: "Write {{.host}}'s folder in {{.where}}"},
+		{Title: "Only in a dry run", Hide: func(x *Ctx) bool { return !x.Options.DryRun }},
+	}}
+	ff := newFlowForm(context.Background(), f, Options{}, nil, &Fake{})
+	p := ff.Plan(map[string]string{"host": "pi1"})
+	want := ui.Plan{Steps: []string{"Reach pi1", "Write pi1's folder in WHERE"}, Asks: []string{"Password for pi1"}}
+	if !reflect.DeepEqual(p, want) {
+		t.Errorf("got  %+v\nwant %+v", p, want)
+	}
+	p = ff.Plan(map[string]string{"host": "pi9", "sync": "true", "dry-run": "true"})
+	want = ui.Plan{Steps: []string{"Reach pi9", "Sync it", "Write pi9's folder in WHERE", "Only in a dry run"},
+		Asks: []string{"Password for pi9", "PIN"}}
+	if !reflect.DeepEqual(p, want) {
+		t.Errorf("got  %+v\nwant %+v", p, want)
+	}
+	ff.Plan(map[string]string{"host": "pi1"})
+	if hides != 2 {
+		t.Errorf("hide asked %d times for two sets of values", hides)
 	}
 }

@@ -93,9 +93,10 @@ type menuModel struct {
 	prefs      MenuPrefs // the commands panel's width, and the docs hidden or not
 	showKeys   bool      // the list of keys (?) covers the screen
 
-	form   *formModel               // the options of the command opened, if one is
-	forms  map[*MenuNode]*formModel // each command's options as they were left
-	choice *MenuChoice
+	form    *formModel               // the options of the command opened, if one is
+	forms   map[*MenuNode]*formModel // each command's options as they were left
+	confirm *confirmModel            // the confirmation before the command runs
+	choice  *MenuChoice
 
 	done      bool
 	cancelled bool
@@ -428,6 +429,10 @@ func (m *menuModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if f := m.formByID(msg.id); f != nil {
 			f.chosen(msg)
 		}
+	case planMsg:
+		if c := m.confirm; c != nil && c.form.id == msg.id {
+			c.plan = &msg.plan
+		}
 	case tea.PasteMsg:
 		if m.form != nil && m.form.edit != nil {
 			m.form.insert(msg.Content)
@@ -451,6 +456,9 @@ func (m *menuModel) key(msg tea.KeyPressMsg) tea.Cmd {
 		// Any key closes the list of keys.
 		m.showKeys = false
 		return nil
+	}
+	if m.confirm != nil {
+		return m.confirmKey(k)
 	}
 	if m.form != nil && k != "ctrl+c" {
 		return m.formKey(msg)
@@ -599,9 +607,7 @@ func (m *menuModel) formKey(msg tea.KeyPressMsg) tea.Cmd {
 	case leave:
 		m.form, m.scroll = nil, 0
 	case run:
-		m.choice = &MenuChoice{Node: f.node, Answers: f.answers()}
-		m.done = true
-		return tea.Quit
+		return m.confirmOpen()
 	}
 	return cmd
 }
@@ -661,6 +667,9 @@ func (m *menuModel) crumbs() string {
 func (m *menuModel) render() string {
 	if m.width <= 0 || m.height <= 0 {
 		return ""
+	}
+	if m.confirm != nil {
+		return m.renderConfirm()
 	}
 	if m.form != nil {
 		return m.renderForm()

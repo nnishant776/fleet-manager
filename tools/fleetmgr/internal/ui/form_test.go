@@ -18,6 +18,7 @@ type fakeForm struct {
 	works      int
 	choices    []string
 	choicesErr error
+	plans      int
 }
 
 func (f *fakeForm) Fields() []Field {
@@ -113,6 +114,15 @@ func (f *fakeForm) Line(answers map[string]string) string {
 	return strings.Join(words, " ")
 }
 
+func (f *fakeForm) Plan(given map[string]string) Plan {
+	f.plans++
+	p := Plan{Steps: []string{"Reach " + given["host"], "Read its state"}}
+	if given["kind"] == "software" {
+		p.Asks = []string{"PIN for the new key"}
+	}
+	return p
+}
+
 // formTree is a tree whose host check has options.
 func formTree(ff *fakeForm) []*MenuNode {
 	check := &MenuNode{Name: "check", Label: "Check a host", Path: "host check", Form: ff,
@@ -139,7 +149,7 @@ func runCmd(m *menuModel, cmd tea.Cmd) {
 		return
 	}
 	switch msg := cmd().(type) {
-	case workedMsg, choicesMsg:
+	case workedMsg, choicesMsg, planMsg:
 		feed(m, msg)
 	case tea.BatchMsg:
 		for _, c := range msg {
@@ -281,7 +291,7 @@ func TestFormValidation(t *testing.T) {
 	}
 	drive(m, "home", "down", "enter", "ctrl+u")
 	typeIn(m, "pi1")
-	drive(m, "enter", "r")
+	drive(m, "enter", "r", "enter")
 	c, err := m.result()
 	if err != nil || c.Node.Path != "host check" {
 		t.Fatalf("chose %+v, %v", c, err)
@@ -480,5 +490,79 @@ func TestFormStartsWithValues(t *testing.T) {
 	has(t, screen(m), "  dry-run   [x]")
 	if got := commandLine(m); got != "$ fleetmgr host check nas --flake /etc/nixos --dry-run" {
 		t.Errorf("command %q", got)
+	}
+}
+
+// Run shows the command and its steps first; Run runs it, Back goes back to
+// the options as they were.
+func TestFormConfirmation(t *testing.T) {
+	ff := &fakeForm{start: map[string]string{"host": "pi1"}}
+	m := openForm(t, ff, 100, 30, Look{})
+	drive(m, "down", "down", "down", "right", "end", "enter")
+	if m.confirm == nil {
+		t.Fatal("no confirmation")
+	}
+	lines := screen(m)
+	has(t, lines, " fleetmgr › host › check")
+	has(t, lines, "╭ Run Check a host?")
+	has(t, lines, "This runs")
+	has(t, lines, "$ fleetmgr host check pi1 --flake /etc/nixos --kind software")
+	has(t, lines, "Its steps")
+	has(t, lines, "1 Reach pi1")
+	has(t, lines, "2 Read its state")
+	has(t, lines, "It asks as it runs for: PIN for the new key.")
+	has(t, lines, "asks before it changes anything.")
+	has(t, lines, "enter run · ← → choose · y run · esc back · q quit")
+	if m.done {
+		t.Fatal("ran before it was confirmed")
+	}
+	// Back, to the options as they were.
+	drive(m, "right")
+	has(t, screen(m), "enter back")
+	drive(m, "enter")
+	if m.confirm != nil || m.form == nil || m.done {
+		t.Fatalf("back: confirm %v, form %v", m.confirm != nil, m.form != nil)
+	}
+	has(t, screen(m), "(•) software")
+	drive(m, "r", "esc")
+	if m.confirm != nil || m.form == nil {
+		t.Fatal("esc did not go back")
+	}
+	// Run.
+	drive(m, "r", "left", "left", "enter")
+	c, err := m.result()
+	if err != nil || c.Node.Path != "host check" {
+		t.Fatalf("chose %+v, %v", c, err)
+	}
+	if want := map[string]string{"flake": "/etc/nixos", "host": "pi1", "kind": "software"}; !equalMaps(c.Answers, want) {
+		t.Errorf("answers %v, want %v", c.Answers, want)
+	}
+	// y runs at once.
+	m = openForm(t, ff, 100, 30, Look{})
+	drive(m, "r", "y")
+	if _, err := m.result(); err != nil {
+		t.Errorf("y: %v", err)
+	}
+}
+
+// The steps are worked out in the background; the screen says so meanwhile.
+func TestFormConfirmationWhileItsStepsAreWorkedOut(t *testing.T) {
+	ff := &fakeForm{start: map[string]string{"host": "pi1"}}
+	m := openForm(t, ff, 80, 25, Look{Console: true})
+	_, cmd := m.Update(key("r"))
+	lines := screen(m)
+	has(t, lines, "working them out...")
+	has(t, lines, "[Back]")
+	for _, l := range lines {
+		for _, r := range l {
+			if r > 0x7f && !strings.ContainsRune("┌┐└┘─│", r) {
+				t.Errorf("non-ASCII %q on the console: %q", r, l)
+			}
+		}
+	}
+	runCmd(m, cmd)
+	has(t, screen(m), "1 Reach pi1")
+	if ff.plans != 1 {
+		t.Errorf("planned %d times", ff.plans)
 	}
 }

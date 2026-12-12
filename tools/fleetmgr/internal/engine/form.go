@@ -159,7 +159,7 @@ func (ff *flowForm) pass(x *Ctx, given map[string]string, stop string) map[strin
 			x.Values[in.Name] = ""
 			continue
 		}
-		st := ui.FieldState{Prompt: expandOr(x, in.Prompt), Help: expandOr(x, in.Help)}
+		st := ui.FieldState{Prompt: fillIn(x, in.Prompt), Help: fillIn(x, in.Help)}
 		v, isGiven := given[in.Name]
 		var defErr error
 		if in.Default != nil {
@@ -199,13 +199,41 @@ func (ff *flowForm) pass(x *Ctx, given map[string]string, stop string) map[strin
 	return states
 }
 
-// expandOr fills in the values a text names, or writes them as names when
-// they are not known.
-func expandOr(x *Ctx, s string) string {
-	if t, err := x.Expand(s); err == nil {
-		return t
+// fillIn fills in the values a text names, and writes those not known yet,
+// such as one a step finds, as names: {{.host}} is pi1, or HOST.
+func fillIn(x *Ctx, s string) string {
+	return placeholder.ReplaceAllStringFunc(s, func(m string) string {
+		p := placeholder.FindStringSubmatch(m)
+		if v := x.Values[p[1]+p[2]]; v != "" {
+			return v
+		}
+		return strings.ToUpper(p[1] + p[2])
+	})
+}
+
+// Plan is what a run with the values given would do: the titles of its
+// steps, as the run will show them, leaving out those it hides; and the
+// secrets it will ask for.
+func (ff *flowForm) Plan(given map[string]string) ui.Plan {
+	ff.mu.Lock()
+	defer ff.mu.Unlock()
+	x := ff.quiet()
+	_, opts := splitAnswers(given)
+	x.Options.DryRun, x.Options.Yes, x.Options.Verbose = opts.DryRun, opts.Yes, opts.Verbose
+	states := ff.pass(x, given, "")
+	var p ui.Plan
+	for _, in := range ff.flow.Inputs {
+		if in.Secret && !in.Optional && !states[in.Name].Hidden {
+			p.Asks = append(p.Asks, fillIn(x, in.Prompt))
+		}
 	}
-	return docText(s)
+	for i, s := range ff.flow.Steps {
+		if s.Hide != nil && ff.remember(x, fmt.Sprintf("hide %d", i), func() memoEntry { return memoEntry{b: s.Hide(x)} }).b {
+			continue
+		}
+		p.Steps = append(p.Steps, fillIn(x, s.Title))
+	}
+	return p
 }
 
 func (ff *flowForm) input(name string) (Input, bool) {

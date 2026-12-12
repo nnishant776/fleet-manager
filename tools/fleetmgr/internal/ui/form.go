@@ -70,6 +70,15 @@ type Form interface {
 	// Line is the command the answers make: the values that differ from their
 	// defaults, and those of the fields that are Always.
 	Line(answers map[string]string) string
+	// Plan is what a run with the values given would do. It may be slow, like
+	// Work.
+	Plan(given map[string]string) Plan
+}
+
+// Plan is what a run would do, for the confirmation before it.
+type Plan struct {
+	Steps []string // the titles of the steps it will show, in order
+	Asks  []string // the secrets it will ask for as it runs
 }
 
 // formIDs tells forms apart, so that what is worked out for a form left
@@ -90,13 +99,19 @@ type choicesMsg struct {
 	err     error
 }
 
+// planMsg brings a run's plan, for the confirmation.
+type planMsg struct {
+	id   int
+	plan Plan
+}
+
 // formAction is what a key does beyond the form itself.
 type formAction int
 
 const (
 	stay  formAction = iota
 	leave            // back to the tree
-	run              // run the command
+	run              // on to the confirmation
 )
 
 type formModel struct {
@@ -964,15 +979,16 @@ func (m *menuModel) formGuide(w int) (string, []string) {
 	for _, l := range wrap(how, w) {
 		lines = append(lines, dim.Render(l))
 	}
+	empty := f.value(i) == "" && (f.edit == nil || f.edit.field != i || f.edit.text() == "")
 	switch {
 	case st.Default != "" && fd.Kind != SwitchField:
 		for _, l := range wrap("Default: "+strings.ReplaceAll(st.Default, "\n", ", "), w) {
 			lines = append(lines, dim.Render(l))
 		}
-	case fd.Required:
+	case fd.Required && empty:
 		lines = append(lines, dim.Render("It needs a value."))
 	}
-	if e := f.errOf(i); e != "" {
+	if e := f.errOf(i); e != "" && !(fd.Required && empty) {
 		lines = append(lines, "")
 		for _, l := range wrap(m.look.Glyphs().Fail+" "+e, w) {
 			lines = append(lines, bad.Render(l))
