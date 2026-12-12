@@ -35,7 +35,7 @@ var Install = &engine.Flow{
 	Inputs: []engine.Input{
 		fleetmgr.FlakeInput,
 		{Name: "host", Short: "H", Prompt: "Which host?", Help: "The host to install (hosts/<name>); chosen from a list when not given",
-			Pattern: secrets.NamePattern, Optional: true},
+			Pattern: secrets.NamePattern, Optional: true, Choices: fleetmgr.Hosts},
 		{Name: "disk", Short: "d", Prompt: "Disks", Help: "[NAME=]DEVICE for a disk of the host's layout, as os-install takes it; chosen from a list when not given",
 			Many: true, Optional: true},
 		{Name: "identity", Prompt: "Identity to carry over", Help: "An identity document from 'fleetmgr-identity --export' on the old install, instead of a new identity",
