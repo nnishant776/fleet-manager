@@ -12,13 +12,19 @@ in {
     { conf.desktop.greeter.wallpaper = lib.mkDefault ./wallhaven-j5oy7m.jpg; }
 
     (lib.mkIf (cfg.enable && cfg.greeter.wallpaper != null) {
-      # A plain value, not mkDefault: markers inside freeform TOML data would be
-      # serialised into the file. A host wanting another fit uses lib.mkForce on
-      # services.displayManager.regreet.settings.background.fit.
-      services.displayManager.regreet.settings.background = {
-        path = "${cfg.greeter.wallpaper}";
-        fit = "Cover";
-      };
+      # Drawn by GTK's CSS, not ReGreet's settings.background. ReGreet 0.5.0 loads that
+      # setting with glycin, which the nixpkgs package can't run (NixOS/nixpkgs#557002), and
+      # then plays the still image as a looping GStreamer video that leaks a file descriptor
+      # per loop, freezing the greeter ~17 s after it starts. ReGreet's background picture
+      # stays empty, so the window's image shows through; the login box and clock keep their
+      # own backgrounds. A host wanting another fit adds a rule with lib.mkAfter.
+      services.displayManager.regreet.extraCss = ''
+        window {
+          background-image: url("file://${cfg.greeter.wallpaper}");
+          background-size: cover;
+          background-position: center;
+        }
+      '';
     })
   ];
 }
