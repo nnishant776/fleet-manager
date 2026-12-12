@@ -19,6 +19,14 @@ type Groups map[string]string
 // commands from groups, and makes root itself offer the menu when it runs
 // without arguments on a terminal.
 func Mount(root *cobra.Command, flows []*Flow, groups Groups, menu []Section) {
+	mount(root, flows, groups, menu, runFlow)
+}
+
+// runFunc is what a command does with the flow it names and the values its
+// line gives: run it, or, in a test, keep them.
+type runFunc func(ctx context.Context, f *Flow, opts Options, given map[string]string) error
+
+func mount(root *cobra.Command, flows []*Flow, groups Groups, menu []Section, run runFunc) {
 	opts := &Options{}
 	root.PersistentFlags().BoolVarP(&opts.Yes, "yes", "y", false, helpYes)
 	root.PersistentFlags().BoolVar(&opts.DryRun, "dry-run", false, helpDryRun)
@@ -31,7 +39,7 @@ func Mount(root *cobra.Command, flows []*Flow, groups Groups, menu []Section) {
 		for _, name := range f.Path[:len(f.Path)-1] {
 			parent = child(parent, name, groups[name])
 		}
-		parent.AddCommand(command(f, opts))
+		parent.AddCommand(command(f, opts, run))
 	}
 
 	root.RunE = func(cmd *cobra.Command, args []string) error {
@@ -50,7 +58,7 @@ func child(parent *cobra.Command, name, short string) *cobra.Command {
 	return c
 }
 
-func command(f *Flow, opts *Options) *cobra.Command {
+func command(f *Flow, opts *Options, run runFunc) *cobra.Command {
 	use := f.Path[len(f.Path)-1]
 	for _, a := range f.Args {
 		use += " [" + strings.ToUpper(a) + "]"
@@ -109,7 +117,7 @@ func command(f *Flow, opts *Options) *cobra.Command {
 				}
 				given[name] = a
 			}
-			return runFlow(cmd.Context(), f, *opts, given)
+			return run(cmd.Context(), f, *opts, given)
 		},
 	}
 	for _, in := range f.Inputs {
