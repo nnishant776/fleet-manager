@@ -35,6 +35,7 @@ no arguments offers these as a menu.
 | [`fleetmgr secrets user-keys`](secrets-user-keys.md) | Set the SSH keys that may log in as the user, or unlock their sudo, on that host |
 | [`fleetmgr secrets user-enroll`](secrets-user-enroll.md) | List a user on hosts and move their files to a branch of their own |
 | [`fleetmgr secrets user-retire`](secrets-user-retire.md) | Take a user off the hosts that list them and delete their branch |
+| [`fleetmgr secrets user-remove`](secrets-user-remove.md) | Delete users/\<user>/\<host>.yaml once the host no longer needs it |
 | [`fleetmgr secrets host-enroll`](secrets-host-enroll.md) | Admit a new host from its enrollment file |
 | [`fleetmgr secrets host-rekey`](secrets-host-rekey.md) | Point a known host at a new identity |
 | [`fleetmgr secrets host-retire`](secrets-host-retire.md) | Remove a host and its files |
