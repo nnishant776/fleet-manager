@@ -19,19 +19,28 @@ in
                                          [--stage] [--keep NAME]...
              fleetmgr-secrets-sync use   --state DIR --host H --snapshot NAME [--keep NAME]...
              fleetmgr-secrets-sync check --state DIR --host H --config FLAKEREF [--snapshot NAME]
+             fleetmgr-secrets-sync rekey --state DIR --host H [--status | --finish]
 
         sync     fetch, check and make a snapshot, and make it the one in use;
                  with --stage, only make it, and print its name for use
         use      make a snapshot the one in use, once it opens with this host's key
         check    whether a snapshot (the one in use by default) holds every
                  secret the configuration declares
+        rekey    move the host to a new, post-quantum key in two steps, run by
+                 fleetmgr host rekey: rekey adds the new key before the old one
+                 in age.key and keeps the old one alone in age.key.old, rewrites
+                 the enrollment file for the new key and prints its sha256;
+                 rekey --finish drops the old key once every snapshot kept here
+                 opens with the new key alone; rekey --status says how far a
+                 move is and which files open, changing nothing
         --keep   a snapshot not to remove, besides the one in use and the one
                  it replaced last
 
       exit codes: 10 fetch failed, 11 commit not signed by an allowed signer,
       12 check found missing files or keys, 13 bad state directory, 14 identity
       missing or not writable, 15 a file of the snapshot does not decrypt with
-      this host's key, 16 commit does not follow the one accepted last (a rollback)
+      this host's key, 16 commit does not follow the one accepted last (a rollback),
+      17 a snapshot kept here does not open with the new key alone (the old key stays)
       EOF
         exit "''${1:-1}"
       }
@@ -46,7 +55,7 @@ in
       [ $# -gt 0 ] || usage
       case "$1" in
         -h|--help) usage 0 ;;
-        init|sync|use|check) command="$1"; shift ;;
+        init|sync|use|check|rekey) command="$1"; shift ;;
         *) echo "fleetmgr-secrets-sync: unknown command '$1'" >&2; usage ;;
       esac
 
@@ -61,6 +70,8 @@ in
       stage_only=0
       keep=()
       snapshot_name=""
+      finish=0
+      status=0
 
       while [ $# -gt 0 ]; do
         case "$1" in
@@ -75,6 +86,8 @@ in
           --stage)         stage_only=1; shift ;;
           --keep)          keep+=("''${2:?--keep needs a value}"); shift 2 ;;
           --snapshot)      snapshot_name="''${2:?--snapshot needs a value}"; shift 2 ;;
+          --finish)        finish=1; shift ;;
+          --status)        status=1; shift ;;
           -h|--help)       usage 0 ;;
           *) echo "fleetmgr-secrets-sync: unknown option '$1'" >&2; usage ;;
         esac
@@ -111,6 +124,24 @@ in
             fi
           fi
         done
+      }
+
+      # The commands that change the keys or the snapshots (init, sync, use,
+      # and rekey but for --status) run one at a time: each holds an
+      # exclusive lock on $state/.lock from here until it exits. rekey
+      # --finish checks every snapshot and then drops the old key; a use that
+      # made another snapshot current between the two could leave the host
+      # with one only the old key opens, and so, from the next boot, with no
+      # secret at all, its login keys included. Serialised, a use either comes
+      # first, and --finish sees the snapshot it made current, or comes after,
+      # and its own check, with the new key alone, refuses one the old key
+      # sealed. check only reads, and takes no lock, so it runs inside any of
+      # them, or beside them.
+      # Called in the state directory, so the path holds when --state is
+      # relative too.
+      lock_state() {
+        exec 9>.lock
+        flock 9 || fail 13 "cannot lock $state/.lock"
       }
 
       # The snapshots live in $state/snapshots, each named by the hash of its
@@ -167,12 +198,40 @@ in
         printf '%s\n' "''${all%%$'\n'*}"
       }
 
+      # The enrollment file, $host.enroll, for the keys in the state directory
+      # (the current one): the first identity of age.key and the two deploy
+      # keys. Rewritten only when missing or out of step with the key files,
+      # so a second run changes nothing; a file from before the keys were
+      # renamed is rewritten once.
+      write_enroll() {
+        local recipient secrets_pubkey config_pubkey
+        recipient="$(first_recipient age.key)" || fail 14 "cannot read the recipient of age.key"
+        secrets_pubkey="$(cat secrets_deploy_key.pub)"
+        config_pubkey="$(cat config_deploy_key.pub)"
+        if [ ! -f "$host.enroll" ] \
+           || [ "$(yq '.age_recipient' "$host.enroll")" != "$recipient" ] \
+           || [ "$(yq '.secrets_deploy_pubkey' "$host.enroll")" != "$secrets_pubkey" ] \
+           || [ "$(yq '.config_deploy_pubkey' "$host.enroll")" != "$config_pubkey" ]; then
+          {
+            echo "version: 1"
+            echo "host: $host"
+            echo "created: $(date -u +%FT%TZ)"
+            echo "age_recipient: $recipient"
+            echo "secrets_deploy_pubkey: $secrets_pubkey"
+            echo "config_deploy_pubkey: $config_pubkey"
+          } > "$host.enroll.tmp" || fail 14 "cannot write $host.enroll"
+          chmod 644 "$host.enroll.tmp"
+          mv -f "$host.enroll.tmp" "$host.enroll"
+        fi
+      }
+
       case "$command" in
         init)
           umask 077
           mkdir -p "$state" || fail 14 "cannot create $state"
           chmod 700 "$state" || fail 14 "cannot set the mode of $state"
           cd "$state"
+          lock_state
           rename_old_keys
 
           if [ -n "$from_identity" ]; then
@@ -240,27 +299,7 @@ in
             fi
           done
 
-          recipient="$(first_recipient age.key)" || fail 14 "cannot read the recipient of age.key"
-          secrets_pubkey="$(cat secrets_deploy_key.pub)"
-          config_pubkey="$(cat config_deploy_key.pub)"
-
-          # Rewritten only when missing or out of step with the key files, so a
-          # second run changes nothing; a file from before the keys were
-          # renamed is rewritten once.
-          if [ ! -f "$host.enroll" ] \
-             || [ "$(yq '.age_recipient' "$host.enroll")" != "$recipient" ] \
-             || [ "$(yq '.secrets_deploy_pubkey' "$host.enroll")" != "$secrets_pubkey" ] \
-             || [ "$(yq '.config_deploy_pubkey' "$host.enroll")" != "$config_pubkey" ]; then
-            {
-              echo "version: 1"
-              echo "host: $host"
-              echo "created: $(date -u +%FT%TZ)"
-              echo "age_recipient: $recipient"
-              echo "secrets_deploy_pubkey: $secrets_pubkey"
-              echo "config_deploy_pubkey: $config_pubkey"
-            } > "$host.enroll" || fail 14 "cannot write $host.enroll"
-            chmod 644 "$host.enroll"
-          fi
+          write_enroll
           ;;
 
         sync)
@@ -268,6 +307,7 @@ in
           [ -n "$signers" ] || { echo "fleetmgr-secrets-sync: sync needs --signers" >&2; usage; }
           check_state
           cd "$state"
+          lock_state
           rename_old_keys
           [ -f age.key ] || fail 14 "no identity: $state/age.key is missing (run init)"
           [ -f secrets_deploy_key ] || fail 14 "no identity: $state/secrets_deploy_key is missing (run init)"
@@ -641,6 +681,7 @@ in
           [ -n "$snapshot_name" ] || { echo "fleetmgr-secrets-sync: use needs --snapshot" >&2; usage; }
           check_state
           cd "$state"
+          lock_state
           snapshot_named "$snapshot_name"
           if ! opens "snapshots/$snapshot_name"; then
             fail 15 "snapshot $snapshot_name holds a file this host's key does not open, so the one in use stays"
@@ -651,6 +692,212 @@ in
           make_current "$snapshot_name"
           prune "$snapshot_name" "$replaced" "''${keep[@]}"
           echo "$snapshot_name"
+          ;;
+
+        rekey)
+          check_state
+          cd "$state"
+          # --status only reads, and answers while a sync runs.
+          if [ "$status" -eq 0 ]; then
+            lock_state
+          fi
+          rename_old_keys
+          [ -f age.key ] || fail 14 "no identity: $state/age.key is missing (run init)"
+          umask 077
+          # In the state directory, which only root reads: a copy of a key
+          # goes nowhere else.
+          tmp="$(mktemp -d "$PWD/.rekey.XXXXXX")"
+          trap 'rm -rf "$tmp"' EXIT
+
+          # The secret lines of a key file, one per identity, in order.
+          secret_lines() { grep '^AGE-SECRET-KEY-' "$1" || true; }
+          count() { grep -c . || true; }
+          # The first identity of a key file alone: its lines up to and
+          # including its secret.
+          first_key() {  # first_key FILE OUT
+            awk '{ print } /^AGE-SECRET-KEY-/ { exit }' "$1" > "$2"
+          }
+          short() {  # short RECIPIENT: its start, as messages show it
+            if [ "''${#1}" -gt 70 ]; then printf '%s…' "''${1:0:24}"; else printf '%s' "$1"; fi
+          }
+          # How far a move is: none (no age.key.old), half (age.key.old
+          # written, age.key still the old key alone), pending (age.key holds
+          # the new key, then the old one), dropped (age.key holds the new key
+          # alone, age.key.old is still there), or unknown (anything else).
+          move_state() {
+            local keys old
+            if [ ! -e age.key.old ]; then echo none; return; fi
+            keys="$(secret_lines age.key)"
+            old="$(secret_lines age.key.old)"
+            if [ "$(printf '%s\n' "$old" | count)" -ne 1 ]; then
+              echo unknown
+            elif [ "$keys" = "$old" ]; then
+              echo half
+            elif [ "$(printf '%s\n' "$keys" | count)" -eq 2 ] && [ "$(printf '%s\n' "$keys" | sed -n 2p)" = "$old" ]; then
+              echo pending
+            elif [ "$(printf '%s\n' "$keys" | count)" -eq 1 ]; then
+              echo dropped
+            else
+              echo unknown
+            fi
+          }
+          # The files of a snapshot, relative to it: the host's own, then its
+          # users'.
+          snapshot_files() {  # snapshot_files DIR
+            local f
+            for f in "$1"/hosts/"$host".yaml "$1"/users/*/"$host".yaml; do
+              [ -f "$f" ] && printf '%s\n' "''${f#"$1"/}"
+            done
+            return 0
+          }
+          opens_with() {  # opens_with KEYFILE FILE: whether the file decrypts with the key
+            SOPS_AGE_KEY_FILE="$1" sops -d --output /dev/null "$2" >/dev/null 2>&1
+          }
+          # The snapshots kept here besides the one in use: the one the running
+          # system was last activated with, the one the last use replaced, and
+          # any the sync was told to keep. The fleet's sync makes one of them
+          # the one in use again when a system fails to start with a newer
+          # one, and the next boot decrypts whatever is in use then.
+          kept_snapshots() {
+            local d current
+            current="$(in_use)"
+            for d in snapshots/*/; do
+              [ -d "$d" ] || continue
+              d="''${d%/}"
+              d="''${d#snapshots/}"
+              [ "$d" = "$current" ] || printf '%s\n' "$d"
+            done
+            return 0
+          }
+          all_open_with() {  # all_open_with KEYFILE DIR: whether every file of the snapshot DIR decrypts with the key
+            local f
+            while IFS= read -r f; do
+              opens_with "$1" "$2/$f" || return 1
+            done < <(snapshot_files "$2")
+          }
+
+          move="$(move_state)"
+          if [ "$move" = unknown ]; then
+            fail 14 "$state/age.key and $state/age.key.old are not as rekey leaves them; look at them before going on"
+          fi
+
+          if [ "$status" -eq 1 ]; then
+            first_key age.key "$tmp/first.key"
+            echo "move $move"
+            case "$(secret_lines age.key | sed -n 1p)" in
+              AGE-SECRET-KEY-PQ-*) echo "key post-quantum" ;;
+              *)                   echo "key classic" ;;
+            esac
+            echo "recipient $(first_recipient age.key)"
+            if [ -e age.key.old ]; then
+              echo "old $(first_recipient age.key.old)"
+            fi
+            if [ -d secrets ]; then
+              echo "snapshot $(basename "$(readlink -f secrets)")"
+              while IFS= read -r f; do
+                all=fail first=fail
+                if opens_with age.key "secrets/$f"; then all=ok; fi
+                if opens_with "$tmp/first.key" "secrets/$f"; then first=ok; fi
+                echo "file $f all=$all first=$first"
+              done < <(snapshot_files secrets)
+            else
+              echo "snapshot none"
+            fi
+            while IFS= read -r d; do
+              first=fail
+              if all_open_with "$tmp/first.key" "snapshots/$d"; then first=ok; fi
+              echo "kept $d first=$first"
+            done < <(kept_snapshots)
+            exit 0
+          fi
+
+          if [ "$finish" -eq 0 ]; then
+            for key in secrets_deploy_key.pub config_deploy_key.pub; do
+              [ -f "$key" ] || fail 14 "no $state/$key: run init first"
+            done
+            case "$move" in
+              dropped)
+                fail 14 "a move to a new key was finished, but $state/age.key.old is still there: run rekey --finish"
+                ;;
+              none)
+                n="$(secret_lines age.key | count)"
+                [ "$n" -eq 1 ] || fail 14 "$state/age.key holds $n identities; a move starts from one"
+                cp age.key age.key.old.tmp
+                chmod 600 age.key.old.tmp
+                mv -f age.key.old.tmp age.key.old
+                ;;
+            esac
+            if [ "$move" != pending ]; then
+              # The new key, made once: a run that stopped before age.key
+              # took it finds it here and uses it.
+              if ! age-keygen -y age.key.new >/dev/null 2>&1; then
+                rm -f age.key.new age.key.new.tmp
+                age-keygen -pq -o age.key.new.tmp >/dev/null 2>&1 || fail 14 "age-keygen failed"
+                chmod 600 age.key.new.tmp
+                mv -f age.key.new.tmp age.key.new
+              fi
+              # The new key first: init, the sync and the enrollment file read
+              # the first; sops, sops-nix and age open files sealed to either.
+              cat age.key.new age.key.old > age.key.tmp
+              chmod 600 age.key.tmp
+              mv -f age.key.tmp age.key
+              rm -f age.key.new
+            fi
+            write_enroll
+            new="$(first_recipient age.key)"
+            echo "fleetmgr-secrets-sync: $state/age.key holds the new key, $(short "$new"), then the old one, $(short "$(first_recipient age.key.old)"), which is also in age.key.old" >&2
+            echo "fleetmgr-secrets-sync: $state/$host.enroll names the new key; its sha256 follows" >&2
+            sha256sum "$host.enroll" | cut -d' ' -f1
+            exit 0
+          fi
+
+          # --finish: the old key goes once every file of every snapshot kept
+          # here opens with the new key alone: the one in use, and the ones
+          # the fleet's sync could go back to. The lock is held from the first
+          # of these checks until age.key.old is gone, so no sync or use can
+          # make another snapshot current in between.
+          case "$move" in
+            none)
+              echo "fleetmgr-secrets-sync: no move to finish: $state/age.key holds $(secret_lines age.key | count) identity, and there is no age.key.old" >&2
+              exit 0
+              ;;
+            half)
+              fail 17 "the new key is not in $state/age.key yet: run rekey first"
+              ;;
+          esac
+          [ -d secrets ] || fail 17 "there is no snapshot in $state/secrets to check; the old key stays"
+          [ -f "secrets/hosts/$host.yaml" ] || fail 17 "the snapshot in use has no hosts/$host.yaml to check; the old key stays"
+          first_key age.key "$tmp/new.key"
+          bad=()
+          while IFS= read -r f; do
+            opens_with "$tmp/new.key" "secrets/$f" || bad+=("$f")
+          done < <(snapshot_files secrets)
+          if [ "''${#bad[@]}" -gt 0 ]; then
+            fail 17 "these files of the snapshot in use do not open with the new key alone, so the old key stays: ''${bad[*]}. Re-encrypt them to the new key and sync (fleetmgr host rekey does both), then finish again"
+          fi
+          # A kept snapshot that only the old key opens would leave the host
+          # with no secret at all, its login keys included, the moment the
+          # sync went back to it, or the host started with it. It goes at a
+          # later sync: one after the system has started with the snapshot
+          # now in use, which the sync then keeps as the way back instead.
+          old=()
+          while IFS= read -r d; do
+            all_open_with "$tmp/new.key" "snapshots/$d" || old+=("$d")
+          done < <(kept_snapshots)
+          if [ "''${#old[@]}" -gt 0 ]; then
+            fail 17 "the sync keeps these snapshots as a way back, and they hold files that open only with the old key, so it stays: ''${old[*]}. The sync drops them once the system has started with the snapshot in use and it syncs again; wait for that sync, or start it, then finish again"
+          fi
+          if [ "$move" = pending ]; then
+            cp "$tmp/new.key" age.key.tmp
+            chmod 600 age.key.tmp
+            [ "$(age-keygen -y age.key.tmp)" = "$(first_recipient age.key)" ] \
+              || fail 14 "the new key could not be taken out of $state/age.key on its own; nothing was changed"
+            mv -f age.key.tmp age.key
+          fi
+          if ! shred -u age.key.old 2>/dev/null; then
+            rm -f age.key.old
+          fi
+          echo "fleetmgr-secrets-sync: every snapshot kept here opens with the new key alone; the old key is gone, and $state/age.key holds the new one only" >&2
           ;;
 
         check)
