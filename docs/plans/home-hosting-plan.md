@@ -106,7 +106,7 @@ flowchart TB
 6. **The machine that runs a bundle store must not take its own deliveries
    from it** (a broken store would block its own fix; a compromised store
    could withhold its host's security updates). With a registry instead of
-   a store of our own (below), this question disappears.
+   a store of our own (decision 18), this question disappears.
 7. **VMs get their own IP addresses**, so each service is reachable on its
    own.
 8. **The VPN server lives in its own VM.**
@@ -145,7 +145,8 @@ flowchart TB
     the LAN serves a private deployment ("A local OCI registry"). The HTTP
     upload store (`fleetmgr-store`) is removed once the OCI path works;
     nothing uses it yet, since it was never deployed. The deploy-key method
-    stays as it is.
+    stays as it is. Its plan is `docs/plans/oci-delivery-plan.md`; the
+    LAN registry stays in this one.
 19. **No Cloudflare Tunnel at first** (2026-12-08): apps are reached
     directly over IPv6. The tunnel VM ("Exposing apps through a Cloudflare
     Tunnel") is for later, if IPv4 visitors are wanted.
@@ -377,91 +378,13 @@ the server would again be found by address. Not suggested.
 
 ### Delivery through GHCR (research of 2026-12-07)
 
-Decided: confirmed decision 18. The review's points on it are L4, under
-"Security fixes".
-
-**What works:**
-- A public package is pulled with no credential: an anonymous token from
-  `ghcr.io/token`, the manifest by tag, the blob by digest (a 307 redirect
-  to `pkg-containers.githubusercontent.com`). The host needs no secret.
-- "Has it changed" is a `HEAD` of the manifest, reading
-  `Docker-Content-Digest`; it plays the ETag's role in the freshness design,
-  which checks `not-after` first whatever the answer.
-- Custom media types are accepted (a single layer: the age file); 10 GB per
-  layer.
-- CI pushes with the job's own `GITHUB_TOKEN` (`packages: write`): no stored
-  secret.
-- No store, VM, tunnel or DMZ to run for delivery, and the self-delivery
-  deadlock disappears.
-
-The flow, with the maintainer holding no registry token:
-
-```mermaid
-sequenceDiagram
-    participant M as Maintainer's machine
-    actor U as Users
-    participant I as Inventory (private, GitHub Actions)
-    participant G as GHCR (public package)
-    participant H as Fleet host
-
-    Note over M: fleetmgr deliver
-    M->>M: fetch tips, sign the manifest
-    M->>I: push tag delivery/#lt;host#gt;
-    M->>I: gh workflow run deliver
-    Note over I: Actions job on main<br/>GITHUB_TOKEN, packages: write<br/>package role: Write, not Admin
-    I->>I: fetch host/#lt;host#gt; branches
-    I->>I: check the manifest matches
-    I->>I: git bundle, age to the host
-    I->>G: push one layer, tag #lt;id#gt;
-    Note over G: #lt;owner#gt;/#lt;pkg#gt;:#lt;id#gt;
-    U->>I: push user/#lt;u#gt;
-    Note over I,G: the same job on a schedule picks the users' pushes up
-
-    Note over H: stage 0: clock gate,<br/>the recorded not-after is checked first
-    Note over H: stage 1 (unprivileged)
-    H->>G: anonymous token, HEAD manifest
-    G-->>H: Docker-Content-Digest
-    alt digest unchanged and window open
-        H->>H: done
-    else digest changed or window closed
-        H->>G: GET manifest by digest, check it
-        H->>G: GET blob (307 to *.githubusercontent.com, no token sent)
-        G-->>H: the age file
-        H->>H: hash while streaming, size capped,<br/>decrypt with the host's age identity
-        Note over G,H: stage 2 (root): fetch the bundle with fsck into root's own repository,<br/>verify the tag and commits, the manifest's host/id/window/tips,<br/>the rollback records, then mirrors and today's sync and switch
-    end
-```
-
-**What it costs, and the setup that limits it:**
-
-| Risk | How bad | What to do |
-|---|---|---|
-| Anyone can list a public package's tags: every host's delivery id and ciphertext can be downloaded | Medium: confidentiality rests on age alone (it always did for anyone who knew an id) | Treat ids as public; pad sizes if host count matters; a post-quantum recipient later (D4) against harvest-now-decrypt-later |
-| The package page shows the owner, publish times, per-version download counts, and possibly a linked repository's name and README | Low to medium; the linked private repository would break the rule of no private names in public | Do not link the package to the inventory (no `org.opencontainers.image.source`); create it by a first push, then grant the inventory access under "Manage Actions access"; check the page logged out before making it public; a neutral package name; ideally a dedicated account or organization that owns only this package |
-| Public is irreversible; over 5,000 downloads of a version, deleting needs GitHub support | Low | Accept |
-| Tags are mutable; there are no immutable tags or retention rules | Availability only: hosts' records refuse an older bundle | Withhold Admin from every token |
-| A token that can push can delete if it has Admin | Medium (history and availability) | Give the inventory's Actions the **Write** role only, never Admin (to test with a throwaway package: whether Write really blocks deletes is unconfirmed) |
-| The maintainer's push token: GHCR takes only classic PATs, and `write:packages` reaches every package the account can write | High if leaked | Maintainer pushes nothing: CI does every upload; the maintainer signs the manifest, pushes the tag, and starts the workflow (`gh workflow run`, the maintainer's normal `gh` login, not a registry token) |
-| GitHub sees hosts' addresses and polling times; free use is "currently free" with a month's notice of change, no documented rate limit | Low | Poll with jitter; the self-hosted store stays as a fallback |
-| A forged age file (age is public-key: anyone can encrypt to a host) | Integrity holds: the host checks the signed manifest before using anything | Already in the design: stage 1 unprivileged, root re-fetches with fsck |
-
-**The client a host needs** (in stage 1, unprivileged): the anonymous token;
-`HEAD` the manifest by tag; if the digest changed, `GET` the manifest by
-digest and check its hash; cap the manifest (about 64 KB), require exactly
-one layer of the expected media type with a capped size; `GET` the blob,
-following the redirect only to `*.githubusercontent.com` and never sending
-the token there; hash while streaming; refuse a mismatch.
-
-**Code it needs:** an OCI backend for `fleetmgr deliver` (CI uploads) and for
-the host's stage 1 fetch; `conf.fleet.delivery.url` taking an `oci://ghcr.io/
-<owner>/<name>` form beside `https://`. The manifest and the bundle stay as they are, and so do the host checks,
-except that three of those checks accept only
-`https://` today and must learn `oci://` first ("Security fixes", review
-L4); `fleetmgr-store` is removed once the OCI path works (confirmed
-decision 18).
-
-**Docker Hub** is the weaker fallback: 100 anonymous pulls per 6 hours per
-address, and CI needs a stored token (OIDC needs a paid plan).
+Moved to its own plan, `docs/plans/oci-delivery-plan.md`: what works, the
+flow, the risks and the setup that limits them, the client a host needs, how
+registries authenticate, the tests, the review's points (L4) and the order
+of work. It is a change to fleet-manager for the whole fleet (confirmed
+decision 18), not part of hosting at home. What stays here is a private
+deployment's own registry on the LAN ("A local OCI registry for private
+deployments").
 
 ### DNS and certificates on one domain (research of 2026-12-07)
 
@@ -2370,7 +2293,9 @@ For the user to choose. Nothing changes until then.
 
 Decided (confirmed decision 18): bundles go only through OCI registries,
 so one client path serves GHCR and the LAN. A private deployment uses a
-local registry. Research of 2026-12-08:
+local registry. The client, GHCR's side and the order of work are in
+`docs/plans/oci-delivery-plan.md`; this section is the LAN registry itself.
+Research of 2026-12-08:
 
 | | Anonymous pull, scoped push | Immutable tags | Referrers (for signatures later) | nixpkgs | Notes |
 |---|---|---|---|---|---|
@@ -2397,42 +2322,14 @@ machine, or a runner at home. GitHub's runners cannot reach it. The
 credentials are scoped per repository: Zot's htpasswd users or mTLS, or
 nginx's push password in front of Distribution.
 
-**Tests need a local registry anyway:** NixOS VM tests cannot reach GHCR.
-Distribution, already in nixpkgs, is the easy registry for the test suite,
-whichever registry the private deployment uses.
-
-**How pushes and pulls authenticate.** The API is the same on every
-registry. A registry answers an unauthenticated request with `401` and a
-`WWW-Authenticate` challenge, of one of two kinds:
-- **`Bearer`** (GHCR, and Zot if set up so): the client asks the named token
-  service for a short-lived token for `repository:<name>:pull` or
-  `repository:<name>:push,pull`, anonymously or with a username and
-  password, then retries with that token.
-- **`Basic`** (Distribution's htpasswd, Zot's htpasswd): the username and
-  password go with each request.
-
-One client handles both and looks credentials up by registry host: for
-example `oras-go`, in Go, which also reads Docker-style credential stores
-and helpers. Each deployment's hosts point at one registry
-(`conf.fleet.delivery.url = "oci://…"`). A push names its registry the same
-way, so pushing to GHCR or to the LAN registry is only a different URL and
-a different stored credential.
+**How a LAN registry's clients authenticate** (the client itself, and
+GHCR's side, are in `docs/plans/oci-delivery-plan.md`):
 
 | | Hosts pull | CI pushes | The maintainer pushes |
 |---|---|---|---|
-| **GHCR** (a public package) | an anonymous token: no credentials on hosts | the workflow's `GITHUB_TOKEN`, with `packages: write`, granted Write under "Manage Actions access"; it dies with the job | a classic PAT with `write:packages` only (no `delete:packages`) and an expiry; fine-grained PATs do not work with GHCR. Better: push to GHCR only from CI |
 | **Zot** on the LAN | anonymous (`anonymousPolicy: read` on the bundle repositories) | a runner at home, as an htpasswd user | an htpasswd user, or a client certificate (mTLS) |
 | **Distribution** on the LAN | anonymous, through nginx passing only `GET` and `HEAD` | nginx's push password | the same |
 
-- **What a pusher may do:** create and update, since each host's tag moves
-  with every delivery; never delete.
-- **What registry credentials guard:** availability and freshness, not the
-  bundles. The content is age-encrypted and the manifest is signed. A
-  stolen push credential can at worst retag a host's bundle to an older or
-  junk version, which hosts catch (`delivery-behind`, then `rollback`;
-  review I8).
-- **Where the maintainer's credentials live:** in a credential helper (the
-  desktop keyring or `pass`), not in plain text in `~/.docker/config.json`.
 - **TLS:** a LAN registry still needs HTTPS, since OCI clients refuse plain
   HTTP unless told otherwise. Use a Let's Encrypt certificate for its name
   under `int`, with its own CAA allowance at that name ("Two app
@@ -2456,22 +2353,6 @@ A hint for Zot's access rules (keys to confirm against its docs at build):
   }
 }
 ```
-
-**Order of work:**
-1. **The OCI path,** in `fleetmgr deliver` (push) and the host's stage 1
-   (pull).
-   - The three `https://`-only checks learn `oci://` (review L4).
-   - The fetch handles the registry's token step and redirects safely
-     (review L4).
-   - It is tested against Distribution in a VM test.
-2. **Hosts move** to `oci://` URLs, through a normal fleet update.
-3. **`fleetmgr-store` is removed:**
-   - its command and its `internal/store` package;
-   - its NixOS module and its tests;
-   - its runbooks and flows;
-   - the book's pages on it.
-
-   The deploy-key method is untouched.
 
 ## Security fixes from the review (2026-12-08)
 
@@ -3096,33 +2977,8 @@ The right rule is that VMs reach nothing on the host:
 reaches only the private cluster, over `brint`; public apps are reached by
 their public names.
 
-**L4: GHCR, if chosen.**
-- **The first push** needs a classic PAT with `write:packages`, deleted the
-  same hour. Then:
-  1. "Manage Actions access" gives the inventory's workflows the Write role;
-  2. check the package page logged out;
-  3. only then make it public (irreversible).
-- **Who owns the package:** "a dedicated account that owns only the
-  package" conflicts with the workflow's own `GITHUB_TOKEN`, which is
-  granted to same-owner repositories only. An organization holding both
-  the private inventory and the public package satisfies both.
-- **The host side changes after all.** Three checks accept only `https://`
-  today:
-  - the manifest's `store:` is validated as `https://` (`validStore` in
-    `manifest.go`);
-  - `fleetmgr-delivery check` compares it with `--store`;
-  - `delivery.nix` asserts `https://` on `conf.fleet.delivery.url`.
-
-  All three must learn `oci://` before any host moves, inside `format: 1`.
-- **Write cannot delete** (confirmed: deleting needs Admin), but it can
-  retag. Hosts' records cover that: `delivery-behind`, then `rollback`
-  (review I8). Keep the workflow on first-party actions, pinned by commit.
-- **Every host's ciphertext history becomes public and permanent.** Move D4
-  (a post-quantum recipient) earlier, and pad sizes.
-- **The OCI fetch must not follow redirects blindly:**
-  - check that `Location` is `https://`, on a `*.githubusercontent.com`
-    host;
-  - fetch it without the `Authorization` header.
+**L4: GHCR.** Moved, with the rest of OCI delivery, to
+`docs/plans/oci-delivery-plan.md` ("The review's points").
 
 **L5: pods' IPv6 egress is not masqueraded** unless `--flannel-ipv6-masq`
 is in each node's `extraFlags`. Without it, the anti-spoofing drops it
@@ -3261,5 +3117,5 @@ and credentials.
 Delivery (#75–#80): the manifest, `fleetmgr deliver`, `fleetmgr-store`, the
 host's two stages and mirrors, install and enrollment with `--delivery`,
 moving a host back to the forge, the free-plan workflow and the DMZ notes.
-The GHCR path adds a backend; the manifest, the bundle and every host check
-stay as they are.
+Moving delivery to OCI registries is planned in
+`docs/plans/oci-delivery-plan.md`.
