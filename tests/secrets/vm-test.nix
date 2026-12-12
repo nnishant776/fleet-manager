@@ -1087,20 +1087,24 @@ pkgs.testers.runNixOSTest {
         assert calls() == ["switch", "test"], calls()
         assert "already running" in out, out
 
-        # An activation that fails stops the sync and leaves the record, so the
-        # next run, with nothing new, tries again.
+        # An activation that fails stops the sync, puts back the snapshot the
+        # system ran with and activates it again (which this stand-in fails
+        # too), and leaves the record, so the next run, with nothing new,
+        # tries again.
         fleet.succeed("touch /var/lib/stc/fail")
         push_secrets_commit()
         status, out = run_sync()
         assert status != 0, out
-        assert calls() == ["switch", "test", "test"], calls()
+        assert calls() == ["switch", "test", "test", "test"], calls()
+        assert f"going back to the secrets of {second}" in out, out
         status_file = fleet.succeed("cat /var/lib/fleet-sync/status")
-        assert "kind=activation" in status_file, status_file
+        assert "kind=activation" in status_file and "going back to the ones it had failed too" in status_file, status_file
+        assert link() == second, (link(), second)
         assert applied() == second, (applied(), second)
         fleet.succeed("rm /var/lib/stc/fail")
         status, out = run_sync()
         assert status == 0, out
-        assert calls() == ["switch", "test", "test", "test"], calls()
+        assert calls() == ["switch", "test", "test", "test", "test"], calls()
         assert applied() == link() != second, (applied(), link())
         fleet.fail("test -e /var/lib/fleet-sync/status")
 

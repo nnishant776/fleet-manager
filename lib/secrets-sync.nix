@@ -25,7 +25,8 @@ in
         use      make a snapshot the one in use, once it opens with this host's key
         check    whether a snapshot (the one in use by default) holds every
                  secret the configuration declares
-        --keep   a snapshot not to remove, besides the one in use
+        --keep   a snapshot not to remove, besides the one in use and the one
+                 it replaced last
 
       exit codes: 10 fetch failed, 11 commit not signed by an allowed signer,
       12 check found missing files or keys, 13 bad state directory, 14 identity
@@ -617,8 +618,9 @@ in
           if [ "$stage_only" -eq 1 ]; then
             prune "$name" "$(in_use)" "''${keep[@]}"
           else
+            replaced="$(in_use)"
             make_current "$name"
-            prune "$name" "''${keep[@]}"
+            prune "$name" "$replaced" "''${keep[@]}"
           fi
 
           echo "$name"
@@ -632,8 +634,11 @@ in
           if ! opens "snapshots/$snapshot_name"; then
             fail 15 "snapshot $snapshot_name holds a file this host's key does not open, so the one in use stays"
           fi
+          # The one it replaces stays until the next sync or use, so that a
+          # system that fails to start with the new one can go back to it.
+          replaced="$(in_use)"
           make_current "$snapshot_name"
-          prune "$snapshot_name" "''${keep[@]}"
+          prune "$snapshot_name" "$replaced" "''${keep[@]}"
           echo "$snapshot_name"
           ;;
 

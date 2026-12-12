@@ -213,9 +213,37 @@ let
           install -d -m 0755 /var/lib/fleet-sync
           snapshot > "$applied.tmp" && chmod 0644 "$applied.tmp" && mv -f "$applied.tmp" "$applied"
         }
+        # The snapshot the running system was last activated with, while the
+        # state directory still holds it. Every run keeps it, so that a
+        # system that fails to start with a new one can go back to it.
+        applied_name() {
+          local a
+          a="$(cat "$applied" 2>/dev/null || true)"
+          a="''${a#snapshots/}"
+          if [ -n "$a" ] && [ -d ${lib.escapeShellArg config.conf.secrets.statePath}/snapshots/"$a" ]; then
+            echo "$a"
+          fi
+        }
+        keep=()
+        if [ -n "$(applied_name)" ]; then
+          keep=(--keep "$(applied_name)")
+        fi
         # use NAME: makes the snapshot NAME the one in use, which the next
-        # activation, and the next boot, decrypt.
-        use() { ${lib.getExe secretsSync.sync} use ${secretsArgs} --snapshot "$1" >/dev/null; }
+        # activation, and the next boot, decrypt. The one it replaces stays.
+        use() { ${lib.getExe secretsSync.sync} use ${secretsArgs} --snapshot "$1" "''${keep[@]}" >/dev/null; }
+        # The snapshot to go back to when an activation with a new one fails,
+        # set just before the new one is used.
+        back=""
+        go_back() {  # go_back: makes the snapshot to go back to the one in use again
+          if [ -z "$back" ]; then
+            log "there is no earlier snapshot of the secrets to go back to"
+            return 1
+          fi
+          if [ "$(snapshot)" != "snapshots/$back" ]; then
+            log "going back to the secrets of snapshots/$back"
+            use "$back"
+          fi
+        }
 
         # Secrets first: a host whose snapshot cannot be refreshed or verified
         # must not go on to build and activate against a stale one. The new
@@ -230,7 +258,7 @@ let
         staged="$(${lib.getExe secretsSync.sync} sync ${secretsArgs} \
           --repo ${lib.escapeShellArg secretsRepo} \
           --ref ${lib.escapeShellArg secretsRef} \
-          --signers ${signers} --stage)" || rc=$?
+          --signers ${signers} --stage "''${keep[@]}")" || rc=$?
         staged="''${staged##*$'\n'}"
         # The users whose own branch the sync could not take a file from. The
         # state directory is root-only, so the notice every account gets
@@ -407,7 +435,15 @@ let
       running="$(readlink -f /run/current-system)"${lib.optionalString secretsOn ''
 
       # The new snapshot passed every check: it is the one in use from here
-      # on, for the activation below and for the next boot.
+      # on, for the activation below and for the next boot. Until that
+      # activation succeeds, the one to go back to is the snapshot the
+      # running system was activated with, or, when that is gone, the one
+      # in use now.
+      back="$(applied_name)"
+      if [ -z "$back" ]; then
+        back="$(snapshot)"
+        back="''${back#snapshots/}"
+      fi
       if [ "$(snapshot)" != "snapshots/$staged" ] && ! use "$staged"; then
         stop secrets "This machine could not refresh or verify its secrets, so it is not updating. It keeps running its current configuration."
       fi''}
@@ -419,8 +455,19 @@ let
           # that use them restart. test, not switch: the boot entry is right.
           log "secrets changed to $(snapshot); activating the running system again"
           if ! activate "$running/bin/switch-to-configuration" test; then
+            # The snapshot it ran with comes back and is activated again, so
+            # neither the running system nor the next boot is left with
+            # secrets it failed to start with. The next run tries again.
             log "activation with the new secrets failed"
-            stop activation "This machine could not start with its new secrets, so some services may still use the old ones. It keeps running its current configuration."
+            if go_back; then
+              if activate "$running/bin/switch-to-configuration" test; then
+                record_applied
+                log "running $after again with the secrets of $(snapshot)"
+                stop activation "This machine could not start with its new secrets, so it went back to the ones it had. It keeps running its current configuration."
+              fi
+              log "activating it again with the secrets of $(snapshot) failed too"
+            fi
+            stop activation "This machine could not start with its new secrets, and going back to the ones it had failed too. Some services may not be running."
           fi
           record_applied
           log "running $after with the secrets of $(snapshot)"${lib.optionalString supportOn ''
@@ -445,11 +492,23 @@ let
       previousGen="''${previousGen%-link}"
       log "activating $newSystem (current generation $previousGen)"
 
+      # The generation this run started from, activated again with the
+      # snapshot it ran with: the pair that last worked, for the running
+      # system and for the next boot alike. The secrets go back only with the
+      # generation, since the new snapshot was checked against the new one.
+      roll_back() {${lib.optionalString secretsOn ''
+
+        go_back || log "generation $previousGen starts with the secrets of $(snapshot)"''}
+        nix-env -p "$systemProfile" --switch-generation "$previousGen" \
+          && activate "$systemProfile/bin/switch-to-configuration" switch
+      }
+
       if ! activate nixos-rebuild switch --flake "$repo#$host"; then
         ${if au.rollbackOnFailure then ''
           log "activation failed — returning to generation $previousGen"
-          if nix-env -p "$systemProfile" --switch-generation "$previousGen" \
-             && activate "$systemProfile/bin/switch-to-configuration" switch; then
+          if roll_back; then${lib.optionalString secretsOn ''
+
+            record_applied''}
             log "rolled back to generation $previousGen; this machine no longer"
             log "matches $after and will show as drift until upstream is fixed"
             stop activation "The latest configuration failed to start, so this machine went back to its previous one."
@@ -458,6 +517,8 @@ let
             stop activation "The latest configuration failed to start, and going back to the previous one failed too. This machine may be partly updated."
           fi
         '' else ''
+          # The new snapshot stays with the new generation, which the next
+          # boot starts, and which it was checked against.
           log "activation failed at $after and rollbackOnFailure is off —"
           log "leaving the system as it is, which may be partially activated"
           stop activation "The latest configuration failed to start. This machine may be partly updated."
