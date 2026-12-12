@@ -651,7 +651,7 @@ pkgs.testers.runNixOSTest {
 
     with subtest("5: the maintainer reaches the support account with its key"):
         out = forge.succeed(
-            "ssh -i /etc/test-keys/support_ed25519 -o StrictHostKeyChecking=no"
+            "ssh -n -i /etc/test-keys/support_ed25519 -o StrictHostKeyChecking=no"
             " -o UserKnownHostsFile=/dev/null support@fleet sudo -n id -u"
         ).strip()
         assert out == "0", f"sudo id -u printed '{out}', expected '0'"
@@ -660,8 +660,11 @@ pkgs.testers.runNixOSTest {
         fleet.succeed("grep -q support /run/secrets/users/support/authorized_keys")
         fleet.fail("grep -rq support@test /etc/ssh/authorized_keys.d")
 
+    # -n: ssh reads no input. Without it, its input is the test shell's
+    # console, and now and then the test waited forever on an ssh command
+    # the host had already finished.
     ssh_login = (
-        "ssh -i /etc/test-keys/{key} -o IdentitiesOnly=yes -o StrictHostKeyChecking=no"
+        "ssh -n -i /etc/test-keys/{key} -o IdentitiesOnly=yes -o StrictHostKeyChecking=no"
         " -o UserKnownHostsFile=/dev/null -o BatchMode=yes {user}@fleet {command}"
     )
 
