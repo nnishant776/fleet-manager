@@ -24,21 +24,28 @@ type MenuNode struct {
 	// Shortcut marks a second way to a command found elsewhere in the tree,
 	// such as an unfinished run of it: the filter leaves it out.
 	Shortcut bool
+	// Form is a command's options, which open when it is chosen; without
+	// one, choosing it is running it.
+	Form Form
 }
 
 // group says whether the node has rows below it.
 func (n *MenuNode) group() bool { return len(n.Children) > 0 }
 
-// MenuChoice is what the menu returns: the command chosen.
+// MenuChoice is what the menu returns: the command chosen, and the values
+// its options were given that the command line takes (see Form.Line).
 type MenuChoice struct {
-	Node *MenuNode
+	Node    *MenuNode
+	Answers map[string]string
 }
 
 // Menu is a full-screen walk down the command tree: the rows of one level on
 // the left, the highlighted row's guide on the right, and a breadcrumb at the
-// top. It returns the command chosen, or ErrCancelled. start is the path of
-// the command to highlight first, such as "host check". The screen is
-// restored when it returns, so the command then runs in the normal scrollback.
+// top. A command with options opens them, as a form, with the command they
+// make at the bottom. It returns the command chosen and its answers, or
+// ErrCancelled. start is the path of the command to highlight first, such as
+// "host check". The screen is restored when it returns, so the command then
+// runs in the normal scrollback.
 func (u *UI) Menu(title string, tree []*MenuNode, start string) (MenuChoice, error) {
 	if !u.tty || u.in == nil {
 		return MenuChoice{}, ErrNoTerminal
@@ -86,12 +93,16 @@ type menuModel struct {
 	prefs      MenuPrefs // the commands panel's width, and the docs hidden or not
 	showKeys   bool      // the list of keys (?) covers the screen
 
+	form   *formModel               // the options of the command opened, if one is
+	forms  map[*MenuNode]*formModel // each command's options as they were left
+	choice *MenuChoice
+
 	done      bool
 	cancelled bool
 }
 
 func newMenu(title string, tree []*MenuNode, start string, look Look) *menuModel {
-	m := &menuModel{title: title, tree: tree, look: look, answeredDark: true}
+	m := &menuModel{title: title, tree: tree, look: look, answeredDark: true, forms: map[*MenuNode]*formModel{}}
 	m.goTo(start)
 	return m
 }
@@ -134,7 +145,11 @@ func find(nodes []*MenuNode, path string, leaf bool) []*MenuNode {
 }
 
 func (m *menuModel) result() (MenuChoice, error) {
-	if m.done && !m.cancelled && m.sel != nil && !m.sel.group() {
+	switch {
+	case !m.done || m.cancelled:
+	case m.choice != nil:
+		return *m.choice, nil
+	case m.sel != nil && !m.sel.group() && m.sel.Form == nil:
 		return MenuChoice{Node: m.sel}, nil
 	}
 	return MenuChoice{}, ErrCancelled
@@ -211,6 +226,9 @@ const (
 )
 
 func (m *menuModel) geometry() geometry {
+	if m.form != nil {
+		return m.formGeometry()
+	}
 	g := geometry{wide: m.width >= 72 && m.height >= 16 && !m.prefs.DocsHidden, height: max(m.height-2, 3)}
 	if !g.wide {
 		g.left, g.right = m.width, m.width
@@ -294,8 +312,9 @@ func (m *menuModel) move(delta int) {
 	m.setSel(rows[min(max(i+delta, 0), len(rows)-1)])
 }
 
-// open goes down into the highlighted group, or chooses the highlighted
-// command.
+// open goes down into the highlighted group, or opens the highlighted
+// command's options, as they were left if they were opened before; a command
+// without options is chosen at once.
 func (m *menuModel) open() tea.Cmd {
 	switch {
 	case m.sel == nil:
@@ -306,9 +325,28 @@ func (m *menuModel) open() tea.Cmd {
 		m.setSel(m.sel.Children[0])
 		m.listTop = 0
 		return nil
+	case m.sel.Form != nil:
+		m.scroll, m.guideFocus = 0, false
+		if f := m.forms[m.sel]; f != nil {
+			m.form = f
+			return nil
+		}
+		m.form = newForm(m.sel)
+		m.forms[m.sel] = m.form
+		return m.form.work()
 	}
 	m.done = true
 	return tea.Quit
+}
+
+// formByID is the form a result is for, open or left.
+func (m *menuModel) formByID(id int) *formModel {
+	for _, f := range m.forms {
+		if f.id == id {
+			return f
+		}
+	}
+	return nil
 }
 
 // up goes back to the group above, with the one it leaves highlighted.
@@ -324,6 +362,11 @@ func (m *menuModel) up() {
 // settle keeps the highlighted row one that is shown and the list scrolled
 // to it.
 func (m *menuModel) settle() {
+	if m.form != nil {
+		m.form.settle()
+		m.scroll = min(max(m.scroll, 0), m.maxScroll())
+		return
+	}
 	rows := m.rows()
 	if index(rows, m.sel) < 0 {
 		if len(rows) > 0 {
@@ -357,6 +400,10 @@ func (m *menuModel) settle() {
 }
 
 func (m *menuModel) maxScroll() int {
+	if m.form != nil {
+		_, lines := m.formGuide(m.guideWidth())
+		return max(len(lines)-m.geometry().inner(), 0)
+	}
 	if m.sel == nil {
 		return 0
 	}
@@ -367,18 +414,29 @@ func (m *menuModel) scrollBy(d int) { m.scroll = min(max(m.scroll+d, 0), m.maxSc
 
 // Update handles a message.
 func (m *menuModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	var cmd tea.Cmd
 	switch msg := msg.(type) {
 	case tea.WindowSizeMsg:
 		m.width, m.height = msg.Width, msg.Height
 	case tea.BackgroundColorMsg:
 		m.answeredDark = msg.IsDark()
-	case tea.KeyPressMsg:
-		if cmd := m.key(msg); cmd != nil {
-			return m, cmd
+	case workedMsg:
+		if f := m.formByID(msg.id); f != nil {
+			cmd = f.worked(msg)
 		}
+	case choicesMsg:
+		if f := m.formByID(msg.id); f != nil {
+			f.chosen(msg)
+		}
+	case tea.PasteMsg:
+		if m.form != nil && m.form.edit != nil {
+			m.form.insert(msg.Content)
+		}
+	case tea.KeyPressMsg:
+		cmd = m.key(msg)
 	}
 	m.settle()
-	return m, nil
+	return m, cmd
 }
 
 func (m *menuModel) quit() tea.Cmd {
@@ -393,6 +451,9 @@ func (m *menuModel) key(msg tea.KeyPressMsg) tea.Cmd {
 		// Any key closes the list of keys.
 		m.showKeys = false
 		return nil
+	}
+	if m.form != nil && k != "ctrl+c" {
+		return m.formKey(msg)
 	}
 	switch k {
 	case "ctrl+c":
@@ -486,6 +547,65 @@ func (m *menuModel) key(msg tea.KeyPressMsg) tea.Cmd {
 	return nil
 }
 
+// formKey handles a key on the options screen: the keys the whole menu has,
+// unless a field is typed in or a list is open, then the form's own.
+func (m *menuModel) formKey(msg tea.KeyPressMsg) tea.Cmd {
+	f := m.form
+	k := msg.String()
+	if f.edit == nil && f.choose == nil {
+		half := max(m.geometry().inner()/2, 1)
+		switch k {
+		case "tab":
+			m.guideFocus = !m.guideFocus && !m.prefs.DocsHidden
+			return nil
+		case "pgup", "ctrl+u":
+			m.scrollBy(-half)
+			return nil
+		case "pgdown", "ctrl+d":
+			m.scrollBy(half)
+			return nil
+		case "?":
+			m.showKeys = true
+			return nil
+		case "d":
+			m.prefs.DocsHidden = !m.prefs.DocsHidden
+			m.guideFocus = false
+			return nil
+		case "q":
+			return m.quit()
+		}
+		if m.guideFocus {
+			switch k {
+			case "up", "k":
+				m.scrollBy(-1)
+			case "down", "j":
+				m.scrollBy(1)
+			case "home":
+				m.scroll = 0
+			case "end":
+				m.scroll = m.maxScroll()
+			case "esc":
+				m.guideFocus = false
+			}
+			return nil
+		}
+	}
+	was := f.cur
+	cmd, act := f.key(msg)
+	if f.cur != was {
+		m.scroll = 0
+	}
+	switch act {
+	case leave:
+		m.form, m.scroll = nil, 0
+	case run:
+		m.choice = &MenuChoice{Node: f.node, Answers: f.answers()}
+		m.done = true
+		return tea.Quit
+	}
+	return cmd
+}
+
 // step is up or down: through the list, or through the guide when it has the
 // focus.
 func (m *menuModel) step(d int) {
@@ -542,6 +662,9 @@ func (m *menuModel) render() string {
 	if m.width <= 0 || m.height <= 0 {
 		return ""
 	}
+	if m.form != nil {
+		return m.renderForm()
+	}
 	bold := lipgloss.NewStyle().Bold(true)
 	dim := lipgloss.NewStyle().Foreground(Dim)
 	g := m.geometry()
@@ -579,7 +702,12 @@ func (m *menuModel) render() string {
 		lines = append(lines, list...)
 	}
 	lines = append(lines, dim.Render(padRight(m.keyLine(), m.width)))
+	return m.finish(lines)
+}
 
+// finish fits the screen's lines to the terminal: none too wide, as many as
+// it is high.
+func (m *menuModel) finish(lines []string) string {
 	for i, l := range lines {
 		if ansi.StringWidth(l) > m.width {
 			lines[i] = ansi.Truncate(l, m.width, "")

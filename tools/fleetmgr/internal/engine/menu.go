@@ -1,8 +1,10 @@
 package engine
 
 import (
+	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"strings"
 	"time"
 
@@ -25,8 +27,10 @@ type menuEntry struct {
 }
 
 // runMenu is fleetmgr run alone on a terminal: walk down the command tree,
-// choose, run, and come back to the menu where it was, until the person
-// quits.
+// set a command's options, run it, and come back to the menu where it was,
+// until the person quits. The command runs as the line its options make
+// would, typed: the values are its flags, and nothing kept from an earlier
+// run is taken unless it asks, as typed it would.
 func runMenu(cmd *cobra.Command, flows []*Flow, groups Groups, menu []Section, opts *Options) error {
 	u := ui.New()
 	u.Bind(cmd.Context())
@@ -36,9 +40,13 @@ func runMenu(cmd *cobra.Command, flows []*Flow, groups Groups, menu []Section, o
 	place := ""
 	for {
 		// The tree is made again each time, since a run may leave, or finish,
-		// an unfinished one.
+		// an unfinished one. Its options work their values out until the menu
+		// is left.
+		ctx, stop := context.WithCancel(cmd.Context())
 		tree, entries := menuTree(flows, groups, menu, ListUnfinished(time.Now()))
+		attachForms(ctx, entries, *opts)
 		choice, err := u.Menu("What do you want to do?", tree, place)
+		stop()
 		if errors.Is(err, ui.ErrCancelled) {
 			return nil
 		}
@@ -47,15 +55,9 @@ func runMenu(cmd *cobra.Command, flows []*Flow, groups Groups, menu []Section, o
 		}
 		l := entries[choice.Node]
 		place = strings.Join(l.flow.Path, " ")
+		flags, chosen := splitAnswers(choice.Answers)
 		run := *opts
-		run.Menu = true
-		flags := map[string]string{}
-		if l.unfinished != nil {
-			run.Resume = true
-			if len(l.flow.Args) > 0 && l.unfinished.Subject != "" {
-				flags[l.flow.Args[0]] = l.unfinished.Subject
-			}
-		}
+		run.DryRun, run.Yes, run.Verbose = chosen.DryRun, chosen.Yes, chosen.Verbose
 		err = runFlow(cmd.Context(), l.flow, run, flags)
 		if cmd.Context().Err() != nil {
 			return err
@@ -177,6 +179,18 @@ func menuTree(flows []*Flow, groups Groups, menu []Section, unfinished []Unfinis
 		g.Guide = groupGuide(g)
 	}
 	return root, entries
+}
+
+// attachForms gives each command of the menu its options: an unfinished
+// run's start with the answers it kept.
+func attachForms(ctx context.Context, entries map[*ui.MenuNode]menuEntry, opts Options) {
+	for n, e := range entries {
+		var start map[string]string
+		if e.unfinished != nil {
+			start = maps.Clone(e.unfinished.Answers)
+		}
+		n.Form = newFlowForm(ctx, e.flow, opts, start, nil)
+	}
 }
 
 // groupGuide is what the menu shows of a group beside the list: how to run

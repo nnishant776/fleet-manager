@@ -20,9 +20,9 @@ type Groups map[string]string
 // without arguments on a terminal.
 func Mount(root *cobra.Command, flows []*Flow, groups Groups, menu []Section) {
 	opts := &Options{}
-	root.PersistentFlags().BoolVarP(&opts.Yes, "yes", "y", false, "run changes without asking first")
-	root.PersistentFlags().BoolVar(&opts.DryRun, "dry-run", false, "show every step and command; look, but change nothing")
-	root.PersistentFlags().BoolVar(&opts.Verbose, "verbose", false, "show all of each command's output")
+	root.PersistentFlags().BoolVarP(&opts.Yes, "yes", "y", false, helpYes)
+	root.PersistentFlags().BoolVar(&opts.DryRun, "dry-run", false, helpDryRun)
+	root.PersistentFlags().BoolVar(&opts.Verbose, "verbose", false, helpVerbose)
 	root.PersistentFlags().BoolVar(&opts.Resume, "resume", false, "go on with the answers an earlier, unfinished run of this kept, without asking")
 	root.PersistentFlags().BoolVar(&opts.Forget, "forget", false, "drop the answers an earlier, unfinished run of this kept")
 
