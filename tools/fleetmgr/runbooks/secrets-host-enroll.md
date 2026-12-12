@@ -7,6 +7,7 @@ Admit a new host from its enrollment file.
 Creates the host's branch, host/\<host>, with its empty encrypted file, encrypted to the host and
 your recovery recipient, and the enrollment file as a record; commits, and shows the deploy key to
 register. A host that has its branch with this identity already is left as it is. Push the branch after.
+A new host's age recipient must be post-quantum (age1pq1…), as fleetmgr-secrets-sync init makes.
 
 ```
 fleetmgr secrets host-enroll [HOST] [flags]

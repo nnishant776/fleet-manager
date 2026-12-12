@@ -46,11 +46,11 @@ pkgs.runCommand "fleet-deliver" {
   age-keygen -o maint.key 2> /dev/null
   age-keygen -y maint.key > state/fleet/recovery.pub
   export SOPS_AGE_KEY_FILE=$PWD/maint.key
-  age-keygen -o desk1.key 2> /dev/null
+  age-keygen -pq -o desk1.key 2> /dev/null
   ssh-keygen -q -t ed25519 -N "" -f desk1.deploy
   printf 'version: 1\nhost: desk1\nage_recipient: %s\nsecrets_deploy_pubkey: %s fleet-deploy@desk1\n' \
     "$(age-keygen -y desk1.key)" "$(cut -d' ' -f1,2 desk1.deploy.pub)" > desk1.enroll
-  age-keygen -o alice.key 2> /dev/null
+  age-keygen -pq -o alice.key 2> /dev/null
   ssh-keygen -q -t ed25519 -N "" -f alice.sign
   printf 'version: 1\nuser: alice\nage_recipient: %s\nsigning_key: %s alice@laptop3\n' \
     "$(age-keygen -y alice.key)" "$(cut -d' ' -f1,2 alice.sign.pub)" > alice.uenroll
@@ -123,7 +123,8 @@ pkgs.runCommand "fleet-deliver" {
     curl -sf --cacert store.crt -o got/file.age -D got/headers "$STORE/v1/bundles/$ID" || { echo "the store serves no version"; exit 1; }
     grep -qi "^etag: \"$(sha256sum < got/file.age | cut -d' ' -f1)\"" got/headers || { echo "the ETag is not the file's hash"; cat got/headers; exit 1; }
     [ "$(head -1 got/file.age)" = age-encryption.org/v1 ] || { echo "not a binary age file"; exit 1; }
-    [ "$(grep -ac '^-> X25519 ' got/file.age)" = 1 ] || { echo "the file is not for exactly one recipient"; exit 1; }
+    # desk1's key is post-quantum: its stanza is mlkem768x25519, a classic one's X25519.
+    [ "$(grep -acE '^-> (X25519|mlkem768x25519) ' got/file.age)" = 1 ] || { echo "the file is not for exactly one recipient"; exit 1; }
     if age -d -i maint.key -o /dev/null got/file.age 2> /dev/null; then echo "the recovery identity opens the file"; exit 1; fi
     age -d -i desk1.key -o got/bundle got/file.age || { echo "desk1's identity does not open the file"; exit 1; }
     git init -q --bare got/r.git

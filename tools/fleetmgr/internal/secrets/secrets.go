@@ -117,6 +117,24 @@ var agePattern = regexp.MustCompile(`^age1[0-9a-z]+$`)
 // recipient is age1 and bech32, which never holds a second 1.
 func IsPostQuantum(recipient string) bool { return strings.HasPrefix(recipient, "age1pq1") }
 
+// HostKeyHow says how a host gets a post-quantum key, for a refusal.
+const HostKeyHow = "a host makes one when fleetmgr-secrets-sync init runs on it (an install and fleetmgr host enroll run it) " +
+	"from a fleet-manager new enough to make post-quantum keys; a host that is enrolled already moves to one with fleetmgr host rekey"
+
+// UserKeyHow says how a user gets a post-quantum key, for a refusal.
+const UserKeyHow = "the user makes a new identity with fleetmgr user init, which makes post-quantum ones, and gives you its enrollment file"
+
+// RequirePostQuantum refuses a classic recipient in a new enrollment: once a
+// fleet moves to post-quantum keys, no file gains a classic recipient. how
+// says how to get a post-quantum key (HostKeyHow, UserKeyHow).
+func RequirePostQuantum(recipient, how string) error {
+	if IsPostQuantum(recipient) {
+		return nil
+	}
+	return fmt.Errorf("the enrollment file names a classic age key, %s; a new enrollment needs a post-quantum one, age1pq1…: %s",
+		ShortRecipient(recipient), how)
+}
+
 // ShortRecipient is a recipient as messages show it. A post-quantum one is
 // 1959 characters long, so only its start is shown, enough to tell keys
 // apart; a classic one, 62 characters, is shown whole.
@@ -276,6 +294,9 @@ func EnrollTarget() engine.Step {
 			x.Values["ref"] = ref
 			x.Values["branch"] = "host/" + host
 			if ref == "" {
+				if err := RequirePostQuantum(x.Value("recipient"), HostKeyHow); err != nil {
+					return err
+				}
 				x.UI.OK("host/" + host + " does not exist yet")
 				return nil
 			}

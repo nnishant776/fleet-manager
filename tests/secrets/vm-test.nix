@@ -90,7 +90,7 @@ let
     # Erin, enrolled with the maintainer's tools: the same keys, and the
     # enrollment file she gives the maintainer.
     ssh-keygen -q -t ed25519 -N "" -C "erin@test" -f "$keys/erin_sig"
-    age-keygen -o "$keys/erin.key" 2>/dev/null
+    age-keygen -pq -o "$keys/erin.key" 2>/dev/null
     cp "$keys/erin_sig" "$keys/erin.key" "$out/"
     {
       echo "version: 1"

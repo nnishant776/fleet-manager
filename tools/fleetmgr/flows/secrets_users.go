@@ -67,7 +67,8 @@ var SecretsUserEnroll = &engine.Flow{
 		"listed in hosts/<host>.yaml (users.<user>, encrypted: their recipient and signing key) and the file is\n" +
 		"removed. Commits (user-enroll: <user>, and user-enroll: <user> on <host>) and pushes user/<user> first,\n" +
 		"then each host's branch. The same identity again changes nothing; another identity is refused. Hosts\n" +
-		"must run a sync that reads user branches before a user is enrolled, or they lose the user's files.",
+		"must run a sync that reads user branches before a user is enrolled, or they lose the user's files.\n" +
+		"The user's age recipient must be post-quantum (age1pq1…), as fleetmgr user init makes.",
 	Example: "  fleetmgr secrets user-enroll alice --from alice.enroll\n  fleetmgr secrets user-enroll alice --from alice.enroll --host laptop1 --host nas",
 	Args:    []string{"user"},
 	Inputs: []engine.Input{secrets.RepoInput, secrets.RecoveryInput, secrets.UserName(), UserFromInput,
@@ -287,7 +288,14 @@ func planUserHosts(x *engine.Ctx) error {
 	if x.Value("known") == "true" && len(plan) == 0 {
 		x.Values["done"] = "true"
 		x.UI.OK(user + " is enrolled on every host already; nothing to do")
-	} else if len(plan) == 0 {
+		return nil
+	}
+	// From here on files gain the user's recipient, or a branch is made for
+	// it: a classic key is refused.
+	if err := secrets.RequirePostQuantum(x.Value("user_recipient"), secrets.UserKeyHow); err != nil {
+		return err
+	}
+	if len(plan) == 0 {
 		x.UI.OK("no host holds a file of " + user + "'s and none was given with --host: the branch gets the enrollment file only")
 	}
 	return nil
