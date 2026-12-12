@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"os"
 	"strings"
-	"time"
 
 	"github.com/spf13/cobra"
 
@@ -15,12 +14,6 @@ import (
 
 // Groups describes the intermediate commands, such as "host", by name.
 type Groups map[string]string
-
-// Section is one part of the menu `fleetmgr` shows when run alone.
-type Section struct {
-	Name  string
-	Flows []*Flow
-}
 
 // Mount adds a command for every flow under root, creating the intermediate
 // commands from groups, and makes root itself offer the menu when it runs
@@ -42,95 +35,8 @@ func Mount(root *cobra.Command, flows []*Flow, groups Groups, menu []Section) {
 	}
 
 	root.RunE = func(cmd *cobra.Command, args []string) error {
-		u := ui.New()
-		u.Bind(cmd.Context())
-		if !u.Interactive() {
-			return cmd.Help()
-		}
-		byPath := map[string]*Flow{}
-		for _, f := range flows {
-			byPath[strings.Join(f.Path, " ")] = f
-		}
-		// Choose, run, and come back to the menu, until the person quits. The
-		// rows are made again each time, since a run may leave, or finish,
-		// an unfinished one.
-		choice := 0
-		for {
-			rows, listed := menuRows(menu, byPath, time.Now())
-			if choice >= len(rows) {
-				choice = 0
-			}
-			var err error
-			choice, err = u.Menu("What do you want to do?", rows, choice)
-			if errors.Is(err, ui.ErrCancelled) {
-				return nil
-			}
-			if err != nil {
-				return err
-			}
-			run := *opts
-			run.Menu = true
-			flags := map[string]string{}
-			if l := listed[choice]; l.unfinished != nil {
-				run.Resume = true
-				if len(l.flow.Args) > 0 && l.unfinished.Subject != "" {
-					flags[l.flow.Args[0]] = l.unfinished.Subject
-				}
-			}
-			err = runFlow(cmd.Context(), listed[choice].flow, run, flags)
-			if cmd.Context().Err() != nil {
-				return err
-			}
-			if err != nil {
-				u.Fail(err.Error())
-			}
-			back, perr := u.Pause("Enter: back to the menu · q: quit")
-			if perr != nil || !back {
-				return nil
-			}
-		}
+		return runMenu(cmd, flows, groups, menu, opts)
 	}
-}
-
-// menuEntry is what a menu row runs: a flow, and for a row that goes on with
-// an unfinished run, that run.
-type menuEntry struct {
-	flow       *Flow
-	unfinished *Unfinished
-}
-
-// menuRows are the menu's rows: the unfinished runs first, in a section of
-// their own, then the menu's sections.
-func menuRows(menu []Section, byPath map[string]*Flow, now time.Time) ([]ui.MenuRow, []menuEntry) {
-	var rows []ui.MenuRow
-	var listed []menuEntry
-	for _, u := range ListUnfinished(now) {
-		f := byPath[u.Flow]
-		if f == nil {
-			continue
-		}
-		label := "Go on: " + f.Title
-		if u.Subject != "" {
-			label += ", " + u.Subject
-		}
-		row := ui.MenuRow{Label: label, Path: u.Flow, Guide: guideOf(f)}
-		if len(rows) == 0 {
-			row.Section = "Unfinished"
-		}
-		rows = append(rows, row)
-		listed = append(listed, menuEntry{flow: f, unfinished: &u})
-	}
-	for _, s := range menu {
-		for i, f := range s.Flows {
-			row := ui.MenuRow{Label: f.Title, Path: strings.Join(f.Path, " "), Guide: guideOf(f)}
-			if i == 0 {
-				row.Section = s.Name
-			}
-			rows = append(rows, row)
-			listed = append(listed, menuEntry{flow: f})
-		}
-	}
-	return rows, listed
 }
 
 func child(parent *cobra.Command, name, short string) *cobra.Command {

@@ -253,32 +253,37 @@ func TestOfferUnfinished(t *testing.T) {
 	}
 }
 
-func TestMenuRowsPutUnfinishedRunsFirst(t *testing.T) {
+func TestMenuTreePutsUnfinishedRunsFirst(t *testing.T) {
 	t.Setenv("XDG_STATE_HOME", t.TempDir())
 	f := failFlow()
 	other := &Flow{Path: []string{"host", "list"}, Title: "List"}
-	byPath := map[string]*Flow{"host check": f, "host list": other}
 	keep(t, f, "nas", time.Now(), map[string]string{"host": "nas"})
 	if err := saveUnfinished(mustPath(t, []string{"gone", "flow"}, "x"), Unfinished{
 		Flow: "gone flow", Subject: "x", When: time.Now(), Answers: map[string]string{}}); err != nil {
 		t.Fatal(err)
 	}
 
-	rows, listed := menuRows([]Section{{Name: "Hosts", Flows: []*Flow{f, other}}}, byPath, time.Now())
-	if len(rows) != 3 || len(listed) != 3 {
-		t.Fatalf("rows %+v", rows)
+	tree, entries := menuTree([]*Flow{f, other}, Groups{"host": "Hosts"},
+		[]Section{{Name: "Hosts", Flows: []*Flow{f, other}}}, ListUnfinished(time.Now()))
+	if len(tree) != 2 {
+		t.Fatalf("root %+v", tree)
 	}
-	if rows[0].Section != "Unfinished" || rows[0].Label != "Go on: Check, nas" {
-		t.Errorf("first row %+v", rows[0])
+	first := tree[0]
+	if first.Section != "Unfinished" || first.Label != "Go on: Check, nas" || !first.Shortcut || first.Path != "host check" {
+		t.Errorf("first row %+v", first)
 	}
-	if listed[0].flow != f || listed[0].unfinished == nil || listed[0].unfinished.Subject != "nas" {
-		t.Errorf("first entry %+v", listed[0])
+	if e := entries[first]; e.flow != f || e.unfinished == nil || e.unfinished.Subject != "nas" {
+		t.Errorf("first entry %+v", e)
 	}
-	if rows[1].Section != "Hosts" || rows[1].Label != "Check" || listed[1].unfinished != nil {
-		t.Errorf("second row %+v", rows[1])
+	if !strings.HasPrefix(first.Guide.About[0], "An earlier run failed at step 2 of 3, two, on ") {
+		t.Errorf("guide %q", first.Guide.About)
 	}
-	if rows[2].Section != "" || rows[2].Label != "List" {
-		t.Errorf("third row %+v", rows[2])
+	host := tree[1]
+	if host.Section != "Hosts" || host.Name != "host" || len(host.Children) != 2 {
+		t.Fatalf("second row %+v", host)
+	}
+	if e := entries[host.Children[0]]; e.flow != f || e.unfinished != nil {
+		t.Errorf("host check's entry %+v", e)
 	}
 }
 
