@@ -213,14 +213,25 @@ let
           install -d -m 0755 /var/lib/fleet-sync
           snapshot > "$applied.tmp" && chmod 0644 "$applied.tmp" && mv -f "$applied.tmp" "$applied"
         }
+        # use NAME: makes the snapshot NAME the one in use, which the next
+        # activation, and the next boot, decrypt.
+        use() { ${lib.getExe secretsSync.sync} use ${secretsArgs} --snapshot "$1" >/dev/null; }
 
         # Secrets first: a host whose snapshot cannot be refreshed or verified
-        # must not go on to build and activate against a stale one.
+        # must not go on to build and activate against a stale one. The new
+        # snapshot is only made here, and the one in use stays: sops-nix
+        # decrypts every secret a system declares at activation, and at boot,
+        # all of them or none, so a snapshot that lacks one would leave this
+        # machine without any, its login keys included. Which configuration
+        # will run with it is known only once that is fetched and built; it
+        # is checked against that, below, and becomes the one in use just
+        # before the activation.
         rc=0
-        ${lib.getExe secretsSync.sync} sync ${secretsArgs} \
+        staged="$(${lib.getExe secretsSync.sync} sync ${secretsArgs} \
           --repo ${lib.escapeShellArg secretsRepo} \
           --ref ${lib.escapeShellArg secretsRef} \
-          --signers ${signers} || rc=$?
+          --signers ${signers} --stage)" || rc=$?
+        staged="''${staged##*$'\n'}"
         # The users whose own branch the sync could not take a file from. The
         # state directory is root-only, so the notice every account gets
         # (fleet/sync-status.nix) reads a copy here.
@@ -237,6 +248,7 @@ let
           case "$rc" in
             10) exit 1 ;;  # the fetch failed; the next run retries
             11) stop secrets-signature "The latest change to this machine's secrets is not signed by a trusted key, so the machine is not updating. It keeps running its current configuration." ;;
+            15) stop secrets-key "The latest change to this machine's secrets holds a file this machine's key cannot open, so it is not taking it, nor updating. It keeps running its current configuration with the secrets it has." ;;
             16) stop secrets-rollback "The latest change to this machine's secrets does not follow the one it last accepted, so it is not updating; it could be an attempt to bring back old secrets. It keeps running its current configuration. If the history was rewritten on purpose, remove /var/lib/fleet/accepted/host on this machine to accept it." ;;
             *)  stop secrets "This machine could not refresh or verify its secrets, so it is not updating. It keeps running its current configuration." ;;
           esac
@@ -368,13 +380,21 @@ let
       after="$(git -C "$repo" rev-parse HEAD)"
       log "revision $before -> $after (tracking $ref)"${lib.optionalString secretsOn ''
 
-        # A secret the new configuration declares but the snapshot lacks would
-        # fail at activation and trigger a rollback; refuse before building.
+        # The new snapshot must hold every secret the configuration that will
+        # run with it declares, or activation would decrypt none of them;
+        # refuse before building. That configuration is the one at $repo:
+        # once it builds, it is either the new system this run switches to,
+        # or the same as the running one. Checking against it, and not the
+        # running one, is what lets a configuration and its secrets change
+        # together, as when a new secret arrives with the configuration that
+        # uses it, or an account goes from both at once. Changed apart, the
+        # first to arrive waits for the other, with this notice, and the host
+        # keeps running with the snapshot it has.
         rc=0
-        ${lib.getExe secretsSync.sync} check ${secretsArgs} --config "$repo" || rc=$?
+        ${lib.getExe secretsSync.sync} check ${secretsArgs} --config "$repo" --snapshot "$staged" || rc=$?
         if [ "$rc" -ne 0 ]; then
           log "secrets check failed with code $rc"
-          stop secrets-missing "The latest configuration needs a secret this machine does not have, so it is not being applied. The machine keeps running its current configuration."
+          stop secrets-missing "The latest configuration needs a secret that this machine's latest secrets do not have, so neither is applied. The machine keeps running its current configuration with the secrets it has."
         fi
       ''}
 
@@ -384,7 +404,13 @@ let
         stop build "The latest configuration does not build on this machine, so it keeps running its current one."
       fi
 
-      running="$(readlink -f /run/current-system)"
+      running="$(readlink -f /run/current-system)"${lib.optionalString secretsOn ''
+
+      # The new snapshot passed every check: it is the one in use from here
+      # on, for the activation below and for the next boot.
+      if [ "$(snapshot)" != "snapshots/$staged" ] && ! use "$staged"; then
+        stop secrets "This machine could not refresh or verify its secrets, so it is not updating. It keeps running its current configuration."
+      fi''}
       if [ "$newSystem" = "$running" ]; then${lib.optionalString secretsOn ''
 
         if [ "$(snapshot)" != "$(cat "$applied" 2>/dev/null || true)" ]; then

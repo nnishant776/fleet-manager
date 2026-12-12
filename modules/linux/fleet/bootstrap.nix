@@ -58,14 +58,17 @@ let
     # As in the sync: every git command checks the objects it fetches.
     export GIT_CONFIG_COUNT=2 GIT_CONFIG_KEY_0=fetch.fsckObjects GIT_CONFIG_VALUE_0=true \
       GIT_CONFIG_KEY_1=gpg.format GIT_CONFIG_VALUE_1=ssh
-    rc=0
-    ${lib.getExe secretsSync.sync} sync ${secretsArgs} \
-      --repo ${delivery.secretsMirror} \
-      --ref ${lib.escapeShellArg "host/${config.conf.host.name}"} \
-      --signers ${signers} || rc=$?
-    if [ "$rc" -ne 0 ]; then
-      echo "fleetmgr-bootstrap: secrets sync failed with code $rc; retrying"
-      exit 1
+    # A host that has a snapshot keeps it, as on a host without a store.
+    if [ ! -e ${lib.escapeShellArg config.conf.secrets.statePath}/secrets ]; then
+      rc=0
+      ${lib.getExe secretsSync.sync} sync ${secretsArgs} \
+        --repo ${delivery.secretsMirror} \
+        --ref ${lib.escapeShellArg "host/${config.conf.host.name}"} \
+        --signers ${signers} || rc=$?
+      if [ "$rc" -ne 0 ]; then
+        echo "fleetmgr-bootstrap: secrets sync failed with code $rc; retrying"
+        exit 1
+      fi
     fi
   '';
   # What the store delivered holds the commit this system was built from, at
@@ -100,9 +103,13 @@ let
         # Secrets before the configuration: accounts and passwords come from
         # the snapshot, so nothing is cloned until it exists. Exiting here
         # leaves the unit's condition true and the restart policy retrying.
+        # A host that has a snapshot keeps it (the install fetched it, or the
+        # checkout went missing later): the sync takes the next one, once it
+        # has checked it against the configuration that will run with it,
+        # which this clone cannot know.
         rc=0
         ${lib.getExe secretsSync.sync} init ${secretsArgs} || rc=$?
-        if [ "$rc" -eq 0 ]; then
+        if [ "$rc" -eq 0 ] && [ ! -e ${lib.escapeShellArg config.conf.secrets.statePath}/secrets ]; then
           ${lib.getExe secretsSync.sync} sync ${secretsArgs} \
             --repo ${lib.escapeShellArg config.conf.secrets.repo.url} \
             --ref ${lib.escapeShellArg config.conf.secrets.repo.ref} \

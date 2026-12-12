@@ -16,12 +16,21 @@ in
         cat >&2 <<'EOF'
       usage: fleetmgr-secrets-sync init  --state DIR --host H [--from-identity FILE] [--force]
              fleetmgr-secrets-sync sync  --state DIR --host H --repo URL [--ref main] --signers FILE
-             fleetmgr-secrets-sync check --state DIR --host H --config FLAKEREF
+                                         [--stage] [--keep NAME]...
+             fleetmgr-secrets-sync use   --state DIR --host H --snapshot NAME [--keep NAME]...
+             fleetmgr-secrets-sync check --state DIR --host H --config FLAKEREF [--snapshot NAME]
+
+        sync     fetch, check and make a snapshot, and make it the one in use;
+                 with --stage, only make it, and print its name for use
+        use      make a snapshot the one in use, once it opens with this host's key
+        check    whether a snapshot (the one in use by default) holds every
+                 secret the configuration declares
+        --keep   a snapshot not to remove, besides the one in use
 
       exit codes: 10 fetch failed, 11 commit not signed by an allowed signer,
       12 check found missing files or keys, 13 bad state directory, 14 identity
-      missing or not writable, 15 host file does not decrypt with this host's key,
-      16 commit does not follow the one accepted last (a rollback)
+      missing or not writable, 15 a file of the snapshot does not decrypt with
+      this host's key, 16 commit does not follow the one accepted last (a rollback)
       EOF
         exit "''${1:-1}"
       }
@@ -36,7 +45,7 @@ in
       [ $# -gt 0 ] || usage
       case "$1" in
         -h|--help) usage 0 ;;
-        init|sync|check) command="$1"; shift ;;
+        init|sync|use|check) command="$1"; shift ;;
         *) echo "fleetmgr-secrets-sync: unknown command '$1'" >&2; usage ;;
       esac
 
@@ -48,6 +57,9 @@ in
       ref=main
       signers=""
       config=""
+      stage_only=0
+      keep=()
+      snapshot_name=""
 
       while [ $# -gt 0 ]; do
         case "$1" in
@@ -59,6 +71,9 @@ in
           --ref)           ref="''${2:?--ref needs a value}"; shift 2 ;;
           --signers)       signers="''${2:?--signers needs a value}"; shift 2 ;;
           --config)        config="''${2:?--config needs a value}"; shift 2 ;;
+          --stage)         stage_only=1; shift ;;
+          --keep)          keep+=("''${2:?--keep needs a value}"); shift 2 ;;
+          --snapshot)      snapshot_name="''${2:?--snapshot needs a value}"; shift 2 ;;
           -h|--help)       usage 0 ;;
           *) echo "fleetmgr-secrets-sync: unknown option '$1'" >&2; usage ;;
         esac
@@ -95,6 +110,50 @@ in
             fi
           fi
         done
+      }
+
+      # The snapshots live in $state/snapshots, each named by the hash of its
+      # manifest, and $state/secrets links the one in use: sops-nix reads the
+      # files through that link at every activation, and at boot. These run in
+      # $state.
+      in_use() {  # the name of the snapshot in use, or nothing
+        local link
+        link="$(readlink secrets 2>/dev/null || true)"
+        echo "''${link#snapshots/}"
+      }
+      # sops-nix decrypts the files a system declares at activation, all of
+      # them or none: a single file this host cannot open would leave it with
+      # no secret at all from the next boot on, its login keys included. So a
+      # snapshot becomes the one in use only once every file in it opens.
+      opens() {  # opens DIR: whether every file of the snapshot DIR decrypts with this host's key
+        local f
+        for f in "$1/hosts/$host.yaml" "$1"/users/*/"$host.yaml"; do
+          [ -f "$f" ] || continue
+          if ! SOPS_AGE_KEY_FILE="$state/age.key" sops -d --output /dev/null "$f"; then
+            echo "fleetmgr-secrets-sync: ''${f#"$1"/} does not decrypt with this host's key" >&2
+            return 1
+          fi
+        done
+      }
+      make_current() {  # make_current NAME
+        if [ "$(in_use)" != "$1" ]; then
+          ln -sfn "snapshots/$1" secrets.tmp && mv -T secrets.tmp secrets
+        fi
+      }
+      prune() {  # prune NAME...: removes every snapshot but those named
+        local d k kept
+        while IFS= read -r -d "" d; do
+          kept=0
+          for k in "$@"; do
+            if [ -n "$k" ] && [ "''${d#snapshots/}" = "$k" ]; then kept=1; fi
+          done
+          [ "$kept" -eq 1 ] || rm -rf "$d"
+        done < <(find snapshots -mindepth 1 -maxdepth 1 -print0)
+      }
+      snapshot_named() {  # snapshot_named NAME: refuses a name that is no snapshot here
+        if [[ ! "$1" =~ ^[0-9a-f]{64}$ ]] || [ ! -d "$state/snapshots/$1" ]; then
+          fail 1 "there is no snapshot $1 in $state/snapshots"
+        fi
       }
 
       case "$command" in
@@ -437,6 +496,13 @@ in
               echo "$file is not encrypted to exactly the user, this host and the recovery key"
               return 1
             fi
+            # The recipients a file names are what its writer says, and the
+            # user writes this one. A file this host cannot open would take
+            # every secret of the host with it at activation, so it is kept out.
+            if ! SOPS_AGE_KEY_FILE="$state/age.key" sops -d --output /dev/null "$tmp/user-$u.yaml" 2>/dev/null; then
+              echo "$file does not decrypt with this host's key"
+              return 1
+            fi
             if [ "$(yq '.password != null' "$tmp/user-$u.yaml")" = true ]; then
               if ! pw="$(SOPS_AGE_KEY_FILE="$state/age.key" sops -d --extract '["password"]' "$tmp/user-$u.yaml" 2>/dev/null)"; then
                 echo "the password in $file does not decrypt with this host's key"
@@ -522,35 +588,63 @@ in
             mv -T "$stage" "snapshots/$name"
           fi
 
-          if [ "$(readlink secrets 2>/dev/null || true)" != "snapshots/$name" ]; then
-            ln -sfn "snapshots/$name" secrets.tmp && mv -T secrets.tmp secrets
-          fi
-          printf '%s\n' "$commit" > accepted/host.tmp && mv -f accepted/host.tmp accepted/host
-          for u in "''${taken[@]}"; do
-            printf '%s\n' "$(cat "$tmp/user-$u.commit")" > "accepted/user-$u.tmp" && mv -f "accepted/user-$u.tmp" "accepted/user-$u"
-          done
           # Rewritten every run; the notice at the machine reads it.
           if [ -s "$problems" ]; then
             install -m 0644 "$problems" user-problems.tmp && mv -f user-problems.tmp user-problems
           else
             rm -f user-problems
           fi
-          find snapshots -mindepth 1 -maxdepth 1 ! -name "$name" -exec rm -rf {} +
 
-          if [ -f "snapshots/$name/hosts/$host.yaml" ]; then
-            if ! SOPS_AGE_KEY_FILE="$state/age.key" sops -d --output /dev/null "snapshots/$name/hosts/$host.yaml" 2>"$tmp/sops-err"; then
-              cat "$tmp/sops-err" >&2
-              fail 15 "$state/snapshots/$name/hosts/$host.yaml does not decrypt with this host's key: enrollment incomplete or re-key pending"
+          # A snapshot with a file this host cannot open goes no further: the
+          # one in use stays, and so do the records, so that a fixed commit can
+          # follow the one in use or this one.
+          if ! opens "snapshots/$name"; then
+            if [ "$(in_use)" != "$name" ]; then
+              rm -rf "snapshots/$name"
             fi
+            fail 15 "the snapshot of $commit on $ref holds a file this host's key does not open, so the one in use stays: enrollment incomplete or re-key pending"
+          fi
+
+          printf '%s\n' "$commit" > accepted/host.tmp && mv -f accepted/host.tmp accepted/host
+          for u in "''${taken[@]}"; do
+            printf '%s\n' "$(cat "$tmp/user-$u.commit")" > "accepted/user-$u.tmp" && mv -f "accepted/user-$u.tmp" "accepted/user-$u"
+          done
+
+          # With --stage the snapshot is only made: the fleet's sync makes it
+          # the one in use (use) after checking it against the configuration
+          # that will run with it (check), which it knows only once it has
+          # fetched and built that configuration.
+          if [ "$stage_only" -eq 1 ]; then
+            prune "$name" "$(in_use)" "''${keep[@]}"
+          else
+            make_current "$name"
+            prune "$name" "''${keep[@]}"
           fi
 
           echo "$name"
+          ;;
+
+        use)
+          [ -n "$snapshot_name" ] || { echo "fleetmgr-secrets-sync: use needs --snapshot" >&2; usage; }
+          check_state
+          cd "$state"
+          snapshot_named "$snapshot_name"
+          if ! opens "snapshots/$snapshot_name"; then
+            fail 15 "snapshot $snapshot_name holds a file this host's key does not open, so the one in use stays"
+          fi
+          make_current "$snapshot_name"
+          prune "$snapshot_name" "''${keep[@]}"
+          echo "$snapshot_name"
           ;;
 
         check)
           [ -n "$config" ] || { echo "fleetmgr-secrets-sync: check needs --config" >&2; usage; }
           check_state
           snapshot="$state/secrets"
+          if [ -n "$snapshot_name" ]; then
+            snapshot_named "$snapshot_name"
+            snapshot="$state/snapshots/$snapshot_name"
+          fi
 
           if ! declared="$(nix eval --json "$config#nixosConfigurations.$host.config.sops.secrets" \
                 --apply 'builtins.mapAttrs (_: s: { inherit (s) sopsFile key; })')"; then
