@@ -50,13 +50,15 @@ and asks for `--flake` when there is none.
 ## The menu
 
 `fleetmgr` alone shows its commands as a tree, the same tree as the command
-line's. The top holds the groups, such as `host` and `secrets`, and the
-commands that stand alone, such as `doctor`. Enter or → opens a group or a
-command, and Esc, ← or Backspace goes back up. The line at the top shows where
-you are, such as `fleetmgr › host`. The panel on the right explains the row you
-are on: a group lists its commands, and a command shows how to type it, what it
-does and its steps. `/` searches every command by its whole name, such as
-`host sync`, and `?` lists the keys. Commands that are not on the everyday
+line's. Each row says what it is for, such as "Work on a host" or "Check a
+host", so you can find a task without knowing its command. The top holds the
+groups, such as `host` and `secrets`, and the commands that stand alone, such
+as `doctor`. Enter or → opens a group or a command, and Esc, ← or Backspace
+goes back up. The line at the top shows the command you are building, such as
+`fleetmgr › host`. The panel on the right explains the row you are on: a group
+lists what each of its commands does, with the command under it, and a command
+shows how to type it, what it does and its steps. `/` searches every command
+by its words or its whole name, such as `host sync`, and `?` lists the keys. Commands that are not on the everyday
 list, such as `fleetmgr docs`, come last, under More.
 
 A command opens its options: one row for each of its flags, in the order the
