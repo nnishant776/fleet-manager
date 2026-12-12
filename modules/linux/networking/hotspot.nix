@@ -62,10 +62,13 @@ let
       # Announce the country, and handle radar where the rules require it.
       ieee80211d = true;
       ieee80211h = true;
-      # HT and VHT do not exist on 6 GHz, and VHT not on 2.4 GHz.
+      # HT and VHT do not exist on 6 GHz, and VHT not on 2.4 GHz. 802.11ax
+      # is the only standard on 6 GHz; on the other bands the start script
+      # turns it on when the adapter offers it to an access point
+      # (hotspot-start.nix), as hostapd 2.12 refuses to start otherwise.
       ieee80211n = !sixG;
       ieee80211ac = h.band == "5g";
-      ieee80211ax = true;
+      ieee80211ax = sixG;
       wmm_enabled = true;
       auth_algs = 1;
       # Devices on the same hotspot see each other: a requirement.

@@ -11,6 +11,8 @@
 # - each takes the widest channel its radio and India allow: 80 MHz for A,
 #   as 160 would need radar channels; for B whatever the radio offers on
 #   6 GHz; and F the 40 MHz it is pinned to;
+# - 802.11ax is on where the radio offers it to an access point (the
+#   simulated radios do; a radio without it cannot be simulated);
 # - phones join with WPA3 (on 6 GHz with protected management frames, under
 #   India's rules), get an address by DHCP and reach the router through NAT,
 #   which has no route back to the hotspots' subnets;
@@ -163,6 +165,15 @@ pkgs.testers.runNixOSTest {
         m.succeed(f"iw dev ${hotspotB} info | grep -q 'width: {widest} MHz'")
         # F: pinned to 40 MHz.
         m.succeed("iw dev ${hotspotF} info | grep -q 'width: 40 MHz'")
+
+    with subtest("802.11ax where the radio offers it to an access point"):
+        # The simulated radios offer it, so the start script turns it on for
+        # A; B on 6 GHz has it from the base settings. hostapd keeps the last
+        # value it reads.
+        phy = m.succeed("cat /sys/class/net/${hotspotA}/phy80211/name").strip()
+        m.succeed(f"iw phy {phy} info | grep -qE 'HE Iftypes: (.*, )?AP(,|$)'")
+        for h in ["${hotspotA}", "${hotspotB}"]:
+            m.succeed(f"test \"$(grep '^ieee80211ax=' /run/hostapd-{h}/hostapd.conf | tail -n1)\" = ieee80211ax=1")
 
     with subtest("a hotspot whose adapter is missing waits, holding up nothing"):
         m.succeed('test "$(systemctl show -P ActiveState hostapd-${hotspotC}.service)" = inactive')

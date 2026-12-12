@@ -31,6 +31,9 @@ pkgs.writeShellScript "hostapd-${name}-start" ''
   caps=$(iw phy "$phy" info | section)
   chans=$(iw phy "$phy" channels | section)
   has() { printf '%s\n' "$caps" | grep -qF -- "$1"; }
+  # 802.11ax for an access point on this band: iw lists the interface types
+  # it is offered to, comma-separated ("HE Iftypes: managed, AP").
+  he_ap() { printf '%s\n' "$caps" | grep -qE 'HE Iftypes: (.*, )?AP(,|$)'; }
 
   # What the adapter can do on this band.
   supports() {
@@ -74,9 +77,11 @@ pkgs.writeShellScript "hostapd-${name}-start" ''
   }
 
   # hostapd's settings for width $1, with the adapter's short guard
-  # intervals.
+  # intervals, and 802.11ax when the adapter offers it (always on 6 GHz,
+  # hotspot.nix).
   width_lines() {
     w=$1
+    ${lib.optionalString (h.band != "6g") ''if he_ap; then echo 'ieee80211ax=1'; fi''}
     case ${h.band} in
       2g)
         if [ "$w" = 40 ]; then
