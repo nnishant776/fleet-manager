@@ -35,10 +35,10 @@ A value that is neither given nor has a default is asked for on a terminal.
 
 1. **Bring the tool's clone up to date.** You named a repository, so the command works in the tool's own clone of it. It is fetched, and main's newest commit is taken only if it is signed by a key you trust and follows the commit you trusted last; the clone then stands there.
 
-2. **Create your recovery identity.** It can decrypt every secret, so it is written straight into a passphrase-encrypted file and never touches the disk in clear. age asks for the passphrase twice. Keep a copy offline.
+2. **Create your recovery identity.** It can decrypt every secret, so it is written straight into a passphrase-encrypted file and never touches the disk in clear. It is a post-quantum key (age-keygen -pq), which a quantum computer cannot break later. age asks for the passphrase twice. Keep a copy offline.
 
    ```
-   $ sh -c 'umask 077 && mkdir -p "$(dirname "$1")" && age-keygen | age -p -o "$1"' sh RECOVERY
+   $ sh -c 'umask 077 && mkdir -p "$(dirname "$1")" && age-keygen -pq | age -p -o "$1"' sh RECOVERY
    ```
 
 3. **Cache your recovery identity's recipient.** The public half. Every secrets file is encrypted to it as well as to its host, and fleetmgr secrets reads it from the cache, fleet/recovery.pub in your state folder (XDG_STATE_HOME), so that it never needs the passphrase for that. age asks for the passphrase once, if the cache is missing.

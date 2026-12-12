@@ -104,7 +104,7 @@ var SecretsHostRekey = &engine.Flow{
 				if x.Value("host_recipient") == x.Value("recipient") {
 					return fmt.Errorf("host '%s' holds this identity already; nothing to re-key", x.Value("host"))
 				}
-				x.UI.OK("it differs from " + x.Value("host_recipient"))
+				x.UI.OK("it differs from " + secrets.ShortRecipient(x.Value("host_recipient")))
 				return nil
 			}),
 		},

@@ -184,7 +184,7 @@ func readUserEnrollment(x *engine.Ctx) error {
 		return errors.New("signing_key in the enrollment file is not an SSH public key: " + key)
 	}
 	x.Values["user_recipient"], x.Values["signing_key"] = recipient, key
-	x.UI.OK("for " + user + ", recipient " + recipient)
+	x.UI.OK("for " + user + ", recipient " + secrets.ShortRecipient(recipient))
 	return nil
 }
 
@@ -384,7 +384,7 @@ func moveUserFile(x *engine.Ctx, e userHostPlan, rel string) error {
 	slices.Sort(want)
 	if !slices.Equal(got, want) {
 		return fmt.Errorf("%s is encrypted to %s, not to exactly the host, the user and your recovery recipient (%s): re-key the host first",
-			rel, strings.Join(got, ", "), strings.Join(want, ", "))
+			rel, shortList(got), shortList(want))
 	}
 	x.UI.OK("moved " + rel + ", now also encrypted to the user")
 	return nil
@@ -665,4 +665,13 @@ func rekeyListedUsers(x *engine.Ctx) error {
 		}
 	}
 	return nil
+}
+
+// shortList is recipients as a message lists them, each shortened.
+func shortList(recipients []string) string {
+	short := make([]string, len(recipients))
+	for i, r := range recipients {
+		short[i] = secrets.ShortRecipient(r)
+	}
+	return strings.Join(short, ", ")
 }

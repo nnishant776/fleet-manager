@@ -471,7 +471,7 @@ func takeNewHostEnrollment(x *engine.Ctx) error {
 	if sshURL(address) && e.ConfigKey == "" {
 		return errors.New("the enrollment file lists no configuration key, which a host of a private inventory fetches it with: the installer's fleetmgr-secrets-sync predates them")
 	}
-	x.UI.OK("the enrollment file of " + e.Host + ", recipient " + e.AgeRecipient)
+	x.UI.OK("the enrollment file of " + e.Host + ", recipient " + secrets.ShortRecipient(e.AgeRecipient))
 	return nil
 }
 

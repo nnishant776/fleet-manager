@@ -59,14 +59,15 @@ var Setup = &engine.Flow{
 	Steps: []engine.Step{
 		{
 			Title: "Create your recovery identity",
-			Why:   "It can decrypt every secret, so it is written straight into a passphrase-encrypted file and never touches the disk in clear. age asks for the passphrase twice. Keep a copy offline.",
+			Why: "It can decrypt every secret, so it is written straight into a passphrase-encrypted file and never touches the disk in clear. " +
+				"It is a post-quantum key (age-keygen -pq), which a quantum computer cannot break later. age asks for the passphrase twice. Keep a copy offline.",
 			When: func(x *engine.Ctx) (bool, string) {
 				if fileExists(x.Value("recovery")) {
 					return false, x.Value("recovery") + " exists"
 				}
 				return true, ""
 			},
-			Do: fleetmgr.Creates(engine.Cmd("sh", "-c", `umask 077 && mkdir -p "$(dirname "$1")" && age-keygen | age -p -o "$1"`, "sh", "{{.recovery}}").
+			Do: fleetmgr.Creates(engine.Cmd("sh", "-c", `umask 077 && mkdir -p "$(dirname "$1")" && age-keygen -pq | age -p -o "$1"`, "sh", "{{.recovery}}").
 				Interactive().OK("written to {{.recovery}}"),
 				"your recovery identity, {{.recovery}}; keep a copy offline", "{{.recovery}}"),
 		},
@@ -143,9 +144,25 @@ func recipientNotCached(x *engine.Ctx) (bool, string) {
 	}
 	x.Values["recipient_cache"] = path
 	if r, err := secrets.ReadRecoveryRecipient(); err == nil {
-		return false, path + " holds " + r
+		return false, path + " holds " + secrets.ShortRecipient(r)
 	}
 	return true, ""
+}
+
+// shortenRecipient keeps the recipient a command printed as the first line
+// of its output, and that shortened as the value recipient_short, which the
+// command's message shows: a post-quantum recipient is 1959 characters.
+func shortenRecipient(x *engine.Ctx) error {
+	x.Values["recipient"] = firstLine(x.Value("recipient"))
+	x.Values["recipient_short"] = secrets.ShortRecipient(x.Value("recipient"))
+	return nil
+}
+
+// firstLine is the first line of s, trimmed: age-keygen -y prints one
+// recipient per identity, the first first.
+func firstLine(s string) string {
+	line, _, _ := strings.Cut(strings.TrimSpace(s), "\n")
+	return strings.TrimSpace(line)
 }
 
 // cacheRecipient derives the recovery identity's recipient, which asks for
@@ -161,7 +178,7 @@ func cacheRecipient(x *engine.Ctx) error {
 		return nil
 	}
 	res, err := engine.Cmd("sh", "-c", `age -d "$1" | age-keygen -y`, "sh", "{{.recovery}}").
-		ReadOnly().Prompts().Capture("recipient").OK("{{.recipient}}").Run(x)
+		ReadOnly().Prompts().Quiet().Capture("recipient").After(shortenRecipient).OK("{{.recipient_short}}").Run(x)
 	if err != nil {
 		return err
 	}
@@ -169,7 +186,7 @@ func cacheRecipient(x *engine.Ctx) error {
 		x.UI.Skip("dry run: not written to " + path)
 		return nil
 	}
-	recipient := strings.TrimSpace(res.Stdout)
+	recipient := firstLine(res.Stdout)
 	if !strings.HasPrefix(recipient, "age1") {
 		return errors.New("that is not an age recipient: " + res.Stdout)
 	}

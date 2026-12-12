@@ -156,6 +156,16 @@ in
           fail 1 "there is no snapshot $1 in $state/snapshots"
         fi
       }
+      # The recipient of the first identity in a key file. A host moving to a
+      # new key (rekey) holds the new one first and the old one after it, and
+      # the first is the one it is enrolled with; age-keygen -y prints one
+      # line per identity.
+      first_recipient() {  # first_recipient FILE
+        local all
+        all="$(age-keygen -y "$1")" || return 1
+        [ -n "$all" ] || return 1
+        printf '%s\n' "''${all%%$'\n'*}"
+      }
 
       case "$command" in
         init)
@@ -198,7 +208,8 @@ in
               rm -f age.key secrets_deploy_key secrets_deploy_key.pub config_deploy_key config_deploy_key.pub
             fi
             if [ ! -e age.key ]; then
-              age-keygen -o age.key >/dev/null 2>&1 || fail 14 "age-keygen failed"
+              # Post-quantum: ML-KEM-768 with X25519, age1pq1… as recipient.
+              age-keygen -pq -o age.key >/dev/null 2>&1 || fail 14 "age-keygen failed"
               chmod 600 age.key
             fi
             if [ ! -e secrets_deploy_key ]; then
@@ -229,7 +240,7 @@ in
             fi
           done
 
-          recipient="$(age-keygen -y age.key)" || fail 14 "cannot read the recipient of age.key"
+          recipient="$(first_recipient age.key)" || fail 14 "cannot read the recipient of age.key"
           secrets_pubkey="$(cat secrets_deploy_key.pub)"
           config_pubkey="$(cat config_deploy_key.pub)"
 
@@ -371,7 +382,7 @@ in
             g show "$commit:hosts/$host.yaml" > "$hostfile"
             have_host_file=1
           fi
-          own="$(age-keygen -y "$state/age.key")" || fail 14 "cannot read the recipient of $state/age.key"
+          own="$(first_recipient "$state/age.key")" || fail 14 "cannot read the recipient of $state/age.key"
           listed=()
           if [ "$have_host_file" -eq 1 ] && [ "$(yq '.users != null' "$hostfile")" = true ]; then
             if SOPS_AGE_KEY_FILE="$state/age.key" sops -d --extract '["users"]' "$hostfile" > "$tmp/users.yaml" 2>"$tmp/sops-err" \

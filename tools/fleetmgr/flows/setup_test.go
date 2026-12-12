@@ -100,7 +100,7 @@ func TestSetupOnAFreshMachine(t *testing.T) {
 		t.Fatalf("%v\n%s", err, out)
 	}
 	cmds := strings.Join(fake.Commands(), "\n")
-	for _, want := range []string{"age-keygen | age -p -o", "ssh-keygen -t ed25519", "config gpg.format ssh",
+	for _, want := range []string{"age-keygen -pq | age -p -o", "ssh-keygen -t ed25519", "config gpg.format ssh",
 		"add fleet/allowed_signers", "trust me@test", "age-keygen -y"} {
 		if !strings.Contains(cmds, want) {
 			t.Errorf("did not run %q:\n%s", want, cmds)
