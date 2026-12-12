@@ -337,8 +337,9 @@ to keep his files, and they can be switched later.
 3. Push **both** repositories, the secrets first (`git push origin host/laptop1`;
    `user-keys` pushes for you). The order isn't critical: if a host's
    configuration needs `users/bob/laptop1.yaml` before the file exists, the
-   host refuses to rebuild, logs `missing: /var/lib/fleet/secrets/users/bob/laptop1.yaml`, and
-   changes nothing until the file arrives.
+   host refuses to rebuild, logs `missing: /var/lib/fleet/snapshots/<hash>/users/bob/laptop1.yaml`,
+   and changes nothing until the file arrives. The same holds the other way
+   round: a file deleted while the configuration still needs it is not taken.
 
 For a user on several hosts, repeat step 2 for each host. Each host gets its
 own file, on its own branch, and its own SSH key. An SSH key added later works

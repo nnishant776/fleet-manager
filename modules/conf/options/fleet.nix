@@ -189,7 +189,8 @@
 
           A rolled-back machine no longer matches its checked-out revision until
           upstream is fixed, which is a condition worth reporting. Turn this off
-          to leave a failed activation in place instead.
+          to leave a failed activation in place instead. A switch that leaves
+          the support account unable to log in is rolled back either way.
         '';
       };
       dates = lib.mkOption {

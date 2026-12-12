@@ -291,7 +291,7 @@ default `""`); no module reads them yet.
 | `fleet.autoUpdate.allowReboot` | bool | `false` | Reboot when the kernel or initrd changed |
 | `fleet.autoUpdate.resetLocalChanges` | bool | `true` | Discard local edits and local branches in the checkout before building |
 | `fleet.logs.lokiUrl` | nullOr str | `null` | Push URL of the fleet's Loki (`http://loki.lan:3100/loki/api/v1/push`). When set, Grafana Alloy sends the journal there, audit records included, labelled `host`, `unit`, `level` and `transport` |
-| `fleet.autoUpdate.rollbackOnFailure` | bool | `true` | Return to the previous generation if activation fails |
+| `fleet.autoUpdate.rollbackOnFailure` | bool | `true` | Return to the previous generation if activation fails. A switch that breaks support access is rolled back either way |
 | `fleet.personal.enable` | bool | `false` | A host handed out to one person, who makes their own account at the first boot. Accounts become mutable. See [Personal machines](accounts.md#personal-machines) in *Accounts and homes*. Needs the NetworkManager backend; NixOS only |
 | `fleet.personal.ownerPrivileged` | bool | `true` | Make the owner an administrator, with root. `false` gives an ordinary account that can only join and switch networks |
 | `fleet.killUserProcesses` | nullOr bool | `null` | End what an account leaves running when it logs out, and let only administrators turn lingering on. Root's and the support account's sessions are left alone. `null` means on when `repo.url` is set, except on a personal machine. See [Things to know](accounts.md#things-to-know) in *Accounts and homes*; NixOS only |

@@ -209,9 +209,10 @@ flowchart TB
 ### What configures it
 
 - **The first boot.** `fleetmgr-bootstrap` completes the host's identity in
-  `/var/lib/fleet` if a key is missing, syncs the secrets, and only then
-  clones the configuration into `/etc/nixos`, at the commit the system was
-  built from. It runs again whenever the checkout goes missing.
+  `/var/lib/fleet` if a key is missing, syncs the secrets if the host has none
+  yet, and only then clones the configuration into `/etc/nixos`, at the
+  commit the system was built from. It runs again whenever the checkout goes
+  missing, and then keeps the secrets the host has.
 - **The sync.** The timer starts `config-auto-update` daily, and
   `fleetmgr-sync-now` or the maintainer's commands start it at once. It fetches
   the secrets and the configuration, checks each, keeps a snapshot of the
@@ -220,7 +221,8 @@ flowchart TB
   their hashes and prebuilt paths from the binary caches. Every step is under
   [What a NixOS host does at each sync](#what-a-nixos-host-does-at-each-sync).
 - **Activation** switches to the new system, or back to the previous
-  generation if the switch fails. It configures the rest:
+  generation if the switch fails or leaves the maintainer unable to log in.
+  It configures the rest:
   - sops-nix decrypts the snapshot with the host's age key into
     `/run/secrets`, kept in memory;
   - accounts are made exactly as the configuration declares, each password
@@ -232,7 +234,9 @@ flowchart TB
   - Home Manager activates every home the system manages.
 
   A run whose system did not change, but whose secrets did, activates the
-  running system again, so the new secrets reach `/run/secrets`.
+  running system again, so the new secrets reach `/run/secrets`. If that
+  fails, or the maintainer can no longer log in, it goes back to the secrets
+  it had and activates the system again.
 - **The owner's setup**, on a personal machine. `fleetmgr-owner-setup` takes tty1
   at the first boot, before the login prompt, and makes the owner's account. It
   does not run again once the account exists; see
@@ -240,9 +244,10 @@ flowchart TB
 
 ### What manages it
 
-- **The support account** is the maintainer's way in. On a run that changes
-  nothing, the sync checks that `support` still works, its keys, its sudo rule
-  and sshd, and activates the system again to repair it.
+- **The support account** is the maintainer's way in. After every
+  activation, the sync checks that `support` still works: its keys, its sudo
+  rule and sshd. A switch or new secrets that broke it are undone. On a run
+  that changes nothing, it activates the system again to repair it.
 - **The maintainer's commands** reach the host over SSH:
 
   | Command | Logs in as | On the host |
@@ -348,8 +353,10 @@ Each run goes through these steps, and stops at the first that fails:
 1. **Secrets first**, on a host with secrets. It fetches the host's branch of
    the secrets repository, and the branches of the users its file lists,
    checks each signature and that no branch went back, and keeps a snapshot of
-   only this host's files. A host whose secrets cannot be refreshed or verified
-   does not go on to build against old ones.
+   only this host's files. Every file in it must decrypt with the host's age
+   key. The host keeps using the snapshot it has until step 9. A host whose
+   secrets cannot be refreshed or verified does not go on to build against
+   old ones.
 2. **The checkout.** The configuration checkout, `/etc/nixos` by default, must
    be there, owned by root and not writable by others. A missing one is made
    again by the first-boot clone.
@@ -364,22 +371,34 @@ Each run goes through these steps, and stops at the first that fails:
    follow it, so an old signed commit served again is refused.
 6. **Check out.** The checkout moves to the commit, detached, holding nothing
    else, and the commit is recorded as accepted.
-7. **Secrets check.** A configuration that needs a secret the snapshot lacks is
-   refused before it is built.
+7. **Secrets check.** The new snapshot must hold every secret that the
+   configuration just checked out declares, since that is the configuration
+   that will run with it. If one is missing, neither is taken: the host keeps
+   running what it has. sops-nix decrypts all of a system's secrets or none,
+   so one missing file would leave the host with no secrets at all, its login
+   keys included. A configuration and the secrets it needs can arrive
+   together. If they arrive apart, the first one waits for the other.
 8. **Build.** The flake's inputs are fetched by the hashes its lock names, and
    what is already built comes from the binary caches. A configuration that
    does not build leaves the running system untouched.
-9. **Activate.** A new system is switched to. If its activation fails, the host
-   returns to the previous generation. A system that is the same, with new
-   secrets, is activated again so they reach `/run/secrets`. Before each of
+9. **Activate.** The new snapshot becomes the one in use, and a new system is
+   switched to. If its activation fails, the host returns to the previous
+   generation and the snapshot it ran with. A system that is the same, with
+   new secrets, is activated again so they reach `/run/secrets`. If that
+   fails, the host goes back to the snapshot it had and activates again. The
+   snapshot it ran with stays on disk until an activation with the new one
+   succeeds. Before each of
    these activations, it waits up to two minutes for a user's systemd that is
    stopping after their last session, and an activation that fails while a
    user's systemd stops under it is tried once more before it counts.
-10. **Repair**, where the support account is on. On a run that changes
-    nothing, the sync checks that the maintainer can still log in as
-    `support` (the account, its keys, its sudo rule and sshd), and activates
-    the running system again to mend them. After a switch it only checks, and
-    records what is broken.
+10. **Support access**, where the support account is on. After every
+    activation, the sync checks that the maintainer can still log in as
+    `support`: the account, its keys, its sudo rule, sshd's configuration and
+    sshd. It gives sshd half a minute to come up. A switch that broke it is
+    rolled back, with its secrets, even when `rollbackOnFailure` is off. New
+    secrets that broke it go back to the ones before. A new configuration
+    that turns support off is left as it is. On a run that changes nothing,
+    the sync activates the running system again to mend what is broken.
 11. **Reboot**, only with `allowReboot`, when the kernel or initrd changed.
 
 When a run stops on something a person has to fix, everyone at the machine is
@@ -458,8 +477,10 @@ sequenceDiagram
    push for you; the others say how.
 2. The host's sync fetches the branch with its secrets deploy key, checks the
    signature against the signers of the configuration it runs and that the
-   branch did not go back, checks that the host's file decrypts with its age
-   key, and keeps a snapshot of only its own files.
+   branch did not go back, checks that the host's file and each user's file
+   decrypt with its age key, and keeps a snapshot of only its own files. The
+   snapshot is used only once it holds every secret the configuration
+   declares, and the one before stays until the system has started with it.
 3. At activation, sops-nix decrypts the snapshot into `/run/secrets`, which is
    kept in memory. A password hash sets the account's password, again at
    every activation; `authorized_keys` is read by sshd at each login;
@@ -900,13 +921,13 @@ that does not build, a missing secret or a failed activation, it records why in
 notification in a graphical session, shown again on every run that stops and
 taken down by the first one that succeeds, and a few lines at every shell
 login, which covers SSH and headless hosts. `fleetmgr-sync-status` prints it on
-demand. A run that switched and then finds support access broken records that
-too, though the update itself went through. On a host with secrets, a second,
+demand. A run that undid a switch, or new secrets, because they broke support
+access records that too. On a host with secrets, a second,
 smaller notice names the users whose own branch failed a check; the machine
 still updates, and they keep the file they had. It reads
 `/var/lib/fleet-sync/user-problems`, a copy of the sync's list, and
 `/var/lib/fleet-sync/secrets-applied` records the snapshot the running system
-was last activated with.
+was last activated with. The sync keeps that snapshot on disk, to go back to.
 
 **A fetch that fails shows no notice.** It is retried at the next run. That is
 right for a network that is down, but a forge host key that does not match, or
@@ -943,7 +964,20 @@ branches are left alone.
 **A rolled-back machine does not match its revision.** If activation fails and
 `rollbackOnFailure` is on, the machine returns to its previous generation while
 the checkout stays at the new one. The two disagree until upstream is fixed,
-which is why the condition needs reporting rather than silence.
+which is why the condition needs reporting rather than silence. A switch that
+leaves `support` unable to log in is rolled back the same way, whatever
+`rollbackOnFailure` says, and the next run tries it again.
+
+**The sync guards the maintainer's way in.** It takes new secrets into use
+only when every file decrypts with the host's key and every secret the
+configuration declares is there. Otherwise the host keeps the secrets it has,
+and the notice says `secrets-key` or `secrets-missing`. New secrets that the
+system fails to start with, or that break support's access, are put back as
+they were, and so is a switch that breaks it; the notice then says
+`activation` or `support-rollback`. `fleetmgr secrets user-keys` refuses to
+leave support's file without a login key. The check of support's access is
+done on the machine: a configuration that keeps sshd running but blocks it on
+the network is not caught.
 
 ## What it is built on
 

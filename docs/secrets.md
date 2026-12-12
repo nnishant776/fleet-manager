@@ -307,7 +307,8 @@ branch, `host-rekey` replaces the host's recipient in every file on it, and
 `user-retire` push for themselves). For a user the host's file lists,
 `user-password` and `user-key` (and `fleetmgr secrets user-keys`) work on the user's
 branch instead, and `host-rekey` replaces the host's recipient in the user's
-files there too. Two more: `fleetmgr secrets user-enroll <name> --from <name>.enroll` gives a
+files there too. `user-keys` refuses to leave the support account's file
+without a login key, which would lock the maintainer out. Two more: `fleetmgr secrets user-enroll <name> --from <name>.enroll` gives a
 user a branch of their own, and `fleetmgr secrets user-retire <name>` takes the
 user off every host's list. A user with a branch of their own uses `fleetmgr user`
 instead, in their own clone of the secrets repository, with their own identity
