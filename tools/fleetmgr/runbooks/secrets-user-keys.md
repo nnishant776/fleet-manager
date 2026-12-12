@@ -13,7 +13,8 @@ rebuild. --authorized-keys and --sudo-keys replace the keys stored, so list ever
 --add-… and --remove-… change them instead: they read the stored keys, add the keys not there yet or
 remove the ones given (keys are matched by type and key material, so options such as from= and the
 comment do not matter), and keep the other lines as they are. A removal that would leave no key is
-refused; a change that changes nothing makes no commit.
+refused, and so is a change that would leave the support account without login keys; a change that
+changes nothing makes no commit.
 
 ```
 fleetmgr secrets user-keys [USER] [HOST] [flags]
@@ -75,7 +76,7 @@ if [ "$(git -C "$(dirname "$f")" rev-parse --is-inside-work-tree 2>/dev/null)" =
 
 8. **Create users/USER/HOST.yaml.** It does not exist yet; it is created empty and encrypted to HOST, the user too when the user is listed, and your recovery recipient.
 
-9. **Work out the keys to store.** Added and removed keys are applied to the keys stored now, and keys that replace them are compared with them; the stored keys are read with your recovery identity. A key list that would end up empty is refused, and one that does not change is left alone.
+9. **Work out the keys to store.** Added and removed keys are applied to the keys stored now, and keys that replace them are compared with them; the stored keys are read with your recovery identity. A key list that would end up empty is refused, and one that does not change is left alone. The support account's file must keep a login key, since on a host that takes support's keys from its secrets they are the maintainer's way in.
 
 10. **Store the login keys in users/USER/HOST.yaml.** As the key authorized_keys, which hosts read when accounts.\<user>.secrets.authorizedKeys is on.
 

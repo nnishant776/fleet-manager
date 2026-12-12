@@ -95,8 +95,9 @@ func TestUserKeysSetsOnlyTheFileGiven(t *testing.T) {
 	if err != nil {
 		t.Fatalf("%v\n%s", err, out)
 	}
+	// The login keys are read, to tell that the file keeps some, and not set.
 	cmds := strings.Join(fake.Commands(), "\n")
-	if strings.Contains(cmds, "authorized_keys") || !strings.Contains(cmds, `["sudo_keys"]`) {
+	if strings.Contains(cmds, `sops set --value-stdin users/alice/nas.yaml '["authorized_keys"]'`) || !strings.Contains(cmds, `["sudo_keys"]`) {
 		t.Errorf("wrong keys set:\n%s", cmds)
 	}
 }
@@ -287,5 +288,98 @@ func TestUserKeysReplacingAndChangingExcludeEachOther(t *testing.T) {
 	}
 	if err, _, _ := runMerge(t, "", map[string]string{"sudo-keys": f, "remove-sudo-keys": f}); err == nil {
 		t.Error("--sudo-keys with --remove-sudo-keys was accepted")
+	}
+}
+
+// runSupport runs user-keys for user on nas with the given flags, the stored
+// authorized_keys being current ("" for a file without that key), and the
+// inventory, when given, naming account as the host's support account.
+func runSupport(t *testing.T, user, current, account string, flags map[string]string) (error, *engine.Fake, string) {
+	t.Helper()
+	cacheRecovery(t)
+	x, fake, out := newFakeCtx(func(s engine.Spec) (engine.Result, error) {
+		if res, ok := hostFile(s); ok {
+			return res, nil
+		}
+		if s.Name == "nix" && strings.Contains(s.String(), "conf.fleet.support.user") {
+			return engine.Result{Stdout: account}, nil
+		}
+		if s.Name == "nix" && strings.Contains(s.String(), "conf.fleet.delivery") {
+			return engine.Result{Stdout: "{}"}, nil // no host fetches from a store
+		}
+		if s.Name == "sops" && len(s.Args) > 0 && s.Args[0] == "-d" {
+			if current == "" {
+				return engine.Result{Code: 1, Stderr: "component ['authorized_keys'] not found"}, os.ErrInvalid
+			}
+			return engine.Result{Stdout: current}, nil
+		}
+		return engine.Result{}, nil
+	})
+	args := map[string]string{"repo": t.TempDir(), "recovery": "", "user": user, "host": "nas"}
+	if account != "" {
+		args["inventory"] = t.TempDir()
+	}
+	for k, v := range flags {
+		args[k] = v
+	}
+	err := engine.RunWith(x, SecretsUserKeys, args)
+	return err, fake, out.String()
+}
+
+func stored(fake *engine.Fake) bool {
+	for _, c := range fake.Commands() {
+		if strings.HasPrefix(c, "git commit") || strings.HasPrefix(c, "git push") || strings.HasPrefix(c, "sops set") {
+			return true
+		}
+	}
+	return false
+}
+
+// Support's file must keep a login key: sudo keys alone, for a file that has
+// none or a new one, are refused, before anything is stored.
+func TestUserKeysRefusesToLeaveSupportWithoutLoginKeys(t *testing.T) {
+	sudo := writeKeys(t, "ssh-ed25519 "+keyOne+" sudo\n")
+	err, fake, out := runSupport(t, "support", "", "", map[string]string{"sudo-keys": sudo})
+	if err == nil || !strings.Contains(out, "would hold no login keys") || !strings.Contains(out, "lock the maintainer out") {
+		t.Fatalf("got %v\n%s", err, out)
+	}
+	if stored(fake) {
+		t.Errorf("stored or committed though refused:\n%s", strings.Join(fake.Commands(), "\n"))
+	}
+	// An empty list given to replace them is refused as for any account.
+	err, fake, out = runSupport(t, "support", "ssh-ed25519 "+keyOne+" one\n", "", map[string]string{"authorized-keys": writeKeys(t, "# none\n")})
+	if err == nil || !strings.Contains(errors.Unwrap(err).Error(), "holds no keys") || stored(fake) {
+		t.Fatalf("got %v\n%s", err, out)
+	}
+	// With login keys stored, its sudo keys change as anyone's.
+	err, fake, out = runSupport(t, "support", "ssh-ed25519 "+keyOne+" one\n", "", map[string]string{"sudo-keys": sudo})
+	if err != nil || !stored(fake) {
+		t.Fatalf("got %v\n%s", err, out)
+	}
+	// And so do they with login keys given at the same time.
+	err, fake, out = runSupport(t, "support", "", "", map[string]string{"sudo-keys": sudo, "add-authorized-keys": writeKeys(t, "ssh-ed25519 "+keyNew+" new\n")})
+	if err != nil || !stored(fake) {
+		t.Fatalf("got %v\n%s", err, out)
+	}
+	// Another account may have sudo keys and no login keys.
+	err, fake, out = runSupport(t, "carol", "", "", map[string]string{"sudo-keys": sudo})
+	if err != nil || !stored(fake) {
+		t.Fatalf("got %v\n%s", err, out)
+	}
+}
+
+// The support account is the one the inventory names for the host.
+func TestUserKeysSupportAccountIsTheInventorys(t *testing.T) {
+	sudo := writeKeys(t, "ssh-ed25519 "+keyOne+" sudo\n")
+	err, fake, out := runSupport(t, "maint", "", "maint", map[string]string{"sudo-keys": sudo})
+	if err == nil || !strings.Contains(out, "maint is the support account") || stored(fake) {
+		t.Fatalf("got %v\n%s", err, out)
+	}
+	if !strings.Contains(strings.Join(fake.Commands(), "\n"), "nixosConfigurations.nas.config.conf.fleet.support.user") {
+		t.Errorf("did not read the support account from the inventory:\n%s", strings.Join(fake.Commands(), "\n"))
+	}
+	err, fake, out = runSupport(t, "support", "", "maint", map[string]string{"sudo-keys": sudo})
+	if err != nil || !stored(fake) {
+		t.Fatalf("support is an account like any other where maint is support: %v\n%s", err, out)
 	}
 }

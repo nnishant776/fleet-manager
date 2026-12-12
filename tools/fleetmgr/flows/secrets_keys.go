@@ -1,6 +1,7 @@
 package flows
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -55,7 +56,8 @@ var SecretsUserKeys = &engine.Flow{
 		"--add-… and --remove-… change them instead: they read the stored keys, add the keys not there yet or\n" +
 		"remove the ones given (keys are matched by type and key material, so options such as from= and the\n" +
 		"comment do not matter), and keep the other lines as they are. A removal that would leave no key is\n" +
-		"refused; a change that changes nothing makes no commit.",
+		"refused, and so is a change that would leave the support account without login keys; a change that\n" +
+		"changes nothing makes no commit.",
 	Example: "  fleetmgr secrets user-keys alice laptop1 --authorized-keys alice.keys\n" +
 		"  fleetmgr secrets user-keys admin laptop1 --authorized-keys admin.keys --sudo-keys admin-sudo.keys\n" +
 		"  fleetmgr secrets user-keys support laptop1 --add-authorized-keys new.pub\n" +
@@ -77,7 +79,7 @@ var SecretsUserKeys = &engine.Flow{
 		createUserFile(),
 		{
 			Title: "Work out the keys to store",
-			Why:   "Added and removed keys are applied to the keys stored now, and keys that replace them are compared with them; the stored keys are read with your recovery identity. A key list that would end up empty is refused, and one that does not change is left alone.",
+			Why:   "Added and removed keys are applied to the keys stored now, and keys that replace them are compared with them; the stored keys are read with your recovery identity. A key list that would end up empty is refused, and one that does not change is left alone. The support account's file must keep a login key, since on a host that takes support's keys from its secrets they are the maintainer's way in.",
 			Do:    engine.Func(mergeKeyFiles),
 		},
 		{
@@ -288,7 +290,62 @@ func mergeKeyFiles(x *engine.Ctx) error {
 			x.UI.Skip("the " + k.key + " keys stay as they are: the same keys")
 		}
 	}
-	return nil
+	return keepSupportKeys(x, read)
+}
+
+// keepSupportKeys refuses a change that would leave the support account's
+// file without a login key. On a host that takes support's keys from its
+// secrets (conf.fleet.support.keysFromSecrets) they are the maintainer's
+// only way in. A list that would end up empty is refused for every account
+// already; this covers the file that has no login keys, or a new one, when
+// only its sudo keys change. Which account is support, the inventory says
+// only when asked, so it is read only for a file that would have no login
+// key.
+func keepSupportKeys(x *engine.Ctx, read func(key string) (string, error)) error {
+	changing := false
+	for _, k := range keyKinds {
+		changing = changing || x.Values[k.json] != ""
+	}
+	if !changing {
+		return nil
+	}
+	login := keyKinds[0]
+	var final string
+	if v := x.Values[login.json]; v != "" {
+		if err := json.Unmarshal([]byte(v), &final); err != nil {
+			return err
+		}
+	} else {
+		current, err := read(login.key)
+		if err != nil {
+			return err
+		}
+		final = current
+	}
+	if len(keysIn(final)) > 0 || x.Value("user") != supportAccount(x) {
+		return nil
+	}
+	return fmt.Errorf("%s is the support account, and its file for %s would hold no login keys, which would lock the maintainer out of a host that takes them from its secrets; give them with --authorized-keys or --add-authorized-keys as well",
+		x.Value("user"), x.Value("host"))
+}
+
+// supportAccount is the name of the host's support account: what the
+// inventory sets as conf.fleet.support.user, when there is an inventory to
+// read and it has the host, else support, the default.
+func supportAccount(x *engine.Ctx) string {
+	if v, ok := x.Values["support_user"]; ok {
+		return v
+	}
+	name := "support"
+	if inv, _ := deliveryInventory(x); inv != "" {
+		out, err := engine.Silently(x, nil, "nix", "eval", "--raw",
+			inv+"#nixosConfigurations."+x.Value("host")+".config.conf.fleet.support.user")
+		if err == nil && out != "" {
+			name = out
+		}
+	}
+	x.Values["support_user"] = name
+	return name
 }
 
 // mergeKinds is mergeKeyFiles for any file: read gets one key of it.
