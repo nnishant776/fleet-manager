@@ -146,7 +146,12 @@ func menuTree(flows []*Flow, groups Groups, menu []Section, unfinished []Unfinis
 		if g := groupNodes[key]; g != nil {
 			return g
 		}
-		g := &ui.MenuNode{Name: path[len(path)-1], Path: key, Label: groups[path[len(path)-1]]}
+		d := groups[path[len(path)-1]]
+		label := d.Title
+		if label == "" {
+			label = d.About
+		}
+		g := &ui.MenuNode{Name: path[len(path)-1], Path: key, Label: label}
 		groupNodes[key] = g
 		if len(path) == 1 {
 			addRoot(g, s)
@@ -176,7 +181,11 @@ func menuTree(flows []*Flow, groups Groups, menu []Section, unfinished []Unfinis
 		}
 	}
 	for _, g := range groupNodes {
-		g.Guide = groupGuide(g)
+		about := groups[g.Name].About
+		if about == "" {
+			about = g.Label
+		}
+		g.Guide = groupGuide(g, about)
 	}
 	return root, entries
 }
@@ -194,18 +203,23 @@ func attachForms(ctx context.Context, entries map[*ui.MenuNode]menuEntry, opts O
 }
 
 // groupGuide is what the menu shows of a group beside the list: how to run
-// its commands, what it is for, and each of them.
-func groupGuide(g *ui.MenuNode) ui.Guide {
+// its commands, what it is for, and each of them, what it does first and its
+// command under it.
+func groupGuide(g *ui.MenuNode, about string) ui.Guide {
 	usage := "fleetmgr " + g.Path + " COMMAND"
 	if g.Children[0].Path == g.Path {
 		usage = "fleetmgr " + g.Path + " [COMMAND]"
 	}
 	gd := ui.Guide{Usage: usage}
-	if g.Label != "" {
-		gd.About = []string{g.Label + "."}
+	if about != "" {
+		gd.About = []string{about + "."}
 	}
 	for _, c := range g.Children {
-		gd.Commands = append(gd.Commands, ui.GuideItem{Name: c.Path, Text: c.Label})
+		name := c.Label
+		if name == "" {
+			name = c.Path
+		}
+		gd.Commands = append(gd.Commands, ui.GuideItem{Name: name, Text: "fleetmgr " + c.Path})
 	}
 	return gd
 }

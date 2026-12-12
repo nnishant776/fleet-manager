@@ -12,8 +12,13 @@ import (
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/ui"
 )
 
-// Groups describes the intermediate commands, such as "host", by name.
-type Groups map[string]string
+// Group describes an intermediate command, such as "host". Title names it
+// in the menu as a task, short enough for a row; About says what its
+// commands are for, in the menu's guide and in --help.
+type Group struct{ Title, About string }
+
+// Groups describes the intermediate commands by name.
+type Groups map[string]Group
 
 // Mount adds a command for every flow under root, creating the intermediate
 // commands from groups, and makes root itself offer the menu when it runs
@@ -37,7 +42,7 @@ func mount(root *cobra.Command, flows []*Flow, groups Groups, menu []Section, ru
 	for _, f := range flows {
 		parent := root
 		for _, name := range f.Path[:len(f.Path)-1] {
-			parent = child(parent, name, groups[name])
+			parent = child(parent, name, groups[name].About)
 		}
 		parent.AddCommand(command(f, opts, run))
 	}

@@ -29,7 +29,7 @@ func testTree() []*MenuNode {
 		Guide: Guide{Usage: "fleetmgr host secret COMMAND"}}
 	host := &MenuNode{Section: "Hosts", Name: "host", Label: "Work on one host", Path: "host", Children: []*MenuNode{check, set, secret},
 		Guide: Guide{Usage: "fleetmgr host COMMAND", About: []string{"Work on one host."},
-			Commands: []GuideItem{{Name: "host check", Text: "Check a host"}}}}
+			Commands: []GuideItem{{Name: "Check a host", Text: "fleetmgr host check"}}}}
 	status := &MenuNode{Section: "This machine", Name: "status", Label: "Show the status", Path: "status", Guide: Guide{Usage: "fleetmgr status"}}
 	install := &MenuNode{Name: "install", Label: "Install a host", Path: "install", Guide: Guide{Usage: "fleetmgr install [HOST]"}}
 	prep := &MenuNode{Name: "prep", Label: "Prepare an install", Path: "install prep", Guide: Guide{Usage: "fleetmgr install prep"}}
@@ -125,9 +125,9 @@ func TestMenuTwoPanels(t *testing.T) {
 		}
 		has(t, lines, " fleetmgr · What do you want to do?")
 		has(t, lines, "╭ Commands")
-		has(t, lines, "╭ host ")
-		has(t, lines, "› host ›     Work on one host")
-		has(t, lines, "  status     Show the status")
+		has(t, lines, "╭ Work on one host ")
+		has(t, lines, "› Work on one host ›")
+		has(t, lines, "  Show the status")
 		has(t, lines, "fleetmgr host COMMAND")
 		has(t, lines, "Commands")
 		want := "↑↓ move · enter open · / filter · d hide docs · < > width · ? keys · q quit"
@@ -144,7 +144,7 @@ func TestMenuTwoPanels(t *testing.T) {
 		send(m, "enter")
 		lines = screen(m)
 		has(t, lines, " fleetmgr › host")
-		has(t, lines, "› check")
+		has(t, lines, "› Check a host")
 		has(t, lines, "╭ Check a host")
 		has(t, lines, "fleetmgr host check [HOST]")
 		has(t, lines, "Steps")
@@ -220,8 +220,8 @@ func TestMenuWalksTheTree(t *testing.T) {
 	}
 	lines := screen(m)
 	has(t, lines, " fleetmgr › host › secret")
-	has(t, lines, "› rotate")
-	lacks(t, lines, "check")
+	has(t, lines, "› Rotate a secret")
+	lacks(t, lines, "Check a host")
 	for _, back := range []string{"left", "backspace", "esc"} {
 		m := newTest(100, 30, Look{})
 		send(m, "enter", "end", "enter", back)
@@ -247,8 +247,8 @@ func TestMenuWalksTheTree(t *testing.T) {
 	send(m, "end", "enter")
 	lines = screen(m)
 	has(t, lines, " fleetmgr › install")
-	has(t, lines, "› install  Install a host")
-	has(t, lines, "  prep     Prepare an install")
+	has(t, lines, "› Install a host")
+	has(t, lines, "  Prepare an install")
 }
 
 func TestMenuEnterAndQuit(t *testing.T) {
@@ -291,16 +291,16 @@ func TestMenuStartsWhereItWasLeft(t *testing.T) {
 }
 
 // / filters every command of the tree by its path or its title, whatever
-// level the menu is at, and shows each match by its whole path.
+// level the menu is at, and shows each match by its title.
 func TestMenuFilter(t *testing.T) {
 	m := newTest(80, 25, Look{})
 	send(m, "/")
 	typeText(m, "secret")
 	lines := screen(m)
 	has(t, lines, "filter: secret▏ · esc clear")
-	has(t, lines, "host set")
-	has(t, lines, "host secret rotate")
-	lacks(t, lines, "host check")
+	has(t, lines, "› Add or change a host")
+	has(t, lines, "  Rotate a secret")
+	lacks(t, lines, "Check a host")
 	lacks(t, lines, "Show the status")
 	lacks(t, lines, "Hosts")
 	if path(m) != "host set" {
@@ -309,11 +309,11 @@ func TestMenuFilter(t *testing.T) {
 	// The path matches, the title too, and case does not matter.
 	send(m, "backspace", "backspace", "backspace", "backspace", "backspace", "backspace")
 	typeText(m, "HOST CH")
-	has(t, screen(m), "host check")
-	lacks(t, screen(m), "rotate")
+	has(t, screen(m), "› Check a host")
+	lacks(t, screen(m), "Rotate")
 	send(m, "backspace", "backspace", "backspace", "backspace", "backspace", "backspace", "backspace")
 	typeText(m, "the status")
-	has(t, screen(m), "› status")
+	has(t, screen(m), "› Show the status")
 	// q is text while filtering.
 	send(m, "esc")
 	if m.done || m.filter != "" {
@@ -352,7 +352,7 @@ func TestMenuShortcuts(t *testing.T) {
 	m.Update(tea.WindowSizeMsg{Width: 100, Height: 30})
 	lines := screen(m)
 	has(t, lines, " Unfinished")
-	has(t, lines, "› host check  Go on: Check a host, nas")
+	has(t, lines, "› Go on: Check a host, nas")
 	send(m, "/")
 	typeText(m, "check")
 	if rows := m.rows(); len(rows) != 1 || rows[0].Shortcut {
@@ -398,8 +398,8 @@ func TestMenuLongTitles(t *testing.T) {
 	m := newTest(80, 25, Look{})
 	send(m, "enter")
 	lines := screen(m)
-	has(t, lines, "Add or change a host …")
-	lacks(t, lines, "Add or change a host secret that")
+	has(t, lines, "  Add or change a host secret tha…")
+	lacks(t, lines, "Add or change a host secret that has")
 	send(m, "down")
 	has(t, screen(m), "╭ Add or change a host secret that has a … ╮")
 	wide := newTest(120, 30, Look{})
@@ -409,16 +409,16 @@ func TestMenuLongTitles(t *testing.T) {
 
 func TestMenuLooks(t *testing.T) {
 	console := newTest(80, 25, Look{Console: true})
-	has(t, screen(console), "> host >     Work on one host")
+	has(t, screen(console), "> Work on one host >")
 	send(console, "enter")
 	lines := screen(console)
 	has(t, lines, " fleetmgr > host")
 	has(t, lines, "┌ Commands")
 	lacks(t, lines, "╭")
-	has(t, lines, "> check")
+	has(t, lines, "> Check a host")
 	has(t, lines, "up/down move | enter run | esc back | / filter | d hide docs | ? keys | q quit")
 	has(t, lines, "v more (pgdn)")
-	has(t, lines, "Add or change a hos...")
+	has(t, lines, "  Add or change a host secret t...")
 	for _, l := range lines {
 		for _, r := range l {
 			if r > 0x7f && !strings.ContainsRune("┌┐└┘─│", r) {
@@ -433,7 +433,7 @@ func TestMenuLooks(t *testing.T) {
 func TestMenuHighlightBar(t *testing.T) {
 	bar := func(m *menuModel) string {
 		for _, l := range strings.Split(m.View().Content, "\n") {
-			if strings.Contains(ansi.Strip(l), "› host ›") {
+			if strings.Contains(ansi.Strip(l), "› Work on one host ›") {
 				return l
 			}
 		}

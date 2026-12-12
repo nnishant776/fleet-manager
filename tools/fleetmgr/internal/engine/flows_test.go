@@ -42,8 +42,8 @@ func TestMenuReachesEveryFlow(t *testing.T) {
 				continue
 			}
 			ownCommand := n.Children[0].Path == n.Path
-			if flows.Groups[n.Name] == "" && !ownCommand {
-				t.Errorf("the group %q is not described in flows.Groups", n.Path)
+			if d := flows.Groups[n.Name]; (d.Title == "" || d.About == "") && !ownCommand {
+				t.Errorf("the group %q has no title or description in flows.Groups", n.Path)
 			}
 			if n.Label == "" || len(n.Guide.About) == 0 || len(n.Guide.Commands) != len(n.Children) {
 				t.Errorf("the group %q has no description or guide: %+v", n.Path, n.Guide)

@@ -8,7 +8,7 @@ type Guide struct {
 	Usage    string      // such as "fleetmgr host check [HOST]"
 	Examples []string    // one per line, with their leading spaces
 	About    []string    // paragraphs
-	Commands []GuideItem // a group's: Name is the command's word, Text its title
+	Commands []GuideItem // a group's: Name is a command's title, Text the command
 	Steps    []GuideItem // Name is the step's title, Text why it is done
 	Flags    []GuideItem // Name is the flag, Text what it takes
 	Needs    []string    // tools the command cannot work without

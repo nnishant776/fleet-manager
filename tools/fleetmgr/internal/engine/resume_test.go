@@ -263,7 +263,7 @@ func TestMenuTreePutsUnfinishedRunsFirst(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	tree, entries := menuTree([]*Flow{f, other}, Groups{"host": "Hosts"},
+	tree, entries := menuTree([]*Flow{f, other}, Groups{"host": {About: "Hosts"}},
 		[]Section{{Name: "Hosts", Flows: []*Flow{f, other}}}, ListUnfinished(time.Now()))
 	if len(tree) != 2 {
 		t.Fatalf("root %+v", tree)

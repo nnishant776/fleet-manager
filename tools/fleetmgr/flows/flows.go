@@ -5,17 +5,18 @@ package flows
 
 import "github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/engine"
 
-// Groups describes the intermediate commands.
+// Groups describes the intermediate commands: a short title for the menu,
+// and what each is for.
 var Groups = engine.Groups{
-	"host":        "Work on one host: check it, its secrets, its enrollment",
-	"secrets":     "The secrets repository: hosts, users' passwords and keys",
-	"inventory":   "A private inventory: each host's own branch",
-	"support-key": "The key that opens the support account",
-	"trust":       "The keys you trust, kept outside every checkout",
-	"repo":        "The tools' own clones of your repositories, by name",
-	"user":        "Your own keys and files, for a user who has a branch of their own in the secrets repository",
-	"secret":      "Secrets of your own, which your hosts hand only to you",
-	"store":       "The store that hosts with conf.fleet.delivery take their configuration from",
+	"host":        {Title: "Work on a host", About: "Work on one host: check it, its secrets, its enrollment"},
+	"secrets":     {Title: "Manage the secrets repository", About: "The secrets repository: hosts, users' passwords and keys"},
+	"inventory":   {Title: "Manage the private inventory", About: "A private inventory: each host's own branch"},
+	"support-key": {Title: "Manage the support account's key", About: "The key that opens the support account"},
+	"trust":       {Title: "Manage the keys you trust", About: "The keys you trust, kept outside every checkout"},
+	"repo":        {Title: "Manage the tools' own clones", About: "The tools' own clones of your repositories, by name"},
+	"user":        {Title: "Manage your own keys and files", About: "Your own keys and files, for a user who has a branch of their own in the secrets repository"},
+	"secret":      {Title: "Manage your own secrets", About: "Secrets of your own, which your hosts hand only to you"},
+	"store":       {Title: "Manage the delivery store", About: "The store that hosts with conf.fleet.delivery take their configuration from"},
 }
 
 // Menu is what `fleetmgr` offers when run alone, the everyday work first: a

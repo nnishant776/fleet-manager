@@ -44,7 +44,7 @@ func TestMenuTreeFollowsThePaths(t *testing.T) {
 		{Name: "Yours", Flows: []*Flow{initf, set}},
 	}
 	all := []*Flow{check, sync, prep, install, doctor, initf, set, docs}
-	tree, entries := menuTree(all, Groups{"host": "Work on one host", "user": "Your own", "secret": "Your secrets"}, menu, nil)
+	tree, entries := menuTree(all, Groups{"host": {About: "Work on one host"}, "user": {About: "Your own"}, "secret": {About: "Your secrets"}}, menu, nil)
 	want := `[Hosts] host › Work on one host
   check
   sync
@@ -80,7 +80,7 @@ doctor
 	}
 	host := tree[0]
 	if host.Guide.Usage != "fleetmgr host COMMAND" || host.Guide.About[0] != "Work on one host." ||
-		len(host.Guide.Commands) != 2 || host.Guide.Commands[1] != (ui.GuideItem{Name: "host sync", Text: "Title of host sync"}) {
+		len(host.Guide.Commands) != 2 || host.Guide.Commands[1] != (ui.GuideItem{Name: "Title of host sync", Text: "fleetmgr host sync"}) {
 		t.Errorf("host's guide %+v", host.Guide)
 	}
 	if u := tree[1].Guide.Usage; u != "fleetmgr install [COMMAND]" {

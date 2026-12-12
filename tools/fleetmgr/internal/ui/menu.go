@@ -245,17 +245,13 @@ func (m *menuModel) geometry() geometry {
 }
 
 // fitWidth is the commands panel's width that shows every row of every level
-// whole: the column of names, and its title.
+// whole.
 func (m *menuModel) fitWidth() int {
 	longest := 0
 	var walk func([]*MenuNode)
 	walk = func(nodes []*MenuNode) {
-		names := 0
 		for _, n := range nodes {
-			names = max(names, lipgloss.Width(m.nameOf(n)))
-		}
-		for _, n := range nodes {
-			longest = max(longest, names+2+lipgloss.Width(n.Label))
+			longest = max(longest, lipgloss.Width(rowText(n))+lipgloss.Width(m.more(n)))
 			walk(n.Children)
 		}
 	}
@@ -690,10 +686,7 @@ func (m *menuModel) render() string {
 	if showGuide {
 		title, body := "", []string(nil)
 		if m.sel != nil {
-			title = m.sel.Label
-			if m.sel.group() {
-				title = m.sel.Path
-			}
+			title = rowText(m.sel)
 			body = m.guideBody(m.guideLines(m.sel.Guide, m.guideWidth()), g.inner())
 		}
 		guide = m.panel(title, body, g.right, g.height, m.guideFocus)
@@ -853,17 +846,23 @@ func (m *menuModel) panel(title string, body []string, w, h int, focused bool) [
 	return out
 }
 
-// nameOf is a row's name as the list shows it: its word, or while filtering
-// its whole path; a group's is followed by a mark that there is more below.
-func (m *menuModel) nameOf(n *MenuNode) string {
-	name := n.Name
-	if m.filter != "" {
-		name = n.Path
+// rowText is a row as the list shows it: what it is for, in words, since
+// most who use the menu look for a task, not a command. The command it runs
+// is in the guide beside the list, on the options screen and in the
+// confirmation. A row with no words of its own shows its command.
+func rowText(n *MenuNode) string {
+	if n.Label != "" {
+		return n.Label
 	}
+	return n.Path
+}
+
+// more is the mark after a group's row that there is more below it.
+func (m *menuModel) more(n *MenuNode) string {
 	if n.group() {
-		name += " " + m.ascii("›", ">")
+		return " " + m.ascii("›", ">")
 	}
-	return name
+	return ""
 }
 
 func (m *menuModel) listBody(g geometry) []string {
@@ -873,14 +872,6 @@ func (m *menuModel) listBody(g geometry) []string {
 	if len(entries) == 0 {
 		return []string{dim.Render("  no match")}
 	}
-	// The names make a column, and the titles follow, cut to what is left.
-	nameW := 0
-	for _, e := range entries {
-		if e.node != nil {
-			nameW = max(nameW, ansi.StringWidth(m.nameOf(e.node)))
-		}
-	}
-	nameW = min(nameW, max(iw-4, 1))
 	section := m.look.Section(m.dark())
 	var out []string
 	for _, e := range entries[min(m.listTop, len(entries)):] {
@@ -891,15 +882,13 @@ func (m *menuModel) listBody(g geometry) []string {
 			out = append(out, section.Render(m.cut(" "+e.section, iw)))
 			continue
 		}
-		name := padRight(m.cut(m.nameOf(e.node), nameW), nameW)
-		label := ""
-		if room := iw - 2 - nameW - 2; room > 1 {
-			label = m.cut(e.node.Label, room)
-		}
+		// The words are cut to leave room for a group's mark.
+		more := m.more(e.node)
+		text := m.cut(rowText(e.node), max(iw-2-ansi.StringWidth(more), 1)) + more
 		if e.node == m.sel {
-			out = append(out, m.look.Highlight(m.dark()).Render(padRight(m.look.Selector()+name+"  "+label, iw)))
+			out = append(out, m.look.Highlight(m.dark()).Render(padRight(m.look.Selector()+text, iw)))
 		} else {
-			out = append(out, "  "+name+"  "+dim.Render(label))
+			out = append(out, "  "+text)
 		}
 	}
 	return out

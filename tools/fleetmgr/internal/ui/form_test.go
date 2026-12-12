@@ -418,7 +418,7 @@ func TestFormBackAndAgain(t *testing.T) {
 	if m.form != nil || path(m) != "host check" || m.done {
 		t.Fatalf("esc: form %v, at %q", m.form != nil, path(m))
 	}
-	has(t, screen(m), "› check")
+	has(t, screen(m), "› Check a host")
 	drive(m, "enter")
 	has(t, screen(m), "› host*     pi1")
 	drive(m, "q")
