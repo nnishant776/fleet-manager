@@ -55,7 +55,7 @@ pkgs.runCommand "fleetmgr-secrets-e2e" {
   # The maintainer, two hosts, and a second identity for the first host.
   age-keygen -o maint.key 2>/dev/null
   for id in alpha beta alpha2 gamma; do
-    age-keygen -o $id.key 2>/dev/null
+    age-keygen -pq -o $id.key 2>/dev/null
     ssh-keygen -q -t ed25519 -N "" -f $id.deploy
   done
   # FIELD is secrets_deploy_pubkey, or deploy_pubkey as files written before
@@ -381,7 +381,7 @@ pkgs.runCommand "fleetmgr-secrets-e2e" {
   # user, dave, has no file yet and gets an empty one. user-enroll and
   # user-retire push, to the origin the repository got above.
   for u in alice dave alice2; do
-    age-keygen -o $u.key 2>/dev/null
+    age-keygen -pq -o $u.key 2>/dev/null
     ssh-keygen -q -t ed25519 -N "" -f $u.sign
     printf 'version: 1\nuser: %s\nage_recipient: %s\nsigning_key: %s %s@laptop\n' \
       "$(echo $u | tr -d 2)" "$(age-keygen -y $u.key)" "$(cut -d' ' -f1,2 $u.sign.pub)" $u > $u.uenroll
@@ -469,7 +469,7 @@ pkgs.runCommand "fleetmgr-secrets-e2e" {
   # Re-keying the host re-keys its listed users' files on their branches too:
   # the host must still decrypt them, and its old identity must not, which
   # verify checks of every identity there is.
-  age-keygen -o alpha3.key 2>/dev/null
+  age-keygen -pq -o alpha3.key 2>/dev/null
   ssh-keygen -q -t ed25519 -N "" -f alpha3.deploy
   enrollment alpha3 alpha
   tool host-rekey alpha --from alpha3.enroll

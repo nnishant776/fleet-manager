@@ -13,13 +13,18 @@ import (
 // stands in for age, age-keygen and ssh-keygen.
 func runUserInit(t *testing.T, home string) (error, *engine.Fake, string) {
 	t.Helper()
+	return runUserInitWith(t, home, "age1daverecipient")
+}
+
+func runUserInitWith(t *testing.T, home, recipient string) (error, *engine.Fake, string) {
+	t.Helper()
 	x, fake, out := newFakeCtx(func(s engine.Spec) (engine.Result, error) {
 		switch {
 		case s.Name == "ssh-keygen":
 			_ = os.MkdirAll(filepath.Join(home, ".ssh"), 0o700)
 			keygen(s)
 		case s.Name == "sh" && strings.Contains(strings.Join(s.Args, " "), "age-keygen -y"):
-			return engine.Result{Stdout: "age1daverecipient\n"}, nil
+			return engine.Result{Stdout: recipient + "\n"}, nil
 		}
 		return engine.Result{}, nil
 	})
@@ -40,7 +45,7 @@ func TestUserInitMakesTheIdentityTheKeyAndTheEnrollmentFile(t *testing.T) {
 	cmds := strings.Join(fake.Commands(), "\n")
 	pos := 0
 	for _, want := range []string{
-		`age-keygen | age -p -o "$1"' sh ` + filepath.Join(home, ".fleet", "user.age"),
+		`age-keygen -pq | age -p -o "$1"' sh ` + filepath.Join(home, ".fleet", "user.age"),
 		"ssh-keygen -t ed25519 -a 100 -C 'dave fleet signing' -f " + filepath.Join(home, ".ssh", "fleet_user_signing_key"),
 		`age -d "$1" | age-keygen -y' sh ` + filepath.Join(home, ".fleet", "user.age"),
 	} {
@@ -64,6 +69,25 @@ func TestUserInitMakesTheIdentityTheKeyAndTheEnrollmentFile(t *testing.T) {
 	// The identity is never written in clear by fleetmgr itself.
 	if fileExists(filepath.Join(home, ".fleet", "user.age")) {
 		t.Error("fleetmgr wrote the identity file itself; age should")
+	}
+}
+
+func TestUserInitWritesAPostQuantumRecipientWholeAndShowsItsStart(t *testing.T) {
+	home := t.TempDir()
+	pq := "age1pq1" + strings.Repeat("x", 1952)
+	err, _, out := runUserInitWith(t, home, pq)
+	if err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	doc, err := os.ReadFile(filepath.Join(home, ".fleet", "dave.enroll"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(doc), "\nage_recipient: "+pq+"\n") {
+		t.Errorf("the enrollment file does not hold the whole recipient:\n%s", doc)
+	}
+	if strings.Contains(out, pq) || !strings.Contains(out, pq[:24]+"…") {
+		t.Errorf("the output should show only the start of the recipient:\n%s", out)
 	}
 }
 

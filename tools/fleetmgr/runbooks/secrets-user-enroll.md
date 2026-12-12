@@ -13,6 +13,7 @@ listed in hosts/\<host>.yaml (users.\<user>, encrypted: their recipient and sign
 removed. Commits (user-enroll: \<user>, and user-enroll: \<user> on \<host>) and pushes user/\<user> first,
 then each host's branch. The same identity again changes nothing; another identity is refused. Hosts
 must run a sync that reads user branches before a user is enrolled, or they lose the user's files.
+The user's age recipient must be post-quantum (age1pq1…), as fleetmgr user init makes.
 
 ```
 fleetmgr secrets user-enroll [USER] [flags]

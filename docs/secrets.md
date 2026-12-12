@@ -173,6 +173,20 @@ One limit: a deploy key cannot be limited to a branch on GitHub, so root on a
 host could use its key to fetch the other branches. It still cannot decrypt
 them, because their files are encrypted to other hosts.
 
+**Post-quantum keys.** Every age key the tools make is post-quantum:
+`fleetmgr setup` and `fleetmgr user init` make them with `age-keygen -pq`, and
+so does `fleetmgr-secrets-sync init` on a host. Such a key mixes ML-KEM-768
+with X25519. A file encrypted to it stays closed even to someone who keeps a
+copy until a quantum computer can break X25519. Its recipient starts with
+`age1pq1` and is about 2,000 characters long, so messages show only its
+start. A new enrollment must name one: `secrets host-enroll`, `host-rekey` and
+`user-enroll` refuse a classic key and say how to make a new one. A host
+enrolled with a classic key moves to a post-quantum one with
+`fleetmgr host rekey` (see [Secrets runbooks](secrets-runbooks.md#day-2-runbooks)).
+`fleetmgr host check` notes every file of a host that still names a classic
+key, the host's own or another. A recovery identity made before is classic,
+and there is no command yet to replace it.
+
 ## On the host
 
 Each host has an identity of three keys, all root-only files in
@@ -297,12 +311,13 @@ How to set one is under
 `fleetmgr secrets …` is the maintainer's tool, run in a clone of the secrets
 repository, with `--recovery ~/.fleet/recovery.age` for the passphrase-protected
 recovery identity. For a host it has `host-enroll`, `host-rekey`, `host-retire`,
-`user-password` and `user-key`. The clone stays on
+`user-password`, `user-key` and `user-remove`. The clone stays on
 `main`: a command for a host works in a temporary worktree of that host's
 branch, commits there, and removes the worktree, and it refuses to build on a
 branch whose newest commit no trusted key signed. `host-enroll` makes the
-branch, `host-rekey` replaces the host's recipient in every file on it, and
-`host-retire` deletes it. None of them pushes; push the branch afterwards with
+branch, `host-rekey` replaces the host's recipient in every file on it,
+`user-remove` deletes a user's file from it once nothing on the host needs the
+file, and `host-retire` deletes it. None of them pushes; push the branch afterwards with
 `git push origin host/laptop1` (`fleetmgr host enroll`, `fleetmgr host secret`, `fleetmgr secrets user-keys`, `user-enroll` and
 `user-retire` push for themselves). For a user the host's file lists,
 `user-password` and `user-key` (and `fleetmgr secrets user-keys`) work on the user's
@@ -324,7 +339,7 @@ recipient in the cache `fleetmgr setup` fills, and stop with "run fleetmgr setup
 without it. `fleetmgr setup` also installs, in the secrets
 clone, a copy of the repository's pre-commit hook, which refuses a file under
 `hosts/` or `users/` that is not ciphertext. `fleetmgr-secrets-sync` (`init`, `sync` and `check`, which the sync and the
-installer run) and `fleetmgr-identity` are installed on opted-in hosts;
+installer run, and `rekey`, which `fleetmgr host rekey` runs) and `fleetmgr-identity` are installed on opted-in hosts;
 `fleetmgr-identity` prints the host's enrollment file (`--qr` for a QR code); it needs `sudo`, since the state
 directory is root's; `sudo fleetmgr-identity --export`
 writes the private identity document for a planned reinstall. For a local

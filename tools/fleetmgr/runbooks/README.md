@@ -13,6 +13,7 @@ no arguments offers these as a menu.
 | [`fleetmgr host sync`](host-sync.md) | Have a host fetch its configuration and secrets now, rather than at its next timer, and check what it then runs |
 | [`fleetmgr host secret`](host-secret.md) | Add or change a host secret: encrypt, commit, push, and show how the configuration uses it |
 | [`fleetmgr host enroll`](host-enroll.md) | Enroll a running host: identity, enrollment, deploy key, first sync |
+| [`fleetmgr host rekey`](host-rekey.md) | Give an enrolled host a new, post-quantum age key over SSH, never leaving it a file it cannot open |
 | [`fleetmgr support-key rotate`](support-key-rotate.md) | Replace the key that opens a host's support account, testing each step |
 | [`fleetmgr inventory pin`](inventory-pin.md) | Pin fleet-manager's newest trusted commit, or a given one, in the inventory, check every host, commit and push |
 | [`fleetmgr inventory import`](inventory-import.md) | Copy a host's definition from fleet-manager into the inventory, adjusted, check it, commit, push and publish its branch |
@@ -34,6 +35,7 @@ no arguments offers these as a menu.
 | [`fleetmgr secrets user-keys`](secrets-user-keys.md) | Set the SSH keys that may log in as the user, or unlock their sudo, on that host |
 | [`fleetmgr secrets user-enroll`](secrets-user-enroll.md) | List a user on hosts and move their files to a branch of their own |
 | [`fleetmgr secrets user-retire`](secrets-user-retire.md) | Take a user off the hosts that list them and delete their branch |
+| [`fleetmgr secrets user-remove`](secrets-user-remove.md) | Delete users/\<user>/\<host>.yaml once the host no longer needs it |
 | [`fleetmgr secrets host-enroll`](secrets-host-enroll.md) | Admit a new host from its enrollment file |
 | [`fleetmgr secrets host-rekey`](secrets-host-rekey.md) | Point a known host at a new identity |
 | [`fleetmgr secrets host-retire`](secrets-host-retire.md) | Remove a host and its files |

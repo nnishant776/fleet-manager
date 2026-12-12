@@ -386,7 +386,7 @@ func (r *deliveryRun) readHostSecrets(h *deliveryHost) error {
 	// A stale enrollment record must not send the bundle to the wrong key.
 	if !slices.Contains(recipients, e.AgeRecipient) {
 		return fmt.Errorf("the recipient of enroll on host/%s, %s, is not one hosts/%s.yaml is encrypted to: re-key or re-enroll the host first",
-			h.name, e.AgeRecipient, h.name)
+			h.name, secrets.ShortRecipient(e.AgeRecipient), h.name)
 	}
 	h.recipient = e.AgeRecipient
 	users, err := secrets.ListedUsers(file)

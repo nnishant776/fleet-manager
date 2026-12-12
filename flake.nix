@@ -196,6 +196,12 @@
         inherit inputs self;
         pkgs = nixpkgs.legacyPackages.x86_64-linux;
       };
+      # fleetmgr host rekey moves a host enrolled with a classic key to a
+      # post-quantum one over SSH, and secrets user-remove refuses a file in use.
+      fleet-host-rekey = import ./tests/fleet/rekey.nix {
+        inherit inputs self;
+        pkgs = nixpkgs.legacyPackages.x86_64-linux;
+      };
       fleetmgr-sync-status = import ./tests/fleet/sync-status.nix {
         inherit inputs;
         pkgs = nixpkgs.legacyPackages.x86_64-linux;

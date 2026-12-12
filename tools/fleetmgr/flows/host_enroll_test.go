@@ -17,7 +17,7 @@ import (
 )
 
 const enrollDoc = "version: 1\nhost: pi\ncreated: 2026-10-18T12:14:02Z\n" +
-	"age_recipient: age1testrecipient\n" +
+	"age_recipient: age1pq1testrecipient\n" +
 	"deploy_pubkey: ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIDdBK90 fleet-deploy@pi\n"
 
 // enrollHost answers like a host with fleetmgr's tooling. identity and enrolled
@@ -63,7 +63,7 @@ func enrollHost(identity, enrolled, tamper bool) func(engine.Spec) (engine.Resul
 			return engine.Result{Code: 1}, errors.New("exited with code 1")
 		case s.Name == "git" && strings.Contains(strings.Join(s.Args, " "), "show refs/heads/host/pi:hosts/pi.yaml"):
 			if enrolled {
-				return engine.Result{Stdout: sopsFile("pi", nil, "age1testrecipient")}, nil
+				return engine.Result{Stdout: sopsFile("pi", nil, "age1pq1testrecipient")}, nil
 			}
 			return engine.Result{Stdout: sopsFile("pi", nil, "age1recoveryrecipient")}, nil
 		case s.Name == "git" && strings.Contains(strings.Join(s.Args, " "), "rev-list"):

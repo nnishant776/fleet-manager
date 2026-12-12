@@ -6,7 +6,9 @@ Point a known host at a new identity.
 
 For a host reinstalled with a new identity: replaces its old recipient by the new one in every
 file of its branch, host/\<host>, replaces its enrollment record, commits, and shows the new deploy
-key. Push the branch after.
+key, unless the deploy keys are the ones the old record names. Push the branch after. The new identity
+must be post-quantum (age1pq1…). To move a running host to a new key, use fleetmgr host rekey, which
+does this and the steps on the host.
 
 ```
 fleetmgr secrets host-rekey [HOST] [flags]
@@ -46,7 +48,7 @@ if [ "$(git -C "$(dirname "$f")" rev-parse --is-inside-work-tree 2>/dev/null)" =
 
 4. **Look up host/HOST.** A host's branch is host/\<name>; a host that has none is not enrolled.
 
-5. **Check it is a new identity.** A host that holds this identity already has nothing to re-key.
+5. **Check it is a new identity.** A host that holds this identity already has nothing to re-key, and a new identity must be post-quantum. Its deploy keys are compared with the ones the record on the branch names: when they are the same, there is no new one to register.
 
 6. **Unlock your recovery identity.** Decrypted into this run's memory only, for the sops commands below. age asks for its passphrase.
 

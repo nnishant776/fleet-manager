@@ -13,7 +13,7 @@ import (
 )
 
 const (
-	aliceAge = "age1alicerecipient"
+	aliceAge = "age1pq1alicerecipient"
 	aliceKey = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAaJ2zd1Tv4i10L7o8kJBLT2upzNnBOJc13FgTh09Azx alice@laptop"
 )
 
@@ -490,13 +490,13 @@ func TestHostRekeyRotatesTheFilesOfListedUsersOnTheirBranches(t *testing.T) {
 		return r.respond(s)
 	})
 	from := filepath.Join(t.TempDir(), "nas.enroll")
-	_ = os.WriteFile(from, []byte("version: 1\nhost: nas\nage_recipient: age1newhost\nsecrets_deploy_pubkey: ssh-ed25519 AAAA x\n"), 0o644)
+	_ = os.WriteFile(from, []byte("version: 1\nhost: nas\nage_recipient: age1pq1newhost\nsecrets_deploy_pubkey: ssh-ed25519 AAAA x\n"), 0o644)
 	err := engine.RunWith(x, SecretsHostRekey, map[string]string{"repo": t.TempDir(), "recovery": "", "host": "nas", "from": from})
 	if err != nil {
 		t.Fatalf("%v\n%s", err, out)
 	}
 	inOrder(t, fake,
-		"sops rotate -i --rm-age age1hostrecipient --add-age age1newhost users/alice/nas.yaml",
+		"sops rotate -i --rm-age age1hostrecipient --add-age age1pq1newhost users/alice/nas.yaml",
 		"git commit -q -m 'host-rekey: nas'",
 		"git commit -q -m 'host-rekey: nas'",
 	)

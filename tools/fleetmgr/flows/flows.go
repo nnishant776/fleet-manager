@@ -21,10 +21,10 @@ var Groups = engine.Groups{
 // Menu is what `fleetmgr` offers when run alone, the everyday work first: a
 // host, then this machine, then the secrets repository one change at a time.
 var Menu = []engine.Section{
-	{Name: "Hosts", Flows: []*engine.Flow{HostCheck, HostSync, HostSecret, HostEnroll, SupportKeyRotate, InventoryPin, InventoryImport, HostAdopt, HostNew, InventoryPublish, Deliver, StoreRevive}},
+	{Name: "Hosts", Flows: []*engine.Flow{HostCheck, HostSync, HostSecret, HostEnroll, HostRekey, SupportKeyRotate, InventoryPin, InventoryImport, HostAdopt, HostNew, InventoryPublish, Deliver, StoreRevive}},
 	{Name: "This machine", Flows: []*engine.Flow{Install, InstallPrep, Setup, TrustSigners, RepoAdd, RepoList, RepoSync, Doctor}},
 	{Name: "Secrets", Flows: []*engine.Flow{
-		SecretsUserPassword, SecretsUserKey, SecretsUserKeys, SecretsUserEnroll, SecretsUserRetire, SecretsHostEnroll, SecretsHostRekey, SecretsHostRetire,
+		SecretsUserPassword, SecretsUserKey, SecretsUserKeys, SecretsUserEnroll, SecretsUserRetire, SecretsUserRemove, SecretsHostEnroll, SecretsHostRekey, SecretsHostRetire,
 	}},
 	{Name: "Your own account", Flows: []*engine.Flow{UserInit, UserPassword, UserKeys, UserSecretSet, UserSecretUnset}},
 }

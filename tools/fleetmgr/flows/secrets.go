@@ -64,7 +64,7 @@ var SecretsHostEnroll = &engine.Flow{
 	Path:    []string{"secrets", "host-enroll"},
 	Title:   "Admit a host from its enrollment file",
 	Short:   "Admit a new host from its enrollment file",
-	Long:    "Creates the host's branch, host/<host>, with its empty encrypted file, encrypted to the host and\nyour recovery recipient, and the enrollment file as a record; commits, and shows the deploy key to\nregister. A host that has its branch with this identity already is left as it is. Push the branch after.",
+	Long:    "Creates the host's branch, host/<host>, with its empty encrypted file, encrypted to the host and\nyour recovery recipient, and the enrollment file as a record; commits, and shows the deploy key to\nregister. A host that has its branch with this identity already is left as it is. Push the branch after.\nA new host's age recipient must be post-quantum (age1pq1…), as fleetmgr-secrets-sync init makes.",
 	Example: "  fleetmgr secrets host-enroll laptop1 --from laptop1.enroll\n  ssh support@laptop1 sudo cat /var/lib/fleet/laptop1.enroll | fleetmgr secrets host-enroll laptop1 --from -",
 	Args:    []string{"host"},
 	Inputs:  secretsInputs(secrets.HostName("Which host?"), secrets.FromInput),
@@ -88,7 +88,7 @@ var SecretsHostRekey = &engine.Flow{
 	Path:    []string{"secrets", "host-rekey"},
 	Title:   "Re-key a host in the secrets repository",
 	Short:   "Point a known host at a new identity",
-	Long:    "For a host reinstalled with a new identity: replaces its old recipient by the new one in every\nfile of its branch, host/<host>, replaces its enrollment record, commits, and shows the new deploy\nkey. Push the branch after.",
+	Long:    "For a host reinstalled with a new identity: replaces its old recipient by the new one in every\nfile of its branch, host/<host>, replaces its enrollment record, commits, and shows the new deploy\nkey, unless the deploy keys are the ones the old record names. Push the branch after. The new identity\nmust be post-quantum (age1pq1…). To move a running host to a new key, use fleetmgr host rekey, which\ndoes this and the steps on the host.",
 	Example: "  fleetmgr secrets host-rekey laptop1 --from laptop1.enroll",
 	Args:    []string{"host"},
 	Inputs:  secretsInputs(knownHost(), secrets.FromInput),
@@ -99,14 +99,9 @@ var SecretsHostRekey = &engine.Flow{
 		secrets.ExistingBranch("host '{{.host}}' is not enrolled; use host-enroll", true),
 		{
 			Title: "Check it is a new identity",
-			Why:   "A host that holds this identity already has nothing to re-key.",
-			Do: engine.Func(func(x *engine.Ctx) error {
-				if x.Value("host_recipient") == x.Value("recipient") {
-					return fmt.Errorf("host '%s' holds this identity already; nothing to re-key", x.Value("host"))
-				}
-				x.UI.OK("it differs from " + x.Value("host_recipient"))
-				return nil
-			}),
+			Why: "A host that holds this identity already has nothing to re-key, and a new identity must be post-quantum. " +
+				"Its deploy keys are compared with the ones the record on the branch names: when they are the same, there is no new one to register.",
+			Do: engine.Func(checkNewIdentity),
 		},
 		secrets.Unlock(),
 		{
@@ -121,8 +116,51 @@ var SecretsHostRekey = &engine.Flow{
 		secrets.WriteEnrollment(),
 		secrets.Commit("host-rekey: {{.host}}", "enroll", "{{.files}}"),
 		secrets.CloseWork(),
-		deployKeyText("\n\nThen delete the host's previous deploy key on the forge."),
+		newDeployKeysOnly(deployKeyText("\n\nThen delete the host's previous deploy key on the forge.")),
 	},
+}
+
+// checkNewIdentity checks the enrollment file of a re-key names another
+// recipient than the branch's, a post-quantum one, and notes whether its
+// deploy keys are the ones the branch's record names (the value
+// deploy_keys_same).
+func checkNewIdentity(x *engine.Ctx) error {
+	if x.Value("host_recipient") == x.Value("recipient") {
+		return fmt.Errorf("host '%s' holds this identity already; nothing to re-key", x.Value("host"))
+	}
+	if err := secrets.RequirePostQuantum(x.Value("recipient"), secrets.HostKeyHow); err != nil {
+		return err
+	}
+	x.UI.OK("it differs from " + secrets.ShortRecipient(x.Value("host_recipient")) + ", and it is post-quantum")
+	x.Values["deploy_keys_same"] = "false"
+	doc, err := repoGit("show", x.Value("ref")+":enroll").RunQuiet(x)
+	if err != nil {
+		x.UI.Note(x.Value("branch") + " has no enrollment record, so its deploy keys are taken as new")
+		return nil
+	}
+	was, err := secrets.ParseEnrollment(doc.Stdout)
+	if err != nil {
+		return fmt.Errorf("enroll on %s: %w", x.Value("branch"), err)
+	}
+	if was.DeployKey == x.Value("deploy_key") && was.ConfigKey == x.Value("config_key") {
+		x.Values["deploy_keys_same"] = "true"
+		x.UI.OK("its deploy keys are the ones the record on " + x.Value("branch") + " names")
+	} else {
+		x.UI.OK("its deploy keys are new")
+	}
+	return nil
+}
+
+// newDeployKeysOnly leaves out the step that shows the deploy keys to
+// register when they are the ones registered already.
+func newDeployKeysOnly(s engine.Step) engine.Step {
+	s.When = func(x *engine.Ctx) (bool, string) {
+		if x.Value("deploy_keys_same") == "true" {
+			return false, "the deploy keys are the ones the old record names, registered already"
+		}
+		return true, ""
+	}
+	return s
 }
 
 // SecretsHostRetire removes a host and its files.

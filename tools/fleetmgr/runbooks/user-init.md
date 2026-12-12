@@ -33,10 +33,10 @@ A value that is neither given nor has a default is asked for on a terminal.
 
 ## Steps
 
-1. **Create your identity.** It decrypts your files, so it is written straight into a passphrase-encrypted file and never touches the disk in clear. age asks for the passphrase twice. Keep a copy offline.
+1. **Create your identity.** It decrypts your files, so it is written straight into a passphrase-encrypted file and never touches the disk in clear. It is a post-quantum key (age-keygen -pq), which a quantum computer cannot break later. age asks for the passphrase twice. Keep a copy offline.
 
    ```
-   $ sh -c 'umask 077 && mkdir -p "$(dirname "$1")" && age-keygen | age -p -o "$1"' sh IDENTITY
+   $ sh -c 'umask 077 && mkdir -p "$(dirname "$1")" && age-keygen -pq | age -p -o "$1"' sh IDENTITY
    ```
 
 2. **Create your signing key.** An SSH key that signs every commit to your branch; hosts accept your commits only if it signed them. Give it a passphrase, and load it into your agent with ssh-add when you work.

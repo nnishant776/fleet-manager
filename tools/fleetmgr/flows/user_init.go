@@ -99,14 +99,15 @@ var UserInit = &engine.Flow{
 	Steps: []engine.Step{
 		{
 			Title: "Create your identity",
-			Why:   "It decrypts your files, so it is written straight into a passphrase-encrypted file and never touches the disk in clear. age asks for the passphrase twice. Keep a copy offline.",
+			Why: "It decrypts your files, so it is written straight into a passphrase-encrypted file and never touches the disk in clear. " +
+				"It is a post-quantum key (age-keygen -pq), which a quantum computer cannot break later. age asks for the passphrase twice. Keep a copy offline.",
 			When: func(x *engine.Ctx) (bool, string) {
 				if fileExists(x.Value("identity")) {
 					return false, x.Value("identity") + " exists"
 				}
 				return true, ""
 			},
-			Do: fleetmgr.Creates(engine.Cmd("sh", "-c", `umask 077 && mkdir -p "$(dirname "$1")" && age-keygen | age -p -o "$1"`, "sh", "{{.identity}}").
+			Do: fleetmgr.Creates(engine.Cmd("sh", "-c", `umask 077 && mkdir -p "$(dirname "$1")" && age-keygen -pq | age -p -o "$1"`, "sh", "{{.identity}}").
 				Interactive().OK("written to {{.identity}}"),
 				"your identity, {{.identity}}; keep a copy offline", "{{.identity}}"),
 		},
@@ -156,11 +157,11 @@ func writeUserEnrollment(x *engine.Ctx) error {
 		return errors.New("no identity: give --identity, or run this again without the earlier step skipped")
 	}
 	res, err := engine.Cmd("sh", "-c", `age -d "$1" | age-keygen -y`, "sh", "{{.identity}}").
-		ReadOnly().Prompts().Capture("recipient").OK("{{.recipient}}").Run(x)
+		ReadOnly().Prompts().Quiet().Capture("recipient").After(shortenRecipient).OK("{{.recipient_short}}").Run(x)
 	if err != nil {
 		return err
 	}
-	recipient := strings.TrimSpace(res.Stdout)
+	recipient := firstLine(res.Stdout)
 	if !userAgePattern.MatchString(recipient) {
 		return errors.New("that is not an age recipient: " + res.Stdout)
 	}

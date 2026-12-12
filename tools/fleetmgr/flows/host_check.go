@@ -25,7 +25,7 @@ var HostCheck = &engine.Flow{
 	Inputs:  fleetmgr.HostInputs(),
 	Needs:   []string{"ssh", "nix"},
 	Report:  true,
-	Steps:   []engine.Step{hostReachStep, hostConfigStep, hostSecretsStep, hostDeliveryStep, hostHealthStep},
+	Steps:   []engine.Step{hostReachStep, hostConfigStep, hostSecretsStep, hostKeysStep, hostDeliveryStep, hostHealthStep},
 }
 
 // hostReachStep is the first step of a host check and of a host sync: logging in as the account, with nothing forwarded.

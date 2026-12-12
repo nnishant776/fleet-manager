@@ -97,7 +97,9 @@ release, which is whatever `main` had when CI last ran.
 
 `fleetmgr secrets …` is the one tool for the secrets repository: `host-enroll`,
 `host-rekey`, `host-retire`, `user-password`, `user-key`, `user-keys` (a user's
-login and sudo keys, pushed with the branch), `user-enroll` and `user-retire`. See
+login and sudo keys, pushed with the branch), `user-enroll`, `user-retire` and
+`user-remove` (a user's file on a host's branch, once the host no longer needs
+it). See
 [Secrets](secrets.md). `nix run .#fleetmgr-secrets` is kept as
 another name for it, for what ran it before. The commands that a user with a branch
 of their own runs for themselves are `fleetmgr user init`, `password`, `keys` and
@@ -106,6 +108,8 @@ configuration sets `fleet.support.keysFromSecrets`, `fleetmgr support-key rotate
 changes support's keys there instead of asking you to edit the configuration; and
 `fleetmgr host enroll` checks, before it switches the host, that its branch holds every
 secret the configuration declares, reading the sops files without decrypting them.
+`fleetmgr host rekey` moves an enrolled host to a new, post-quantum age key, and
+`fleetmgr host check` notes the host's files that still name a classic one.
 
 ## The old name
 
