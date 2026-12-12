@@ -252,11 +252,13 @@ flowchart TB
 
   | Command | Logs in as | On the host |
   |---|---|---|
-  | `fleetmgr host check` | `support` | reads the running revision, the checkout, how and when the last sync ended, the timer, the secrets snapshot, `/run/secrets` and failed units; changes nothing |
+  | `fleetmgr host check` | `support` | reads the running revision, the checkout, how and when the last sync ended, the timer, the secrets snapshot, `/run/secrets`, the keys its files are encrypted to, and failed units; changes nothing |
   | `fleetmgr host sync` | `support` | starts the sync with `sudo -n systemctl start config-auto-update`, shows its log if it fails, then checks as `host check` does |
   | `fleetmgr inventory publish --sync` | `support` | the same, for each host whose branch changed |
   | `fleetmgr host secret --from-host` | `support` | reads a secret's current value with `sudo -n cat`; with `--sync`, starts the sync and checks the secret arrived |
   | `fleetmgr support-key rotate` | `support`, with the old key, then the new one | starts the sync with each key, and checks the old key is refused |
+  | `fleetmgr host rekey` | `support` | makes a new age key beside the old one, copies the enrollment file back, starts the sync, tests a new login, and drops the old key once every file opens with the new one, in every snapshot the host keeps |
+  | `fleetmgr secrets user-remove` | `support` | reads which secrets files the running system and the next boot's decrypt; changes nothing |
   | `fleetmgr host adopt`, for a personal machine | `support` | reads the owner's marker, account, password hash (with sudo) and login keys |
   | `fleetmgr host adopt`, for a machine the inventory does not have | an administrator account, through a one-key agent | reads how the machine is set up, its accounts' password hashes and keys, and its `/etc/nixos`; then does what `host enroll` does |
   | `fleetmgr host enroll` | an administrator account, through a one-key agent | makes the host's identity, copies its enrollment file back, fetches its secrets, switches for a trial that goes back by itself unless `support` logs in, replaces `/etc/nixos` and starts the first-boot clone |
@@ -488,7 +490,8 @@ sequenceDiagram
 
 A new host's branch is made by `fleetmgr secrets host-enroll`, from the host's
 enrollment file. `host-rekey` moves a reinstalled host to its new identity,
-and `host-retire` deletes the branch. What goes where, who can decrypt what,
+and `host-retire` deletes the branch. `fleetmgr host rekey` gives a running
+host a new, post-quantum key, over SSH. What goes where, who can decrypt what,
 and every command are in [Secrets](secrets.md) and
 [Secrets runbooks](secrets-runbooks.md).
 
@@ -745,7 +748,14 @@ host's console, compared by the maintainer or given with `--host-key`.
 table under [What manages it](#what-manages-it). Rotating support's key is the
 one with more steps: `fleetmgr support-key rotate` makes a new key and adds it
 next to the old one, syncs with the old key, tests the new one, removes the old
-one, syncs again, and checks that the old key is refused. The commands are in
+one, syncs again, and checks that the old key is refused. Moving a host to a
+new age key is another: `fleetmgr host rekey` puts the new key beside the old
+one, re-encrypts the host's files and syncs, and drops the old key only once
+the host shows that every file opens with the new key alone, both in the
+snapshot it uses and in any its sync keeps to go back to. On the host, the
+commands that change the keys or the snapshots take one lock in turn, so no
+sync can make another snapshot current between that check and the old key's
+removal. The commands are in
 [The fleetmgr tool](fleetmgr.md), with a page each in the [runbooks](../tools/fleetmgr/runbooks/README.md).
 
 ## A newer fleet-manager, CI and releases

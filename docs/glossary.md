@@ -190,6 +190,9 @@ In this chapter: [A](#a) · [B](#b) · [C](#c) · [D](#d) · [E](#e) · [F](#f) 
   [Personal machines](accounts.md#personal-machines).
 - **pin**: The commit of fleet-manager an inventory's `flake.lock` names. See
   [Moving to a newer fleet-manager](private-fleet.md#moving-to-a-newer-fleet-manager).
+- **post-quantum key**: An age key made with `age-keygen -pq`, whose recipient
+  starts with `age1pq1`. Every key the tools make is one, and a new enrollment
+  must name one. See [Trust model](secrets.md#trust-model).
 
 ## R
 

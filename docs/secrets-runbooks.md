@@ -43,12 +43,13 @@ nix shell nixpkgs#age nixpkgs#sops nixpkgs#mkpasswd nixpkgs#jq nixpkgs#yq-go
 ```
 
 **2. Recovery identity.** Generate it straight into a passphrase-encrypted file,
-so the private key never touches the disk in clear:
+so the private key never touches the disk in clear. `-pq` makes it
+post-quantum, as `fleetmgr setup` does:
 
 ```bash
 mkdir -p -m 700 ~/.fleet
-age-keygen | age -p -o ~/.fleet/recovery.age      # asks for a passphrase
-age -d ~/.fleet/recovery.age | age-keygen -y       # prints its recipient, age1…
+age-keygen -pq | age -p -o ~/.fleet/recovery.age   # asks for a passphrase
+age -d ~/.fleet/recovery.age | age-keygen -y       # prints its recipient, age1pq1…
 ```
 
 Keep a copy of `recovery.age` offline and the passphrase in a vault. If both
@@ -468,18 +469,45 @@ the step changes it.
   their own, they run `fleetmgr user keys` instead.
 - **User leaves.** Remove `accounts.alice` from every host in the configuration
   and push first, so no host still needs her files. If her files are on the host
-  branches, delete `users/alice/<host>.yaml` on each in a worktree and commit
-  (signed), then push the branch. If she has a branch of her own, run
+  branches, run `fleetmgr secrets user-remove alice <host>` for each host; see
+  the next item. If she has a branch of her own, run
   `fleetmgr secrets user-retire alice`: it removes her from every host's list and
   deletes `user/alice` in your clone, and you delete it on the forge
   (`git push origin --delete user/alice`). Revoke her public keys on the forge.
   The account disappears at the next sync.
+- **Remove a user's file from a host.**
+  `fleetmgr secrets user-remove alice laptop1` deletes `users/alice/laptop1.yaml`
+  from the host's branch, commits, and pushes after asking. A host that declares
+  a secret from a file it no longer finds gets none of its secrets, its login
+  keys included, so the command refuses while anything needs the file: support's
+  file on a host whose support keys come from its secrets, a file the host's
+  definition still declares secrets from, and a file the system the host runs,
+  or the one it boots into next, still decrypts secrets from. It reads that last
+  one over SSH as `support`, so the host must be up. Each refusal says what to
+  change first: usually, take the account out of the definition, push, let the
+  host switch (`fleetmgr host sync laptop1`), and run it again.
+- **Move a host to a post-quantum key.** `fleetmgr host rekey laptop1` gives an
+  enrolled host a new age key, made on the host, without leaving it a file it
+  cannot open. It checks the host first, makes the new key beside the old one,
+  re-encrypts the host's files on its branch, pushes after asking, and syncs
+  the host. Only once a new `support` login works and the host shows that every
+  file opens with the new key alone does it drop the old key, and then it tests
+  the login again. The sync keeps the snapshot of the secrets the host last
+  started with, to go back to, so the old key also stays until the host has
+  started with the new files and no snapshot it keeps needs the old key; the
+  command runs the sync once more to drop the older one. The deploy keys stay as they are, so there is nothing to
+  register on the forge. If a step fails, the old key is still there and every
+  file still opens; the same command, run again, carries on from there.
+  `fleetmgr host check laptop1` notes the files of a host that still name a
+  classic key.
 - **Re-key a host** (reinstalled with a new identity).
   `fleetmgr secrets host-rekey laptop1 --from laptop1.enroll` replaces the host's
   recipient with the new one in every file on its branch, keeps the recovery
   recipient, and replaces `enroll`. It also re-keys the files of the users the
-  host lists, on their branches. Push the branches, register the new deploy
-  key on the forge and delete the old one.
+  host lists, on their branches. The new identity must be post-quantum. Push
+  the branches, register the new deploy key on the forge and delete the old
+  one. When the deploy keys are the ones the old record names, it says so and
+  there is nothing to register.
 - **Retire a host, or it is lost or compromised.** Run
   `fleetmgr secrets host-retire laptop1`. That deletes the branch in your clone
   and lists the rest: delete the branch on the forge
