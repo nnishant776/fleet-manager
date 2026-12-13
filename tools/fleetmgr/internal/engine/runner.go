@@ -26,6 +26,9 @@ type Spec struct {
 	// Hidden is extra environment that is passed on but never shown, such as
 	// an unlocked identity.
 	Hidden []string
+	// Ready is, for a child (Start), a path whose appearance means it is
+	// ready, such as its socket.
+	Ready string
 }
 
 // String renders the command the way a person would type it.
@@ -110,6 +113,7 @@ func (Exec) Run(ctx context.Context, s Spec) (Result, error) {
 type Fake struct {
 	Ran     []Spec
 	Respond func(Spec) (Result, error)
+	Started []*FakeChild // see Start
 }
 
 func (f *Fake) Run(ctx context.Context, s Spec) (Result, error) {

@@ -52,8 +52,22 @@ var watchers []Watcher
 func Watch(w Watcher) { watchers = append(watchers, w) }
 
 // Before runs f just before the command, once it is sure to run: to
-// register how to put back what it is about to change, for one.
-func (c *Command) Before(f func(*Ctx) error) *Command { c.before = f; return c }
+// register how to put back what it is about to change, for one. A command
+// may have several, run in the order they were added: a wrapper such as
+// StillRunning adds its own to what the command does already.
+func (c *Command) Before(f func(*Ctx) error) *Command {
+	if prev := c.before; prev != nil {
+		c.before = func(x *Ctx) error {
+			if err := prev(x); err != nil {
+				return err
+			}
+			return f(x)
+		}
+	} else {
+		c.before = f
+	}
+	return c
+}
 
 // After runs f once the command has succeeded.
 func (c *Command) After(f func(*Ctx) error) *Command { c.after = f; return c }

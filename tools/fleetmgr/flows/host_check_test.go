@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 
@@ -80,6 +81,9 @@ func TestHostCheckOnAHealthyHost(t *testing.T) {
 	}
 	// Every command goes in as support, forwards nothing, and never prompts.
 	for _, s := range fake.Ran {
+		if s.Name == "kill" || slices.Contains(s.Args, "-O") {
+			continue // closing the shared connection
+		}
 		cmd := s.String()
 		for _, want := range []string{"ssh ", "ForwardAgent=no", "BatchMode=yes", "support@pi1"} {
 			if !strings.Contains(cmd, want) {
@@ -108,8 +112,8 @@ func TestHostCheckReportsEveryProblem(t *testing.T) {
 			t.Errorf("output lacks %q:\n%s", want, out)
 		}
 	}
-	if len(fake.Ran) != 11 {
-		t.Errorf("ran %d probes, want all 11", len(fake.Ran))
+	if n := len(hostLogins(fake)); n != 11 {
+		t.Errorf("ran %d probes, want all 11", n)
 	}
 }
 
@@ -223,8 +227,8 @@ func TestHostCheckStopsWhenTheHostCannotBeReached(t *testing.T) {
 			t.Errorf("output lacks %q:\n%s", want, &out)
 		}
 	}
-	if len(fake.Ran) != 1 || strings.Contains(out.String(), "[3/5]") {
-		t.Errorf("went on after the host could not be reached: ran %d commands\n%s", len(fake.Ran), &out)
+	if n := len(hostLogins(fake)); n != 1 || strings.Contains(out.String(), "[3/5]") {
+		t.Errorf("went on after the host could not be reached: ran %d commands\n%s", n, &out)
 	}
 }
 
@@ -372,4 +376,17 @@ func TestHostCheckSaysWhatToDoAboutEachDeliveryProblem(t *testing.T) {
 			t.Errorf("%s: output lacks %q:\n%s", kind, hint, out)
 		}
 	}
+}
+
+// hostLogins are the commands a run ran on its hosts, without those that
+// open, check or close its shared connections.
+func hostLogins(fake *engine.Fake) []engine.Spec {
+	var out []engine.Spec
+	for _, s := range fake.Ran {
+		if s.Name == "kill" || (s.Name == "ssh" && (slices.Contains(s.Args, "-M") || slices.Contains(s.Args, "-O"))) {
+			continue
+		}
+		out = append(out, s)
+	}
+	return out
 }

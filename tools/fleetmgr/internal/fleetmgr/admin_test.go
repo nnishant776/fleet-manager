@@ -220,3 +220,43 @@ func TestASudoPasswordIsNeededWithoutATerminalSaysHowToGiveIt(t *testing.T) {
 		t.Fatalf("got %v", err)
 	}
 }
+
+func TestTheOneKeyAgentIsAChildThatStops(t *testing.T) {
+	x, fake, out := adminCtx(t, engine.Options{Yes: true}, nil)
+	x.Values["key"] = "/keys/home"
+	if err := StartAgent(x); err != nil {
+		t.Fatal(err)
+	}
+	dir, sock := x.Value("agent_dir"), x.Value("agent")
+	if got := fake.Ran[0]; got.String() != "ssh-agent -D -a "+sock+" -t 3600" || got.Ready != sock {
+		t.Errorf("started %q, ready at %q", got, got.Ready)
+	}
+	if len(fake.Started) != 1 || x.Value("agent_pid") != "4242" {
+		t.Fatalf("started %d children, pid %q", len(fake.Started), x.Value("agent_pid"))
+	}
+	StopAgent(x)
+	if !fake.Started[0].Stopped {
+		t.Error("the agent was not stopped")
+	}
+	if _, err := os.Stat(dir); !os.IsNotExist(err) {
+		t.Errorf("%s is still there", dir)
+	}
+	if !strings.Contains(out.String(), "stopped the one-key agent") {
+		t.Errorf("said:\n%s", out)
+	}
+	// A second stop, from a cleanup after an undo, does nothing.
+	StopAgent(x)
+	if n := len(ranMatching(fake.Ran, "kill")); n != 1 {
+		t.Errorf("killed %d times", n)
+	}
+}
+
+func ranMatching(ran []engine.Spec, sub string) []engine.Spec {
+	var out []engine.Spec
+	for _, s := range ran {
+		if strings.Contains(s.String(), sub) {
+			out = append(out, s)
+		}
+	}
+	return out
+}

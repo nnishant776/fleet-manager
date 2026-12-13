@@ -96,7 +96,7 @@ A value that is neither given nor has a default is asked for on a terminal.
 5. **Reach HOST.** As USER, with no agent forwarded, and only to a host whose key this machine already knows.
 
    ```
-   $ ssh -o ForwardAgent=no -o BatchMode=yes -o ConnectTimeout=10 -o ControlMaster=auto -o ControlPath=SSH_CONTROL -o ControlPersist=300 -o ServerAliveInterval=10 USER@ADDRESS 'id -un; hostname'
+   $ ssh -o ForwardAgent=no -o BatchMode=yes -o ConnectTimeout=10 -o ControlMaster=no -o ControlPath=SSH_CONTROL USER@ADDRESS 'id -un; hostname'
    ```
 
 6. **Read the owner from HOST.** As support, with sudo: who made the account (/var/lib/fleet/owner), what getent says of it, the password hash from the shadow file and the login keys in the owner's home. The hash is kept in memory only, never shown, and passed on standard input.
@@ -222,7 +222,7 @@ if [ "$(git -C "$(dirname "$f")" rev-parse --is-inside-work-tree 2>/dev/null)" =
 51. **Sync HOST.** Its first sync with secrets: fetch and verify them, then its configuration.
 
    ```
-   $ ssh -o ForwardAgent=no -o BatchMode=yes -o ConnectTimeout=10 -o ControlMaster=auto -o ControlPath=SSH_CONTROL -o ControlPersist=300 -o ServerAliveInterval=10 USER@ADDRESS 'sudo -n systemctl start config-auto-update'
+   $ ssh -o ForwardAgent=no -o BatchMode=yes -o ConnectTimeout=10 -o ControlMaster=no -o ControlPath=SSH_CONTROL USER@ADDRESS 'sudo -n systemctl start config-auto-update'
    ```
 
 52. **Check HOST.** fleetmgr host check, as support with nothing forwarded: this also shows support works.

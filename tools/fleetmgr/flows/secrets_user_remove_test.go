@@ -86,8 +86,8 @@ func TestUserRemoveDeletesTheFileCommitsAndPushes(t *testing.T) {
 	inOrder(t, fake,
 		"conf.fleet.support",
 		"config.sops.secrets",
-		"ssh -o ForwardAgent=no -o BatchMode=yes -o ConnectTimeout=10 -o ControlMaster=auto -o ControlPath=",
-		"ControlPersist=300 -o ServerAliveInterval=10 support@pi1",
+		"ssh -o ForwardAgent=no -o BatchMode=yes -o ConnectTimeout=10 -o ControlMaster=no -o ControlPath=",
+		" support@pi1",
 		"git worktree add -q",
 		"rm -- users/olduser/pi1.yaml",
 		"git add users/olduser/pi1.yaml",
@@ -96,7 +96,12 @@ func TestUserRemoveDeletesTheFileCommitsAndPushes(t *testing.T) {
 	)
 	// The host is read for the file of this user on this host, and both of its
 	// systems are looked at.
-	ssh := ranMatching(fake, "support@pi1")
+	var ssh []engine.Spec
+	for _, s := range hostLogins(fake) {
+		if strings.Contains(s.String(), "support@pi1") {
+			ssh = append(ssh, s)
+		}
+	}
 	if len(ssh) != 1 || !strings.Contains(ssh[0].String(), `/secrets/users/olduser/pi1.yaml\"`) ||
 		!strings.Contains(ssh[0].String(), "/run/current-system /nix/var/nix/profiles/system") {
 		t.Errorf("read the host with: %v", ssh)

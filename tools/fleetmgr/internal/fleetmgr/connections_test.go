@@ -1,7 +1,7 @@
 package fleetmgr
 
 import (
-	"net"
+	"errors"
 	"os"
 	"path/filepath"
 	"slices"
@@ -43,9 +43,10 @@ func TestHostLoginsShareOneConnectionPerRun(t *testing.T) {
 	var dir string
 	f := &engine.Flow{Title: "t", Steps: []engine.Step{
 		{Title: "a", Do: OnHost("id -un")},
-		{Title: "b", Do: OnHostAs("{{.admin}}", "true")},
-		{Title: "c", Do: FreshLogin("sudo -n id -u")},
-		{Title: "d", Do: engine.Func(func(x *engine.Ctx) error {
+		{Title: "b", Do: OnHost("true")},
+		{Title: "c", Do: OnHostAs("{{.admin}}", "true")},
+		{Title: "d", Do: FreshLogin("sudo -n id -u")},
+		{Title: "e", Do: engine.Func(func(x *engine.Ctx) error {
 			dir = filepath.Dir(x.Value(controlValue))
 			st, err := os.Stat(dir)
 			if err != nil {
@@ -54,12 +55,6 @@ func TestHostLoginsShareOneConnectionPerRun(t *testing.T) {
 			if st.Mode().Perm() != 0o700 {
 				t.Errorf("the directory is %v, want readable by this account alone", st.Mode().Perm())
 			}
-			// What a shared connection leaves while it is open.
-			l, err := net.Listen("unix", filepath.Join(dir, "0123456789abcdef"))
-			if err != nil {
-				return err
-			}
-			t.Cleanup(func() { l.Close() })
 			return nil
 		})},
 	}}
@@ -69,29 +64,102 @@ func TestHostLoginsShareOneConnectionPerRun(t *testing.T) {
 	if filepath.Dir(dir) != runtime || !strings.HasPrefix(filepath.Base(dir), "fleetmgr-ssh-") {
 		t.Errorf("the connections were kept in %s, want a directory of the run's own in %s", dir, runtime)
 	}
-	a, b, c := fake.Ran[0], fake.Ran[1], fake.Ran[2]
-	if option(a, "ControlMaster") != "auto" || option(a, "ControlPath") != filepath.Join(dir, "%C") || option(a, "ControlPersist") != "300" {
-		t.Errorf("a host login does not share: %s", a)
+	var cmds []string
+	for _, s := range fake.Ran {
+		cmds = append(cmds, s.String())
 	}
-	if option(b, "ControlPath") != option(a, "ControlPath") || b.Args[len(b.Args)-2] != "alice@laptop1" {
-		t.Errorf("a second login does not share the run's directory: %s", b)
+	sock := func(dest string) string { return (&shared{dir: dir}).socket(dest) }
+	want := []string{
+		"ssh -N -M -S " + sock("support@laptop1") + " -o ControlPersist=no -o ForwardAgent=no -o ClearAllForwardings=yes -o BatchMode=yes -o ConnectTimeout=10 -o ServerAliveInterval=10 support@laptop1",
+		"ssh -o ForwardAgent=no -o BatchMode=yes -o ConnectTimeout=10 -o ControlMaster=no -o ControlPath=" + sock("support@laptop1") + " support@laptop1 'id -un'",
+		"ssh -o ForwardAgent=no -o BatchMode=yes -o ConnectTimeout=10 -o ControlMaster=no -o ControlPath=" + sock("support@laptop1") + " support@laptop1 true",
+		"ssh -N -M -S " + sock("alice@laptop1") + " -o ControlPersist=no -o ForwardAgent=no -o ClearAllForwardings=yes -o BatchMode=yes -o ConnectTimeout=10 -o ServerAliveInterval=10 alice@laptop1",
+		"ssh -o ForwardAgent=no -o BatchMode=yes -o ConnectTimeout=10 -o ControlMaster=no -o ControlPath=" + sock("alice@laptop1") + " alice@laptop1 true",
+		"ssh -o ForwardAgent=no -o BatchMode=yes -o ConnectTimeout=10 -o ControlMaster=no -o ControlPath=none support@laptop1 'sudo -n id -u'",
 	}
-	if option(c, "ControlMaster") != "no" || option(c, "ControlPath") != "none" {
-		t.Errorf("a fresh login shares: %s", c)
+	if !slices.Equal(cmds[:len(want)], want) {
+		t.Errorf("ran:\n%s\nwant:\n%s", strings.Join(cmds, "\n"), strings.Join(want, "\n"))
 	}
-	if !slices.Contains(a.Args, "BatchMode=yes") {
-		t.Errorf("a host login asks: %s", a)
+	// The run closed both connections, and took their directory away.
+	end := strings.Join(cmds[len(want):], "\n")
+	for _, w := range []string{
+		"ssh -o ControlPath=" + sock("support@laptop1") + " -O exit support@laptop1", "kill 4242",
+		"ssh -o ControlPath=" + sock("alice@laptop1") + " -O exit alice@laptop1", "kill 4243",
+	} {
+		if !strings.Contains(end, w) {
+			t.Errorf("at its end the run did not %q:\n%s", w, end)
+		}
 	}
-	// The run closed what it kept open and took its directory away.
-	last := fake.Ran[len(fake.Ran)-1]
-	if want := "ssh -o ControlPath=" + filepath.Join(dir, "0123456789abcdef") + " -O exit shared"; last.String() != want {
-		t.Errorf("at its end the run ran %q, want %q", last, want)
+	for _, c := range fake.Started {
+		if !c.Stopped {
+			t.Errorf("connection %d is still open", c.Pid())
+		}
 	}
 	if _, err := os.Stat(dir); !os.IsNotExist(err) {
 		t.Errorf("%s is still there", dir)
 	}
-	if _, ok := x.Values[controlValue]; ok {
-		t.Error("the next run would take this run's directory")
+	if sharedOf(x, false) != nil {
+		t.Error("the next run would take this run's connections")
+	}
+}
+
+func TestAConnectionThatEndedIsOpenedAgain(t *testing.T) {
+	t.Setenv("XDG_RUNTIME_DIR", shortTemp(t))
+	x, fake, _ := adminCtx(t, engine.Options{Yes: true}, nil)
+	x.Values["user"] = "support"
+	f := &engine.Flow{Title: "t", Steps: []engine.Step{
+		{Title: "a", Do: OnHost("true")},
+		{Title: "drop", Do: engine.Func(func(*engine.Ctx) error { fake.Started[0].Ended = true; return nil })},
+		{Title: "b", Do: OnHost("true")},
+	}}
+	if err := engine.RunWith(x, f, nil); err != nil {
+		t.Fatal(err)
+	}
+	if len(fake.Started) != 2 {
+		t.Errorf("opened %d connections, want a new one after the first ended", len(fake.Started))
+	}
+}
+
+func TestALoginGoesOnWhenItsConnectionDoesNotOpen(t *testing.T) {
+	t.Setenv("XDG_RUNTIME_DIR", shortTemp(t))
+	x, fake, out := adminCtx(t, engine.Options{Yes: true}, func(s engine.Spec) (engine.Result, error) {
+		if slices.Contains(s.Args, "-M") {
+			return engine.Result{Code: 255, Stderr: "ssh: connect to host laptop1 port 22: Connection refused\n"}, errors.New("exited with code 255")
+		}
+		return engine.Result{}, nil
+	})
+	x.Values["user"] = "support"
+	f := &engine.Flow{Title: "t", Steps: []engine.Step{{Title: "a", Do: OnHost("true")}, {Title: "b", Do: OnHost("true")}}}
+	if err := engine.RunWith(x, f, nil); err != nil {
+		t.Fatal(err)
+	}
+	masters, logins := 0, 0
+	for _, s := range fake.Ran {
+		switch {
+		case slices.Contains(s.Args, "-M"):
+			masters++
+		case strings.HasSuffix(s.String(), "support@laptop1 true"):
+			logins++
+		}
+	}
+	if masters != 1 || logins != 2 {
+		t.Errorf("tried %d connections and %d logins, want 1 and 2:\n%s", masters, logins, strings.Join(fake.Commands(), "\n"))
+	}
+	if !strings.Contains(out.String(), "no shared connection to support@laptop1") {
+		t.Errorf("said:\n%s", out)
+	}
+}
+
+func TestADeclinedLoginOpensNothing(t *testing.T) {
+	t.Setenv("XDG_RUNTIME_DIR", shortTemp(t))
+	x, fake, _ := adminCtx(t, engine.Options{DryRun: true}, nil)
+	x.Values["user"] = "support"
+	f := &engine.Flow{Title: "t", Steps: []engine.Step{{Title: "a", Do: OnHost("sudo -n systemctl start config-auto-update")}}}
+	if err := engine.RunWith(x, f, nil); err != nil {
+		t.Fatal(err)
+	}
+	if len(fake.Started) != 0 {
+		t.Errorf("a login the dry run left out opened a connection: %q", fake.Commands())
 	}
 }
 
@@ -132,7 +200,18 @@ func TestTheConnectionsDirectoryFitsASocketPath(t *testing.T) {
 func TestTheRunbookShowsWhereConnectionsAreShared(t *testing.T) {
 	f := &engine.Flow{Path: []string{"t"}, Title: "t", Short: "t", Steps: []engine.Step{{Title: "a", Do: OnHost("id -un")}}}
 	page := engine.Runbook(f)
-	if !strings.Contains(page, "-o ControlMaster=auto -o ControlPath=SSH_CONTROL -o ControlPersist=300") {
+	if !strings.Contains(page, "-o ControlMaster=no -o ControlPath=SSH_CONTROL USER@ADDRESS") {
 		t.Errorf("the runbook says:\n%s", page)
+	}
+}
+
+func TestAConnectionThatCannotEndWithFleetmgrEndsWithinTheHour(t *testing.T) {
+	linux := strings.Join(masterArgs("/s", "support@pi1", true), " ")
+	other := strings.Join(masterArgs("/s", "support@pi1", false), " ")
+	if !strings.HasPrefix(linux, "-N -M -S /s ") || strings.Contains(linux, "sleep") {
+		t.Errorf("on Linux: %s", linux)
+	}
+	if strings.Contains(other, "-N") || !strings.HasSuffix(other, "support@pi1 exec sleep 3600") || !strings.Contains(other, "ControlPersist=no") {
+		t.Errorf("elsewhere: %s", other)
 	}
 }

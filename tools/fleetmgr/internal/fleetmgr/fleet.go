@@ -5,12 +5,13 @@
 package fleetmgr
 
 import (
-	"context"
 	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
+	"sync"
 
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/engine"
 )
@@ -122,7 +123,7 @@ func OnHost(script string) *engine.Command { return OnHostAs("{{.user}}", script
 func OnHostAs(login, script string) *engine.Command {
 	args := []string{"-o", "ForwardAgent=no", "-o", "BatchMode=yes", "-o", "ConnectTimeout=10"}
 	args = append(append(args, shareOptions...), login+"@{{.address}}", script)
-	return engine.Cmd("ssh", args...).Prepare(shareConnections).Explain(SSHTrouble(login))
+	return engine.Cmd("ssh", args...).Prepare(controlPath(login)).Before(openConnection(login)).Explain(SSHTrouble(login))
 }
 
 // FreshLogin runs a script on the host as the flow's user, like OnHost, but
@@ -181,7 +182,8 @@ func OnAdmin(script string) *engine.Command {
 
 // StartAgent starts an ssh-agent holding only the key in the value "key",
 // for an hour at most, and keeps its socket as "agent". Your own agent, with
-// your other keys, is never forwarded. StopAgent stops it.
+// your other keys, is never forwarded. The agent is a child of fleetmgr
+// (engine.Ctx.Start): StopAgent stops it, and it never outlives fleetmgr.
 func StartAgent(x *engine.Ctx) error {
 	// No sudo password until AdminSudo finds one is needed.
 	if _, ok := x.Values["admin_prelude"]; !ok {
@@ -193,27 +195,30 @@ func StartAgent(x *engine.Ctx) error {
 	}
 	x.Values["agent_dir"] = dir
 	x.Values["agent"] = filepath.Join(dir, "agent.sock")
-	res, err := engine.Cmd("ssh-agent", "-s", "-t", "3600", "-a", "{{.agent}}").ReadOnly().Quiet().
-		OK("started; it forgets its key within the hour").Run(x)
+	s := engine.Spec{Name: "ssh-agent", Args: []string{"-D", "-a", x.Value("agent"), "-t", "3600"}, Ready: x.Value("agent")}
+	x.UI.Command(s.String())
+	child, err := x.Start(s)
 	if err != nil {
-		return err
+		return fmt.Errorf("the one-key agent did not start: %w", err)
 	}
-	for _, field := range strings.Split(res.Stdout, ";") {
-		if v, ok := strings.CutPrefix(strings.TrimSpace(field), "SSH_AGENT_PID="); ok {
-			x.Values["agent_pid"] = v
-		}
-	}
+	agents.Store(x, child)
+	x.Values["agent_pid"] = strconv.Itoa(child.Pid())
+	x.UI.OK("started; it forgets its key within the hour, and stops when fleetmgr does")
 	_, err = engine.Cmd("ssh-add", "{{.key}}").Env("SSH_AUTH_SOCK={{.agent}}").ReadOnly().Prompts().
 		OK("holds {{.key}} only").Run(x)
 	return err
 }
 
-// StopAgent stops the agent StartAgent made, if it did.
+// agents are the one-key agents runs started, by run.
+var agents sync.Map
+
+// StopAgent stops the agent StartAgent made, if it did, and removes its
+// directory.
 func StopAgent(x *engine.Ctx) {
-	if pid := x.Value("agent_pid"); pid != "" {
-		// Never on a cancelled context, which would not start the kill.
-		if _, err := x.Runner.Run(context.WithoutCancel(x.Context), engine.Spec{Name: "kill", Args: []string{pid}}); err != nil {
-			x.UI.Fail("could not stop the one-key agent; stop it with: kill " + pid)
+	if c, ok := agents.LoadAndDelete(x); ok {
+		child := c.(engine.Child)
+		if err := child.Stop(); err != nil {
+			x.UI.Fail("could not stop the one-key agent; stop it with: kill " + strconv.Itoa(child.Pid()))
 		} else {
 			x.UI.Skip("stopped the one-key agent")
 		}
