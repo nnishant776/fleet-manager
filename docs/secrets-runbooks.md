@@ -471,7 +471,7 @@ the step changes it.
   `--remove-authorized-keys old.pub` (and `--sudo-keys`, `--add-sudo-keys`,
   `--remove-sudo-keys` for sudo); see [Login and sudo keys](#login-and-sudo-keys).
   For support, use the same command with `support`, or `fleetmgr support-key
-  rotate`, which does it and tests each step. For a user with a branch of
+  add` and `remove` (or `rotate`, both in one), which test each step. For a user with a branch of
   their own, they run `fleetmgr user keys` instead.
 - **User leaves.** Remove `accounts.alice` from every host in the configuration
   and push first, so no host still needs her files. If her files are on the host

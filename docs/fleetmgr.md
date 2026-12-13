@@ -179,7 +179,8 @@ works with fleetmgr through your agent. Load its keys before a run:
 fleetmgr never loads a key itself and never picks how long the agent keeps it.
 Its logins never prompt, so a key meant for them should ask for a touch only,
 with its PIN asked when it is loaded: one that asks for the PIN on every use
-(`verify-required`) may not log in.
+(`verify-required`) may not log in. `fleetmgr support-key add --kind hardware`
+makes such a key, kept on the security key, so `ssh-add -K` loads it.
 
 - A login asks for a touch once per host per run. fleetmgr opens one
   connection to each host it logs in to, and the run's logins share it. Logins
@@ -229,8 +230,8 @@ it). See
 another name for it, for what ran it before. The commands that a user with a branch
 of their own runs for themselves are `fleetmgr user init`, `password`, `keys` and
 `secret set|unset`. On a host whose
-configuration sets `fleet.support.keysFromSecrets`, `fleetmgr support-key rotate`
-changes support's keys there instead of asking you to edit the configuration; and
+configuration sets `fleet.support.keysFromSecrets`, `fleetmgr support-key add`,
+`remove` and `rotate` change support's keys there instead of in the configuration; and
 `fleetmgr host enroll` checks, before it switches the host, that its branch holds every
 secret the configuration declares, reading the sops files without decrypting them.
 `fleetmgr host rekey` moves an enrolled host to a new, post-quantum age key, and

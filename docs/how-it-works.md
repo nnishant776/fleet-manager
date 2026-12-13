@@ -257,6 +257,7 @@ flowchart TB
   | `fleetmgr host sync` | `support` | starts the sync with `sudo -n systemctl start config-auto-update`, shows its log if it fails, then checks as `host check` does |
   | `fleetmgr inventory publish --sync` | `support` | the same, for each host whose branch changed |
   | `fleetmgr host secret --from-host` | `support` | reads a secret's current value with `sudo -n cat`; with `--sync`, starts the sync and checks the secret arrived |
+  | `fleetmgr support-key add`, `remove` | `support`, with a key that works | starts the sync, tests the new key alone (add) or checks the removed key is refused (remove) |
   | `fleetmgr support-key rotate` | `support`, with the old key, then the new one | starts the sync with each key, and checks the old key is refused |
   | `fleetmgr host rekey` | `support` | makes a new age key beside the old one, copies the enrollment file back, starts the sync, tests a new login, and drops the old key once every file opens with the new one, in every snapshot the host keeps |
   | `fleetmgr secrets user-remove` | `support` | reads which secrets files the running system and the next boot's decrypt; changes nothing |
@@ -347,7 +348,7 @@ timer: daily at 04:00 by default, with up to 30 minutes of random delay
 (`conf.fleet.autoUpdate`), and at the next start for a machine that was off.
 `fleetmgr-sync-now` at the machine starts it at once, and so do these commands on
 the maintainer's machine: `fleetmgr host sync`, `fleetmgr inventory publish --sync`,
-`fleetmgr host enroll`, `fleetmgr host secret --sync` and `fleetmgr support-key rotate`.
+`fleetmgr host enroll`, `fleetmgr host secret --sync` and the `fleetmgr support-key` commands.
 A host with `conf.fleet.autoUpdate.dates = null` has no timer and syncs only
 when one of these starts it; `fleetmgr host check` then reports it as synced by
 hand, not its timer as stopped.
@@ -750,15 +751,25 @@ matches what `ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub` prints on the
 host's console, compared by the maintainer or given with `--host-key`.
 
 **The commands.** What each command does on the host, and as whom, is in the
-table under [What manages it](#what-manages-it). Rotating support's key is the
-one with more steps: `fleetmgr support-key rotate` makes a new key and adds it
-next to the old one, syncs with the old key, tests the new one, removes the
-old one, syncs again, and checks that the old key is refused. On a host
-without `conf.fleet.support.keysFromSecrets`, it changes
-`conf.fleet.support.sshKeys` itself, wherever the folder sets that list: it
-adds the new key, commits, pushes, publishes (and delivers) before it syncs
-with the old key, and after testing the new key it removes every line of the
-old key the same way. A change that would leave support no key is refused.
+table under [What manages it](#what-manages-it). Changing support's keys is
+the one with more steps. `fleetmgr support-key add` first checks support lets
+you in, makes the key and adds it beside the others, syncs with a key that
+works, and tests the new key alone. `fleetmgr support-key remove` first needs
+a login with another key, removes the key, syncs, tries that other key again,
+and checks the removed key is refused. `fleetmgr support-key rotate` is add,
+then remove. On a host without `conf.fleet.support.keysFromSecrets`, they
+change `conf.fleet.support.sshKeys` itself, wherever the folder sets that
+list, committing, pushing and publishing (and delivering) each change before
+the host syncs. A change that would leave support no key is refused.
+
+**Which key got in.** ssh offers the keys your own SSH settings name for a
+host (`IdentityFile`) as well as the one given with `-i`, whatever
+`IdentitiesOnly` says, so a login meant to test one key could get in with
+another. Each login of these commands that tests a key runs with `-v`, and
+the command reads which key the host accepted, by its fingerprint: a test of
+a new key passes only if the host accepted that key, a removal goes ahead
+only once the host accepted another key, and a removed key counts as refused
+only if ssh offered it and the host did not accept it.
 Moving a host to a new age key is another: `fleetmgr host rekey` puts the new
 key beside the old one, re-encrypts the host's files and syncs, and drops the
 old key only once the host shows that every file opens with the new key alone,
