@@ -86,6 +86,10 @@ func TestTheNewSystemIsConfirmedOnceSupportGetsIn(t *testing.T) {
 		if strings.Contains(s.String(), " -A ") || strings.Contains(s.String(), "admin@") {
 			t.Errorf("the confirmation forwarded an agent or went in as admin: %s", s)
 		}
+		// A connection an earlier step opened would prove nothing about the new system.
+		if !strings.Contains(s.String(), "-o ControlMaster=no -o ControlPath=none") {
+			t.Errorf("the confirmation may go through a connection opened before the switch: %s", s)
+		}
 	}
 }
 

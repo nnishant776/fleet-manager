@@ -64,13 +64,13 @@ A value that is neither given nor has a default is asked for on a terminal.
 9. **Sync HOST with the old key.** It picks up the configuration that accepts both keys.
 
    ```
-   $ ssh -o ForwardAgent=no -o BatchMode=yes -o ConnectTimeout=10 -o IdentitiesOnly=yes -o IdentityAgent=none -i OLD-KEY support@ADDRESS 'sudo -n systemctl start config-auto-update'
+   $ ssh -o ForwardAgent=no -o BatchMode=yes -o ConnectTimeout=10 -o ControlMaster=no -o ControlPath=none -o IdentitiesOnly=yes -o IdentityAgent=none -i OLD-KEY support@ADDRESS 'sudo -n systemctl start config-auto-update'
    ```
 
 10. **Test the new key.** With the new key only and nothing else offered: it must log in, and sudo must work.
 
    ```
-   $ ssh -o ForwardAgent=no -o BatchMode=yes -o ConnectTimeout=10 -o IdentitiesOnly=yes -o IdentityAgent=none -i NEW-KEY support@ADDRESS 'sudo -n id -u'
+   $ ssh -o ForwardAgent=no -o BatchMode=yes -o ConnectTimeout=10 -o ControlMaster=no -o ControlPath=none -o IdentitiesOnly=yes -o IdentityAgent=none -i NEW-KEY support@ADDRESS 'sudo -n id -u'
    ```
 
 11. **Remove the old key.** Until it is gone, whoever holds it is still root on HOST.
@@ -84,7 +84,7 @@ A value that is neither given nor has a default is asked for on a terminal.
 15. **Sync HOST with the new key.** It picks up the configuration without the old key.
 
    ```
-   $ ssh -o ForwardAgent=no -o BatchMode=yes -o ConnectTimeout=10 -o IdentitiesOnly=yes -o IdentityAgent=none -i NEW-KEY support@ADDRESS 'sudo -n systemctl start config-auto-update'
+   $ ssh -o ForwardAgent=no -o BatchMode=yes -o ConnectTimeout=10 -o ControlMaster=no -o ControlPath=none -o IdentitiesOnly=yes -o IdentityAgent=none -i NEW-KEY support@ADDRESS 'sudo -n systemctl start config-auto-update'
    ```
 
 16. **Check the old key is refused.** The rotation is done only when the old key no longer opens support.

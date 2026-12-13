@@ -48,21 +48,10 @@ func rekeyTrouble(r engine.Result) string {
 	return ""
 }
 
-// freshLogin runs a script on the host over a connection of its own, never
-// one an earlier login left open (ControlPath=none): it tests that a login
-// works now, with the keys the host has now.
-func freshLogin(script string) *engine.Command {
-	return engine.Cmd("ssh",
-		"-o", "ForwardAgent=no", "-o", "BatchMode=yes", "-o", "ConnectTimeout=10",
-		"-o", "ControlMaster=no", "-o", "ControlPath=none",
-		"{{.user}}@{{.address}}", script,
-	).Explain(fleetmgr.SSHTrouble("{{.user}}"))
-}
-
 // rekeyLoginProbe logs in anew and asks sudo for root.
 var rekeyLoginProbe = engine.Probe{
 	What: "a new login as {{.user}} on {{.host}}, and sudo",
-	Cmd:  freshLogin("sudo -n id -u"),
+	Cmd:  fleetmgr.FreshLogin("sudo -n id -u"),
 	Expect: func(out string) (string, error) {
 		if strings.TrimSpace(out) != "0" {
 			return "", errors.New("sudo did not give root: " + out)

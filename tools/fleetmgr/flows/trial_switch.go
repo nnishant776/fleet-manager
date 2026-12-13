@@ -243,7 +243,8 @@ func confirmNewSystem(x *engine.Ctx) error {
 			case <-time.After(confirmPause):
 			}
 		}
-		cmd := fleetmgr.OnHost(script).ReadOnly()
+		// A login of its own: it tests that the new system lets the user in.
+		cmd := fleetmgr.FreshLogin(script).ReadOnly()
 		var res engine.Result
 		var err error
 		if i == 0 {

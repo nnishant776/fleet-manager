@@ -117,7 +117,7 @@ A value that is neither given nor has a default is asked for on a terminal.
 27. **Sync HOST.** Its first sync with secrets: fetch and verify them, then its configuration.
 
    ```
-   $ ssh -o ForwardAgent=no -o BatchMode=yes -o ConnectTimeout=10 USER@ADDRESS 'sudo -n systemctl start config-auto-update'
+   $ ssh -o ForwardAgent=no -o BatchMode=yes -o ConnectTimeout=10 -o ControlMaster=auto -o ControlPath=SSH_CONTROL -o ControlPersist=300 -o ServerAliveInterval=10 USER@ADDRESS 'sudo -n systemctl start config-auto-update'
    ```
 
 28. **Check HOST.** fleetmgr host check, as support with nothing forwarded: this also shows support works.

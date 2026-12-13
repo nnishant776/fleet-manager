@@ -192,10 +192,7 @@ done'`
 // next, still decrypts secrets from.
 func refuseFileInUse(x *engine.Ctx) error {
 	host := x.Value("host")
-	res, err := engine.Cmd("ssh",
-		"-o", "ForwardAgent=no", "-o", "BatchMode=yes", "-o", "ConnectTimeout=10",
-		"{{.login}}@{{.address}}", fileInUseScript).
-		Explain(fleetmgr.SSHTrouble("{{.login}}")).ReadOnly().Quiet().Run(x)
+	res, err := fleetmgr.OnHostAs("{{.login}}", fileInUseScript).ReadOnly().Quiet().Run(x)
 	if err != nil {
 		return fmt.Errorf("could not read the systems of %s, so the file stays: %w", host, err)
 	}

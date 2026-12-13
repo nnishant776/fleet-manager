@@ -26,7 +26,7 @@ func TestRunbookShowsFlagsStepsAndCommands(t *testing.T) {
 		"fleetmgr support-key rotate [HOST] [flags]",
 		"| `--old-key` | Its private key file |",
 		"9. **Sync HOST with the old key.**",
-		"   $ ssh -o ForwardAgent=no -o BatchMode=yes -o ConnectTimeout=10 -o IdentitiesOnly=yes -o IdentityAgent=none -i OLD-KEY support@ADDRESS 'sudo -n systemctl start config-auto-update'",
+		"   $ ssh -o ForwardAgent=no -o BatchMode=yes -o ConnectTimeout=10 -o ControlMaster=no -o ControlPath=none -o IdentitiesOnly=yes -o IdentityAgent=none -i OLD-KEY support@ADDRESS 'sudo -n systemctl start config-auto-update'",
 		"whoever holds it is still root on HOST.",
 	} {
 		if !strings.Contains(page, want) {

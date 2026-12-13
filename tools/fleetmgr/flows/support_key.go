@@ -13,14 +13,13 @@ import (
 )
 
 // asSupport runs a script on the host as support with one given key only,
-// forwarding nothing.
+// forwarding nothing, over a connection of its own: each login tests the key.
 func asSupport(keyValue, script string) *engine.Command {
-	return engine.Cmd("ssh",
-		"-o", "ForwardAgent=no", "-o", "BatchMode=yes", "-o", "ConnectTimeout=10",
-		"-o", "IdentitiesOnly=yes", "-o", "IdentityAgent=none",
-		"-i", "{{."+keyValue+"}}",
-		"support@{{.address}}", script,
-	).Explain(fleetmgr.SSHTrouble("support"))
+	args := []string{"-o", "ForwardAgent=no", "-o", "BatchMode=yes", "-o", "ConnectTimeout=10"}
+	args = append(args, fleetmgr.FreshOptions...)
+	args = append(args, "-o", "IdentitiesOnly=yes", "-o", "IdentityAgent=none",
+		"-i", "{{."+keyValue+"}}", "support@{{.address}}", script)
+	return engine.Cmd("ssh", args...).Explain(fleetmgr.SSHTrouble("support"))
 }
 
 // SupportKeyRotate replaces the key that opens the support account.
