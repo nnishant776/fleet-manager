@@ -232,6 +232,13 @@
           inherit inputs self;
           pkgs = nixpkgs.legacyPackages.x86_64-linux;
         };
+        # fleetmgr support-key add and remove on a host that takes support's
+        # keys from its secrets, with a post-quantum key, checking which key
+        # each login got in with.
+        fleet-support-keys = import ./tests/fleet/support-keys.nix {
+          inherit inputs self;
+          pkgs = nixpkgs.legacyPackages.x86_64-linux;
+        };
         fleetmgr-sync-status = import ./tests/fleet/sync-status.nix {
           inherit inputs;
           pkgs = nixpkgs.legacyPackages.x86_64-linux;
