@@ -157,7 +157,8 @@ func SSHTrouble(login string) func(engine.Result) string {
 		case strings.Contains(e, "timed out"), strings.Contains(e, "No route to host"), strings.Contains(e, "Network is unreachable"):
 			return "{{.address}} does not answer: is it on, and on a network this machine can reach?"
 		case strings.Contains(e, "Permission denied"):
-			return login + "@{{.address}} refused the keys this machine offered: is the key in the host's configuration, and loaded (ssh-add -l)?"
+			return login + "@{{.address}} refused the keys this machine offered: is the key in the host's configuration, and loaded (ssh-add -l)? " +
+				"A key on a security key is loaded with ssh-add -K, which asks for its PIN; add -t and a time for the agent to forget it after that"
 		}
 		return ""
 	}
