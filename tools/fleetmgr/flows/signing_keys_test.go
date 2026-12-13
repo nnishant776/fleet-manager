@@ -124,8 +124,12 @@ func (w *signingWorld) run(f *engine.Flow, flags map[string]string) error {
 	x := &engine.Ctx{Context: context.Background(), UI: ui.NewWith(w.out, nil), Runner: w.runner, Options: engine.Options{Yes: true},
 		Values: map[string]string{}, Stdin: strings.NewReader(""),
 		LookPath: func(t string) (string, error) {
-			if t == "gh" {
+			switch t {
+			case "gh":
 				return "", errors.New("not found")
+			case "nix", "ssh":
+				// partReal answers them, so they need not be installed.
+				return "/stub/" + t, nil
 			}
 			return exec.LookPath(t)
 		}}
