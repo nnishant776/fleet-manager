@@ -96,7 +96,11 @@ type Flow struct {
 	// Cleanup runs when the flow ends, however it ends: to stop an agent the
 	// flow started, for example.
 	Cleanup func(*Ctx)
-	Steps   []Step
+	// KeepsNothing leaves the flow's runs out of what is kept to go on from
+	// (resume.go): a run of fleetmgr unfinished forget that is stopped should
+	// not leave an unfinished run of its own.
+	KeepsNothing bool
+	Steps        []Step
 }
 
 // Options are the switches every flow shares.
@@ -200,6 +204,9 @@ var ErrStopped = errors.New("stopped")
 func Run(c *Ctx, f *Flow) (err error) {
 	if c.Values == nil {
 		c.Values = map[string]string{}
+	}
+	if f.KeepsNothing {
+		c.Resumable = false
 	}
 	// The summary comes last, after the cleanup and anything put back, and
 	// only for a run that got as far as its steps; after it, for a run that

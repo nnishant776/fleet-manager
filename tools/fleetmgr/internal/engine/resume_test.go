@@ -336,6 +336,26 @@ func TestKeptRunsHaveNames(t *testing.T) {
 	}
 }
 
+// A flow that keeps nothing leaves no unfinished run when it fails, though
+// the run could keep one.
+func TestAFlowThatKeepsNothing(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("XDG_STATE_HOME", dir)
+	f := failFlow()
+	f.KeepsNothing = true
+	x, _, out := newCtx(Options{}, failing("fails"))
+	x.Resumable = true
+	if err := RunWith(x, f, map[string]string{"host": "nas", "address": "192.0.2.10"}); err == nil {
+		t.Fatal("expected a failure")
+	}
+	if strings.Contains(out.String(), "To go on") {
+		t.Errorf("printed the line:\n%s", out)
+	}
+	if _, err := os.Stat(dir + "/fleet"); !os.IsNotExist(err) {
+		t.Errorf("state written: %v", err)
+	}
+}
+
 func mustPath(t *testing.T, flow []string, subject string) string {
 	t.Helper()
 	p, err := runFile(flow, subject)

@@ -33,8 +33,9 @@ func runsDir() (string, error) {
 	return filepath.Join(home, ".local", "state", "fleet", "runs"), nil
 }
 
-// runMaxAge is how long an unfinished run's answers are offered.
-const runMaxAge = 14 * 24 * time.Hour
+// RunMaxAge is how long an unfinished run's answers are offered; older ones
+// are forgotten.
+const RunMaxAge = 14 * 24 * time.Hour
 
 // SubrunEnv is set for a fleetmgr command that a flow runs: it is part of
 // that flow's run, which keeps the answers and prints the line to go on.
@@ -171,7 +172,7 @@ func loadUnfinished(path string, now time.Time) (*Unfinished, error) {
 	if err := json.Unmarshal(b, &u); err != nil {
 		return nil, fmt.Errorf("%s: %w", path, err)
 	}
-	if now.Sub(u.When) > runMaxAge {
+	if now.Sub(u.When) > RunMaxAge {
 		_ = os.Remove(path)
 		return nil, os.ErrNotExist
 	}

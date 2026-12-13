@@ -31,6 +31,8 @@ no arguments offers these as a menu.
 | [`fleetmgr repo list`](repo-list.md) | List the names of the tools' clones, and the commits you trust in each |
 | [`fleetmgr repo sync`](repo-sync.md) | Fetch the tools' clones, show the new commits and who signed them, and accept them |
 | [`fleetmgr doctor`](doctor.md) | Check this machine has the tools fleetmgr uses |
+| [`fleetmgr unfinished`](unfinished.md) | List the unfinished runs whose answers are kept, and the line that goes on with each |
+| [`fleetmgr unfinished forget`](unfinished-forget.md) | Drop the answers an unfinished run kept, or every one's, without running anything |
 | [`fleetmgr secrets user-password`](secrets-user-password.md) | Set the user's password on that host |
 | [`fleetmgr secrets user-key`](secrets-user-key.md) | Generate the user's SSH key on that host |
 | [`fleetmgr secrets user-keys`](secrets-user-keys.md) | Set the SSH keys that may log in as the user, or unlock their sudo, on that host |
