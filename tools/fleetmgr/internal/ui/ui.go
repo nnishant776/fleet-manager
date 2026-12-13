@@ -435,7 +435,9 @@ func (u *UI) theme(answeredDark bool) *huh.Styles {
 }
 
 // Spinner shows that a long command is still running, on a terminal only. It
-// returns the function that stops it.
+// returns the function that stops it, which may be called more than once: a
+// caller may stop it early, before it says something, and again on its way
+// out.
 func (u *UI) Spinner(label string) func() {
 	if !u.tty {
 		return func() {}
@@ -463,7 +465,8 @@ func (u *UI) Spinner(label string) func() {
 			}
 		}
 	}()
-	return func() { close(done); wg.Wait() }
+	var once sync.Once
+	return func() { once.Do(func() { close(done); wg.Wait() }) }
 }
 
 // wrap breaks s into lines of at most width runes, on spaces.
