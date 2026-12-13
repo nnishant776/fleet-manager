@@ -29,6 +29,15 @@ func gitFacts(respond func(engine.Spec) (engine.Result, error)) func(engine.Spec
 			res.Stdout = "sudo=key\n"
 			return res, nil
 		}
+		// One security key plugged in, with a FIDO2 PIN, as a key made on it
+		// needs.
+		if err == nil && res.Stdout == "" && s.Name == "fido2-token" {
+			res.Stdout = fidoPINSet
+			if len(s.Args) > 0 && s.Args[0] == "-L" {
+				res.Stdout = fidoListOne
+			}
+			return res, nil
+		}
 		if err == nil && res.Stdout == "" {
 			if r, ok := trialFacts(s, res); ok {
 				return r, nil

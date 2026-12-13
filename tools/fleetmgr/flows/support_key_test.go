@@ -34,10 +34,22 @@ type fakeSupport struct {
 	config  string // a key your SSH settings offer besides -i, if any
 	agent   []string
 	asked   int
+	// fidoList and fidoInfo answer fido2-token -L and -I DEV; left empty,
+	// gitFacts answers with one security key that has a PIN.
+	fidoList string
+	fidoInfo map[string]string
 }
 
 func (f *fakeSupport) respond(s engine.Spec) (engine.Result, error, bool) {
 	switch s.Name {
+	case "fido2-token":
+		switch {
+		case s.Args[0] == "-L" && f.fidoList != "":
+			return engine.Result{Stdout: f.fidoList}, nil, true
+		case s.Args[0] == "-I" && f.fidoInfo != nil:
+			return engine.Result{Stdout: f.fidoInfo[s.Args[1]]}, nil, true
+		}
+		return engine.Result{}, nil, false
 	case "ssh-add":
 		out := ""
 		if len(f.agent) > 0 {
@@ -471,3 +483,96 @@ func keygenPair(s engine.Spec) {
 		_ = os.WriteFile(s.Args[i+1], []byte("private\n"), 0o600)
 	}
 }
+
+// What fido2-token says of a YubiKey: -L, and -I's options line with and
+// without a PIN set.
+const (
+	fidoListOne = "/dev/hidraw0: vendor=0x1050, product=0x0407 (Yubico YubiKey OTP+FIDO+CCID)\n"
+	fidoListTwo = fidoListOne + "/dev/hidraw1: vendor=0x1050, product=0x0407 (Yubico YubiKey OTP+FIDO+CCID)\n"
+	fidoPINSet  = "options: rk, up, noplat, noalwaysUv, credMgmt, authnrCfg, clientPin, largeBlobs, pinUvAuthToken\n"
+	fidoNoPIN   = "options: rk, up, noplat, noalwaysUv, credMgmt, authnrCfg, noclientPin, largeBlobs, pinUvAuthToken\n"
+)
+
+// A hardware key is made only on a security key with a FIDO2 PIN: without
+// one, nothing guards loading the key but holding the security key. Every
+// security key plugged in must have one, since making the key uses whichever
+// is touched; none plugged in, or no fido2-token to ask, is refused too.
+func TestHardwareKeyNeedsAPIN(t *testing.T) {
+	for _, c := range []struct {
+		name   string
+		flow   *engine.Flow
+		list   string
+		info   map[string]string
+		noTool bool
+		dryRun bool
+		want   []string // in the output; none: it goes on and makes the key
+	}{
+		{name: "PIN set", flow: SupportKeyAdd},
+		{name: "PIN set, rotate", flow: SupportKeyRotate},
+		{name: "no PIN", flow: SupportKeyAdd, info: map[string]string{"/dev/hidraw0": fidoNoPIN},
+			want: []string{"the security key at /dev/hidraw0 has no FIDO2 PIN", "ykman fido access change-pin", "fido2-token -S /dev/hidraw0"}},
+		{name: "no PIN, rotate", flow: SupportKeyRotate, info: map[string]string{"/dev/hidraw0": fidoNoPIN},
+			want: []string{"the security key at /dev/hidraw0 has no FIDO2 PIN"}},
+		{name: "none plugged in", flow: SupportKeyAdd, list: "\n", want: []string{"no security key is plugged in: plug in the security key"}},
+		{name: "no fido2-token", flow: SupportKeyAdd, noTool: true, want: []string{"fido2-token is not on PATH", "install libfido2"}},
+		{name: "two, one without a PIN", flow: SupportKeyAdd, list: fidoListTwo,
+			info: map[string]string{"/dev/hidraw0": fidoPINSet, "/dev/hidraw1": fidoNoPIN},
+			want: []string{"the security key at /dev/hidraw1 has no FIDO2 PIN", "plug in only the one to use"}},
+		{name: "says nothing of a PIN", flow: SupportKeyAdd, info: map[string]string{"/dev/hidraw0": "aaguid: 0\n"},
+			want: []string{"whether the security key at /dev/hidraw0 has a PIN is not known"}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			dir := t.TempDir()
+			key, old := filepath.Join(dir, "yubikey"), filepath.Join(dir, "old")
+			writePub(t, old+".pub", "ssh-ed25519 "+supportOldBlob)
+			keys := &secretsKeys{lines: []string{"ssh-ed25519 " + supportOldBlob}}
+			host := &fakeSupport{accepts: func() []string { return keys.lines }, usual: "ssh-ed25519 " + supportOldBlob,
+				fidoList: c.list, fidoInfo: c.info}
+			x, fake, out := secretsCtx(host, keys, func(engine.Spec) { writePub(t, key+".pub", skLine) })
+			if c.noTool {
+				x.LookPath = func(tool string) (string, error) {
+					if tool == "fido2-token" {
+						return "", errors.New("not found")
+					}
+					return "/fake/bin/" + tool, nil
+				}
+			}
+			in := map[string]string{"host": "laptop1", "flake": "/inv", "repo": dir, "recovery": "", "key": key, "kind": "hardware"}
+			if c.flow == SupportKeyRotate {
+				in = map[string]string{"host": "laptop1", "flake": "/inv", "repo": dir, "recovery": "", "old-key": old, "new-key": key, "kind": "hardware"}
+			}
+			err := engine.RunWith(x, c.flow, in)
+			made := ranAny(fake, "ssh-keygen -t ed25519-sk")
+			if len(c.want) == 0 {
+				if !made || !strings.Contains(out.String(), "✓ the security key at /dev/hidraw0 has a PIN") {
+					t.Fatalf("a security key with a PIN was refused: err %v\n%s", err, out)
+				}
+				return
+			}
+			if err == nil || made {
+				t.Fatalf("the key was made: err %v\n%s", err, out)
+			}
+			for _, w := range c.want {
+				if !strings.Contains(flatText(out.String()), w) {
+					t.Errorf("output lacks %q:\n%s", w, out)
+				}
+			}
+		})
+	}
+}
+
+// A dry run says what it would check, and asks no security key.
+func TestHardwareKeyPINCheckInADryRun(t *testing.T) {
+	dir := t.TempDir()
+	keys := &secretsKeys{lines: []string{"ssh-ed25519 " + supportOldBlob}}
+	host := &fakeSupport{accepts: func() []string { return keys.lines }, usual: "ssh-ed25519 " + supportOldBlob}
+	x, fake, out := secretsCtx(host, keys, nil)
+	x.Options.DryRun = true
+	_ = engine.RunWith(x, SupportKeyAdd, map[string]string{"host": "laptop1", "flake": "/inv", "repo": dir, "recovery": "", "key": filepath.Join(dir, "k"), "kind": "hardware"})
+	if ranAny(fake, "fido2-token") || !strings.Contains(flatText(out.String()), "dry run: would list the security keys plugged in (fido2-token -L), and check each has a FIDO2 PIN") {
+		t.Errorf("commands %q\n%s", fake.Commands(), out)
+	}
+}
+
+// flatText joins the lines the output wraps.
+func flatText(s string) string { return strings.Join(strings.Fields(s), " ") }

@@ -255,3 +255,15 @@ func TestGitSigningConfigReadsTheRepositoryAndTheCommandLine(t *testing.T) {
 		t.Errorf("read %v", conf)
 	}
 }
+
+// FIDODevices reads the devices fido2-token -L lists, on Linux and macOS.
+func TestFIDODevices(t *testing.T) {
+	list := "/dev/hidraw9: vendor=0x1050, product=0x0407 (Yubico YubiKey OTP+FIDO+CCID)\n" +
+		"ioreg://4295291241: vendor=0x1050, product=0x0407 (Yubico YubiKey OTP+FIDO+CCID)\n\n"
+	if got, want := FIDODevices(list), []string{"/dev/hidraw9", "ioreg://4295291241"}; !slices.Equal(got, want) {
+		t.Errorf("FIDODevices = %q, want %q", got, want)
+	}
+	if got := FIDODevices("\n"); len(got) != 0 {
+		t.Errorf("no devices listed, FIDODevices = %q", got)
+	}
+}

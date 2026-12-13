@@ -59,7 +59,7 @@ var SupportKeyAdd = &engine.Flow{
 	},
 	Needs: []string{"ssh", "ssh-keygen", "ssh-add"},
 	Steps: joinSteps(
-		[]engine.Step{checkInventoryStep, supportLetsYouIn("login-key", ""), makeKeyStep("key", "kind"), addKeyStep("key")},
+		[]engine.Step{checkInventoryStep, supportLetsYouIn("login-key", ""), pinCheckStep("kind"), makeKeyStep("key", "kind"), addKeyStep("key")},
 		pushInventorySteps("support_added", ", with the new key"),
 		[]engine.Step{
 			deliverInventoryChange("support_added"),
@@ -153,6 +153,68 @@ func keygenArgs(kind, file string) []string {
 		return []string{"-t", "mldsa44-ed25519", "-a", "100", "-C", "fleet support", "-f", file}
 	}
 	return []string{"-t", "ed25519", "-a", "100", "-C", "fleet support", "-f", file}
+}
+
+// pinCheckStep refuses a hardware key on a security key without a FIDO2
+// PIN. OpenSSH hands a key kept on the security key (resident) to ssh-add -K
+// only after the PIN. With no PIN set, whoever holds the security key sets
+// one and loads the key. ssh-keygen uses whichever security key is touched,
+// so every one plugged in must have a PIN.
+func pinCheckStep(kindValue string) engine.Step {
+	return engine.Step{
+		Title: "Check the security key has a PIN",
+		Why: "Only for a hardware key. A key kept on the security key loads into an agent only after its PIN; with no PIN set, whoever holds the security key loads it. " +
+			"Making the key uses whichever security key you touch, so each one plugged in must have a PIN.",
+		When: func(x *engine.Ctx) (bool, string) {
+			if x.Value(kindValue) != "hardware" {
+				return false, "not a key on a security key"
+			}
+			return true, ""
+		},
+		Do: engine.Documented(checkPINs, engine.Cmd("fido2-token", "-L"), engine.Cmd("fido2-token", "-I", "{{.device}}")),
+	}
+}
+
+// checkPINs lists the security keys plugged in, with fido2-token, and
+// refuses unless there is one, and each has a FIDO2 PIN.
+func checkPINs(x *engine.Ctx) error {
+	if x.Options.DryRun {
+		x.UI.Skip("dry run: would list the security keys plugged in (fido2-token -L), and check each has a FIDO2 PIN (fido2-token -I)")
+		return nil
+	}
+	if _, err := x.LookPath("fido2-token"); err != nil {
+		return errors.New("fido2-token is not on PATH, so whether the security key has a PIN cannot be checked: " +
+			"install libfido2 (nixpkgs#libfido2), or use fleetmgr as Nix installs it, which has it")
+	}
+	list, err := engine.Silently(x, nil, "fido2-token", "-L")
+	if err != nil {
+		return fmt.Errorf("fido2-token -L could not list the security keys: %w", err)
+	}
+	devs := fleetmgr.FIDODevices(list)
+	if len(devs) == 0 {
+		return errors.New("no security key is plugged in: plug in the security key")
+	}
+	several := ""
+	if len(devs) > 1 {
+		several = " With several security keys plugged in, each must have a PIN, since making the key uses whichever you touch; or plug in only the one to use."
+	}
+	for _, dev := range devs {
+		info, err := engine.Silently(x, nil, "fido2-token", "-I", dev)
+		switch fleetmgr.PINState(info) {
+		case "set":
+			x.UI.OK("the security key at " + dev + " has a PIN")
+		case "not set":
+			return errors.New("the security key at " + dev + " has no FIDO2 PIN, so a key kept on it would load into an agent with no PIN asked. " +
+				"Set one with ykman fido access change-pin, or fido2-token -S " + dev + ", then run this again." + several)
+		default:
+			why := "it says nothing of a PIN"
+			if err != nil {
+				why = "fido2-token -I could not read it: " + err.Error()
+			}
+			return errors.New("whether the security key at " + dev + " has a PIN is not known (" + why + "), so no key is made on it." + several)
+		}
+	}
+	return nil
 }
 
 // makeKeyStep makes the key in the value keyValue, of the kind in kindValue,

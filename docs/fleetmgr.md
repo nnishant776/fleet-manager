@@ -180,7 +180,10 @@ fleetmgr never loads a key itself and never picks how long the agent keeps it.
 Its logins never prompt, so a key meant for them should ask for a touch only,
 with its PIN asked when it is loaded: one that asks for the PIN on every use
 (`verify-required`) may not log in. `fleetmgr support-key add --kind hardware`
-makes such a key, kept on the security key, so `ssh-add -K` loads it.
+makes such a key, kept on the security key, so `ssh-add -K` loads it. It
+first checks, with `fido2-token`, that each security key plugged in has a
+FIDO2 PIN, and refuses one without: with no PIN, loading the key asks for
+nothing.
 
 - A login asks for a touch once per host per run. fleetmgr opens one
   connection to each host it logs in to, and the run's logins share it. Logins

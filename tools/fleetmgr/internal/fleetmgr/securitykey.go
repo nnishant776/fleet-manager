@@ -504,6 +504,19 @@ func SecurityKeys() []string {
 	return devs
 }
 
+// FIDODevices reads fido2-token -L: the path of each security key, as
+// fido2-token -I takes it, which is what comes before ": " ("/dev/hidraw9:
+// vendor=…" on Linux, "ioreg://…: vendor=…" on macOS).
+func FIDODevices(list string) []string {
+	var devs []string
+	for _, line := range strings.Split(list, "\n") {
+		if dev, _, ok := strings.Cut(strings.TrimSpace(line), ": "); ok && dev != "" {
+			devs = append(devs, dev)
+		}
+	}
+	return devs
+}
+
 // PINState reads fido2-token -I's options line: "set", "not set", or "" if
 // the key has no PIN at all, or the line is not there.
 func PINState(info string) string {

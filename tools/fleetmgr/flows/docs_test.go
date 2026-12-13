@@ -25,7 +25,8 @@ func TestRunbookShowsFlagsStepsAndCommands(t *testing.T) {
 		"# fleetmgr support-key rotate\n",
 		"fleetmgr support-key rotate [HOST] [flags]",
 		"| `--old-key` | Its private key file, or the .pub of a key your agent holds |",
-		"10. **Sync HOST.**",
+		"11. **Sync HOST.**",
+		"   $ fido2-token -I DEVICE\n",
 		// A step written in Go that names its commands (engine.Documented).
 		"   $ ssh -v -o ForwardAgent=no -o ConnectTimeout=10 -o ControlMaster=no -o ControlPath=none -o IdentitiesOnly=yes -o PreferredAuthentications=publickey" +
 			" -o BatchMode=no -o StrictHostKeyChecking=yes -o PasswordAuthentication=no -o KbdInteractiveAuthentication=no -i OLD-KEY-FILE support@ADDRESS 'sudo -n systemctl start config-auto-update'",
