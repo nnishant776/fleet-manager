@@ -119,3 +119,31 @@ func TestParseSignersReadsPostQuantumKeys(t *testing.T) {
 		t.Errorf("%+v, ssh-keygen -l says %s", keys[0], out)
 	}
 }
+
+func TestSignersFilesGainAndLoseKeys(t *testing.T) {
+	data := []byte("# trusted\nme@test namespaces=\"git\" ssh-ed25519 " + testKey + "\n")
+	line, err := SignerLine("new@test", `from="192.0.2.1" ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAaJ2zd1Tv4i10L7o8kJBLT2upzNnBOJc13FgTh09Azx comment`)
+	if err != nil || line != `new@test namespaces="git" ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAaJ2zd1Tv4i10L7o8kJBLT2upzNnBOJc13FgTh09Azx` {
+		t.Fatalf("%q %v", line, err)
+	}
+	for _, bad := range []string{"two words", `q"uote`, ""} {
+		if _, err := SignerLine(bad, "ssh-ed25519 "+testKey); err == nil {
+			t.Errorf("label %q was taken", bad)
+		}
+	}
+	if _, err := SignerLine("me", "not a key"); err == nil {
+		t.Error("a line without a key was taken")
+	}
+	more := WithSigner([]byte(strings.TrimSuffix(string(data), "\n")), line)
+	keys, err := ParseSigners(more)
+	if err != nil || len(keys) != 2 || !HasKey(keys, "ssh-ed25519", "AAAAC3NzaC1lZDI1NTE5AAAAIAaJ2zd1Tv4i10L7o8kJBLT2upzNnBOJc13FgTh09Azx") {
+		t.Fatalf("%v %q", err, more)
+	}
+	less, n := WithoutSigner(more, "ssh-ed25519", testKey)
+	if n != 1 || string(less) != "# trusted\n"+line+"\n" {
+		t.Errorf("%d %q", n, less)
+	}
+	if _, n := WithoutSigner(less, "ssh-ed25519", testKey); n != 0 {
+		t.Errorf("removed %d lines of a key it does not hold", n)
+	}
+}

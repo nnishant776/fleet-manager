@@ -145,14 +145,20 @@ var checkInventoryStep = engine.Step{
 // loads it, and OpenSSH protects such a key so that the security key hands
 // it out only after its PIN; it asks for a touch on every use, but never for
 // the PIN then (no verify-required): fleetmgr's logins cannot ask for one.
-func keygenArgs(kind, file string) []string {
+func keygenArgs(kind, file string) []string { return keygenArgsFor("support", kind, file) }
+
+// keygenArgsFor are ssh-keygen's arguments for a new key of a kind, for a
+// purpose, support or signing, which names the key on a security key
+// (application=ssh:fleet-PURPOSE) and in its comment.
+func keygenArgsFor(purpose, kind, file string) []string {
+	comment := "fleet " + purpose
 	switch kind {
 	case "hardware":
-		return []string{"-t", "ed25519-sk", "-O", "resident", "-O", "application=ssh:fleet-support", "-C", "fleet support", "-f", file}
+		return []string{"-t", "ed25519-sk", "-O", "resident", "-O", "application=ssh:fleet-" + purpose, "-C", comment, "-f", file}
 	case "pq":
-		return []string{"-t", "mldsa44-ed25519", "-a", "100", "-C", "fleet support", "-f", file}
+		return []string{"-t", "mldsa44-ed25519", "-a", "100", "-C", comment, "-f", file}
 	}
-	return []string{"-t", "ed25519", "-a", "100", "-C", "fleet support", "-f", file}
+	return []string{"-t", "ed25519", "-a", "100", "-C", comment, "-f", file}
 }
 
 // pinCheckStep refuses a hardware key on a security key without a FIDO2
@@ -220,10 +226,17 @@ func checkPINs(x *engine.Ctx) error {
 // makeKeyStep makes the key in the value keyValue, of the kind in kindValue,
 // unless the file or its .pub is there.
 func makeKeyStep(keyValue, kindValue string) engine.Step {
+	return makeKeyStepFor("support", keyValue, kindValue,
+		"A hardware key keeps its private half on the security key: making it asks for the PIN and a touch, and every login for a touch. "+
+			"A software key gets a passphrase.")
+}
+
+// makeKeyStepFor is makeKeyStep for a key of a purpose (keygenArgsFor),
+// with why saying what it asks for.
+func makeKeyStepFor(purpose, keyValue, kindValue, why string) engine.Step {
 	return engine.Step{
 		Title: "Make the new key",
-		Why: "A hardware key keeps its private half on the security key: making it asks for the PIN and a touch, and every login for a touch. " +
-			"A software key gets a passphrase.",
+		Why:   why,
 		When: func(x *engine.Ctx) (bool, string) {
 			k := x.Value(keyValue)
 			if fileExists(k) {
@@ -236,7 +249,7 @@ func makeKeyStep(keyValue, kindValue string) engine.Step {
 		},
 		Do: engine.Func(func(x *engine.Ctx) error {
 			k := x.Value(keyValue)
-			_, err := fleetmgr.Creates(engine.Cmd("ssh-keygen", keygenArgs(x.Value(kindValue), k)...).Interactive().OK("made "+k),
+			_, err := fleetmgr.Creates(engine.Cmd("ssh-keygen", keygenArgsFor(purpose, x.Value(kindValue), k)...).Interactive().OK("made "+k),
 				"the new key, "+k, k, k+".pub").Run(x)
 			return err
 		}),
@@ -435,6 +448,15 @@ func loadKeyStep(keyValue, kindValue string) engine.Step {
 }
 
 func loadKey(x *engine.Ctx, keyValue string) error {
+	return loadHandle(x, keyValue, "opens support", func() error { return testKey(x, keyValue, loginOpts{pub: true}) })
+}
+
+// loadHandle has you load a key on a security key into your agent, its
+// handle file being in the value keyValue. Once your agent holds it, and test
+// passes if there is one, the handle file is deleted: with the security key
+// and a touch, and no PIN, the file does what the key does, which opens says
+// ("opens support").
+func loadHandle(x *engine.Ctx, keyValue, opens string, test func() error) error {
 	k := x.Value(keyValue)
 	if x.Options.DryRun {
 		x.UI.Skip("dry run: you would load it (ssh-add -K), and " + k + " would be deleted once your agent holds it")
@@ -452,13 +474,15 @@ func loadKey(x *engine.Ctx, keyValue string) error {
 		}
 	}
 	if !agentHolds(x, string(pub)) {
-		x.UI.Skip("your agent does not hold the key, so its handle file, " + k + ", stays: with the security key and a touch it opens support without the PIN. " +
+		x.UI.Skip("your agent does not hold the key, so its handle file, " + k + ", stays: with the security key and a touch it " + opens + " without the PIN. " +
 			"Load the key (ssh-add -K), then delete " + k + "; ssh-keygen -K fetches it again, with the PIN")
 		return nil
 	}
 	x.UI.OK("your agent holds the key")
-	if err := testKey(x, keyValue, loginOpts{pub: true}); err != nil {
-		return fmt.Errorf("from your agent: %w; %s stays", err, k)
+	if test != nil {
+		if err := test(); err != nil {
+			return fmt.Errorf("from your agent: %w; %s stays", err, k)
+		}
 	}
 	if _, err := x.Approve("Delete the handle file " + k + "? (ssh-keygen -K fetches it again, with the PIN)"); err != nil {
 		if errors.Is(err, engine.ErrStopped) {

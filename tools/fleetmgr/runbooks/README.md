@@ -30,6 +30,7 @@ no arguments offers these as a menu.
 | [`fleetmgr install prep`](install-prep.md) | Check the commits a host's install takes, and print the line to run on the installer |
 | [`fleetmgr setup`](setup.md) | Set up this machine as the maintainer's: recovery identity, signing key, both checkouts |
 | [`fleetmgr trust signers`](trust-signers.md) | Keep your own copy of a checkout's fleet/allowed_signers, which its commits are checked against |
+| [`fleetmgr signing-key add`](signing-key-add.md) | Make a key that signs commits, and have the inventory and fleet-manager trust it beside your current one |
 | [`fleetmgr repo add`](repo-add.md) | Clone a repository for the tools to work in, check its keys and main, and give it a name |
 | [`fleetmgr repo list`](repo-list.md) | List the names of the tools' clones, and the commits you trust in each |
 | [`fleetmgr repo sync`](repo-sync.md) | Fetch the tools' clones, show the new commits and who signed them, and accept them |

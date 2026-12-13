@@ -211,3 +211,71 @@ func TrustedSigners(address string) (path string, keys []SignerKey, err error) {
 	keys, err = ParseSigners(data)
 	return path, keys, err
 }
+
+// PublicKey reads a public key line, as a .pub file holds it: its type and
+// key. Options before the type, as authorized_keys has them, are skipped.
+func PublicKey(line string) (keyTyp, blob string, err error) {
+	f := splitQuoted(strings.TrimSpace(line))
+	for i := 0; i+1 < len(f); i++ {
+		if keyType.MatchString(f[i]) {
+			if _, err := base64.StdEncoding.DecodeString(f[i+1]); err != nil {
+				return "", "", fmt.Errorf("the key is not base64: %w", err)
+			}
+			return f[i], f[i+1], nil
+		}
+	}
+	return "", "", errors.New("not a public key of a type a signers file takes")
+}
+
+var signerLabel = regexp.MustCompile(`^[^\s"#]+$`)
+
+// SignerLine is the line of a signers file that trusts the public key pub,
+// labelled label, for git's signatures only.
+func SignerLine(label, pub string) (string, error) {
+	if !signerLabel.MatchString(label) {
+		return "", fmt.Errorf("%q is not a label: one word, without quotes", label)
+	}
+	t, blob, err := PublicKey(pub)
+	if err != nil {
+		return "", err
+	}
+	return label + ` namespaces="git" ` + t + " " + blob, nil
+}
+
+// HasKey says whether keys holds the key of type t and blob.
+func HasKey(keys []SignerKey, t, blob string) bool {
+	for _, k := range keys {
+		if k.Type == t && k.Blob == blob {
+			return true
+		}
+	}
+	return false
+}
+
+// WithSigner is a signers file with line added at its end.
+func WithSigner(data []byte, line string) []byte {
+	out := append([]byte{}, data...)
+	if len(out) > 0 && out[len(out)-1] != '\n' {
+		out = append(out, '\n')
+	}
+	return append(out, line+"\n"...)
+}
+
+// WithoutSigner is a signers file without the lines that hold the key of
+// type t and blob, and how many there were. Every other line stays as it is,
+// comments too.
+func WithoutSigner(data []byte, t, blob string) ([]byte, int) {
+	var out []byte
+	n := 0
+	for _, line := range strings.SplitAfter(string(data), "\n") {
+		if line == "" {
+			continue
+		}
+		if keys, err := ParseSigners([]byte(line)); err == nil && len(keys) == 1 && keys[0].Type == t && keys[0].Blob == blob {
+			n++
+			continue
+		}
+		out = append(out, line...)
+	}
+	return out, n
+}

@@ -12,6 +12,7 @@ var Groups = engine.Groups{
 	"secrets":     {Title: "Manage the secrets repository", About: "The secrets repository: hosts, users' passwords and keys"},
 	"inventory":   {Title: "Manage the private inventory", About: "A private inventory: each host's own branch"},
 	"support-key": {Title: "Manage the support account's key", About: "The key that opens the support account"},
+	"signing-key": {Title: "Change the key you sign commits with", About: "The key that signs your commits, which hosts and pins check them against"},
 	"trust":       {Title: "Manage the keys you trust", About: "The keys you trust, kept outside every checkout"},
 	"repo":        {Title: "Manage the tools' own clones", About: "The tools' own clones of your repositories, by name"},
 	"user":        {Title: "Manage your own keys and files", About: "Your own keys and files, for a user who has a branch of their own in the secrets repository"},
@@ -24,7 +25,7 @@ var Groups = engine.Groups{
 // host, then this machine, then the secrets repository one change at a time.
 var Menu = []engine.Section{
 	{Name: "Hosts", Flows: []*engine.Flow{HostCheck, HostSync, HostReboot, HostSet, HostSecret, HostEnroll, HostRekey, SupportKeyAdd, SupportKeyRemove, SupportKeyRotate, InventoryPin, InventoryImport, HostAdopt, HostNew, InventoryPublish, Deliver, StoreRevive}},
-	{Name: "This machine", Flows: []*engine.Flow{Install, InstallPrep, Setup, TrustSigners, RepoAdd, RepoList, RepoSync, Doctor, Unfinished, UnfinishedForget}},
+	{Name: "This machine", Flows: []*engine.Flow{Install, InstallPrep, Setup, TrustSigners, SigningKeyAdd, RepoAdd, RepoList, RepoSync, Doctor, Unfinished, UnfinishedForget}},
 	{Name: "Secrets", Flows: []*engine.Flow{
 		SecretsUserPassword, SecretsUserKey, SecretsUserKeys, SecretsUserEnroll, SecretsUserRetire, SecretsUserRemove, SecretsHostEnroll, SecretsHostRekey, SecretsHostRetire, SecretsRecoveryRotate, SecretsRecoveryFinish,
 	}},
