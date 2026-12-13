@@ -2,7 +2,9 @@ package fleetmgr
 
 import (
 	"os"
+	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -92,5 +94,28 @@ func TestTrustedSignersSaysWhenThereIsNoCopy(t *testing.T) {
 	}
 	if _, keys, err := TrustedSigners("https://github.com/o/r"); err != nil || len(keys) != 1 {
 		t.Errorf("%v %+v", err, keys)
+	}
+}
+
+// A post-quantum key (ML-DSA-44 with Ed25519), as ssh-keygen -t
+// mldsa44-ed25519 makes it, is a key like any other, with the fingerprint
+// ssh-keygen -l prints.
+func TestParseSignersReadsPostQuantumKeys(t *testing.T) {
+	if _, err := exec.LookPath("ssh-keygen"); err != nil {
+		t.Skip("no ssh-keygen")
+	}
+	key := filepath.Join(t.TempDir(), "pq")
+	if out, err := exec.Command("ssh-keygen", "-q", "-t", "mldsa44-ed25519", "-N", "", "-C", "pq@test", "-f", key).CombinedOutput(); err != nil {
+		t.Skipf("this ssh-keygen makes no post-quantum keys: %v\n%s", err, out)
+	}
+	pub, _ := os.ReadFile(key + ".pub")
+	f := strings.Fields(string(pub))
+	keys, err := ParseSigners([]byte("pq@test namespaces=\"git\" " + f[0] + " " + f[1] + "\n"))
+	if err != nil || len(keys) != 1 {
+		t.Fatalf("%v %+v", err, keys)
+	}
+	out, _ := exec.Command("ssh-keygen", "-lf", key+".pub").Output()
+	if keys[0].Type != "ssh-mldsa44-ed25519" || keys[0].Fingerprint != strings.Fields(string(out))[1] {
+		t.Errorf("%+v, ssh-keygen -l says %s", keys[0], out)
 	}
 }

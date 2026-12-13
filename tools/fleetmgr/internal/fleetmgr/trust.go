@@ -105,7 +105,11 @@ func (k SignerKey) String() string {
 	return k.Label + " " + k.Type + " " + k.Fingerprint
 }
 
-var keyType = regexp.MustCompile(`^(ssh-(ed25519|rsa|dss)|ecdsa-sha2-nistp(256|384|521)|sk-(ssh-ed25519|ecdsa-sha2-nistp256)@openssh\.com)$`)
+// keyType is the type of a key an allowed_signers line may hold: the classic
+// ones, those on a security key, and the post-quantum hybrid
+// ssh-mldsa44-ed25519 (OpenSSH 10.5 and later), which git signs and checks
+// with like any other.
+var keyType = regexp.MustCompile(`^(ssh-(ed25519|rsa|dss|mldsa44-ed25519)|ecdsa-sha2-nistp(256|384|521)|sk-(ssh-ed25519|ecdsa-sha2-nistp256)@openssh\.com)$`)
 
 // ParseSigners reads an allowed_signers file: per line, principals, options
 // such as namespaces="git", the key type and the key. Blank lines and
