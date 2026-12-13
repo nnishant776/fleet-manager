@@ -91,8 +91,10 @@ encrypted to the same two recipients as `hosts/<host>.yaml`, so a file is
 readable by exactly one host plus the maintainer's recovery key. The recovery
 recipient is read from `recovery.pub` in the `fleetmgr` folder of
 `$XDG_STATE_HOME` (`~/.local/state` when it is unset), which `fleetmgr setup`
-writes once, asking for the recovery identity's passphrase. A host file holds
-whatever that machine needs; `support_password` is a reserved name. No key of
+writes once, asking for the recovery identity's passphrase. While you move to
+a new recovery key, files name both recovery keys until the move ends (see
+[Rotating the recovery key](secrets-runbooks.md#rotating-the-recovery-key)).
+A host file holds whatever that machine needs; `support_password` is a reserved name. No key of
 the host's own is stored there: the host makes its keys itself, and they never
 leave it.
 
@@ -184,8 +186,9 @@ start. A new enrollment must name one: `secrets host-enroll`, `host-rekey` and
 enrolled with a classic key moves to a post-quantum one with
 `fleetmgr host rekey` (see [Secrets runbooks](secrets-runbooks.md#day-2-runbooks)).
 `fleetmgr host check` notes every file of a host that still names a classic
-key, the host's own or another. A recovery identity made before is classic,
-and there is no command yet to replace it.
+key, the host's own or another. A recovery identity made before is classic.
+`fleetmgr secrets recovery rotate`, then `finish`, move it to a post-quantum one
+(see [Rotating the recovery key](secrets-runbooks.md#rotating-the-recovery-key)).
 
 ## On the host
 

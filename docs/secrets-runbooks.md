@@ -20,6 +20,7 @@ In this chapter:
 - [Login and sudo keys](#login-and-sudo-keys)
 - [Host secrets](#host-secrets)
 - [Day-2 runbooks](#day-2-runbooks)
+- [Rotating the recovery key](#rotating-the-recovery-key)
 - [Emergency access](#emergency-access)
 - [Troubleshooting](#troubleshooting)
 <!-- /book:sections -->
@@ -524,8 +525,70 @@ the step changes it.
   laptop1**, and whatever was in `hosts/laptop1.yaml`. Their files for other
   hosts were never on it.
 - **Recovery passphrase or file exposed.** Treat it as every host being
-  compromised and rotate every secret. There is no command to change the
-  maintainer recipient yet.
+  compromised and rotate every secret. Then move to a new recovery key (see
+  [Rotating the recovery key](#rotating-the-recovery-key)). A new key closes
+  the files from then on. The old key still opens what the repository's history
+  holds, so the secrets themselves must change too.
+
+## Rotating the recovery key
+
+The recovery identity opens every file. A recovery identity made before
+post-quantum keys is classic. You can also move to a new key when the old one may
+have been exposed, or when you want a fresh one. The move takes two commands,
+and at every point some recovery identity you hold opens every file.
+
+**1. Start the move.** In your clone of the secrets repository, on `main`, with
+every host's and user's branch pushed:
+
+```bash
+fleetmgr secrets recovery rotate --backup /media/stick/recovery.age
+```
+
+It asks for the old identity's passphrase once. It makes a post-quantum identity
+in memory and writes it, behind a new passphrase, to
+`~/.fleet/recovery-new.age`. Then it opens that file again and checks it holds
+the same key, so a mistyped passphrase is caught before anything changes.
+`--backup` writes a second copy, behind a passphrase of its own, checked the
+same way; leave it out if you make your copies yourself.
+
+Then it adds the new key to every file on every host's branch, and on the branch
+of every user a host lists. Each file keeps the keys it has, the old recovery key
+too. It checks that every file opens with the new identity alone, and pushes
+all the branches in one push, after asking once. Only then does the new
+identity take the old one's place: `~/.fleet/recovery.age` is now the new
+identity, and the old one is moved to `~/.fleet/recovery-classic.age`. If a
+run stops part way, run the same command again. It carries on with the new
+identity it made, and skips the files that name the new key already.
+
+A user's branch that no host lists, such as a retired user's, is left as it is,
+since no host reads it. Delete it on the forge once you no longer need it.
+
+**2. While the move is in progress**, every file names three keys: the host's
+own and both recovery keys. A user's file also names the user. The state folder
+records the move: `recovery.pub` holds the new recipient, and
+`recovery-previous.pub` the old one. Every command takes both as recovery
+keys, and new files are encrypted to both. The hosts take no part, since they
+open their files with their own keys, and they accept a host file with two
+recovery keys. `fleetmgr host check` names the old key as your previous one.
+
+**3. Keep the new identity safe**, with its passphrase, where you keep the old
+one: an offline copy and the passphrase in a vault.
+
+**4. Finish the move.**
+
+```bash
+fleetmgr secrets recovery finish
+```
+
+It asks for the new identity's passphrase and checks that the new identity
+alone opens every file. Then it removes the old key from every file, checks
+that no file names it, and pushes after asking once. `recovery-previous.pub`
+goes, and the move is over. The old identity now opens none of the files it moved,
+but `~/.fleet/recovery-classic.age` stays. fleetmgr tells you it can go, and
+you delete it yourself.
+
+Keeping the recovery identity on a security key, so that opening it takes a
+touch rather than only a passphrase, comes later.
 
 ## Emergency access
 

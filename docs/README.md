@@ -186,6 +186,7 @@ written from the command itself.
   - [Login and sudo keys](secrets-runbooks.md#login-and-sudo-keys)
   - [Host secrets](secrets-runbooks.md#host-secrets)
   - [Day-2 runbooks](secrets-runbooks.md#day-2-runbooks)
+  - [Rotating the recovery key](secrets-runbooks.md#rotating-the-recovery-key)
   - [Emergency access](secrets-runbooks.md#emergency-access)
   - [Troubleshooting](secrets-runbooks.md#troubleshooting)
 - [14. Delivery runbook](delivery-runbook.md)
