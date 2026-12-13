@@ -18,6 +18,7 @@
   mkpasswd,
   gh,
   nixfmt,
+  libfido2,
   nix,
   version ? "0.1.0",
 }:
@@ -69,7 +70,8 @@ let
     };
   };
 
-  # Everything a flow may run but nix (see flows/doctor.go).
+  # Everything a flow may run but nix (see flows/doctor.go). libfido2 is
+  # fido2-token, which reads whether a security key has a PIN.
   tools = [
     git
     openssh
@@ -78,6 +80,7 @@ let
     mkpasswd
     gh
     nixfmt
+    libfido2
   ];
 in
 symlinkJoin {

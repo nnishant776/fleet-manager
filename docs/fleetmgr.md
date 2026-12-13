@@ -199,9 +199,9 @@ makes such a key, kept on the security key, so `ssh-add -K` loads it.
   elsewhere they end within the hour.
 
 `fleetmgr doctor` says whether ssh can use such keys, whether one is plugged
-in, whether its PIN is set (with `fido2-token`, from libfido2, on PATH), and
-whether your agent holds keys on one. Those lines only inform: a machine
-without a security key is fine.
+in, whether its PIN is set (with `fido2-token`, from libfido2, which fleetmgr
+installed with Nix has), and whether your agent holds keys on one. Those
+lines only inform: a machine without a security key is fine.
 
 ## Runbooks
 

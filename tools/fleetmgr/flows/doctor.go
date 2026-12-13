@@ -34,6 +34,7 @@ var Tools = []Tool{
 	{Name: "mkpasswd", Package: "mkpasswd", For: "password hashes"},
 	{Name: "nix", Package: "nix", For: "reading the configuration"},
 	{Name: "nixfmt", Package: "nixfmt", For: "laying out the Nix files it writes"},
+	{Name: "fido2-token", Package: "libfido2", Optional: true, For: "checking a security key has a PIN before a key is made on it"},
 	{Name: "gh", Package: "gh", Optional: true, For: "adding deploy keys; without it fleetmgr shows the web steps"},
 }
 
