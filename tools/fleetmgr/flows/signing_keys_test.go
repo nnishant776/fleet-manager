@@ -409,3 +409,63 @@ func TestSetupKeepsASigningKeyWithOnlyItsPublicHalf(t *testing.T) {
 		t.Errorf("%s", out)
 	}
 }
+
+func (w *signingWorld) remove(key string, extra map[string]string) error {
+	flags := map[string]string{"flake": w.inv, "key": key, "fleet-manager": w.fm}
+	for k, v := range extra {
+		flags[k] = v
+	}
+	return w.run(SigningKeyRemove, flags)
+}
+
+// remove refuses the key a checkout signs with; after the switch it takes
+// the old key out of the inventory's list, in a commit signed with the new
+// key, and proposes the same to fleet-manager.
+func TestSigningKeyRemoveTakesOutTheOldKeyOnceNothingSignsWithIt(t *testing.T) {
+	w := newSigningWorld(t)
+	if err := w.add(nil); err != nil {
+		t.Fatalf("%v\n%s", err, w.out)
+	}
+	w.mergeFleetManager(t)
+	head := gitOut(t, w.inv, "rev-parse", "HEAD")
+	if err := w.remove(w.key+".pub", nil); err == nil || !strings.Contains(flat(w.out.String()), w.inv+" signs with it: switch first") {
+		t.Fatalf("the key in use: %v\n%s", err, w.out)
+	}
+	if h := gitOut(t, w.inv, "rev-parse", "HEAD"); h != head {
+		t.Fatalf("committed: %s", h)
+	}
+	w.running["nas"] = head
+	if err := w.use(nil); err != nil {
+		t.Fatalf("%v\n%s", err, w.out)
+	}
+	if err := w.remove(w.key+".pub", nil); err != nil {
+		t.Fatalf("%v\n%s", err, w.out)
+	}
+	newLine := `new@test namespaces="git" ` + w.newPub() + "\n"
+	if got := w.originFile(w.inv, "main", "fleet/allowed_signers"); got != newLine {
+		t.Errorf("the inventory's list on origin:\n%s", got)
+	}
+	_ = os.WriteFile(filepath.Join(w.root, "new-only"), []byte(newLine), 0o644)
+	if out, err := exec.Command("git", "-C", w.inv, "-c", "gpg.ssh.allowedSignersFile="+filepath.Join(w.root, "new-only"), "verify-commit", "origin/main").CombinedOutput(); err != nil {
+		t.Errorf("the removal is not signed with the new key: %v\n%s", err, out)
+	}
+	if c, _ := os.ReadFile(w.copyPath(w.invAddr)); string(c) != newLine {
+		t.Errorf("your copy of the inventory's keys:\n%s", c)
+	}
+	branch := signersBranch(false, fingerprintOf(t, w.key+".pub"))
+	if got := w.originFile(w.fm, branch, "fleet/allowed_signers"); got != newLine {
+		t.Errorf("fleet-manager's branch %s:\n%s", branch, got)
+	}
+}
+
+// A list is never left without the key its change is signed with, nor
+// empty.
+func TestSigningKeyRemoveNeverEmptiesAList(t *testing.T) {
+	w := newSigningWorld(t)
+	// The inventory checkout signs with a key its list does not have.
+	w.git(w.inv, "config", "user.signingKey", w.newKey+".pub")
+	err := w.remove(w.key+".pub", map[string]string{"fleet-manager": ""})
+	if err == nil || !strings.Contains(flat(w.out.String()), "it is the last key of the inventory's list, which is never left empty") {
+		t.Fatalf("%v\n%s", err, w.out)
+	}
+}

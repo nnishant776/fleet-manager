@@ -31,7 +31,7 @@ fleetmgr signing-key use --key ~/.ssh/fleet_signing_pq --flake inventory --check
 | `--key` | Its private key file, or the .pub of a key your agent holds |
 | `--fleet-manager` | A checkout of fleet-manager, whose fleet/allowed_signers changes too, through a branch and a pull request you merge; by default this directory or /etc/nixos, if either is one; none leaves fleet-manager's list as it is |
 | `--checkout` | Another checkout whose commits you sign, such as your secrets checkout; give --checkout once for each. The inventory checkout, fleet-manager's and the tools' own clones are counted already; may be given more than once |
-| `--skip-host` | A host not to check, such as one that does not sync; give it once for each. It refuses commits signed with the key until it runs a list that has it; may be given more than once |
+| `--skip-host` | A host not to check, such as one that does not sync; give it once for each. From then on it refuses every new commit, each signed with the key, and cannot fetch the list that has it by itself: it takes a switch at its console, or a new enrollment; may be given more than once |
 
 Every command also takes `--dry-run` (show every step and command; look, but
 change nothing), `-y`/`--yes` (run changes without asking) and `--verbose`.
