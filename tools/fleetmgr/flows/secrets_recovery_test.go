@@ -189,6 +189,9 @@ func TestRecoveryRotateAddsTheNewKeyEverywhereAndPutsTheNewIdentityInPlace(t *te
 	w := newRecoveryWorld(t)
 	// A retired user's branch, which no host lists and no host reads.
 	w.files["user/carol"] = map[string][]string{"users/carol/pi1.yaml": {"age1pq1pi1", "age1pq1carol", oldRecoveryRecipient}}
+	// A cache that is read-only, as one copied from the Nix store is, is
+	// replaced all the same.
+	_ = os.Chmod(filepath.Join(os.Getenv("XDG_STATE_HOME"), "fleet", "recovery.pub"), 0o444)
 	backup := filepath.Join(t.TempDir(), "stick", "recovery.age")
 	err, fake, out := w.run(t, SecretsRecoveryRotate, map[string]string{"backup": backup})
 	if err != nil {

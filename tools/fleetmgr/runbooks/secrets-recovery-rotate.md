@@ -58,7 +58,7 @@ if [ "$(git -C "$(dirname "$f")" rev-parse --is-inside-work-tree 2>/dev/null)" =
 
 6. **Open the new recovery identity an earlier run made.** NEW_PATH holds it; age asks for the passphrase you gave it.
 
-7. **Write the backup copy.** A second copy of the new identity at BACKUP, behind a passphrase, opened again and checked like the first. One there already must hold the same key.
+7. **Write the backup copy.** A second copy of the new identity, in the file --backup names, behind a passphrase, opened again and checked like the first. One there already must hold the same key.
 
 8. **Add the new recovery key to every file.** On every host's branch and the branch of each user a host lists, each file encrypted with sops gains the new key's recipient, and keeps every one it has, the old recovery key's too. A file that names the new key already is left alone. One commit per branch, signed, in a temporary worktree.
 
