@@ -11,6 +11,7 @@ no arguments offers these as a menu.
 |---|---|
 | [`fleetmgr host check`](host-check.md) | Check a host: configuration, sync, secrets and health, without changing anything |
 | [`fleetmgr host sync`](host-sync.md) | Have a host fetch its configuration and secrets now, rather than at its next timer, and check what it then runs |
+| [`fleetmgr host set`](host-set.md) | Set, unset, or add to or remove from a list, one conf.* option of a host: written where its folder defines it, checked, committed, pushed and published |
 | [`fleetmgr host secret`](host-secret.md) | Add or change a host secret: encrypt, commit, push, and show how the configuration uses it |
 | [`fleetmgr host enroll`](host-enroll.md) | Enroll a running host: identity, enrollment, deploy key, first sync |
 | [`fleetmgr host rekey`](host-rekey.md) | Give an enrolled host a new, post-quantum age key over SSH, never leaving it a file it cannot open |

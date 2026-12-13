@@ -139,7 +139,7 @@ func (a *adoptEnv) respond(s engine.Spec) (engine.Result, error) {
 			return ok(`{"ssh":true,"support":true,"keys":0,"fromSecrets":true,"repo":"x","secretsRepo":"y","delivery":null}`)
 		case strings.Contains(args, "eval --raw") && strings.HasSuffix(args, "toplevel.drvPath"):
 			return ok("/nix/store/laptop1.drv")
-		case strings.Contains(args, "darwinConfigurations"):
+		case strings.Contains(args, "darwinConfigurations --apply builtins.attrNames"):
 			return ok("[]")
 		case strings.Contains(args, "config.conf.fleet.personal.enable else null"):
 			if a.personal {
