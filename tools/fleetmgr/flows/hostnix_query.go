@@ -82,7 +82,7 @@ func (h *hostNix) query(x *engine.Ctx, paths ...[]string) ([]optionInfo, error) 
 	res, err := fleetmgr.Nix("eval", "--json", h.flake+"#"+h.attr+"."+h.host+".options", "--apply", expr).
 		ReadOnly().Quiet().Run(x)
 	if err != nil {
-		return nil, fmt.Errorf("evaluating %s: %w", h.host, err)
+		return nil, nixFailed("evaluating "+h.host, res, err)
 	}
 	var out []optionInfo
 	dec := json.NewDecoder(bytes.NewReader([]byte(res.Stdout)))
@@ -110,7 +110,7 @@ func (h *hostNix) query(x *engine.Ctx, paths ...[]string) ([]optionInfo, error) 
 func (h *hostNix) sourcePath(x *engine.Ctx) (string, error) {
 	res, err := fleetmgr.Nix("flake", "metadata", "--json", h.flake).ReadOnly().Quiet().Run(x)
 	if err != nil {
-		return "", fmt.Errorf("reading %s: %w", h.flake, err)
+		return "", nixFailed("reading "+h.flake, res, err)
 	}
 	var m struct {
 		Path string `json:"path"`
@@ -153,7 +153,7 @@ func (h *hostNix) settableOptions(x *engine.Ctx) ([]string, error) {
 	res, err := fleetmgr.Nix("eval", "--json", h.flake+"#"+h.attr+"."+h.host+".options", "--apply", optionsExpr).
 		ReadOnly().Quiet().Run(x)
 	if err != nil {
-		return nil, fmt.Errorf("listing %s's options: %w", h.host, err)
+		return nil, nixFailed("listing "+h.host+"'s options", res, err)
 	}
 	var paths [][]string
 	if err := json.Unmarshal([]byte(res.Stdout), &paths); err != nil {
@@ -193,7 +193,7 @@ func (h *hostNix) access(x *engine.Ctx) (accessFacts, error) {
 	res, err := fleetmgr.Nix("eval", "--json", h.flake+"#"+h.attr+"."+h.host+".config", "--apply", accessExpr).
 		ReadOnly().Quiet().Run(x)
 	if err != nil {
-		return a, fmt.Errorf("evaluating %s: %w", h.host, err)
+		return a, nixFailed("evaluating "+h.host, res, err)
 	}
 	if err := json.Unmarshal([]byte(res.Stdout), &a); err != nil {
 		return a, fmt.Errorf("evaluating %s: %w", h.host, err)
@@ -207,6 +207,27 @@ func (h *hostNix) drvPath(x *engine.Ctx) error {
 	if h.attr == "darwinConfigurations" {
 		attr = h.flake + "#" + h.attr + "." + h.host + ".system.drvPath"
 	}
-	_, err := fleetmgr.Nix("eval", "--raw", attr).ReadOnly().Quiet().OK(h.host + " evaluates").Run(x)
-	return err
+	res, err := fleetmgr.Nix("eval", "--raw", attr).ReadOnly().Quiet().OK(h.host + " evaluates").Run(x)
+	if err != nil {
+		return nixFailed(h.host+" does not evaluate", res, err)
+	}
+	return nil
+}
+
+// nixFailed is a nix command's failure with what nix said: from its last
+// error on, which comes after the trace, or else its last lines.
+func nixFailed(what string, res engine.Result, err error) error {
+	lines := strings.Split(strings.TrimRight(res.Stderr, "\n"), "\n")
+	from := len(lines) - 10
+	for i := len(lines) - 1; i >= 0; i-- {
+		if strings.HasPrefix(strings.TrimSpace(lines[i]), "error:") {
+			from = i
+			break
+		}
+	}
+	msg := strings.TrimSpace(strings.Join(lines[max(from, 0):], "\n"))
+	if msg == "" {
+		return fmt.Errorf("%s: %w", what, err)
+	}
+	return fmt.Errorf("%s: %w\n%s", what, err, msg)
 }

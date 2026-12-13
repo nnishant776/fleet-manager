@@ -351,3 +351,17 @@ func TestValueFor(t *testing.T) {
 		t.Errorf("list item: %v %v", got, err)
 	}
 }
+
+func TestNixFailedSaysWhatNixSaid(t *testing.T) {
+	res := engine.Result{Stderr: "warning: Git tree is dirty\n" +
+		"error:\n       … while evaluating the attribute 'drvPath'\n" +
+		"error:\n       Failed assertions:\n       - something is missing\n"}
+	err := nixFailed("laptop3 does not evaluate", res, errors.New("exited with code 1"))
+	want := "laptop3 does not evaluate: exited with code 1\nerror:\n       Failed assertions:\n       - something is missing"
+	if err.Error() != want {
+		t.Errorf("got %q, want %q", err, want)
+	}
+	if err := nixFailed("reading it", engine.Result{}, errors.New("exited with code 1")); err.Error() != "reading it: exited with code 1" {
+		t.Errorf("without stderr: %q", err)
+	}
+}
