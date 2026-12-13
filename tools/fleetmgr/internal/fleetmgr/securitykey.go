@@ -1,6 +1,7 @@
 package fleetmgr
 
 import (
+	"bytes"
 	"context"
 	"os"
 	"os/exec"
@@ -476,4 +477,72 @@ func gitSigningConfig(s engine.Spec, globals []string) map[string]string {
 		}
 	}
 	return conf
+}
+
+// HidrawRoot is where Linux lists HID devices; tests replace it.
+var HidrawRoot = "/sys/class/hidraw"
+
+// fidoUsagePage is how a HID report descriptor says the device speaks FIDO:
+// a Usage Page item with two bytes of data (0x06), page 0xF1D0, little-endian.
+var fidoUsagePage = []byte{0x06, 0xD0, 0xF1}
+
+// SecurityKeys lists the security keys plugged in, as the /dev/hidraw…
+// devices libfido2 opens: those whose report descriptor has the FIDO usage
+// page. Linux only; elsewhere it finds none.
+func SecurityKeys() []string {
+	entries, err := os.ReadDir(HidrawRoot)
+	if err != nil {
+		return nil
+	}
+	var devs []string
+	for _, e := range entries {
+		desc, err := os.ReadFile(filepath.Join(HidrawRoot, e.Name(), "device", "report_descriptor"))
+		if err == nil && bytes.Contains(desc, fidoUsagePage) {
+			devs = append(devs, "/dev/"+e.Name())
+		}
+	}
+	return devs
+}
+
+// PINState reads fido2-token -I's options line: "set", "not set", or "" if
+// the key has no PIN at all, or the line is not there.
+func PINState(info string) string {
+	for _, line := range strings.Split(info, "\n") {
+		opts, ok := strings.CutPrefix(strings.TrimSpace(line), "options:")
+		if !ok {
+			continue
+		}
+		for _, o := range strings.Split(opts, ",") {
+			switch strings.TrimSpace(o) {
+			case "clientPin":
+				return "set"
+			case "noclientPin":
+				return "not set"
+			}
+		}
+	}
+	return ""
+}
+
+// CanUseSecurityKeys reads ssh -Q key: whether this ssh can use keys on a
+// security key, which needs it built with FIDO2.
+func CanUseSecurityKeys(sshQueryKey string) bool {
+	for _, t := range strings.Fields(sshQueryKey) {
+		if t == "sk-ssh-ed25519@openssh.com" {
+			return true
+		}
+	}
+	return false
+}
+
+// HeldOnSecurityKeys counts the keys on a security key among an agent's
+// keys (ssh-add -L).
+func HeldOnSecurityKeys(agentKeys string) int {
+	n := 0
+	for _, line := range strings.Split(agentKeys, "\n") {
+		if isSecurityKey(firstField(line)) {
+			n++
+		}
+	}
+	return n
 }

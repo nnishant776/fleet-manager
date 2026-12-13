@@ -3,9 +3,13 @@ package flows
 import (
 	"errors"
 	"fmt"
+	"os"
 	"os/exec"
+	"runtime"
+	"strings"
 
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/engine"
+	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/fleetmgr"
 )
 
 // Tool is a program fleetmgr runs, and where to get it.
@@ -33,14 +37,19 @@ var Tools = []Tool{
 	{Name: "gh", Package: "gh", Optional: true, For: "adding deploy keys; without it fleetmgr shows the web steps"},
 }
 
-// Doctor reports which of the tools are on PATH.
+// Doctor reports which of the tools are on PATH, and what it can tell about
+// security keys.
 var Doctor = &engine.Flow{
 	Path:  []string{"doctor"},
 	Title: "Check this machine has the tools fleetmgr uses",
 	Short: "Check this machine has the tools fleetmgr uses",
 	Long: "Lists every program fleetmgr runs and whether it is on PATH, with the nixpkgs\n" +
 		"package that provides each missing one. Installed through Nix, fleetmgr brings\n" +
-		"all of them but nix itself; the bare static binary relies on the machine's own.",
+		"all of them but nix itself; the bare static binary relies on the machine's own.\n" +
+		"Then, for keys kept on a security key, it says whether ssh can use them, whether\n" +
+		"one is plugged in, whether its PIN is set, and whether your agent holds its keys.\n" +
+		"Those lines only inform: a machine with no security key is fine.",
+	Report: true,
 	Steps: []engine.Step{
 		{
 			Title: "Tools on PATH",
@@ -65,5 +74,65 @@ var Doctor = &engine.Flow{
 				return nil
 			}),
 		},
+		{
+			Title: "Security keys",
+			Why: "Only if you keep a key on a security key (a FIDO2 key): fleetmgr logs in and signs with it through your agent, " +
+				"and you touch the key when it blinks. Nothing here fails: a machine without one is fine.",
+			Do: engine.Func(checkSecurityKeys),
+		},
 	},
+}
+
+// checkSecurityKeys says what it can tell about security keys on this
+// machine, and never fails.
+func checkSecurityKeys(x *engine.Ctx) error {
+	if q, err := engine.Silently(x, nil, "ssh", "-Q", "key"); err != nil {
+		x.UI.Skip("can't tell whether ssh can use keys on a security key: ssh -Q key failed")
+	} else if fleetmgr.CanUseSecurityKeys(q) {
+		x.UI.OK("ssh can use keys on a security key")
+	} else {
+		x.UI.Skip("this ssh can't use keys on a security key: it was built without FIDO2")
+	}
+
+	var devs []string
+	if runtime.GOOS != "linux" {
+		x.UI.Skip("can't look for a plugged-in security key on " + runtime.GOOS)
+	} else if devs = fleetmgr.SecurityKeys(); len(devs) == 0 {
+		x.UI.Skip("no security key is plugged in")
+	} else {
+		x.UI.OK("a security key is plugged in: " + strings.Join(devs, ", "))
+	}
+
+	if _, err := x.LookPath("fido2-token"); len(devs) > 0 && err != nil {
+		x.UI.Skip("can't tell whether its PIN is set: fido2-token (nixpkgs#libfido2) is not on PATH")
+		devs = nil
+	}
+	for _, dev := range devs {
+		info, err := engine.Silently(x, nil, "fido2-token", "-I", dev)
+		switch state := fleetmgr.PINState(info); {
+		case err != nil:
+			x.UI.Skip("can't tell whether the PIN of " + dev + " is set: fido2-token could not read it")
+		case state == "set":
+			x.UI.OK("the PIN of " + dev + " is set")
+		case state == "not set":
+			x.UI.Note("The PIN of " + dev + " is not set. Set one before you make a key on it: ykman fido access change-pin, or fido2-token -S " + dev + ".")
+		default:
+			x.UI.Skip(dev + " says nothing of a PIN")
+		}
+	}
+
+	if os.Getenv("SSH_AUTH_SOCK") == "" {
+		x.UI.Skip("no agent: SSH_AUTH_SOCK is not set")
+		return nil
+	}
+	keys, _ := engine.Silently(x, nil, "ssh-add", "-L")
+	switch n := fleetmgr.HeldOnSecurityKeys(keys); n {
+	case 0:
+		x.UI.Skip("your agent holds no key on a security key; ssh-add -K loads them, with -t and a time if you want a limit")
+	case 1:
+		x.UI.OK("your agent holds 1 key on a security key")
+	default:
+		x.UI.OK(fmt.Sprintf("your agent holds %d keys on a security key", n))
+	}
+	return nil
 }
