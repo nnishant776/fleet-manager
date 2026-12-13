@@ -159,9 +159,14 @@ input, and never what it had done, since the steps look again. Running the
 same command again for the same subject, with no other flags, offers them; a
 run with flags of its own only says they are there, since what it leaves out
 is left out on purpose. `--resume` takes them without asking, flags given then
-winning, and `--forget` drops them. The menu lists unfinished runs first, and
-opening one fills in its options with the answers it kept. Kept answers expire
-after 14 days.
+winning, and `--forget` drops them before the run goes ahead.
+
+`fleetmgr unfinished` lists the kept runs, newest first: each one's name, such
+as `host-sync-pi1`, where it stopped, and the command that goes on from it.
+`fleetmgr unfinished forget NAME` drops one run's answers without running
+anything else, and `--all` drops every run's. The menu lists unfinished runs
+first: opening one fills in its options with the answers it kept, and `x` on
+one drops them, after asking. Kept answers expire after 14 days.
 
 ## Runbooks
 
