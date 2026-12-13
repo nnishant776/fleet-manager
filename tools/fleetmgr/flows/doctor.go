@@ -57,16 +57,20 @@ var Doctor = &engine.Flow{
 			Why:   "fleetmgr shows and runs the same commands you could type, so it needs these programs.",
 			Do: engine.Func(func(x *engine.Ctx) error {
 				missing := 0
+				width := 0
+				for _, t := range Tools {
+					width = max(width, len(t.Name))
+				}
 				for _, t := range Tools {
 					path, err := exec.LookPath(t.Name)
 					switch {
 					case err == nil:
-						x.UI.OK(fmt.Sprintf("%-10s %s", t.Name, path))
+						x.UI.OK(fmt.Sprintf("%-*s %s", width, t.Name, path))
 					case t.Optional:
-						x.UI.Skip(fmt.Sprintf("%-10s not found (optional: %s); nix shell nixpkgs#%s", t.Name, t.For, t.Package))
+						x.UI.Skip(fmt.Sprintf("%-*s not found (optional: %s); nix shell nixpkgs#%s", width, t.Name, t.For, t.Package))
 					default:
 						missing++
-						x.UI.Fail(fmt.Sprintf("%-10s not found (%s); nix shell nixpkgs#%s", t.Name, t.For, t.Package))
+						x.UI.Fail(fmt.Sprintf("%-*s not found (%s); nix shell nixpkgs#%s", width, t.Name, t.For, t.Package))
 					}
 				}
 				if missing > 0 {
