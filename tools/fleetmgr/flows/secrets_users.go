@@ -388,6 +388,11 @@ func moveUserFile(x *engine.Ctx, e userHostPlan, rel string) error {
 		return fmt.Errorf("%s: %w", rel, err)
 	}
 	want := []string{e.Recipient, x.Value("user_recipient"), x.Value("recovery_pub")}
+	// While a move to a new recovery key is in progress, the file may name the
+	// previous one too: rotate added the new one beside it.
+	if prev := x.Value("recovery_prev"); prev != "" && slices.Contains(got, prev) {
+		want = append(want, prev)
+	}
 	slices.Sort(got)
 	slices.Sort(want)
 	if !slices.Equal(got, want) {

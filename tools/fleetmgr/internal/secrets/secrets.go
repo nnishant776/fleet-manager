@@ -221,6 +221,15 @@ func Open(recovery bool) engine.Step {
 				}
 				x.Values["recovery_pub"] = r
 				x.UI.OK("your recovery recipient is cached: " + ShortRecipient(r))
+				prev, err := ReadPreviousRecoveryRecipient()
+				if err != nil {
+					return err
+				}
+				if prev != "" && prev != r {
+					x.Values["recovery_prev"] = prev
+					x.UI.Note("A move to a new recovery key is in progress: files name it and the previous one, " + ShortRecipient(prev) +
+						", until fleetmgr secrets recovery finish. New files are encrypted to both.")
+				}
 				return nil
 			}),
 		),
@@ -298,7 +307,8 @@ func Recipients(x *engine.Ctx, ref, host string) ([]string, error) {
 }
 
 // HostRecipient is the host's own recipient on a ref: the one in the sops
-// metadata of hosts/<host>.yaml that is not the recovery recipient.
+// metadata of hosts/<host>.yaml that is not the recovery recipient, nor,
+// while a move to a new recovery key is in progress, the previous one.
 func HostRecipient(x *engine.Ctx, ref, host, recovery string) (string, error) {
 	all, err := Recipients(x, ref, host)
 	if err != nil {
@@ -306,7 +316,7 @@ func HostRecipient(x *engine.Ctx, ref, host, recovery string) (string, error) {
 	}
 	var others []string
 	for _, r := range all {
-		if r != recovery {
+		if r != recovery && (x.Value("recovery_prev") == "" || r != x.Value("recovery_prev")) {
 			others = append(others, r)
 		}
 	}
@@ -600,7 +610,8 @@ func CreateEmpty(title, rel, recipientValue string) engine.Step {
 }
 
 // CreateEmptyFile creates the empty file rel in the worktree (the value work),
-// encrypted to the recipients (comma-separated) and to the recovery recipient.
+// encrypted to the recipients (comma-separated) and to the recovery recipient,
+// or both recovery recipients while a move to a new one is in progress.
 func CreateEmptyFile(x *engine.Ctx, rel, recipients string) error {
 	tmp, err := os.CreateTemp("", "fleetmgr-empty-*.yaml")
 	if err != nil {
@@ -611,7 +622,7 @@ func CreateEmptyFile(x *engine.Ctx, rel, recipients string) error {
 		return err
 	}
 	tmp.Close()
-	x.Values["recipients"] = recipients + "," + x.Value("recovery_pub")
+	x.Values["recipients"] = recipients + "," + RecoveryList(x)
 	res, err := cmd("sops", "--encrypt", "--age", "{{.recipients}}", "--input-type", "yaml", "--output-type", "yaml",
 		tmp.Name()).Quiet().OK("encrypted").Run(x)
 	if err != nil {

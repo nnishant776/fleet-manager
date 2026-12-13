@@ -1,6 +1,8 @@
 package flows
 
 import (
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -34,5 +36,26 @@ func TestHostCheckNotesTheFilesThatNameAClassicKey(t *testing.T) {
 	_, _, out = runHostCheck(t, answers)
 	if !strings.Contains(out, "✓ no secrets on this host") {
 		t.Errorf("output:\n%s", out)
+	}
+}
+
+func TestHostCheckNamesThePreviousRecoveryKeyDuringAMove(t *testing.T) {
+	cacheRecovery(t)
+	state := os.Getenv("XDG_STATE_HOME")
+	_ = os.WriteFile(filepath.Join(state, "fleet", "recovery.pub"), []byte("age1pq1newrecovery\n"), 0o644)
+	_ = os.WriteFile(filepath.Join(state, "fleet", "recovery-previous.pub"), []byte("age1recoveryrecipient\n"), 0o644)
+	answers := healthyPi()
+	answers["recipient: age1"] = "own age1pq1own\n" +
+		"hosts/pi1.yaml age1pq1own\n" +
+		"hosts/pi1.yaml age1recoveryrecipient\n" +
+		"hosts/pi1.yaml age1pq1newrecovery\n"
+	err, _, out := runHostCheck(t, answers)
+	if err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	want := "your previous recovery key, which is classic (age1recoveryrecipient), is named by 1 file: hosts/pi1.yaml: " +
+		"a move to a new recovery key is in progress, and fleetmgr secrets recovery finish removes it from every file"
+	if !strings.Contains(flat(out), want) {
+		t.Errorf("output lacks %q:\n%s", want, out)
 	}
 }

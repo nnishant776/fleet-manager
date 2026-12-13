@@ -636,8 +636,9 @@ func enrolledWithThisIdentity(x *engine.Ctx) (bool, string) {
 		return false, "it is enrolled already, with this identity"
 	}
 	recovery, _ := secrets.ReadRecoveryRecipient()
+	previous, _ := secrets.ReadPreviousRecoveryRecipient()
 	for _, r := range recipients {
-		if r != recovery {
+		if r != recovery && (previous == "" || r != previous) {
 			x.Values["enrolled_with"] = r
 			break
 		}

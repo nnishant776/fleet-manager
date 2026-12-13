@@ -43,6 +43,7 @@ func reportClassicKeys(x *engine.Ctx) error {
 		return nil
 	}
 	recovery, _ := secrets.ReadRecoveryRecipient()
+	previous, _ := secrets.ReadPreviousRecoveryRecipient()
 	own := ""
 	files := map[string][]string{} // classic recipient -> the files that name it
 	for _, line := range strings.Split(out, "\n") {
@@ -75,6 +76,10 @@ func reportClassicKeys(x *engine.Ctx) error {
 			hint = ": fleetmgr host rekey " + x.Value("host") + " moves the host to a post-quantum one"
 		case recovery:
 			what = "your recovery key, which is classic (" + secrets.ShortRecipient(r) + "),"
+			hint = ": fleetmgr secrets recovery rotate moves it to a post-quantum one"
+		case previous:
+			what = "your previous recovery key, which is classic (" + secrets.ShortRecipient(r) + "),"
+			hint = ": a move to a new recovery key is in progress, and fleetmgr secrets recovery finish removes it from every file"
 		}
 		x.UI.Note(what + " is named by " + plural(len(names), "file") + ": " + strings.Join(names, ", ") + hint)
 	}

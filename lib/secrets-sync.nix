@@ -449,7 +449,10 @@ in
             fi
           fi
 
-          # The recovery recipient is the other one in the host's file.
+          # The recovery recipient is the other one in the host's file. While
+          # the maintainer moves to a new recovery key (fleetmgr secrets
+          # recovery rotate, then finish) there are two, the new one and the
+          # previous one, and a user's file names the same two.
           recovery=""
           if [ "$have_host_file" -eq 1 ]; then
             recovery="$(yq '(.sops.age // [])[].recipient' "$hostfile" | grep -vxF "$own" || true)"
@@ -457,8 +460,8 @@ in
           recovery_problem=""
           if [ -z "$recovery" ]; then
             recovery_problem="hosts/$host.yaml has no recipient besides this host's own, so a user's file cannot be checked"
-          elif [ "$(printf '%s\n' "$recovery" | grep -c .)" -ne 1 ]; then
-            recovery_problem="hosts/$host.yaml has more than one recipient besides this host's own, so a user's file cannot be checked"
+          elif [ "$(printf '%s\n' "$recovery" | grep -c .)" -gt 2 ]; then
+            recovery_problem="hosts/$host.yaml has more than two recipients besides this host's own, so a user's file cannot be checked"
           fi
 
           problems="$tmp/problems"

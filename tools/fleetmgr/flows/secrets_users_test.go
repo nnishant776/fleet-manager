@@ -27,6 +27,16 @@ type userRepo struct {
 	userFiles  map[string]bool   // host -> user/alice holds users/alice/<host>.yaml
 	enroll     string            // user/alice's enroll file
 	badEncrypt bool              // the moved file is encrypted to a stranger as well
+	previous   string            // the previous recovery recipient, while a move to a new one is in progress
+}
+
+// recovery are the recovery recipients the files name: both, while a move is in
+// progress.
+func (r *userRepo) recovery() []string {
+	if r.previous != "" {
+		return []string{"age1recoveryrecipient", r.previous}
+	}
+	return []string{"age1recoveryrecipient"}
 }
 
 func userEnrollDoc(user, recipient, key string) string {
@@ -77,13 +87,13 @@ func (r *userRepo) respond(s engine.Spec) (engine.Result, error) {
 			if _, ok := r.listed[host]; ok {
 				keys = append(keys, "users/alice")
 			}
-			return engine.Result{Stdout: sopsFile(host, keys, "age1hostrecipient", "age1recoveryrecipient")}, nil
+			return engine.Result{Stdout: sopsFile(host, keys, append([]string{"age1hostrecipient"}, r.recovery()...)...)}, nil
 		case s.Args[0] == "show" && strings.Contains(args, "refs/heads/user/"):
 			// alice's file on her branch: to the host, to her and to the recovery recipient
-			return engine.Result{Stdout: sopsFile("alice", []string{"password"}, "age1hostrecipient", aliceAge, "age1recoveryrecipient")}, nil
+			return engine.Result{Stdout: sopsFile("alice", []string{"password"}, append([]string{"age1hostrecipient", aliceAge}, r.recovery()...)...)}, nil
 		case s.Args[0] == "show":
 			// her file as the host's branch holds it, before she is enrolled: to the host and the recovery recipient
-			return engine.Result{Stdout: sopsFile("alice", []string{"password"}, "age1hostrecipient", "age1recoveryrecipient")}, nil
+			return engine.Result{Stdout: sopsFile("alice", []string{"password"}, append([]string{"age1hostrecipient"}, r.recovery()...)...)}, nil
 		}
 	}
 	return engine.Result{}, nil
@@ -92,6 +102,9 @@ func (r *userRepo) respond(s engine.Spec) (engine.Result, error) {
 func runUserEnroll(t *testing.T, r *userRepo, doc string, hosts ...string) (error, *engine.Fake, string) {
 	t.Helper()
 	cacheRecovery(t)
+	if r.previous != "" {
+		_ = os.WriteFile(filepath.Join(os.Getenv("XDG_STATE_HOME"), "fleet", "recovery-previous.pub"), []byte(r.previous+"\n"), 0o644)
+	}
 	from := filepath.Join(t.TempDir(), "alice.enroll")
 	if err := os.WriteFile(from, []byte(doc), 0o644); err != nil {
 		t.Fatal(err)
@@ -150,6 +163,22 @@ func TestUserEnrollMovesFilesListsTheUserAndPushesTheUserBranchFirst(t *testing.
 			}
 		}
 	}
+}
+
+// While a move to a new recovery key is in progress, a host's file names both
+// recovery keys besides its own, a moved file keeps both, and a new one is
+// encrypted to both.
+func TestUserEnrollDuringAMoveOfTheRecoveryKey(t *testing.T) {
+	r := &userRepo{hosts: []string{"nas", "pi"}, hostFile: map[string]bool{"nas": true}, previous: "age1previousrecovery"}
+	err, fake, out := runUserEnroll(t, r, userEnrollDoc("alice", aliceAge, aliceKey), "pi")
+	if err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	inOrder(t, fake,
+		"sops rotate -i --add-age "+aliceAge+" users/alice/nas.yaml",
+		"sops --encrypt --age age1hostrecipient,"+aliceAge+",age1recoveryrecipient,age1previousrecovery",
+		"git push origin user/alice",
+	)
 }
 
 func TestUserEnrollWithTheSameIdentityAgainDoesNothing(t *testing.T) {
