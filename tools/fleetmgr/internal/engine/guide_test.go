@@ -41,3 +41,22 @@ func TestGuideOf(t *testing.T) {
 		t.Errorf("got  %#v\nwant %#v", got, want)
 	}
 }
+
+// A step written in Go shows no commands, unless it names them (Documented),
+// and then they run only as the step decides.
+func TestDocumentedStepsShowTheirCommands(t *testing.T) {
+	ran := false
+	plain := Func(func(*Ctx) error { return nil })
+	named := Documented(func(*Ctx) error { ran = true; return nil },
+		Cmd("ssh", "-i", "{{.key}}", "support@{{.address}}", "true"), Cmd("ssh-add", "-L"))
+	if got := commands(plain); got != nil {
+		t.Errorf("a plain step written in Go showed %q", got)
+	}
+	want := []string{"ssh -i KEY support@ADDRESS true", "ssh-add -L"}
+	if got := commands(named); !reflect.DeepEqual(got, want) {
+		t.Errorf("commands = %q, want %q", got, want)
+	}
+	if err := named.run(&Ctx{}); err != nil || !ran {
+		t.Errorf("run: %v, ran %v", err, ran)
+	}
+}

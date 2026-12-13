@@ -176,8 +176,9 @@ func guideOf(f *Flow) ui.Guide {
 }
 
 // commands is what an action runs, as a person would type it, for the
-// actions that are plain commands; a step written in Go shows its commands
-// only when it runs.
+// actions that are plain commands, and the steps written in Go that name
+// theirs (Documented); another step written in Go shows its commands only
+// when it runs.
 func commands(a Action) []string {
 	switch a := a.(type) {
 	case *Command:
@@ -192,6 +193,12 @@ func commands(a Action) []string {
 		var all []string
 		for _, p := range a {
 			all = append(all, p.Cmd.doc())
+		}
+		return all
+	case documented:
+		var all []string
+		for _, c := range a.cmds {
+			all = append(all, c.doc())
 		}
 		return all
 	}

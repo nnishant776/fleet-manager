@@ -372,6 +372,17 @@ type fn func(*Ctx) error
 
 func (f fn) run(x *Ctx) error { return f(x) }
 
+// Documented is a step written in Go whose commands are known ahead: it runs
+// f, and its runbook shows cmds as what it runs, as Func's cannot.
+func Documented(f func(x *Ctx) error, cmds ...*Command) Action { return documented{f, cmds} }
+
+type documented struct {
+	f    func(*Ctx) error
+	cmds []*Command
+}
+
+func (d documented) run(x *Ctx) error { return d.f(x) }
+
 // Show prints text to copy, such as configuration lines, under the step.
 func Show(text string) Action { return show(text) }
 
