@@ -2,12 +2,13 @@
 
 # fleetmgr secrets host-enroll
 
-Admit a new host from its enrollment file.
+Only the secrets repository's half of fleetmgr host enroll: admit a host from an enrollment file you already have.
 
 Creates the host's branch, host/\<host>, with its empty encrypted file, encrypted to the host and
 your recovery recipient, and the enrollment file as a record; commits, and shows the deploy key to
 register. A host that has its branch with this identity already is left as it is. Push the branch after.
 A new host's age recipient must be post-quantum (age1pq1…), as fleetmgr-secrets-sync init makes.
+To enroll a running host, use fleetmgr host enroll, which does this and the steps on the host.
 
 ```
 fleetmgr secrets host-enroll [HOST] [flags]

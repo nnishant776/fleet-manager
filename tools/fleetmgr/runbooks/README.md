@@ -41,8 +41,8 @@ no arguments offers these as a menu.
 | [`fleetmgr secrets user-enroll`](secrets-user-enroll.md) | List a user on hosts and move their files to a branch of their own |
 | [`fleetmgr secrets user-retire`](secrets-user-retire.md) | Take a user off the hosts that list them and delete their branch |
 | [`fleetmgr secrets user-remove`](secrets-user-remove.md) | Delete users/\<user>/\<host>.yaml once the host no longer needs it |
-| [`fleetmgr secrets host-enroll`](secrets-host-enroll.md) | Admit a new host from its enrollment file |
-| [`fleetmgr secrets host-rekey`](secrets-host-rekey.md) | Point a known host at a new identity |
+| [`fleetmgr secrets host-enroll`](secrets-host-enroll.md) | Only the secrets repository's half of fleetmgr host enroll: admit a host from an enrollment file you already have |
+| [`fleetmgr secrets host-rekey`](secrets-host-rekey.md) | Only the secrets repository's half of fleetmgr host rekey: point a reinstalled host at the new key in its enrollment file |
 | [`fleetmgr secrets host-retire`](secrets-host-retire.md) | Remove a host and its files |
 | [`fleetmgr user init`](user-init.md) | Make your age identity, your signing key and the enrollment file to give the maintainer |
 | [`fleetmgr user password`](user-password.md) | Set your password on hosts, on your own branch |

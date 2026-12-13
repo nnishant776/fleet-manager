@@ -2,7 +2,7 @@
 
 # fleetmgr secrets host-rekey
 
-Point a known host at a new identity.
+Only the secrets repository's half of fleetmgr host rekey: point a reinstalled host at the new key in its enrollment file.
 
 For a host reinstalled with a new identity: replaces its old recipient by the new one in every
 file of its branch, host/\<host>, replaces its enrollment record, commits, and shows the new deploy

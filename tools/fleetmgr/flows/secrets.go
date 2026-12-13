@@ -62,9 +62,9 @@ func configKeyText(x *engine.Ctx) error {
 // SecretsHostEnroll admits a new host.
 var SecretsHostEnroll = &engine.Flow{
 	Path:    []string{"secrets", "host-enroll"},
-	Title:   "Admit a host from its enrollment file",
-	Short:   "Admit a new host from its enrollment file",
-	Long:    "Creates the host's branch, host/<host>, with its empty encrypted file, encrypted to the host and\nyour recovery recipient, and the enrollment file as a record; commits, and shows the deploy key to\nregister. A host that has its branch with this identity already is left as it is. Push the branch after.\nA new host's age recipient must be post-quantum (age1pq1…), as fleetmgr-secrets-sync init makes.",
+	Title:   "Admit a host's files only (the secrets half of host enroll)",
+	Short:   "Only the secrets repository's half of fleetmgr host enroll: admit a host from an enrollment file you already have",
+	Long:    "Creates the host's branch, host/<host>, with its empty encrypted file, encrypted to the host and\nyour recovery recipient, and the enrollment file as a record; commits, and shows the deploy key to\nregister. A host that has its branch with this identity already is left as it is. Push the branch after.\nA new host's age recipient must be post-quantum (age1pq1…), as fleetmgr-secrets-sync init makes.\nTo enroll a running host, use fleetmgr host enroll, which does this and the steps on the host.",
 	Example: "  fleetmgr secrets host-enroll laptop1 --from laptop1.enroll\n  ssh support@laptop1 sudo cat /var/lib/fleet/laptop1.enroll | fleetmgr secrets host-enroll laptop1 --from -",
 	Args:    []string{"host"},
 	Inputs:  secretsInputs(secrets.HostName("Which host?"), secrets.FromInput),
@@ -86,8 +86,8 @@ var SecretsHostEnroll = &engine.Flow{
 // SecretsHostRekey points a known host at a new identity.
 var SecretsHostRekey = &engine.Flow{
 	Path:    []string{"secrets", "host-rekey"},
-	Title:   "Re-key a host in the secrets repository",
-	Short:   "Point a known host at a new identity",
+	Title:   "Re-key a host's files only (the secrets half of host rekey)",
+	Short:   "Only the secrets repository's half of fleetmgr host rekey: point a reinstalled host at the new key in its enrollment file",
 	Long:    "For a host reinstalled with a new identity: replaces its old recipient by the new one in every\nfile of its branch, host/<host>, replaces its enrollment record, commits, and shows the new deploy\nkey, unless the deploy keys are the ones the old record names. Push the branch after. The new identity\nmust be post-quantum (age1pq1…). To move a running host to a new key, use fleetmgr host rekey, which\ndoes this and the steps on the host.",
 	Example: "  fleetmgr secrets host-rekey laptop1 --from laptop1.enroll",
 	Args:    []string{"host"},
