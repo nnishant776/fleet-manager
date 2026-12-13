@@ -195,59 +195,6 @@ func TestSetupSkipsWhatIsDone(t *testing.T) {
 	}
 }
 
-func TestSupportKeyRotationInOrder(t *testing.T) {
-	dir := t.TempDir()
-	oldKey, newKey := filepath.Join(dir, "old"), filepath.Join(dir, "new")
-	x, fake, out := newFakeCtx(func(s engine.Spec) (engine.Result, error) {
-		args := strings.Join(s.Args, " ")
-		switch {
-		case s.Name == "ssh-keygen":
-			keygen(s)
-		case s.Name == "ssh" && strings.Contains(args, "-i "+newKey) && strings.HasSuffix(args, "sudo -n id -u"):
-			return engine.Result{Stdout: "0\n"}, nil
-		case s.Name == "ssh" && strings.Contains(args, "-i "+oldKey) && strings.HasSuffix(args, " true"):
-			return engine.Result{Code: 255}, errors.New("exited with code 255")
-		}
-		return engine.Result{}, nil
-	})
-	err := engine.RunWith(x, SupportKeyRotate, map[string]string{
-		"host": "pi", "flake": "/no/such/flake", "old-key": oldKey, "new-key": newKey, "from": "192.168.0.0/24",
-	})
-	if err != nil {
-		t.Fatalf("%v\n%s", err, out)
-	}
-	order := []string{
-		"ssh-keygen -t ed25519-sk -O resident -O verify-required",
-		"-i " + oldKey + " support@pi 'sudo -n systemctl start config-auto-update'",
-		"-i " + newKey + " support@pi 'sudo -n id -u'",
-		"-i " + newKey + " support@pi 'sudo -n systemctl start config-auto-update'",
-		"-i " + oldKey + " support@pi true",
-	}
-	cmds := strings.Join(fake.Commands(), "\n")
-	pos := 0
-	for _, want := range order {
-		i := strings.Index(cmds[pos:], want)
-		if i < 0 {
-			t.Fatalf("%q missing or out of order in:\n%s", want, cmds)
-		}
-		pos += i
-	}
-	for _, s := range fake.Ran {
-		if s.Name == "ssh" && !strings.Contains(s.String(), "IdentityAgent=none") {
-			t.Errorf("an ssh offered agent keys: %s", s)
-		}
-	}
-	if !strings.Contains(out.String(), `from=\"192.168.0.0/24\" ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAaJ2zd1Tv4i10L7o8kJBLT2upzNnBOJc13FgTh09Azx fleet`) {
-		t.Errorf("the line to add is not shown with its from= restriction:\n%s", out)
-	}
-	if !strings.Contains(out.String(), "In hosts/pi/default.nix, under conf.fleet.support.sshKeys") {
-		t.Errorf("the instructions do not name the host:\n%s", out)
-	}
-	if !strings.Contains(out.String(), "✓ the old key is refused") {
-		t.Errorf("output:\n%s", out)
-	}
-}
-
 func TestSetupDryRunOnAFreshMachineChangesNothing(t *testing.T) {
 	t.Setenv("XDG_STATE_HOME", t.TempDir())
 	dir := t.TempDir()

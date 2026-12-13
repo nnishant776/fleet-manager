@@ -160,31 +160,8 @@ var HostSecret = &engine.Flow{
 			},
 			Do: engine.Func(declareSecret),
 		},
-		{
-			Title: "Push the inventory",
-			Why:   "Puts the commit on origin's main. A push that is not a fast-forward is refused: then someone else pushed first.",
-			When: func(x *engine.Ctx) (bool, string) {
-				if x.Value("secret_committed") != "true" && !(x.Options.DryRun && x.Value("secret_host_found") == "true") {
-					return false, "nothing changed in it"
-				}
-				return true, ""
-			},
-			Do: engine.Func(pushImport),
-		},
-		{
-			Title: "Publish {{.host}}'s branch of the inventory",
-			Why:   "The host fetches its own branch, host/{{.host}}, not main. Only that branch is cut, checked to build from its own files alone, signed and pushed.",
-			When: func(x *engine.Ctx) (bool, string) {
-				switch {
-				case x.Value("secret_committed") != "true" && !(x.Options.DryRun && x.Value("secret_host_found") == "true"):
-					return false, "nothing changed in it"
-				case x.Value("imp_host_branches") != "true":
-					return false, "the inventory does not set hostBranches: its hosts fetch main"
-				}
-				return true, ""
-			},
-			Do: engine.Func(publishImport),
-		},
+		pushInventorySteps("secret_committed", "")[0],
+		pushInventorySteps("secret_committed", "")[1],
 		deliverPushedStep(pushedHost),
 		{
 			Title: "Use it in {{.host}}'s configuration",

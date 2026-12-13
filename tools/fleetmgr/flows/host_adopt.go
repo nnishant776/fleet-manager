@@ -150,12 +150,7 @@ var ownerAdoptSteps = []engine.Step{
 			"The host is evaluated to check both, and that it keeps its way in; the change is shown, and committed only once you agree.",
 		Do: engine.Func(declareOwner),
 	},
-	{
-		Title: "Push it",
-		Why:   "Puts the commit on origin's main, from which the host's branch is published. A push that is not a fast-forward is refused: then someone else pushed first.",
-		When:  inventoryAhead,
-		Do:    engine.Func(pushImport),
-	},
+	pushInventorySteps("owner_committed", "")[0],
 	{
 		Title: "Next",
 		Why:   "The commands that finish: publish with a sync, and check the host.",
@@ -438,6 +433,7 @@ func declareOwner(x *engine.Ctx) error {
 		return err
 	}
 	if h.Changed() && !x.Options.DryRun {
+		x.Values["owner_committed"] = "true"
 		x.Kept("push import", "the commit “"+subject+"” in {{.flake}}, not pushed yet (git -C {{.flake}} push origin HEAD:refs/heads/main)")
 	}
 	return nil

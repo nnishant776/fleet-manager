@@ -128,7 +128,7 @@ if [ "$(git -C "$(dirname "$f")" rev-parse --is-inside-work-tree 2>/dev/null)" =
 
 13. **Declare the owner in the inventory, and end personal mode.** The owner's account goes into the host's folder, with its password and keys from the secrets, and conf.fleet.personal.enable becomes false where the folder sets it. The host is evaluated to check both, and that it keeps its way in; the change is shown, and committed only once you agree.
 
-14. **Push it.** Puts the commit on origin's main, from which the host's branch is published. A push that is not a fast-forward is refused: then someone else pushed first.
+14. **Push the inventory.** Puts the commit on origin's main. A push that is not a fast-forward is refused: then someone else pushed first.
 
 15. **Next.** The commands that finish: publish with a sync, and check the host.
 

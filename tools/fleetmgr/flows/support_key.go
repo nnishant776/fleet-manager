@@ -4,6 +4,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/engine"
@@ -29,11 +30,14 @@ var SupportKeyRotate = &engine.Flow{
 	Short: "Replace the key that opens a host's support account, testing each step",
 	Long: "support has sudo without a password, so its key is root on every host that\n" +
 		"lists it. This makes a new key, ideally on a hardware security key (a touch,\n" +
-		"and the PIN, on every login), shows the line to add to the host's\n" +
-		"configuration next to the old key, syncs the host with the old key, tests the\n" +
-		"new one, then has you remove the old line, syncs with the new key, and checks\n" +
-		"the old key is refused. Optionally the new line accepts logins only from given\n" +
-		"addresses (from=). On a host whose configuration sets\n" +
+		"and the PIN, on every login), adds it to conf.fleet.support.sshKeys next to the\n" +
+		"old key, wherever the host's folder sets that list, commits, pushes and\n" +
+		"publishes it, syncs the host with the old key, tests the new one, then takes\n" +
+		"the old key out of the list the same way, syncs with the new key, and checks\n" +
+		"the old key is refused. Each change is checked by evaluating the host first,\n" +
+		"and one that would leave support no key is refused. Optionally the new line\n" +
+		"accepts logins only from given addresses (from=). On a host whose\n" +
+		"configuration sets\n" +
 		"conf.fleet.support.keysFromSecrets, the keys are changed in the host's secrets\n" +
 		"(fleetmgr secrets user-keys, pushed) instead of its configuration, and the syncs\n" +
 		"apply them without a rebuild.",
@@ -55,7 +59,20 @@ var SupportKeyRotate = &engine.Flow{
 			Optional: true, Default: func(*engine.Ctx) (string, error) { return "", nil }},
 	},
 	Needs: []string{"ssh", "ssh-keygen"},
-	Steps: []engine.Step{
+	Steps: joinSteps([]engine.Step{
+		{
+			Title: "Check the inventory",
+			Why: "The keys are changed in {{.host}}'s folder, in commits on top of the inventory's main, so the checkout must be clean, level with origin's main, " +
+				"and that commit signed by a key you trust, before anything is made.",
+			When: func(x *engine.Ctx) (bool, string) {
+				if keysFromSecrets(x) {
+					return false, "its configuration takes support's keys from its secrets"
+				}
+				return true, ""
+			},
+			Required: true,
+			Do:       engine.Func(checkHostInInventory),
+		},
 		{
 			Title: "Make the new key",
 			Why:   "A hardware key keeps the private half on the device: every login needs a touch, and its PIN. A software key gets a passphrase.",
@@ -95,64 +112,140 @@ var SupportKeyRotate = &engine.Flow{
 				if keysFromSecrets(x) {
 					return setSupportKeys(x, true)
 				}
-				x.Say("In hosts/{{.host}}/default.nix, under conf.fleet.support.sshKeys, add:")
-				x.UI.Text(`  "` + line + `"`)
-				x.UI.Text("then commit, push to main (merging locally), and come back.")
-				return engine.WaitFor(x, "Pushed?")
-			}),
-		},
-		{
-			Title: "Sync {{.host}} with the old key",
-			Why:   "It picks up the configuration that accepts both keys.",
-			Do:    fleetmgr.StillRunning(asSupport("old-key", "sudo -n systemctl start config-auto-update"), "the sync", "config-auto-update", "support"),
-		},
-		{
-			Title: "Test the new key",
-			Why:   "With the new key only and nothing else offered: it must log in, and sudo must work.",
-			Do: engine.Checks(engine.Probe{
-				What: "support on {{.host}} with the new key",
-				Cmd:  asSupport("new-key", "sudo -n id -u"),
-				Expect: func(out string) (string, error) {
-					if strings.TrimSpace(out) != "0" {
-						return "", errors.New("sudo did not give root: " + out)
-					}
-					return "logged in, and sudo gives root", nil
-				},
-			}),
-		},
-		{
-			Title: "Remove the old key",
-			Why:   "Until it is gone, whoever holds it is still root on {{.host}}.",
-			Do: engine.Func(func(x *engine.Ctx) error {
-				if keysFromSecrets(x) {
-					return setSupportKeys(x, false)
-				}
-				x.Say("In hosts/{{.host}}/default.nix, remove the old key from conf.fleet.support.sshKeys,")
-				x.UI.Text("commit, push to main (merging locally), and come back.")
-				return engine.WaitFor(x, "Pushed?")
-			}),
-		},
-		{
-			Title: "Sync {{.host}} with the new key",
-			Why:   "It picks up the configuration without the old key.",
-			Do:    fleetmgr.StillRunning(asSupport("new-key", "sudo -n systemctl start config-auto-update"), "the sync", "config-auto-update", "support"),
-		},
-		{
-			Title: "Check the old key is refused",
-			Why:   "The rotation is done only when the old key no longer opens support.",
-			Do: engine.Func(func(x *engine.Ctx) error {
-				_, err := asSupport("old-key", "true").ReadOnly().Quiet().RunQuiet(x)
-				switch {
-				case x.Options.DryRun:
-				case err == nil:
-					return errors.New("the old key still logs in: is it still listed, or was the change not pushed and synced?")
-				default:
-					x.UI.OK("the old key is refused")
-				}
-				return nil
+				return changeSupportKeys(x, true)
 			}),
 		},
 	},
+		pushInventorySteps("support_added", ", with the new key"),
+		[]engine.Step{deliverInventoryChange("support_added"),
+			{
+				Title: "Sync {{.host}} with the old key",
+				Why:   "It picks up the configuration that accepts both keys.",
+				Do:    fleetmgr.StillRunning(asSupport("old-key", "sudo -n systemctl start config-auto-update"), "the sync", "config-auto-update", "support"),
+			},
+			{
+				Title: "Test the new key",
+				Why:   "With the new key only and nothing else offered: it must log in, and sudo must work.",
+				Do: engine.Checks(engine.Probe{
+					What: "support on {{.host}} with the new key",
+					Cmd:  asSupport("new-key", "sudo -n id -u"),
+					Expect: func(out string) (string, error) {
+						if strings.TrimSpace(out) != "0" {
+							return "", errors.New("sudo did not give root: " + out)
+						}
+						return "logged in, and sudo gives root", nil
+					},
+				}),
+			},
+			{
+				Title: "Remove the old key",
+				Why:   "Until it is gone, whoever holds it is still root on {{.host}}.",
+				Do: engine.Func(func(x *engine.Ctx) error {
+					if keysFromSecrets(x) {
+						return setSupportKeys(x, false)
+					}
+					return changeSupportKeys(x, false)
+				}),
+			},
+		},
+		pushInventorySteps("support_removed", ", without the old key"),
+		[]engine.Step{deliverInventoryChange("support_removed"),
+			{
+				Title: "Sync {{.host}} with the new key",
+				Why:   "It picks up the configuration without the old key.",
+				Do:    fleetmgr.StillRunning(asSupport("new-key", "sudo -n systemctl start config-auto-update"), "the sync", "config-auto-update", "support"),
+			},
+			{
+				Title: "Check the old key is refused",
+				Why:   "The rotation is done only when the old key no longer opens support.",
+				Do: engine.Func(func(x *engine.Ctx) error {
+					_, err := asSupport("old-key", "true").ReadOnly().Quiet().RunQuiet(x)
+					switch {
+					case x.Options.DryRun:
+					case err == nil:
+						return errors.New("the old key still logs in: is it still listed, or was the change not pushed and synced?")
+					default:
+						x.UI.OK("the old key is refused")
+					}
+					return nil
+				}),
+			},
+		}),
+}
+
+// changeSupportKeys adds the new key to conf.fleet.support.sshKeys, where
+// the host's folder sets that list, or takes every line of the old key out
+// of it, and commits. The new line is as sshd reads it: new_line escapes
+// its quotes for Nix, which the writer does itself.
+func changeSupportKeys(x *engine.Ctx, adding bool) error {
+	h, err := openHostNix(x, x.Value("host"), x.Value("imp_paths"))
+	if err != nil {
+		return err
+	}
+	defer h.tools.Close()
+	p := []string{"conf", "fleet", "support", "sshKeys"}
+	flag, subject := "support_added", "feat(hosts): "+x.Value("host")+", a new support key"
+	if adding {
+		line := strings.ReplaceAll(x.Value("new_line"), `\"`, `"`)
+		if err := h.Change(x, editReq{op: opAdd, path: p, value: line}); err != nil {
+			return err
+		}
+	} else {
+		flag, subject = "support_removed", "feat(hosts): "+x.Value("host")+", the old support key removed"
+		pub, err := os.ReadFile(x.Value("old-key") + ".pub")
+		if err != nil {
+			if x.Options.DryRun {
+				x.UI.Skip("dry run: the old key's public half, " + x.Value("old-key") + ".pub, is not there to match")
+				return nil
+			}
+			return errors.New("the old key's public half, " + x.Value("old-key") + ".pub, is needed to find its line: " + err.Error())
+		}
+		lines, err := supportKeyLines(x, h, p, string(pub))
+		if err != nil {
+			return err
+		}
+		for _, l := range lines {
+			if err := h.Change(x, editReq{op: opRemove, path: p, value: l}); err != nil {
+				return err
+			}
+		}
+	}
+	if !h.Changed() {
+		return nil
+	}
+	if err := h.Commit(x, subject, "Written by fleetmgr support-key rotate, which tests the new key before it removes the old one."); err != nil {
+		return err
+	}
+	if !x.Options.DryRun {
+		x.Values[flag] = "true"
+		x.Kept("push import", "the commit “"+subject+"” in {{.flake}}, not pushed yet (git -C {{.flake}} push origin HEAD:refs/heads/main)")
+	}
+	return nil
+}
+
+// supportKeyLines are the lines of conf.fleet.support.sshKeys, as the host
+// evaluates it, that hold the key pub holds, whatever their options or
+// comment.
+func supportKeyLines(x *engine.Ctx, h *hostNix, p []string, pub string) ([]string, error) {
+	f := strings.Fields(pub)
+	if len(f) < 2 {
+		return nil, errors.New("the old key's public half is not an SSH public key")
+	}
+	infos, err := h.query(x, p)
+	if err != nil {
+		return nil, err
+	}
+	var lines []string
+	for _, item := range h.listValue(infos[0]) {
+		l, _ := item.(string)
+		if slices.Contains(strings.Fields(l), f[1]) {
+			lines = append(lines, l)
+		}
+	}
+	if len(lines) == 0 {
+		x.UI.Skip("conf.fleet.support.sshKeys does not list the old key")
+	}
+	return lines, nil
 }
 
 // fromSecretsOnly leaves an input out unless the host's configuration takes

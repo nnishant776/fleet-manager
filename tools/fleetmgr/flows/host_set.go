@@ -59,27 +59,9 @@ var HostSet = &engine.Flow{
 			Required: true,
 			Do:       engine.Func(changeHostSetting),
 		},
-		{
-			Title: "Push it",
-			Why:   "Puts the commit on origin's main. A push that is not a fast-forward is refused: then someone else pushed first.",
-			When:  inventoryAhead,
-			Do:    engine.Func(pushImport),
-		},
-		{
-			Title: "Publish its branch",
-			Why:   "The host fetches its own branch, host/{{.host}}, not main. Only that branch is cut, checked to build from its own files alone, signed and pushed.",
-			When: func(x *engine.Ctx) (bool, string) {
-				if x.Value("imp_host_branches") != "true" {
-					return false, "the inventory does not set hostBranches: its hosts fetch main"
-				}
-				if ok, why := inventoryAhead(x); !ok && x.Value("set_committed") != "true" {
-					return false, why
-				}
-				return true, ""
-			},
-			Do: engine.Func(publishImport),
-		},
-		deliverPushedStep(changedHost),
+		pushInventorySteps("set_committed", "")[0],
+		pushInventorySteps("set_committed", "")[1],
+		deliverInventoryChange("set_committed"),
 		{
 			Title: "Next",
 			Why:   "When the host takes the change.",
@@ -89,16 +71,6 @@ var HostSet = &engine.Flow{
 			}),
 		},
 	},
-}
-
-// changedHost is the host whose branch of the inventory host set pushed,
-// for deliverPushedStep, which reads this inventory.
-func changedHost(x *engine.Ctx) ([]string, string) {
-	if x.Value("set_committed") != "true" {
-		return nil, "nothing changed"
-	}
-	x.Values["inventory"], x.Values["inventory_name"] = x.Value("flake"), x.Value("flake_name")
-	return []string{x.Value("host")}, ""
 }
 
 // hostSetOptions are the conf.* options fleetmgr writes on the host.

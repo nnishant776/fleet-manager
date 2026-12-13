@@ -118,11 +118,15 @@ func TestAnInterruptedRotationKeepsTheNewKeyAndSaysTheSyncRunsOn(t *testing.T) {
 		case s.Name == "ssh" && strings.Contains(args, "-i "+oldKey) && strings.Contains(args, "systemctl start"):
 			cancel() // Ctrl+C during the sync
 			return engine.Result{Code: -1}, errors.New("signal: terminated")
+		case s.Name == "nix" && strings.HasSuffix(args, "conf.fleet.support.keysFromSecrets"):
+			// Its keys are in the secrets: the inventory is not written.
+			return engine.Result{Stdout: "true"}, nil
 		}
 		return engine.Result{}, nil
 	})
 	x.Context = ctx
-	err := engine.RunWith(x, SupportKeyRotate, map[string]string{"host": "pi", "flake": "/no/such/flake", "old-key": oldKey, "new-key": newKey})
+	err := engine.RunWith(x, SupportKeyRotate, map[string]string{"host": "pi", "flake": "/no/such/flake", "old-key": oldKey, "new-key": newKey,
+		"repo": "/secrets", "recovery": "/rec.age"})
 	if !errors.Is(err, engine.ErrInterrupted) {
 		t.Fatalf("got %v\n%s", err, out)
 	}

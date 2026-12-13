@@ -59,18 +59,6 @@ func inventoryLayout(x *engine.Ctx) (hosts string, branches bool, err error) {
 	return hosts, l.HostBranches, err
 }
 
-// inventoryAhead says whether there is a commit to push.
-func inventoryAhead(x *engine.Ctx) (bool, string) {
-	if x.Options.DryRun {
-		return true, ""
-	}
-	out, err := engine.Silently(x, nil, "git", "-C", x.Value("flake"), "rev-list", "--count", "refs/remotes/origin/main..HEAD")
-	if err == nil && out == "0" {
-		return false, "nothing changed"
-	}
-	return true, ""
-}
-
 // changeText makes one change given as text: the option's name, as Nix
 // writes it, and the value, as the option's type reads it.
 func (h *hostNix) changeText(x *engine.Ctx, op editOp, name, value string) error {
@@ -186,4 +174,56 @@ func askSettings(x *engine.Ctx, h *hostNix, question string) error {
 			x.UI.Fail(err.Error())
 		}
 	}
+}
+
+// pushInventorySteps push the inventory's main and publish the host's
+// branch, once a step before committed a change there and set committed to
+// "true"; what says which change, for the titles.
+func pushInventorySteps(committed, what string) []engine.Step {
+	changed := func(x *engine.Ctx) (bool, string) {
+		switch {
+		case x.Value(committed) == "true":
+			return true, ""
+		case x.Options.DryRun:
+			return false, "dry run: nothing is committed"
+		}
+		return false, "nothing changed in the inventory"
+	}
+	return []engine.Step{
+		{
+			Title: "Push the inventory" + what,
+			Why:   "Puts the commit on origin's main. A push that is not a fast-forward is refused: then someone else pushed first.",
+			When:  changed,
+			Do:    engine.Func(pushImport),
+		},
+		{
+			Title: "Publish {{.host}}'s branch of the inventory" + what,
+			Why:   "The host fetches its own branch, host/{{.host}}, not main. Only that branch is cut, checked to build from its own files alone, signed and pushed.",
+			When: func(x *engine.Ctx) (bool, string) {
+				if ok, why := changed(x); !ok {
+					return ok, why
+				}
+				if x.Value("imp_host_branches") != "true" {
+					return false, "the inventory does not set hostBranches: its hosts fetch main"
+				}
+				return true, ""
+			},
+			Do: engine.Func(publishImport),
+		},
+	}
+}
+
+// deliverInventoryChange delivers the host, after pushInventorySteps, when
+// it fetches from a store, so that its manifest names the branch just
+// published.
+func deliverInventoryChange(committed string) engine.Step {
+	return deliverPushedStep(func(x *engine.Ctx) ([]string, string) {
+		if x.Value(committed) != "true" {
+			return nil, "nothing changed in the inventory"
+		}
+		if x.Value("inventory") == "" {
+			x.Values["inventory"], x.Values["inventory_name"] = x.Value("flake"), x.Value("flake_name")
+		}
+		return []string{x.Value("host")}, ""
+	})
 }
