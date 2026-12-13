@@ -220,6 +220,11 @@ let
     drv() { printf '"/nix/store/%s.drv"' "$1"; }
     all="$*"; h=''${all#*nixosConfigurations.}; h=''${h%%.*}
     case "$all" in
+      # host secret looks up the secret: a module declares it, as a module
+      # that reads a secret does, so the inventory is left as it is.
+      *"flake metadata --json"*) echo '{"path":"/nix/store/00000000000000000000000000000000-source"}' ;;
+      *".options --apply"*sops*secrets*)
+        echo '[{"exists":true,"rest":["note"],"type":"attrsOf","entry":true,"prio":100,"defined":true,"files":["/nix/store/11111111111111111111111111111111-source/modules/secrets.nix"]}]' ;;
       *"conf.fleet.delivery"*) each stored ;;
       *"#fleetLayout"*) echo '{"hostBranches":true,"hosts":"config/hosts","users":null,"shared":["config/vm.nix","config/install-vm.nix"]}' ;;
       *"c.config.conf.fleet.repo.url) cs"*) each field repo.url ;;
@@ -566,6 +571,9 @@ pkgs.testers.runNixOSTest {
                                     " --repo /home/git/secrets --inventory /home/git/inv --yes' 2>&1")
         print(out)
         assert status == 0 and re.search(r"desk1: delivered 2 \d+", out), "host secret did not deliver desk1 again"
+        assert "sops.secrets.note is declared already: outside config/hosts/desk1" in out, "host secret did not find the declaration"
+        assert git("/home/git/inv", "status", "--porcelain") == "", "host secret changed the inventory checkout"
+        assert git("/home/git/inv", "rev-parse", "HEAD") == git("/home/git/inv", "rev-parse", "origin/main")
         changed = git("/var/lib/forge/secrets.git", "rev-parse", "host/desk1")
         assert changed != secrets
         etag2, seq2 = stored()

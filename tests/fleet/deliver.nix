@@ -87,6 +87,11 @@ pkgs.runCommand "fleet-deliver"
     cat > bin/nix <<'EOF'
     #!/bin/sh
     case "$*" in
+      # host secret looks up the secret: a module declares it, as a module
+      # that reads a secret does, so the inventory is left as it is.
+      *"flake metadata --json"*) echo '{"path":"/nix/store/00000000000000000000000000000000-source"}' ;;
+      *".options --apply"*sops*secrets*)
+        echo '[{"exists":true,"rest":["wifi/home"],"type":"attrsOf","entry":true,"prio":100,"defined":true,"files":["/nix/store/11111111111111111111111111111111-source/modules/secrets.nix"]}]' ;;
       *"#fleetLayout"*) echo '{"hostBranches":true,"hosts":"config/hosts","users":null,"shared":[]}' ;;
       # Once desk1 moves back to the forge, its definition sets no store.
       *"conf.fleet.delivery"*) if [ -n "''${DESK1_LEFT:-}" ]; then echo '{"desk1":null}'; else
@@ -97,6 +102,9 @@ pkgs.runCommand "fleet-deliver"
     esac
     EOF
     chmod +x bin/nix
+    # fleetmgr reads desk1's folder with nix-instantiate --parse.
+    ln -s ${pkgs.nix}/bin/nix-instantiate bin/nix-instantiate
+    export NIX_STATE_DIR=$PWD/nix-state
     export PATH=$PWD/bin:${fleetmgr}/bin:$PATH
 
     # The inventory, with desk1, and the keys you trust for it.
@@ -108,7 +116,7 @@ pkgs.runCommand "fleet-deliver"
       cp ../signers fleet/allowed_signers
       echo '{ }' > flake.nix
       echo '{ }' > flake.lock
-      echo desk1 > config/hosts/desk1/default.nix
+      echo '{ }' > config/hosts/desk1/default.nix
       git add -A
       git commit -q -m inventory
       git push -q origin main
@@ -210,6 +218,10 @@ pkgs.runCommand "fleet-deliver"
     # signed anew, naming the new commit, and a new version.
     printf 'hunter2' | fleetmgr host secret desk1 wifi/home --value-stdin --repo secrets --inventory inv --yes > out5 2>&1 || { cat out5; exit 1; }
     grep -qE "^ *desk1: delivered 3 $(newest size)$" out5 || { echo "host secret did not deliver desk1"; cat out5; exit 1; }
+    grep -qF 'sops.secrets."wifi/home" is declared already: outside config/hosts/desk1' out5 \
+      || { echo "host secret did not find the declaration"; cat out5; exit 1; }
+    [ -z "$(git -C inv status --porcelain)" ] && [ "$(rev inv HEAD)" = "$(rev inv origin/main)" ] \
+      || { echo "host secret changed the inventory"; exit 1; }
     [ "$(rev origin.git refs/tags/delivery/desk1)" != "$tag1" ] || { echo "the manifest was not signed anew"; exit 1; }
     manifest delivery/desk1 | grep -qx "secrets: $(rev secrets-origin.git host/desk1)" \
       || { echo "the new manifest does not name the new secrets commit"; manifest delivery/desk1; exit 1; }

@@ -79,6 +79,7 @@ var HostSet = &engine.Flow{
 			},
 			Do: engine.Func(publishImport),
 		},
+		deliverPushedStep(changedHost),
 		{
 			Title: "Next",
 			Why:   "When the host takes the change.",
@@ -88,6 +89,16 @@ var HostSet = &engine.Flow{
 			}),
 		},
 	},
+}
+
+// changedHost is the host whose branch of the inventory host set pushed,
+// for deliverPushedStep, which reads this inventory.
+func changedHost(x *engine.Ctx) ([]string, string) {
+	if x.Value("set_committed") != "true" {
+		return nil, "nothing changed"
+	}
+	x.Values["inventory"], x.Values["inventory_name"] = x.Value("flake"), x.Value("flake_name")
+	return []string{x.Value("host")}, ""
 }
 
 // hostSetOptions are the conf.* options fleetmgr writes on the host.

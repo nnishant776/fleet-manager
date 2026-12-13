@@ -54,6 +54,8 @@ A value that is neither given nor has a default is asked for on a terminal.
 
 6. **Publish its branch.** The host fetches its own branch, host/HOST, not main. Only that branch is cut, checked to build from its own files alone, signed and pushed.
 
-7. **Next.** When the host takes the change.
+7. **Deliver the hosts that fetch from a store.** A host whose conf.fleet.delivery.url is set takes only the secrets commit its manifest names, so fleetmgr deliver signs the manifest anew and uploads the host's bundle. A host without a store fetches the branch itself, and is left as it is.
+
+8. **Next.** When the host takes the change.
 
 It needs `git`, `nix`, `nixfmt` on the PATH; `fleetmgr doctor` says where to get them.

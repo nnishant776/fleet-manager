@@ -62,6 +62,8 @@ func (e *hostSetEnv) respond(s engine.Spec) (engine.Result, error) {
 			return ok("[]")
 		case strings.Contains(args, "attrNames c.config.conf.users.accounts") && !strings.Contains(args, "darwinConfigurations"):
 			return ok(`{"alpha":[],"laptop1":[]}`)
+		case strings.Contains(args, "c.config.conf.fleet.delivery or null"):
+			return ok(`{"alpha":null,"laptop1":null}`)
 		case strings.Contains(args, "toplevel.drvPath) cs"):
 			return ok(`{"alpha":"/nix/store/a.drv","laptop1":"/nix/store/l.drv"}`)
 		}
