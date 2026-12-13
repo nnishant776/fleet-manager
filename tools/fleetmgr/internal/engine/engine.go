@@ -139,6 +139,32 @@ type Ctx struct {
 	undos   []undo // see undo.go
 	kept    []note
 	undoing bool // putting back: commands run without asking
+
+	running bool  // within Run
+	ends    []end // see AtEnd
+}
+
+type end struct {
+	key string
+	do  func(*Ctx)
+}
+
+// AtEnd registers f to run when the run ends, however it ends, after the
+// flow's own cleanup and anything put back: to close what the run kept open
+// for its length, such as shared SSH connections. A key registered already
+// stays as it is. Outside a run nothing is registered, and AtEnd says so by
+// returning false, so that the caller keeps nothing open.
+func (c *Ctx) AtEnd(key string, f func(*Ctx)) bool {
+	if !c.running {
+		return false
+	}
+	for _, e := range c.ends {
+		if e.key == key {
+			return true
+		}
+	}
+	c.ends = append(c.ends, end{key, f})
+	return true
 }
 
 // HiddenEnv is one entry of hidden environment, KEY=value, and the names of
@@ -217,6 +243,15 @@ func Run(c *Ctx, f *Flow) (err error) {
 		if began {
 			c.UI.Summary(outcomeOf(err), err)
 		}
+	}()
+	c.running = true
+	defer func() {
+		c.running = false
+		c.Context = context.WithoutCancel(c.Context)
+		for _, e := range c.ends {
+			e.do(c)
+		}
+		c.ends = nil
 	}()
 	if f.Cleanup != nil {
 		defer func() {

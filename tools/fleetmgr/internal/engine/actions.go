@@ -29,9 +29,27 @@ type Command struct {
 	stdinFirst  string   // a secret value whose line goes before the stdin, never shown
 	firstNote   string   // what the shown command says about that line
 	explain     func(Result) string
+	prepare     func(*Ctx) error // runs before the command is filled in, every time
 	before      func(*Ctx) error // runs just before the command does, and only if it does
 	after       func(*Ctx) error // runs when the command has succeeded
 }
+
+// Prepare runs f before the command is filled in from the values, each time
+// it is run or shown: to make a value only a running command needs, such as
+// a directory, and set it for the command's {{.name}}.
+func (c *Command) Prepare(f func(*Ctx) error) *Command { c.prepare = f; return c }
+
+// A Watcher sees every command a run starts for real, just before it starts,
+// after any question: it may say something first, such as that a security key
+// will blink, and it may return a hint, said when the command fails, or nil.
+// Watchers must be quick, and change nothing.
+type Watcher func(x *Ctx, s Spec) (hint func(Result) string)
+
+var watchers []Watcher
+
+// Watch adds a watcher for every run in this process. Call it from an init
+// function: watchers are not meant to come and go.
+func Watch(w Watcher) { watchers = append(watchers, w) }
 
 // Before runs f just before the command, once it is sure to run: to
 // register how to put back what it is about to change, for one.
@@ -156,6 +174,11 @@ func (c *Command) run(x *Ctx) error {
 // exec runs the command; asQuietCheck is used by Check, which reports the
 // result itself.
 func (c *Command) exec(x *Ctx, asQuietCheck bool) (Result, error) {
+	if c.prepare != nil {
+		if err := c.prepare(x); err != nil {
+			return Result{}, err
+		}
+	}
 	s, err := c.spec(x)
 	if err != nil {
 		return Result{}, err
@@ -191,6 +214,12 @@ func (c *Command) exec(x *Ctx, asQuietCheck bool) (Result, error) {
 			return Result{}, err
 		}
 	}
+	var hints []func(Result) string
+	for _, w := range watchers {
+		if h := w(x, s); h != nil {
+			hints = append(hints, h)
+		}
+	}
 	stop := func() {}
 	if !s.Interactive && !s.Prompts {
 		stop = x.UI.Spinner(s.Name)
@@ -214,6 +243,13 @@ func (c *Command) exec(x *Ctx, asQuietCheck bool) (Result, error) {
 	}
 	if err == nil && c.expect != nil {
 		err = c.expect(res)
+	}
+	if err != nil && x.Context.Err() == nil {
+		for _, h := range hints {
+			if msg := h(res); msg != "" {
+				x.UI.Note(msg)
+			}
+		}
 	}
 	if err != nil && c.explain != nil {
 		if why := c.explain(res); why != "" {
