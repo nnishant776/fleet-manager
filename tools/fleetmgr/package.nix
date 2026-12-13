@@ -18,6 +18,7 @@
   mkpasswd,
   gh,
   nixfmt,
+  nix,
   version ? "0.1.0",
 }:
 let
@@ -37,15 +38,26 @@ let
         (lib.fileset.difference ./internal ./internal/store)
       ];
     };
-    vendorHash = "sha256-AxzMYi8jijCJE5EXulLkZcfUt4jHN5vtIjiHkdKFMEc=";
-    # The setup test runs git against a temporary repository, and the delivery
-    # tests sign with ssh-keygen and encrypt with age.
+    vendorHash = "sha256-r31Xqg/ER75nAFH1uVXya/ukuHOzZtP+Cd+KqG9GpgE=";
+    # The setup test runs git against a temporary repository, the delivery
+    # tests sign with ssh-keygen and encrypt with age, and the Nix editing
+    # tests check every file with Nix's own parser and nixfmt.
     nativeCheckInputs = [
       git
       openssh
       age
+      nix
+      nixfmt
     ];
+    preCheck = ''
+      export HOME=$TMPDIR NIX_STATE_DIR=$TMPDIR/nix-state
+    '';
     env.CGO_ENABLED = "0";
+    # Only the Nix grammar of the parser (internal/nixedit) is built in.
+    tags = [
+      "grammar_subset"
+      "grammar_subset_nix"
+    ];
     ldflags = [
       "-s"
       "-w"

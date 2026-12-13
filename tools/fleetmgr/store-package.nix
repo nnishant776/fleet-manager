@@ -21,7 +21,7 @@ buildGoModule {
       ./internal/store
     ];
   };
-  vendorHash = "sha256-Zm/jl2BxnEVSavuqHqowUKsTDT7nPIWYJ3KercnUTH4=";
+  vendorHash = "sha256-UlQMY+tt0f7B3JrYWDGGdcnm0SXZkh9wZNSn9YO750Q=";
   subPackages = [
     "cmd/fleetmgr-store"
     "internal/store"

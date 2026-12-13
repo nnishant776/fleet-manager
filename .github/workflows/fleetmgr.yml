@@ -31,6 +31,11 @@ on:
 permissions:
   contents: read
 
+# Only the Nix grammar of the parser fleetmgr uses (internal/nixedit) is
+# built in; package.nix passes the same tags.
+env:
+  GOFLAGS: -tags=grammar_subset,grammar_subset_nix
+
 jobs:
   test:
     runs-on: ubuntu-latest
