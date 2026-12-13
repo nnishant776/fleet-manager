@@ -12,7 +12,8 @@
         DNSSEC = lib.mkDefault "allow-downgrade";
       };
     };
-    networking.networkmanager.dns = lib.mkIf (config.conf.networking.backend == "networkmanager")
-      (lib.mkDefault "systemd-resolved");
+    networking.networkmanager.dns = lib.mkIf (config.conf.networking.backend == "networkmanager") (
+      lib.mkDefault "systemd-resolved"
+    );
   };
 }

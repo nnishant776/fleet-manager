@@ -5,7 +5,8 @@
 { config, lib, ... }:
 let
   cfg = config.conf.desktop;
-in {
+in
+{
   config = lib.mkMerge [
     # The organisation's wallpaper, kept next to this module. A host sets its
     # own path, or null for ReGreet's plain background.

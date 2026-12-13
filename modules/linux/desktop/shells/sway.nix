@@ -1,7 +1,13 @@
-{ pkgs, lib, config, ... }:
+{
+  pkgs,
+  lib,
+  config,
+  ...
+}:
 let
   isSway = config.conf.desktop.enable && config.conf.desktop.environments.sway.enable;
-in {
+in
+{
   config = lib.mkIf isSway {
     programs.sway = {
       enable = true;

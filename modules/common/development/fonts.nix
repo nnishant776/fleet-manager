@@ -2,7 +2,12 @@
 # lives under conf.desktop.fonts; the gate is still development.enable so that
 # a Mac, which has no conf.desktop, keeps getting them. Whether that gate should
 # become the desktop is a question for the hardening pass, not this one.
-{ config, pkgs, lib, ... }:
+{
+  config,
+  pkgs,
+  lib,
+  ...
+}:
 let
   dev = config.conf.development;
   fontCfg = config.conf.desktop.fonts;
@@ -13,8 +18,9 @@ let
     nerd-fonts.fira-mono
     nerd-fonts.fira-code
   ];
-in {
+in
+{
   config = lib.mkIf dev.enable {
-    fonts.packages = (if fontCfg.packages != [] then fontCfg.packages else defaultFontPackages);
+    fonts.packages = (if fontCfg.packages != [ ] then fontCfg.packages else defaultFontPackages);
   };
 }

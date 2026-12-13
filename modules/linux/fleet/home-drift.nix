@@ -5,77 +5,90 @@
 # the one the system was built from, and raises a persistent critical
 # notification when they differ. The check reads the generation in the Nix
 # store, not a file in the home directory.
-{ config, lib, pkgs, inputs, ... }:
+{
+  config,
+  lib,
+  pkgs,
+  inputs,
+  ...
+}:
 let
   revision = inputs.self.rev or inputs.self.dirtyRev or "unknown";
 
-  selfManaged = lib.attrNames (lib.filterAttrs
-    (_: u: config.conf.users.manageHomes && u.selfManagedHome)
-    config.conf.users.accounts);
+  selfManaged = lib.attrNames (
+    lib.filterAttrs (
+      _: u: config.conf.users.manageHomes && u.selfManagedHome
+    ) config.conf.users.accounts
+  );
 
   check = pkgs.writeShellApplication {
     name = "org-home-drift";
-    runtimeInputs = [ pkgs.coreutils pkgs.libnotify pkgs.systemd ];
+    runtimeInputs = [
+      pkgs.coreutils
+      pkgs.libnotify
+      pkgs.systemd
+    ];
     text = ''
-      user="$(id -un)"
-      selfManaged=" ${lib.concatStringsSep " " selfManaged} "
-      case "$selfManaged" in
-        *" $user "*) ;;
-        *) exit 0 ;;   # organisation-managed: the rebuild already activated it
-      esac
+            user="$(id -un)"
+            selfManaged=" ${lib.concatStringsSep " " selfManaged} "
+            case "$selfManaged" in
+              *" $user "*) ;;
+              *) exit 0 ;;   # organisation-managed: the rebuild already activated it
+            esac
 
-      expected="$(cat /etc/org/revision 2>/dev/null || echo unknown)"
-      [ "$expected" = unknown ] && exit 0   # nothing trustworthy to compare with
+            expected="$(cat /etc/org/revision 2>/dev/null || echo unknown)"
+            [ "$expected" = unknown ] && exit 0   # nothing trustworthy to compare with
 
-      generation="$HOME/.local/state/nix/profiles/home-manager"
-      actual="$(cat "$generation/home-files/.config/org/revision" 2>/dev/null || echo none)"
-      [ "$actual" = "$expected" ] && exit 0
+            generation="$HOME/.local/state/nix/profiles/home-manager"
+            actual="$(cat "$generation/home-files/.config/org/revision" 2>/dev/null || echo none)"
+            [ "$actual" = "$expected" ] && exit 0
 
-      # Recorded in the journal for later reporting; the notification is for
-      # the person at the keyboard.
-      echo "home drift: user=$user home=$actual system=$expected"
+            # Recorded in the journal for later reporting; the notification is for
+            # the person at the keyboard.
+            echo "home drift: user=$user home=$actual system=$expected"
 
-      # The bus is up before graphical-session.target, but the notification
-      # daemon is whatever the session runs (a shell, gnome-shell, mako, ...),
-      # often not a systemd unit, and it claims its name a moment later. Wait
-      # for the name rather than for any unit; if it never appears, leave it to
-      # the next timer tick instead of failing.
-      for _ in $(seq 30); do
-        busctl --user --quiet status org.freedesktop.Notifications >/dev/null 2>&1 && break
-        sleep 2
-      done
-      if ! busctl --user --quiet status org.freedesktop.Notifications >/dev/null 2>&1; then
-        echo "no notification daemon on the session bus after 60 s; will retry on the next check"
-        exit 0
-      fi
+            # The bus is up before graphical-session.target, but the notification
+            # daemon is whatever the session runs (a shell, gnome-shell, mako, ...),
+            # often not a systemd unit, and it claims its name a moment later. Wait
+            # for the name rather than for any unit; if it never appears, leave it to
+            # the next timer tick instead of failing.
+            for _ in $(seq 30); do
+              busctl --user --quiet status org.freedesktop.Notifications >/dev/null 2>&1 && break
+              sleep 2
+            done
+            if ! busctl --user --quiet status org.freedesktop.Notifications >/dev/null 2>&1; then
+              echo "no notification daemon on the session bus after 60 s; will retry on the next check"
+              exit 0
+            fi
 
-      # Sent through org.freedesktop.Notifications, so whichever daemon the
-      # session runs shows it. Persistence uses spec-level means only: a 0 ms
-      # expiry (never expire), critical urgency, and the resident hint (stay
-      # after an action). Each run replaces the previous notification by id
-      # rather than stacking a second copy.
-      idFile="''${XDG_RUNTIME_DIR:-/tmp}/org-home-drift.id"
-      replaceId="$(cat "$idFile" 2>/dev/null || echo 0)"
+            # Sent through org.freedesktop.Notifications, so whichever daemon the
+            # session runs shows it. Persistence uses spec-level means only: a 0 ms
+            # expiry (never expire), critical urgency, and the resident hint (stay
+            # after an action). Each run replaces the previous notification by id
+            # rather than stacking a second copy.
+            idFile="''${XDG_RUNTIME_DIR:-/tmp}/org-home-drift.id"
+            replaceId="$(cat "$idFile" 2>/dev/null || echo 0)"
 
-      notify-send \
-        --app-name="Organisation Security" \
-        --urgency=critical \
-        --expire-time=0 \
-        --hint=boolean:resident:true \
-        --icon=dialog-error \
-        --replace-id="$replaceId" \
-        --print-id \
-        "⛔ NON-COMPLIANT: your home has drifted from the organisation configuration" \
-        "Your environment is running configuration ''${actual:0:12} but this machine requires ''${expected:0:12}. Until you fix it, you are on settings and security policy the organisation no longer approves, and this machine is recorded as non-compliant.
+            notify-send \
+              --app-name="Organisation Security" \
+              --urgency=critical \
+              --expire-time=0 \
+              --hint=boolean:resident:true \
+              --icon=dialog-error \
+              --replace-id="$replaceId" \
+              --print-id \
+              "⛔ NON-COMPLIANT: your home has drifted from the organisation configuration" \
+              "Your environment is running configuration ''${actual:0:12} but this machine requires ''${expected:0:12}. Until you fix it, you are on settings and security policy the organisation no longer approves, and this machine is recorded as non-compliant.
 
-Fix it right now — open a terminal and run:
+      Fix it right now — open a terminal and run:
 
-    home-manager switch --flake /etc/nixos --impure
+          home-manager switch --flake /etc/nixos --impure
 
-This warning will return every 30 minutes, after every system update and at every login until you do." > "$idFile"
+      This warning will return every 30 minutes, after every system update and at every login until you do." > "$idFile"
     '';
   };
-in {
+in
+{
   config = lib.mkMerge [
     { environment.etc."org/revision".text = revision; }
 

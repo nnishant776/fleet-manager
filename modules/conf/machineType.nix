@@ -2,9 +2,18 @@
 # of conf.* defaults applied with flakeLib.mkDefaults, so a host's own values
 # win; the NixOS-level consequences (thermald, guest agents, the headless
 # posture) live in the Linux modules and key off this option directly.
-{ config, lib, flakeLib, ... }:
+{
+  config,
+  lib,
+  flakeLib,
+  ...
+}:
 let
-  headlessRoles = [ "server" "minimal" "embedded" ];
+  headlessRoles = [
+    "server"
+    "minimal"
+    "embedded"
+  ];
 
   machines = {
     laptop = {
@@ -20,7 +29,8 @@ let
     headless = { };
     vm = { };
   };
-in {
+in
+{
   options.conf.machineType = lib.mkOption {
     type = lib.types.enum (builtins.attrNames machines);
     default = if builtins.elem config.conf.role headlessRoles then "headless" else "desktop";
@@ -34,7 +44,9 @@ in {
     '';
   };
 
-  config = lib.mkMerge (lib.mapAttrsToList
-    (name: defs: lib.mkIf (config.conf.machineType == name) { conf = flakeLib.mkDefaults defs; })
-    machines);
+  config = lib.mkMerge (
+    lib.mapAttrsToList (
+      name: defs: lib.mkIf (config.conf.machineType == name) { conf = flakeLib.mkDefaults defs; }
+    ) machines
+  );
 }

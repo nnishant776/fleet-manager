@@ -32,42 +32,55 @@ let
     os.close(fd)
   '';
 
-  guest = { name, index, vcpu, vhost, lan ? false }: {
-    imports = [ ../../hosts/pi-gw/vms/host-user.nix ];
-    system.stateVersion = "26.05";
+  guest =
+    {
+      name,
+      index,
+      vcpu,
+      vhost,
+      lan ? false,
+    }:
+    {
+      imports = [ ../../hosts/pi-gw/vms/host-user.nix ];
+      system.stateVersion = "26.05";
 
-    microvm = {
-      hypervisor = "qemu";
-      inherit vcpu;
-      mem = 512;
-      interfaces = [{
-        type = "tap";
-        id = "vm-${name}";
-        mac = "02:00:00:00:0${toString index}:02";
-        tap.vhost = vhost;
-      }] ++ lib.optional lan {
-        type = "macvtap";
-        id = "vm-${name}-lan";
-        mac = "02:00:00:00:0${toString index}:03";
-        macvtap = {
-          link = "eth1";
-          mode = "bridge";
+      microvm = {
+        hypervisor = "qemu";
+        inherit vcpu;
+        mem = 512;
+        interfaces = [
+          {
+            type = "tap";
+            id = "vm-${name}";
+            mac = "02:00:00:00:0${toString index}:02";
+            tap.vhost = vhost;
+          }
+        ]
+        ++ lib.optional lan {
+          type = "macvtap";
+          id = "vm-${name}-lan";
+          mac = "02:00:00:00:0${toString index}:03";
+          macvtap = {
+            link = "eth1";
+            mode = "bridge";
+          };
         };
+        volumes = [
+          {
+            image = "var.img";
+            mountPoint = "/var";
+            size = 64;
+          }
+        ];
       };
-      volumes = [{
-        image = "var.img";
-        mountPoint = "/var";
-        size = 64;
-      }];
-    };
 
-    networking.useNetworkd = true;
-    networking.useDHCP = false;
-    systemd.network.networks."10-uplink" = {
-      matchConfig.MACAddress = "02:00:00:00:0${toString index}:02";
-      address = [ "10.10.${toString index}.2/24" ];
+      networking.useNetworkd = true;
+      networking.useDHCP = false;
+      systemd.network.networks."10-uplink" = {
+        matchConfig.MACAddress = "02:00:00:00:0${toString index}:02";
+        address = [ "10.10.${toString index}.2/24" ];
+      };
     };
-  };
 in
 pkgs.testers.runNixOSTest {
   name = "pi-gw-vm-users";
@@ -101,8 +114,19 @@ pkgs.testers.runNixOSTest {
     };
 
     microvm.vms = {
-      a.config = guest { name = "a"; index = 1; vcpu = 1; vhost = false; };
-      b.config = guest { name = "b"; index = 2; vcpu = 2; vhost = true; lan = true; };
+      a.config = guest {
+        name = "a";
+        index = 1;
+        vcpu = 1;
+        vhost = false;
+      };
+      b.config = guest {
+        name = "b";
+        index = 2;
+        vcpu = 2;
+        vhost = true;
+        lan = true;
+      };
     };
   };
 

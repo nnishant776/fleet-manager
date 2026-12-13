@@ -3,12 +3,19 @@
 # The key lives under /run/secrets (tmpfs) rather than ~/.ssh: sops-nix would
 # create a missing ~/.ssh as root, and tmpfs keeps a copy off the disk. The
 # condition is false for standalone evaluations that were not given osConfig.
-{ config, lib, osConfig ? null, ... }:
+{
+  config,
+  lib,
+  osConfig ? null,
+  ...
+}:
 let
-  hasHostKey = osConfig != null
+  hasHostKey =
+    osConfig != null
     && (osConfig.conf.secrets.repo.url or null) != null
     && (osConfig.conf.users.accounts.${config.home.username}.secrets.sshKey or false);
-in {
+in
+{
   config = lib.mkIf hasHostKey {
     programs.ssh = {
       enable = lib.mkDefault true;

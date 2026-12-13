@@ -1,4 +1,10 @@
-{ config, pkgs, lib, ... }: {
+{
+  config,
+  pkgs,
+  lib,
+  ...
+}:
+{
   nixpkgs.hostPlatform = "x86_64-linux";
 
   conf = {
@@ -35,7 +41,7 @@
         vendor = "intel";
       };
     };
-    containers.enable = false;     # Explicit override
+    containers.enable = false; # Explicit override
     virtualisation.enable = false; # Explicit override
 
     sharing = {

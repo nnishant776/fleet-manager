@@ -1,7 +1,8 @@
 { lib, config, ... }:
 let
   cfg = config.conf.containers;
-in {
+in
+{
   config = lib.mkIf cfg.enable {
     virtualisation.containers.enable = true;
     virtualisation.containers.registries.settings.unqualified-search-registries = cfg.registries;

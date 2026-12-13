@@ -1,4 +1,9 @@
-{ config, pkgs, lib, ... }:
+{
+  config,
+  pkgs,
+  lib,
+  ...
+}:
 let
   isLinux = pkgs.stdenv.hostPlatform.isLinux;
   lixpkgs = pkgs.lixPackageSets;
@@ -7,7 +12,8 @@ let
   # conf.platform and set by lib/mkHost.nix, rather than sniffed from the
   # evaluating machine.
   isNixOS = config.conf.platform == "nixos";
-in {
+in
+{
   nix = {
     enable = true;
     # Lix only where this configuration manages an externally installed nix
@@ -24,10 +30,15 @@ in {
     # rejects it for the Nix and Lix versions known to corrupt the store.
     optimise.automatic = true;
     settings = {
-      experimental-features = [ "nix-command" "flakes" ];
+      experimental-features = [
+        "nix-command"
+        "flakes"
+      ];
       # On a server, only administrators drive the daemon; a workstation keeps
       # the default so its user can build.
-      allowed-users = lib.mkIf (config.conf.platform == "nixos" && config.conf.machineType == "headless") (lib.mkDefault [ "@wheel" ]);
+      allowed-users = lib.mkIf (
+        config.conf.platform == "nixos" && config.conf.machineType == "headless"
+      ) (lib.mkDefault [ "@wheel" ]);
     };
   };
 
@@ -42,7 +53,8 @@ in {
         nixpkgs-review
         nix-eval-jobs
         nix-fast-build
-        colmena;
+        colmena
+        ;
     })
   ];
 }

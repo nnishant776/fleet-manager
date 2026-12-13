@@ -1,11 +1,14 @@
 { lib, ... }:
 let
-  packageList = desc: lib.mkOption {
-    type = lib.types.listOf lib.types.package;
-    default = [ ];
-    description = desc;
-  };
-in {
+  packageList =
+    desc:
+    lib.mkOption {
+      type = lib.types.listOf lib.types.package;
+      default = [ ];
+      description = desc;
+    };
+in
+{
   options.conf.desktop = {
     enable = lib.mkEnableOption "a graphical desktop and the ReGreet login screen";
 
@@ -14,7 +17,12 @@ in {
       hyprland = {
         enable = lib.mkEnableOption "the Hyprland desktop environment";
         shell = lib.mkOption {
-          type = lib.types.enum [ "none" "caelestia" "noctalia" "dms" ];
+          type = lib.types.enum [
+            "none"
+            "caelestia"
+            "noctalia"
+            "dms"
+          ];
           default = "none";
           description = "Desktop shell to run on Hyprland, or `none` for a bare compositor.";
         };

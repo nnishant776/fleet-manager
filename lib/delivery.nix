@@ -23,7 +23,15 @@
   tool = pkgs.writeShellApplication {
     name = "fleetmgr-delivery";
     runtimeInputs = with pkgs; [
-      coreutils gnused gnugrep findutils diffutils curl age git openssh
+      coreutils
+      gnused
+      gnugrep
+      findutils
+      diffutils
+      curl
+      age
+      git
+      openssh
     ];
     text = ''
       usage() {

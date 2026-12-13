@@ -4,7 +4,13 @@
 # start. Runs until a checkout exists; after that the sync owns it. A host
 # that takes its commits from a store (fleet/delivery.nix) takes them as its
 # syncs do, through the delivery step and its mirrors, never from the forge.
-{ config, lib, pkgs, inputs, ... }:
+{
+  config,
+  lib,
+  pkgs,
+  inputs,
+  ...
+}:
 let
   cfg = config.conf.fleet;
   # null when built from a tree with uncommitted changes, which has no
@@ -18,14 +24,14 @@ let
     nix = config.nix.package;
   };
   secretsArgs = lib.escapeShellArgs [
-    "--state" config.conf.secrets.statePath
-    "--host" config.conf.host.name
+    "--state"
+    config.conf.secrets.statePath
+    "--host"
+    config.conf.host.name
   ];
   # Same file the configuration sync verifies against (see fleet/sync.nix).
   signers =
-    if cfg.signing.allowedSignersFile != null
-    then "${cfg.signing.allowedSignersFile}"
-    else "/dev/null";
+    if cfg.signing.allowedSignersFile != null then "${cfg.signing.allowedSignersFile}" else "/dev/null";
 
   # A host that takes its commits from a store (fleet/delivery.nix) takes its
   # first ones as each of its syncs does: its identity, then the delivery
@@ -74,18 +80,22 @@ let
   # What the store delivered holds the commit this system was built from, at
   # its tip or before it; anything else is an older delivery, or another
   # history, and is not taken.
-  deliveryRevision = if revision != null then ''
-    if git -C "$tmp/checkout" merge-base --is-ancestor ${revision} HEAD 2>/dev/null \
-       && git -C "$tmp/checkout" checkout --quiet ${revision}; then
-      installed=${revision}
+  deliveryRevision =
+    if revision != null then
+      ''
+        if git -C "$tmp/checkout" merge-base --is-ancestor ${revision} HEAD 2>/dev/null \
+           && git -C "$tmp/checkout" checkout --quiet ${revision}; then
+          installed=${revision}
+        else
+          echo "fleetmgr-bootstrap: what the store delivered does not hold ${revision}, the commit this system was built from; retrying"
+          exit 1
+        fi
+      ''
     else
-      echo "fleetmgr-bootstrap: what the store delivered does not hold ${revision}, the commit this system was built from; retrying"
-      exit 1
-    fi
-  '' else ''
-    echo "fleetmgr-bootstrap: this system was built from uncommitted changes; checkout left at the tip of ${cfg.repo.ref}, which its manifest names"
-    installed="$(git -C "$tmp/checkout" rev-parse HEAD)"
-  '';
+      ''
+        echo "fleetmgr-bootstrap: this system was built from uncommitted changes; checkout left at the tip of ${cfg.repo.ref}, which its manifest names"
+        installed="$(git -C "$tmp/checkout" rev-parse HEAD)"
+      '';
   # The delivery the step took is this machine's now, as the sync makes it.
   deliveryRecord = ''
 
@@ -96,30 +106,37 @@ let
 
   bootstrap = pkgs.writeShellApplication {
     name = "fleetmgr-bootstrap";
-    runtimeInputs = [ pkgs.git pkgs.openssh pkgs.coreutils pkgs.systemd ];
+    runtimeInputs = [
+      pkgs.git
+      pkgs.openssh
+      pkgs.coreutils
+      pkgs.systemd
+    ];
     text = ''
-      repo=${lib.escapeShellArg cfg.localPath}${lib.optionalString (secretsOn && !delivery.on) ''
+      repo=${lib.escapeShellArg cfg.localPath}${
+        lib.optionalString (secretsOn && !delivery.on) ''
 
-        # Secrets before the configuration: accounts and passwords come from
-        # the snapshot, so nothing is cloned until it exists. Exiting here
-        # leaves the unit's condition true and the restart policy retrying.
-        # A host that has a snapshot keeps it (the install fetched it, or the
-        # checkout went missing later): the sync takes the next one, once it
-        # has checked it against the configuration that will run with it,
-        # which this clone cannot know.
-        rc=0
-        ${lib.getExe secretsSync.sync} init ${secretsArgs} || rc=$?
-        if [ "$rc" -eq 0 ] && [ ! -e ${lib.escapeShellArg config.conf.secrets.statePath}/secrets ]; then
-          ${lib.getExe secretsSync.sync} sync ${secretsArgs} \
-            --repo ${lib.escapeShellArg config.conf.secrets.repo.url} \
-            --ref ${lib.escapeShellArg config.conf.secrets.repo.ref} \
-            --signers ${signers} || rc=$?
-        fi
-        if [ "$rc" -ne 0 ]; then
-          echo "fleetmgr-bootstrap: secrets sync failed with code $rc; retrying"
-          exit 1
-        fi
-      ''}${lib.optionalString delivery.on deliveryFirst}
+          # Secrets before the configuration: accounts and passwords come from
+          # the snapshot, so nothing is cloned until it exists. Exiting here
+          # leaves the unit's condition true and the restart policy retrying.
+          # A host that has a snapshot keeps it (the install fetched it, or the
+          # checkout went missing later): the sync takes the next one, once it
+          # has checked it against the configuration that will run with it,
+          # which this clone cannot know.
+          rc=0
+          ${lib.getExe secretsSync.sync} init ${secretsArgs} || rc=$?
+          if [ "$rc" -eq 0 ] && [ ! -e ${lib.escapeShellArg config.conf.secrets.statePath}/secrets ]; then
+            ${lib.getExe secretsSync.sync} sync ${secretsArgs} \
+              --repo ${lib.escapeShellArg config.conf.secrets.repo.url} \
+              --ref ${lib.escapeShellArg config.conf.secrets.repo.ref} \
+              --signers ${signers} || rc=$?
+          fi
+          if [ "$rc" -ne 0 ]; then
+            echo "fleetmgr-bootstrap: secrets sync failed with code $rc; retrying"
+            exit 1
+          fi
+        ''
+      }${lib.optionalString delivery.on deliveryFirst}
       ${lib.optionalString (!delivery.on) (import ./config-fetch.nix { inherit config lib; }).line}
 
       # Clone beside the target and move it into place, so a half-finished
@@ -130,15 +147,22 @@ let
       # hold other hosts' definitions.
       git clone --single-branch --branch ${lib.escapeShellArg cfg.repo.ref} ${lib.escapeShellArg cloneFrom} "$tmp/checkout"
       installed=""
-      ${if delivery.on then deliveryRevision else if revision != null then ''
-        if git -C "$tmp/checkout" checkout --quiet ${revision}; then
-          installed=${revision}
+      ${
+        if delivery.on then
+          deliveryRevision
+        else if revision != null then
+          ''
+            if git -C "$tmp/checkout" checkout --quiet ${revision}; then
+              installed=${revision}
+            else
+              echo "fleetmgr-bootstrap: revision ${revision} not on ${cfg.repo.ref}; left at its tip, the sync will converge"
+            fi
+          ''
         else
-          echo "fleetmgr-bootstrap: revision ${revision} not on ${cfg.repo.ref}; left at its tip, the sync will converge"
-        fi
-      '' else ''
-        echo "fleetmgr-bootstrap: this system was built from uncommitted changes; checkout left at the tip of ${cfg.repo.ref}"
-      ''}
+          ''
+            echo "fleetmgr-bootstrap: this system was built from uncommitted changes; checkout left at the tip of ${cfg.repo.ref}"
+          ''
+      }
       # Fleet machines pull; see fleet/sync.nix.
       git -C "$tmp/checkout" remote set-url --push origin no_push
 
@@ -169,13 +193,20 @@ let
       echo "fleetmgr-bootstrap: $repo at $(git -C "$repo" rev-parse HEAD)"
     '';
   };
-in {
+in
+{
   config = lib.mkIf (cfg.repo.url != null && config.conf.platform == "nixos") {
     systemd.services.fleetmgr-bootstrap = {
       description = "Clone the fleet configuration into ${cfg.localPath} on first boot";
       wantedBy = [ "multi-user.target" ];
       wants = [ "network-online.target" ] ++ lib.optional delivery.on "systemd-time-wait-sync.service";
-      after = [ "network-online.target" ] ++ lib.optionals delivery.on [ "time-sync.target" "systemd-time-wait-sync.service" ];
+      after = [
+        "network-online.target"
+      ]
+      ++ lib.optionals delivery.on [
+        "time-sync.target"
+        "systemd-time-wait-sync.service"
+      ];
       unitConfig.ConditionPathExists = "!${cfg.localPath}/.git";
       # Part of the configuration it clones; restarting it on a switch would
       # be pointless once a checkout exists, and the condition skips it then.

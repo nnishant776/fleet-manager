@@ -9,15 +9,16 @@
 # The passphrase must not contain `|`, which hostapd reads as a separator in
 # sae_password, nor a newline.
 { pkgs }:
-{ ssid
-, passphrase
-, iface ? "wlan0"
-, ns ? "router"
-, subnet ? "192.168.77"
-, countryCode ? "IN"
+{
+  ssid,
+  passphrase,
+  iface ? "wlan0",
+  ns ? "router",
+  subnet ? "192.168.77",
+  countryCode ? "IN",
   # "g" for 2.4 GHz, "a" for 5 GHz (with a 5 GHz channel, such as 149).
-, hwMode ? "g"
-, channel ? 6
+  hwMode ? "g",
+  channel ? 6,
 }:
 let
   conf = pkgs.writeText "hwsim-router-hostapd.conf" ''
@@ -41,7 +42,13 @@ let
 in
 pkgs.writeShellApplication {
   name = "hwsim-router";
-  runtimeInputs = with pkgs; [ iw iproute2 gawk hostapd dnsmasq ];
+  runtimeInputs = with pkgs; [
+    iw
+    iproute2
+    gawk
+    hostapd
+    dnsmasq
+  ];
   text = ''
     phy=$(iw dev ${iface} info | awk '/wiphy/ { print "phy" $2 }')
     ip netns add ${ns}

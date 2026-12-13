@@ -43,7 +43,12 @@
 # request headers, and with them tokens. Add at Cloudflare a cache rule that
 # bypasses /v1/, and WAF rules for methods, rates and body size; none of them is
 # the boundary, since the service enforces every rule itself.
-{ config, lib, pkgs, ... }:
+{
+  config,
+  lib,
+  pkgs,
+  ...
+}:
 let
   cfg = config.services.fleetmgr-store;
   socket = "/run/fleetmgr-store/store.sock";
@@ -53,55 +58,68 @@ let
   # ci keys, with namespaces="fleet-store" as their only option. A line with
   # any other option stops the build, so nothing is silently dropped or
   # widened (a valid-before would be lost, a cert-authority changed).
-  storeSigners = pkgs.runCommand "fleetmgr-store-signers" {
-    signers = cfg.allowedSignersFile;
-    ci = lib.concatStrings (lib.mapAttrsToList (p: k: "${p} ${k}\n") cfg.ciKeys);
-    passAsFile = [ "ci" ];
-  } ''
-    re='^([^[:space:]]+)[[:space:]]+(namespaces="[^"]*"[[:space:]]+)?((ssh-|ecdsa-|sk-)[^[:space:]]+[[:space:]]+[A-Za-z0-9+/]+=*([[:space:]].*)?)$'
-    rewrite() {
-      while IFS= read -r line || [ -n "$line" ]; do
-        line="''${line#"''${line%%[![:space:]]*}"}"
-        case "$line" in "" | "#"*) continue ;; esac
-        if [[ $line =~ $re ]]; then
-          printf '%s namespaces="fleet-store" %s\n' "''${BASH_REMATCH[1]}" "''${BASH_REMATCH[3]}"
-        else
-          echo "fleetmgr-store: $2 has a line that is not <principals> [namespaces=\"...\"] <key>: $line" >&2
+  storeSigners =
+    pkgs.runCommand "fleetmgr-store-signers"
+      {
+        signers = cfg.allowedSignersFile;
+        ci = lib.concatStrings (lib.mapAttrsToList (p: k: "${p} ${k}\n") cfg.ciKeys);
+        passAsFile = [ "ci" ];
+      }
+      ''
+        re='^([^[:space:]]+)[[:space:]]+(namespaces="[^"]*"[[:space:]]+)?((ssh-|ecdsa-|sk-)[^[:space:]]+[[:space:]]+[A-Za-z0-9+/]+=*([[:space:]].*)?)$'
+        rewrite() {
+          while IFS= read -r line || [ -n "$line" ]; do
+            line="''${line#"''${line%%[![:space:]]*}"}"
+            case "$line" in "" | "#"*) continue ;; esac
+            if [[ $line =~ $re ]]; then
+              printf '%s namespaces="fleet-store" %s\n' "''${BASH_REMATCH[1]}" "''${BASH_REMATCH[3]}"
+            else
+              echo "fleetmgr-store: $2 has a line that is not <principals> [namespaces=\"...\"] <key>: $line" >&2
+              exit 1
+            fi
+          done < "$1"
+        }
+        rewrite "$signers" "allowedSignersFile" > "$out"
+        rewrite "$ciPath" "ciKeys" >> "$out"
+        if ! grep -q . "$out"; then
+          echo "fleetmgr-store: no key in allowedSignersFile" >&2
           exit 1
         fi
-      done < "$1"
-    }
-    rewrite "$signers" "allowedSignersFile" > "$out"
-    rewrite "$ciPath" "ciKeys" >> "$out"
-    if ! grep -q . "$out"; then
-      echo "fleetmgr-store: no key in allowedSignersFile" >&2
-      exit 1
-    fi
-  '';
+      '';
 
-  configFile = pkgs.writeText "fleetmgr-store.json" (builtins.toJSON {
-    hostname = cfg.hostname;
-    data_dir = cfg.dataDir;
-    signers_file = "${storeSigners}";
-    ci_principals = lib.attrNames cfg.ciKeys;
-    ssh_keygen = "${pkgs.openssh}/bin/ssh-keygen";
-    prune_keep = cfg.pruneKeep;
-    oidc =
-      if cfg.oidc.enable then {
-        inherit (cfg.oidc) issuer audience ref environment;
-        repository_id = cfg.oidc.repositoryId;
-        repository_owner_id = cfg.oidc.repositoryOwnerId;
-        workflow_ref = cfg.oidc.workflowRef;
-      } else null;
-    limits = {
-      max_body_bytes = cfg.limits.maxBodyBytes;
-      min_free_bytes = cfg.limits.minFreeBytes;
-      ci_max_versions = cfg.limits.ciMaxVersions;
-      ci_max_bytes = cfg.limits.ciMaxBytes;
-      per_minute = cfg.limits.perMinute;
-      unverified_per_minute = cfg.limits.unverifiedPerMinute;
-    };
-  });
+  configFile = pkgs.writeText "fleetmgr-store.json" (
+    builtins.toJSON {
+      hostname = cfg.hostname;
+      data_dir = cfg.dataDir;
+      signers_file = "${storeSigners}";
+      ci_principals = lib.attrNames cfg.ciKeys;
+      ssh_keygen = "${pkgs.openssh}/bin/ssh-keygen";
+      prune_keep = cfg.pruneKeep;
+      oidc =
+        if cfg.oidc.enable then
+          {
+            inherit (cfg.oidc)
+              issuer
+              audience
+              ref
+              environment
+              ;
+            repository_id = cfg.oidc.repositoryId;
+            repository_owner_id = cfg.oidc.repositoryOwnerId;
+            workflow_ref = cfg.oidc.workflowRef;
+          }
+        else
+          null;
+      limits = {
+        max_body_bytes = cfg.limits.maxBodyBytes;
+        min_free_bytes = cfg.limits.minFreeBytes;
+        ci_max_versions = cfg.limits.ciMaxVersions;
+        ci_max_bytes = cfg.limits.ciMaxBytes;
+        per_minute = cfg.limits.perMinute;
+        unverified_per_minute = cfg.limits.unverifiedPerMinute;
+      };
+    }
+  );
 
   # The plan's sandbox for the service ("The unit"); the prune adds no network.
   sandbox = {
@@ -120,7 +138,11 @@ let
     MemoryDenyWriteExecute = true;
     LockPersonality = true;
     ProtectProc = "invisible";
-    RestrictAddressFamilies = [ "AF_UNIX" "AF_INET" "AF_INET6" ];
+    RestrictAddressFamilies = [
+      "AF_UNIX"
+      "AF_INET"
+      "AF_INET6"
+    ];
     MemoryMax = cfg.memoryMax;
     TasksMax = cfg.tasksMax;
   };
@@ -180,7 +202,9 @@ in
     ciKeys = lib.mkOption {
       type = lib.types.attrsOf lib.types.str;
       default = { };
-      example = { ci = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAI..."; };
+      example = {
+        ci = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAI...";
+      };
       description = ''
         For a forge whose Actions issue no OIDC token: principal = key of
         CI's own SSH key, which signs requests as the maintainer does. Such
@@ -326,119 +350,139 @@ in
     };
   };
 
-  config = lib.mkIf cfg.enable (lib.mkMerge [
-    {
-      # A machine without the fleet's options holds no secrets either.
-      warnings = lib.optional (lib.attrByPath [ "conf" "secrets" "repo" "url" ] null config != null)
-        ("This machine runs fleetmgr-store and has conf.secrets.repo.url set, so it holds an"
+  config = lib.mkIf cfg.enable (
+    lib.mkMerge [
+      {
+        # A machine without the fleet's options holds no secrets either.
+        warnings = lib.optional (lib.attrByPath [ "conf" "secrets" "repo" "url" ] null config != null) (
+          "This machine runs fleetmgr-store and has conf.secrets.repo.url set, so it holds an"
           + " age identity and deploy keys. A store open to the internet should hold no secrets:"
           + " make it a standalone host (no conf.fleet.repo.url or conf.secrets.repo.url) and"
-          + " deploy it by push from your own network.");
+          + " deploy it by push from your own network."
+        );
 
-      assertions = [
-        {
-          assertion = !cfg.oidc.enable || (cfg.oidc.repositoryId != null && cfg.oidc.repositoryOwnerId != null && cfg.oidc.workflowRef != null);
-          message = "services.fleetmgr-store.oidc needs repositoryId, repositoryOwnerId and workflowRef, the inventory's delivery workflow.";
-        }
-        {
-          assertion = !cfg.oidc.enable || cfg.oidc.workflowRef == null
-            || builtins.match "[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+/\\.github/workflows/[A-Za-z0-9_.-]+\\.ya?ml@${lib.escapeRegex cfg.oidc.ref}" cfg.oidc.workflowRef != null;
-          message = "services.fleetmgr-store.oidc.workflowRef must be <owner>/<inventory>/.github/workflows/<file>@${cfg.oidc.ref}.";
-        }
-        {
-          assertion = lib.all (p: builtins.match "[A-Za-z0-9][A-Za-z0-9._@+-]{0,127}" p != null) (lib.attrNames cfg.ciKeys);
-          message = "services.fleetmgr-store.ciKeys: each principal is letters, digits and ._@+- only.";
-        }
-        {
-          # A fleet host has conf.fleet.delivery; a machine without the fleet's
-          # options is no delivery host either.
-          assertion = lib.attrByPath [ "conf" "fleet" "delivery" "url" ] null config == null;
-          message =
-            "services.fleetmgr-store is on a host that takes its configuration from a store"
-            + " (conf.fleet.delivery.url is set). The store machine syncs from the forge, or is"
-            + " managed by hand, so that a store that is down does not stop its own repair:"
-            + " unset conf.fleet.delivery.url on it.";
-        }
-      ];
+        assertions = [
+          {
+            assertion =
+              !cfg.oidc.enable
+              || (
+                cfg.oidc.repositoryId != null && cfg.oidc.repositoryOwnerId != null && cfg.oidc.workflowRef != null
+              );
+            message = "services.fleetmgr-store.oidc needs repositoryId, repositoryOwnerId and workflowRef, the inventory's delivery workflow.";
+          }
+          {
+            assertion =
+              !cfg.oidc.enable
+              || cfg.oidc.workflowRef == null
+              ||
+                builtins.match "[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+/\\.github/workflows/[A-Za-z0-9_.-]+\\.ya?ml@${lib.escapeRegex cfg.oidc.ref}" cfg.oidc.workflowRef
+                != null;
+            message = "services.fleetmgr-store.oidc.workflowRef must be <owner>/<inventory>/.github/workflows/<file>@${cfg.oidc.ref}.";
+          }
+          {
+            assertion = lib.all (p: builtins.match "[A-Za-z0-9][A-Za-z0-9._@+-]{0,127}" p != null) (
+              lib.attrNames cfg.ciKeys
+            );
+            message = "services.fleetmgr-store.ciKeys: each principal is letters, digits and ._@+- only.";
+          }
+          {
+            # A fleet host has conf.fleet.delivery; a machine without the fleet's
+            # options is no delivery host either.
+            assertion = lib.attrByPath [ "conf" "fleet" "delivery" "url" ] null config == null;
+            message =
+              "services.fleetmgr-store is on a host that takes its configuration from a store"
+              + " (conf.fleet.delivery.url is set). The store machine syncs from the forge, or is"
+              + " managed by hand, so that a store that is down does not stop its own repair:"
+              + " unset conf.fleet.delivery.url on it.";
+          }
+        ];
 
-      users.users.${user} = {
-        isSystemUser = true;
-        group = user;
-        description = "fleetmgr-store";
-      };
-      users.groups.${user} = { };
-      users.groups.${cfg.socketGroup} = { };
-
-      systemd.tmpfiles.settings."10-fleetmgr-store".${cfg.dataDir}.d = {
-        inherit user;
-        group = user;
-        mode = "0750";
-      };
-
-      systemd.sockets.fleetmgr-store = {
-        description = "fleetmgr-store's socket, for cloudflared";
-        wantedBy = [ "sockets.target" ];
-        listenStreams = [ socket ];
-        socketConfig = {
-          SocketUser = "root";
-          SocketGroup = cfg.socketGroup;
-          SocketMode = "0660";
-          Accept = false;
+        users.users.${user} = {
+          isSystemUser = true;
+          group = user;
+          description = "fleetmgr-store";
         };
-      };
+        users.groups.${user} = { };
+        users.groups.${cfg.socketGroup} = { };
 
-      # Started at boot too, not only by the first request: a signed request
-      # made before the service started is refused, as a replay could be.
-      systemd.services.fleetmgr-store = {
-        description = "fleetmgr-store, the store delivery hosts fetch their bundles from";
-        wantedBy = [ "multi-user.target" ];
-        requires = [ "fleetmgr-store.socket" ];
-        after = [ "fleetmgr-store.socket" "network.target" ];
-        serviceConfig = sandbox // {
-          ExecStart = "${lib.getExe cfg.package} -config ${configFile}";
-          Restart = "on-failure";
+        systemd.tmpfiles.settings."10-fleetmgr-store".${cfg.dataDir}.d = {
+          inherit user;
+          group = user;
+          mode = "0750";
         };
-      };
 
-      systemd.services.fleetmgr-store-prune = {
-        description = "Prune fleetmgr-store to each id's newest versions";
-        serviceConfig = sandbox // {
-          Type = "oneshot";
-          ExecStart = "${lib.getExe cfg.package} -config ${configFile} -prune";
-          PrivateNetwork = true;
-          RestrictAddressFamilies = [ "AF_UNIX" ];
+        systemd.sockets.fleetmgr-store = {
+          description = "fleetmgr-store's socket, for cloudflared";
+          wantedBy = [ "sockets.target" ];
+          listenStreams = [ socket ];
+          socketConfig = {
+            SocketUser = "root";
+            SocketGroup = cfg.socketGroup;
+            SocketMode = "0660";
+            Accept = false;
+          };
         };
-      };
-      systemd.timers.fleetmgr-store-prune = {
-        wantedBy = [ "timers.target" ];
-        timerConfig = {
-          OnCalendar = cfg.pruneInterval;
-          Persistent = true;
-          RandomizedDelaySec = "5m";
-        };
-      };
-    }
 
-    (lib.mkIf (cfg.backup.snapshotCommand != null || cfg.backup.copyTo != null) {
-      systemd.tmpfiles.settings."10-fleetmgr-store-backup" = lib.mkIf (cfg.backup.copyTo != null) {
-        ${cfg.backup.copyTo}.d = { user = "root"; group = "root"; mode = "0700"; };
-      };
-      systemd.services.fleetmgr-store-backup = {
-        description = "Keep a copy of fleetmgr-store that its service cannot change";
-        path = [ pkgs.coreutils ];
-        serviceConfig = {
-          Type = "oneshot";
-          ExecStart = backupScript;
-          UMask = "0077";
+        # Started at boot too, not only by the first request: a signed request
+        # made before the service started is refused, as a replay could be.
+        systemd.services.fleetmgr-store = {
+          description = "fleetmgr-store, the store delivery hosts fetch their bundles from";
+          wantedBy = [ "multi-user.target" ];
+          requires = [ "fleetmgr-store.socket" ];
+          after = [
+            "fleetmgr-store.socket"
+            "network.target"
+          ];
+          serviceConfig = sandbox // {
+            ExecStart = "${lib.getExe cfg.package} -config ${configFile}";
+            Restart = "on-failure";
+          };
         };
-      };
-      systemd.timers.fleetmgr-store-backup = {
-        wantedBy = [ "timers.target" ];
-        timerConfig = {
-          OnCalendar = cfg.backup.interval;
-          Persistent = true;
+
+        systemd.services.fleetmgr-store-prune = {
+          description = "Prune fleetmgr-store to each id's newest versions";
+          serviceConfig = sandbox // {
+            Type = "oneshot";
+            ExecStart = "${lib.getExe cfg.package} -config ${configFile} -prune";
+            PrivateNetwork = true;
+            RestrictAddressFamilies = [ "AF_UNIX" ];
+          };
         };
-      };
-    })
-  ]);
+        systemd.timers.fleetmgr-store-prune = {
+          wantedBy = [ "timers.target" ];
+          timerConfig = {
+            OnCalendar = cfg.pruneInterval;
+            Persistent = true;
+            RandomizedDelaySec = "5m";
+          };
+        };
+      }
+
+      (lib.mkIf (cfg.backup.snapshotCommand != null || cfg.backup.copyTo != null) {
+        systemd.tmpfiles.settings."10-fleetmgr-store-backup" = lib.mkIf (cfg.backup.copyTo != null) {
+          ${cfg.backup.copyTo}.d = {
+            user = "root";
+            group = "root";
+            mode = "0700";
+          };
+        };
+        systemd.services.fleetmgr-store-backup = {
+          description = "Keep a copy of fleetmgr-store that its service cannot change";
+          path = [ pkgs.coreutils ];
+          serviceConfig = {
+            Type = "oneshot";
+            ExecStart = backupScript;
+            UMask = "0077";
+          };
+        };
+        systemd.timers.fleetmgr-store-backup = {
+          wantedBy = [ "timers.target" ];
+          timerConfig = {
+            OnCalendar = cfg.backup.interval;
+            Persistent = true;
+          };
+        };
+      })
+    ]
+  );
 }

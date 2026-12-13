@@ -6,13 +6,15 @@
 let
   a = import ../addresses.nix;
   w = a.wg;
-in {
+in
+{
   imports = [
     ../common.nix
     ./network.nix
     ./wireguard.nix
     ./services.nix
-  ] ++ lib.optional (w.homeWifi == "usb") ./hostapd.nix;
+  ]
+  ++ lib.optional (w.homeWifi == "usb") ./hostapd.nix;
 
   networking.hostName = "wg";
 
@@ -37,11 +39,13 @@ in {
         };
       }
     ];
-    volumes = [{
-      image = "var.img";
-      mountPoint = "/var";
-      size = 1024;
-    }];
+    volumes = [
+      {
+        image = "var.img";
+        mountPoint = "/var";
+        size = 1024;
+      }
+    ];
   };
 
   # Key-only root login, from the LAN and the tunnel (firewall in network.nix).

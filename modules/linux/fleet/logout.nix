@@ -11,8 +11,10 @@ let
   # null: on for a host the fleet manages, but not for a personal one. An
   # explicit value wins either way.
   enabled =
-    if fleet.killUserProcesses != null then fleet.killUserProcesses
-    else fleet.repo.url != null && !fleet.personal.enable;
+    if fleet.killUserProcesses != null then
+      fleet.killUserProcesses
+    else
+      fleet.repo.url != null && !fleet.personal.enable;
 
   # The support account exists when conf.fleet.support made it.
   hasSupport = config.conf.users.accounts ? ${support.user};

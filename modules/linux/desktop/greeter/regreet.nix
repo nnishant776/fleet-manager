@@ -3,14 +3,28 @@
 # and it serves every installed environment via XDG_DATA_DIRS. Environment
 # modules must not enable a greeter of their own, or two would race for the
 # seat.
-{ pkgs, lib, config, ... }:
+{
+  pkgs,
+  lib,
+  config,
+  ...
+}:
 let
   cfg = config.conf.desktop;
 
   enabled = builtins.filter (e: e.on) [
-    { name = "gnome"; on = cfg.environments.gnome.enable; }
-    { name = "hyprland"; on = cfg.environments.hyprland.enable; }
-    { name = "sway"; on = cfg.environments.sway.enable; }
+    {
+      name = "gnome";
+      on = cfg.environments.gnome.enable;
+    }
+    {
+      name = "hyprland";
+      on = cfg.environments.hyprland.enable;
+    }
+    {
+      name = "sway";
+      on = cfg.environments.sway.enable;
+    }
   ];
 
   # commands.x11_prefix needs absolute store paths, since the greeter session
@@ -27,7 +41,8 @@ let
     config.services.displayManager.dux-greeter.enable
     config.services.displayManager.noctalia-greeter.enable
   ];
-in {
+in
+{
   config = lib.mkIf cfg.enable {
     services.displayManager.regreet.enable = true;
 
@@ -67,7 +82,8 @@ in {
       }
     ];
 
-    warnings = lib.optional (enabled == [ ])
-      "conf.desktop.enable is set but no environment is enabled; this host offers no session to log into.";
+    warnings =
+      lib.optional (enabled == [ ])
+        "conf.desktop.enable is set but no environment is enabled; this host offers no session to log into.";
   };
 }

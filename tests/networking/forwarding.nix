@@ -15,7 +15,10 @@
 let
   lib = pkgs.lib;
   mkHost = import ../../lib/mkHost.nix { inherit inputs; };
-  hostNode = mkHost.modulesFor { hostName = "fwd"; hostDir = ./forwarding-host; };
+  hostNode = mkHost.modulesFor {
+    hostName = "fwd";
+    hostDir = ./forwarding-host;
+  };
 
   # A web server: busybox httpd serving one page.
   page = pkgs.writeTextDir "srv/index.html" "hello from a container\n";
@@ -24,16 +27,32 @@ let
     tag = "test";
     copyToRoot = pkgs.buildEnv {
       name = "web-root";
-      paths = [ pkgs.busybox page ];
-      pathsToLink = [ "/bin" "/srv" ];
+      paths = [
+        pkgs.busybox
+        page
+      ];
+      pathsToLink = [
+        "/bin"
+        "/srv"
+      ];
     };
-    config.Cmd = [ "/bin/httpd" "-f" "-p" "80" "-h" "/srv" ];
+    config.Cmd = [
+      "/bin/httpd"
+      "-f"
+      "-p"
+      "80"
+      "-h"
+      "/srv"
+    ];
   };
 
   # The two networks. Each namespace serves its own name on port 8000.
   networks = pkgs.writeShellApplication {
     name = "test-networks";
-    runtimeInputs = with pkgs; [ iproute2 busybox ];
+    runtimeInputs = with pkgs; [
+      iproute2
+      busybox
+    ];
     text = ''
       for n in client:1 other:2; do
         name=''${n%:*}
@@ -62,14 +81,19 @@ pkgs.testers.runNixOSTest {
   node.pkgsReadOnly = false;
 
   nodes.fwd = {
-    imports = hostNode.modules ++ [{
-      # No ESP and no bootable disk in the test VM.
-      boot.loader.systemd-boot.enable = lib.mkForce false;
-      boot.loader.grub.enable = lib.mkForce false;
+    imports = hostNode.modules ++ [
+      {
+        # No ESP and no bootable disk in the test VM.
+        boot.loader.systemd-boot.enable = lib.mkForce false;
+        boot.loader.grub.enable = lib.mkForce false;
 
-      virtualisation.memorySize = 2048;
-      environment.systemPackages = [ networks pkgs.curl ];
-    }];
+        virtualisation.memorySize = 2048;
+        environment.systemPackages = [
+          networks
+          pkgs.curl
+        ];
+      }
+    ];
   };
 
   testScript = ''

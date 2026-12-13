@@ -3,7 +3,8 @@
 { ... }:
 let
   a = import ../addresses.nix;
-in {
+in
+{
   imports = [
     ../common.nix
     ./tunnel.nix
@@ -14,26 +15,30 @@ in {
   microvm = {
     vcpu = 1;
     mem = 1024;
-    interfaces = [{
-      type = "tap";
-      id = a.public.tap;
-      mac = a.public.mac;
-      # No vhost-net: this VM's packets are handled by its own sandboxed QEMU,
-      # not by host kernel code the guest can drive (docs/pi-gw-design.md, M3).
-      tap.vhost = false;
-    }];
-    volumes = [{
-      image = "var.img";
-      mountPoint = "/var";
-      size = 1024;
-    }];
+    interfaces = [
+      {
+        type = "tap";
+        id = a.public.tap;
+        mac = a.public.mac;
+        # No vhost-net: this VM's packets are handled by its own sandboxed QEMU,
+        # not by host kernel code the guest can drive (docs/pi-gw-design.md, M3).
+        tap.vhost = false;
+      }
+    ];
+    volumes = [
+      {
+        image = "var.img";
+        mountPoint = "/var";
+        size = 1024;
+      }
+    ];
     credentialFiles.cloudflared-tunnel = "${(import ../names.nix).credentialsDir}/public/tunnel.json";
   };
 
   systemd.network.networks."10-uplink" = {
     matchConfig.MACAddress = a.public.mac;
     address = [ "${a.public.vmV4}/24" ];
-    routes = [{ Gateway = a.public.hostV4; }];
+    routes = [ { Gateway = a.public.hostV4; } ];
     networkConfig = {
       LinkLocalAddressing = "no";
       IPv6AcceptRA = false;

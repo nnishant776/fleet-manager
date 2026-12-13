@@ -14,11 +14,17 @@ let
   a = import ./vms/addresses.nix;
   ap = a.wg.apUsb;
   usbAp = a.wg.homeWifi == "usb";
-in {
-  assertions = [{
-    assertion = lib.elem a.wg.homeWifi [ "usb" "access-point" ];
-    message = ''vms/addresses.nix: wg.homeWifi must be "usb" or "access-point", not "${a.wg.homeWifi}"'';
-  }];
+in
+{
+  assertions = [
+    {
+      assertion = lib.elem a.wg.homeWifi [
+        "usb"
+        "access-point"
+      ];
+      message = ''vms/addresses.nix: wg.homeWifi must be "usb" or "access-point", not "${a.wg.homeWifi}"'';
+    }
+  ];
 
   imports = [
     inputs.microvm.nixosModules.host

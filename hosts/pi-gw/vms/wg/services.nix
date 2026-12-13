@@ -4,7 +4,8 @@
 let
   sandbox = import ../sandbox.nix;
   port = 8081;
-in {
+in
+{
   # Placeholder: a static page. Replace ExecStart with the real service.
   systemd.services.private-web = {
     description = "Private web UI";
@@ -12,12 +13,18 @@ in {
     serviceConfig = sandbox.serviceConfig // {
       ExecStart = lib.escapeShellArgs [
         "${pkgs.static-web-server}/bin/static-web-server"
-        "--host" "::"
-        "--port" (toString port)
-        "--root" (pkgs.writeTextDir "index.html" "private is up\n")
+        "--host"
+        "::"
+        "--port"
+        (toString port)
+        "--root"
+        (pkgs.writeTextDir "index.html" "private is up\n")
       ];
       Restart = "on-failure";
-      RestrictAddressFamilies = [ "AF_INET" "AF_INET6" ];
+      RestrictAddressFamilies = [
+        "AF_INET"
+        "AF_INET6"
+      ];
     };
   };
 

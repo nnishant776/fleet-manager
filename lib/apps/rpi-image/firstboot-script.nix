@@ -4,7 +4,12 @@
 { pkgs }:
 pkgs.writeShellApplication {
   name = "rpi-firstboot";
-  runtimeInputs = with pkgs; [ coreutils gnused gnugrep systemd ];
+  runtimeInputs = with pkgs; [
+    coreutils
+    gnused
+    gnugrep
+    systemd
+  ];
   text = ''
     dir=/boot/firmware/firstboot
 

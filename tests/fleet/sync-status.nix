@@ -39,7 +39,10 @@
 let
   lib = pkgs.lib;
   mkHost = import ../../lib/mkHost.nix { inherit inputs; };
-  hostNode = mkHost.modulesFor { hostName = "checkout"; hostDir = ./host; };
+  hostNode = mkHost.modulesFor {
+    hostName = "checkout";
+    hostDir = ./host;
+  };
 
   signer = pkgs.runCommand "fleetmgr-sync-status-signer" { nativeBuildInputs = [ pkgs.openssh ]; } ''
     mkdir $out
@@ -130,33 +133,40 @@ pkgs.testers.runNixOSTest {
   defaults.networking.networkmanager.unmanaged = [ "eth1" ];
 
   nodes.checkout = {
-    imports = hostNode.modules ++ [{
-      boot.loader.systemd-boot.enable = lib.mkForce false;
-      boot.loader.grub.enable = lib.mkForce false;
+    imports = hostNode.modules ++ [
+      {
+        boot.loader.systemd-boot.enable = lib.mkForce false;
+        boot.loader.grub.enable = lib.mkForce false;
 
-      # The repair tests activate the running system again, which tests leave out by default.
-      system.switch.enable = true;
-      conf.fleet = {
-        repo.url = "file:///srv/upstream.git";
-        signing.allowedSignersFile = "${signer}/allowed_signers";
-        # A key from the configuration, since this node has no secrets.
-        support = {
-          enable = true;
-          sshKeys = [ "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIHN1cHBvcnRLZXlGb3JUaGVTeW5jVGVzdE9ubHk0000 support@test" ];
+        # The repair tests activate the running system again, which tests leave out by default.
+        system.switch.enable = true;
+        conf.fleet = {
+          repo.url = "file:///srv/upstream.git";
+          signing.allowedSignersFile = "${signer}/allowed_signers";
+          # A key from the configuration, since this node has no secrets.
+          support = {
+            enable = true;
+            sshKeys = [
+              "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIHN1cHBvcnRLZXlGb3JUaGVTeW5jVGVzdE9ubHk0000 support@test"
+            ];
+          };
         };
-      };
-      # A privileged account with no password, as on a fleet host where sudo
-      # works only by a forwarded SSH agent.
-      conf.users.accounts.ann = { fullName = "Ann"; privileged = true; };
-      # Her systemd outlives her last session by a minute, not ten seconds, so
-      # that a sync started after it ends surely finds it still running.
-      services.logind.settings.Login.UserStopDelaySec = 60;
+        # A privileged account with no password, as on a fleet host where sudo
+        # works only by a forwarded SSH agent.
+        conf.users.accounts.ann = {
+          fullName = "Ann";
+          privileged = true;
+        };
+        # Her systemd outlives her last session by a minute, not ten seconds, so
+        # that a sync started after it ends surely finds it still running.
+        services.logind.settings.Login.UserStopDelaySec = 60;
 
-      # The test makes the checkout and runs the sync itself: a host that
-      # syncs by hand, with no timer.
-      systemd.services.fleetmgr-bootstrap.enable = false;
-      conf.fleet.autoUpdate.dates = null;
-    }];
+        # The test makes the checkout and runs the sync itself: a host that
+        # syncs by hand, with no timer.
+        systemd.services.fleetmgr-bootstrap.enable = false;
+        conf.fleet.autoUpdate.dates = null;
+      }
+    ];
   };
 
   testScript = ''

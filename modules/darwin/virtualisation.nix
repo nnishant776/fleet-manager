@@ -1,13 +1,22 @@
-{ config, lib, pkgs, ... }:
+{
+  config,
+  lib,
+  pkgs,
+  ...
+}:
 let
   cfg = config.conf.virtualisation;
-in {
+in
+{
   config = lib.mkIf cfg.enable {
-    environment.systemPackages = with pkgs; [
-      colima
-      lima
-      lima-additional-guestagents
-    ] ++ cfg.extraPackages;
+    environment.systemPackages =
+      with pkgs;
+      [
+        colima
+        lima
+        lima-additional-guestagents
+      ]
+      ++ cfg.extraPackages;
 
     # Rosetta 2, so x86_64 container images and binaries run on Apple silicon.
     # nix-darwin only executes its fixed set of activation scripts, so this

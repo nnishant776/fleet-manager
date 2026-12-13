@@ -4,7 +4,8 @@
 { config, lib, ... }:
 let
   cfg = config.conf.sharing;
-in {
+in
+{
   config = {
     services.gnome.gnome-remote-desktop.enable = cfg.enable && cfg.rdp.enable;
   };

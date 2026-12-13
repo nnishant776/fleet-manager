@@ -19,45 +19,59 @@
 #   so a stand-in flake describes newhost's as the steps read it, and its
 #   systems re-activate the real one, which puts the fetched secrets in place.
 # Run it with `nix build .#checks.x86_64-linux.fleet-enroll`.
-{ pkgs, inputs, self }:
+{
+  pkgs,
+  inputs,
+  self,
+}:
 let
   lib = pkgs.lib;
   mkHost = import ../../lib/mkHost.nix { inherit inputs; };
-  hostNode = mkHost.modulesFor { hostName = "newhost"; hostDir = ./enroll-host; };
+  hostNode = mkHost.modulesFor {
+    hostName = "newhost";
+    hostDir = ./enroll-host;
+  };
   remakeScript = ../../tools/fleetmgr/flows/remake-etc-nixos.sh;
 
-  fixtures = pkgs.runCommand "fleet-enroll-fixtures" {
-    nativeBuildInputs = with pkgs; [ age openssh git ];
-  } ''
-    export HOME="$TMPDIR/home"
-    mkdir -p "$HOME" "$out"
-    age-keygen -o "$out/recovery.key" 2>/dev/null
-    for key in signing admin support; do
-      ssh-keygen -q -t ed25519 -N "" -C "$key@test" -f "$out/$key"
-    done
-    echo "maintainer@test namespaces=\"git\" $(cut -d' ' -f1,2 "$out/signing.pub")" > "$out/allowed_signers"
+  fixtures =
+    pkgs.runCommand "fleet-enroll-fixtures"
+      {
+        nativeBuildInputs = with pkgs; [
+          age
+          openssh
+          git
+        ];
+      }
+      ''
+        export HOME="$TMPDIR/home"
+        mkdir -p "$HOME" "$out"
+        age-keygen -o "$out/recovery.key" 2>/dev/null
+        for key in signing admin support; do
+          ssh-keygen -q -t ed25519 -N "" -C "$key@test" -f "$out/$key"
+        done
+        echo "maintainer@test namespaces=\"git\" $(cut -d' ' -f1,2 "$out/signing.pub")" > "$out/allowed_signers"
 
-    signed_git() {
-      git -c gpg.format=ssh -c "user.signingkey=$out/signing" -c commit.gpgsign=true \
-        -c user.name=maintainer -c user.email=maintainer@test "$@"
-    }
+        signed_git() {
+          git -c gpg.format=ssh -c "user.signingkey=$out/signing" -c commit.gpgsign=true \
+            -c user.name=maintainer -c user.email=maintainer@test "$@"
+        }
 
-    # What fleetmgr setup caches for the maintainer's tools.
-    age-keygen -y "$out/recovery.key" > "$out/recovery.pub"
+        # What fleetmgr setup caches for the maintainer's tools.
+        age-keygen -y "$out/recovery.key" > "$out/recovery.pub"
 
-    # A secrets repository as fleetmgr-secrets starts: main holds a README, and
-    # there is no host branch yet.
-    git init -q --bare -b main "$out/secrets.git"
-    git init -q -b main "$TMPDIR/secrets"
-    (
-      cd "$TMPDIR/secrets"
-      echo "# Secrets" > README.md
-      printf '*.enroll\n' > .gitignore
-      git add -A
-      signed_git commit -q -m "fleetmgr-secrets, empty"
-      git push -q "$out/secrets.git" main
-    )
-  '';
+        # A secrets repository as fleetmgr-secrets starts: main holds a README, and
+        # there is no host branch yet.
+        git init -q --bare -b main "$out/secrets.git"
+        git init -q -b main "$TMPDIR/secrets"
+        (
+          cd "$TMPDIR/secrets"
+          echo "# Secrets" > README.md
+          printf '*.enroll\n' > .gitignore
+          git add -A
+          signed_git commit -q -m "fleetmgr-secrets, empty"
+          git push -q "$out/secrets.git" main
+        )
+      '';
 
   secretsUrl = "ssh://git@forge/var/lib/forge/secrets.git";
 
@@ -86,15 +100,17 @@ let
   # A stand-in system's activation: the real system's again (whose path the
   # test puts in /srv/real-system), then what the case does, then it points
   # /run/current-system at itself. boot changes nothing.
-  standInSwitch = name: action: pkgs.writeScript "switch-to-configuration-${name}" ''
-    #!/bin/sh
-    c=${pkgs.coreutils}/bin
-    here=$("$c/dirname" "$("$c/dirname" "$("$c/readlink" -f "$0")")")
-    case "$1" in test|switch) ;; *) exit 0 ;; esac
-    "$("$c/cat" /srv/real-system)/bin/switch-to-configuration" test || exit
-    ${action}
-    "$c/ln" -sfn "$here" /run/current-system
-  '';
+  standInSwitch =
+    name: action:
+    pkgs.writeScript "switch-to-configuration-${name}" ''
+      #!/bin/sh
+      c=${pkgs.coreutils}/bin
+      here=$("$c/dirname" "$("$c/dirname" "$("$c/readlink" -f "$0")")")
+      case "$1" in test|switch) ;; *) exit 0 ;; esac
+      "$("$c/cat" /srv/real-system)/bin/switch-to-configuration" test || exit
+      ${action}
+      "$c/ln" -sfn "$here" /run/current-system
+    '';
   goodSwitch = standInSwitch "good" "";
   badSwitch = standInSwitch "bad" "${pkgs.systemd}/bin/systemctl stop sshd.service";
 in
@@ -112,9 +128,15 @@ pkgs.testers.runNixOSTest {
   nodes.forge = { pkgs, ... }: {
     services.openssh.enable = true;
     # As on a maintainer's machine: fleetmgr evaluates flakes with plain nix.
-    nix.settings.experimental-features = [ "nix-command" "flakes" ];
+    nix.settings.experimental-features = [
+      "nix-command"
+      "flakes"
+    ];
     users.users.git.isNormalUser = true;
-    environment.systemPackages = [ pkgs.git self.packages.${pkgs.stdenv.hostPlatform.system}.fleetmgr ];
+    environment.systemPackages = [
+      pkgs.git
+      self.packages.${pkgs.stdenv.hostPlatform.system}.fleetmgr
+    ];
 
     systemd.services.forge-repos = {
       description = "Serve the fixture secrets repository, with deploy keys registered in a file";
@@ -134,47 +156,52 @@ pkgs.testers.runNixOSTest {
   };
 
   nodes.newhost = { config, ... }: {
-    imports = hostNode.modules ++ [{
-      boot.loader.systemd-boot.enable = lib.mkForce false;
-      boot.loader.grub.enable = lib.mkForce false;
-      # The trial switch activates the running system again to go back,
-      # which tests leave out by default.
-      system.switch.enable = true;
+    imports = hostNode.modules ++ [
+      {
+        boot.loader.systemd-boot.enable = lib.mkForce false;
+        boot.loader.grub.enable = lib.mkForce false;
+        # The trial switch activates the running system again to go back,
+        # which tests leave out by default.
+        system.switch.enable = true;
 
-      # The host has secrets, so the keys of admin and support belong in their
-      # files on the host's branch. That branch does not exist until enroll
-      # makes it, and enroll logs in first, so the admin key is also offered
-      # from a file of the test's own, to sshd and to sudo.
-      conf.users.accounts.admin = {
-        secrets.authorizedKeys = true;
-        secrets.sudoKeys = true;
-      };
-      # Enroll logs in as admin before the host has a branch to take its keys
-      # from, so the test offers admin's key from a file of its own: per
-      # account (%u), as every key file must be, and a copy, not a link into
-      # the store: sshd refuses a key file whose path is group-writable.
-      environment.etc."test-keys/authorized/admin" = { source = "${fixtures}/admin.pub"; mode = "0444"; };
-      services.openssh.authorizedKeysFiles = lib.mkAfter [ "/etc/test-keys/authorized/%u" ];
-      security.pam.sshAgentAuth.authorizedKeysFiles = lib.mkAfter [ "/etc/test-keys/authorized/%u" ];
-      conf.fleet = {
-        repo.url = "ssh://git@forge/var/lib/forge/config.git";
-        signing.allowedSignersFile = "${fixtures}/allowed_signers";
-        support.keysFromSecrets = true;
-      };
-      conf.secrets.repo.url = secretsUrl;
+        # The host has secrets, so the keys of admin and support belong in their
+        # files on the host's branch. That branch does not exist until enroll
+        # makes it, and enroll logs in first, so the admin key is also offered
+        # from a file of the test's own, to sshd and to sudo.
+        conf.users.accounts.admin = {
+          secrets.authorizedKeys = true;
+          secrets.sudoKeys = true;
+        };
+        # Enroll logs in as admin before the host has a branch to take its keys
+        # from, so the test offers admin's key from a file of its own: per
+        # account (%u), as every key file must be, and a copy, not a link into
+        # the store: sshd refuses a key file whose path is group-writable.
+        environment.etc."test-keys/authorized/admin" = {
+          source = "${fixtures}/admin.pub";
+          mode = "0444";
+        };
+        services.openssh.authorizedKeysFiles = lib.mkAfter [ "/etc/test-keys/authorized/%u" ];
+        security.pam.sshAgentAuth.authorizedKeysFiles = lib.mkAfter [ "/etc/test-keys/authorized/%u" ];
+        conf.fleet = {
+          repo.url = "ssh://git@forge/var/lib/forge/config.git";
+          signing.allowedSignersFile = "${fixtures}/allowed_signers";
+          support.keysFromSecrets = true;
+        };
+        conf.secrets.repo.url = secretsUrl;
 
-      # The test makes the checkout itself and runs the secrets sync by hand.
-      systemd.services.fleetmgr-bootstrap.enable = false;
-      systemd.timers.config-auto-update.enable = false;
+        # The test makes the checkout itself and runs the secrets sync by hand.
+        systemd.services.fleetmgr-bootstrap.enable = false;
+        systemd.timers.config-auto-update.enable = false;
 
-      # Root reaches the forge with the host's deploy key, once registered.
-      programs.ssh.extraConfig = ''
-        Host forge
-          IdentityFile /var/lib/fleet/secrets_deploy_key
-          IdentitiesOnly yes
-          StrictHostKeyChecking accept-new
-      '';
-    }];
+        # Root reaches the forge with the host's deploy key, once registered.
+        programs.ssh.extraConfig = ''
+          Host forge
+            IdentityFile /var/lib/fleet/secrets_deploy_key
+            IdentitiesOnly yes
+            StrictHostKeyChecking accept-new
+        '';
+      }
+    ];
   };
 
   testScript = ''

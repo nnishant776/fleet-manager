@@ -7,7 +7,10 @@
 { pkgs, lib, ... }:
 {
   nixpkgs.hostPlatform = "x86_64-linux";
-  fileSystems."/" = { device = "/dev/null"; fsType = "ext4"; };
+  fileSystems."/" = {
+    device = "/dev/null";
+    fsType = "ext4";
+  };
 
   conf = {
     # What the machine is for. Roles apply `lib.mkDefault`, so every explicit
@@ -83,7 +86,7 @@
           # permissions rather than the full `networkmanager` group (with the
           # NetworkManager backend; under networkd they cannot change networks).
           privileged = false;
-          homeConfig = {};
+          homeConfig = { };
         };
       };
     };
@@ -299,7 +302,12 @@
       enable = true;
       extraPackages = [ ];
       # Registries images may be pulled from.
-      registries = [ "docker.io" "quay.io" "ghcr.io" "registry.k8s.io" ];
+      registries = [
+        "docker.io"
+        "quay.io"
+        "ghcr.io"
+        "registry.k8s.io"
+      ];
     };
 
     # Hypervisor (KVM, QEMU, libvirt, virt-manager).
@@ -390,7 +398,10 @@
       # `libraries` replaces the default set; `extraLibraries` appends.
       nixLd = {
         enable = true;
-        libraries = with pkgs; [ libGL gtk3 ];
+        libraries = with pkgs; [
+          libGL
+          gtk3
+        ];
         extraLibraries = [ ];
       };
 
@@ -407,37 +418,55 @@
         cpp = {
           enable = true;
           packages = [ ];
-          extraPackages = with pkgs; [ clang-tools valgrind ];
+          extraPackages = with pkgs; [
+            clang-tools
+            valgrind
+          ];
           nix-ldLibraries = with pkgs; [ boost ];
         };
         nix = {
           enable = true;
           packages = [ ];
-          extraPackages = with pkgs; [ nil nixpkgs-fmt ];
+          extraPackages = with pkgs; [
+            nil
+            nixpkgs-fmt
+          ];
           nix-ldLibraries = [ ];
         };
         lua = {
           enable = true;
           packages = [ ];
-          extraPackages = with pkgs; [ lua-language-server stylua ];
+          extraPackages = with pkgs; [
+            lua-language-server
+            stylua
+          ];
           nix-ldLibraries = [ ];
         };
         go = {
           enable = true;
           packages = [ ];
-          extraPackages = with pkgs; [ gopls golangci-lint ];
+          extraPackages = with pkgs; [
+            gopls
+            golangci-lint
+          ];
           nix-ldLibraries = [ ];
         };
         rust = {
           enable = true;
           packages = [ ];
-          extraPackages = with pkgs; [ rust-analyzer clippy ];
+          extraPackages = with pkgs; [
+            rust-analyzer
+            clippy
+          ];
           nix-ldLibraries = [ ];
         };
         python = {
           enable = true;
           packages = [ ];
-          extraPackages = with pkgs; [ pyright black ];
+          extraPackages = with pkgs; [
+            pyright
+            black
+          ];
           nix-ldLibraries = with pkgs; [ zlib ];
         };
         java = {
@@ -462,7 +491,11 @@
           configRepo = "https://github.com/example/nvim-config.git";
           configPath = "";
           packages = [ ];
-          extraPackages = with pkgs; [ tree-sitter ripgrep fd ];
+          extraPackages = with pkgs; [
+            tree-sitter
+            ripgrep
+            fd
+          ];
           nix-ldLibraries = [ ];
         };
         emacs = {
@@ -470,7 +503,11 @@
           configRepo = "https://github.com/example/doom-emacs-config.git";
           configPath = "";
           packages = [ ];
-          extraPackages = with pkgs; [ ripgrep fd ispell ];
+          extraPackages = with pkgs; [
+            ripgrep
+            fd
+            ispell
+          ];
           nix-ldLibraries = [ ];
         };
         vscode = {

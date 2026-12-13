@@ -38,17 +38,23 @@ let
     ssh-keygen -q -t ed25519 -N "" -C owner -f $out/id_ed25519
   '';
 
-  firmware = pkgs.runCommand "rpi-firstboot-firmware.img" {
-    nativeBuildInputs = [ pkgs.dosfstools pkgs.mtools ];
-  } ''
-    mkdir firstboot
-    printf '%s\r\n' ${hostName} > firstboot/hostname
-    # As Windows Notepad may save it: a byte-order mark and no final newline.
-    printf '\xef\xbb\xbf%s' "$(cat ${sshKey}/id_ed25519.pub)" > firstboot/authorized_keys
-    printf 'SSID=%s\r\nPSK=%s\r\nCOUNTRY=in\r\n' '${ssid}' '${psk}' > firstboot/wifi
-    mkfs.vfat -C -n FIRMWARE $out 8192
-    mcopy -s -i $out firstboot ::firstboot
-  '';
+  firmware =
+    pkgs.runCommand "rpi-firstboot-firmware.img"
+      {
+        nativeBuildInputs = [
+          pkgs.dosfstools
+          pkgs.mtools
+        ];
+      }
+      ''
+        mkdir firstboot
+        printf '%s\r\n' ${hostName} > firstboot/hostname
+        # As Windows Notepad may save it: a byte-order mark and no final newline.
+        printf '\xef\xbb\xbf%s' "$(cat ${sshKey}/id_ed25519.pub)" > firstboot/authorized_keys
+        printf 'SSID=%s\r\nPSK=%s\r\nCOUNTRY=in\r\n' '${ssid}' '${psk}' > firstboot/wifi
+        mkfs.vfat -C -n FIRMWARE $out 8192
+        mcopy -s -i $out firstboot ::firstboot
+      '';
 in
 pkgs.testers.runNixOSTest {
   name = "rpi-image-firstboot";
@@ -75,15 +81,25 @@ pkgs.testers.runNixOSTest {
     services.getty.autologinUser = lib.mkOverride 10 null;
 
     # The card's FAT partition, mounted as the image mounts it.
-    virtualisation.qemu.drives = [{
-      name = "firmware";
-      file = "${firmware}";
-      driveExtraOpts = { format = "raw"; snapshot = "on"; };
-    }];
+    virtualisation.qemu.drives = [
+      {
+        name = "firmware";
+        file = "${firmware}";
+        driveExtraOpts = {
+          format = "raw";
+          snapshot = "on";
+        };
+      }
+    ];
     virtualisation.fileSystems."/boot/firmware" = {
       device = "/dev/disk/by-label/FIRMWARE";
       fsType = "vfat";
-      options = [ "noatime" "noauto" "x-systemd.automount" "x-systemd.idle-timeout=1min" ];
+      options = [
+        "noatime"
+        "noauto"
+        "x-systemd.automount"
+        "x-systemd.idle-timeout=1min"
+      ];
     };
 
     # Two simulated radios: wlan0 becomes the router, wlan1 is the Pi's Wi-Fi.

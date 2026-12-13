@@ -1,7 +1,8 @@
 { config, lib, ... }:
 let
   brewCfg = config.conf.homebrew;
-in {
+in
+{
   homebrew = lib.mkIf brewCfg.enable {
     enable = true;
     brews = brewCfg.brews;

@@ -1,4 +1,11 @@
-{ config, lib, pkgs, inputs, fleetUsersDir, ... }:
+{
+  config,
+  lib,
+  pkgs,
+  inputs,
+  fleetUsersDir,
+  ...
+}:
 let
   usersCfg = config.conf.users;
 
@@ -10,16 +17,13 @@ let
   #
   # conf.users.manageHomes is the host-level switch: with it off, nothing
   # here manages any home and nothing is published either.
-  hmUsers = lib.filterAttrs
-    (_: u: usersCfg.manageHomes && !u.selfManagedHome)
-    usersCfg.accounts;
+  hmUsers = lib.filterAttrs (_: u: usersCfg.manageHomes && !u.selfManagedHome) usersCfg.accounts;
 
-  ungrantable = lib.filterAttrs
-    (_: u: u.selfManagedHome && !usersCfg.manageHomes)
-    usersCfg.accounts;
+  ungrantable = lib.filterAttrs (_: u: u.selfManagedHome && !usersCfg.manageHomes) usersCfg.accounts;
   buildUser = import ../../lib/buildUser.nix;
   flakeLib = import ../../lib/flakeLib.nix { inherit lib; };
-in {
+in
+{
   home-manager = {
     useGlobalPkgs = true;
     useUserPackages = true;
@@ -28,7 +32,8 @@ in {
     # Tagged with the flake revision so a second conflict on the same file
     # doesn't fail: a static extension would make that backup clash too.
     backupFileExtension = "bak-${inputs.self.shortRev or inputs.self.dirtyShortRev or "unknown"}";
-    users = lib.mapAttrs (username: u:
+    users = lib.mapAttrs (
+      username: u:
       buildUser {
         inherit pkgs lib username;
         usersDir = fleetUsersDir;
@@ -40,7 +45,8 @@ in {
     ) hmUsers;
   };
 
-  warnings = lib.mapAttrsToList (username: _:
+  warnings = lib.mapAttrsToList (
+    username: _:
     "conf.users.accounts.${username} has selfManagedHome = true but"
     + " conf.users.manageHomes is false, so the grant has no effect —"
     + " nothing manages that home and nothing is published for them."

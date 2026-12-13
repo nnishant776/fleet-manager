@@ -28,16 +28,28 @@ let
       # runbooks for the test that they are current. internal/store is
       # fleetmgr-store's (cmd/fleetmgr-store), which the CLI does not use.
       fileset = lib.fileset.unions [
-        ./go.mod ./go.sum ./main.go ./flows ./runbooks
+        ./go.mod
+        ./go.sum
+        ./main.go
+        ./flows
+        ./runbooks
         (lib.fileset.difference ./internal ./internal/store)
       ];
     };
     vendorHash = "sha256-AxzMYi8jijCJE5EXulLkZcfUt4jHN5vtIjiHkdKFMEc=";
     # The setup test runs git against a temporary repository, and the delivery
     # tests sign with ssh-keygen and encrypt with age.
-    nativeCheckInputs = [ git openssh age ];
+    nativeCheckInputs = [
+      git
+      openssh
+      age
+    ];
     env.CGO_ENABLED = "0";
-    ldflags = [ "-s" "-w" "-X main.version=${version}" ];
+    ldflags = [
+      "-s"
+      "-w"
+      "-X main.version=${version}"
+    ];
     meta = {
       description = "Guided procedures for this fleet: hosts, secrets, users and keys";
       mainProgram = "fleetmgr";
@@ -45,7 +57,14 @@ let
   };
 
   # Everything a flow may run but nix (see flows/doctor.go).
-  tools = [ git openssh sops age mkpasswd gh ];
+  tools = [
+    git
+    openssh
+    sops
+    age
+    mkpasswd
+    gh
+  ];
 in
 symlinkJoin {
   name = "fleetmgr-${version}";

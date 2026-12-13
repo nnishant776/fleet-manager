@@ -18,7 +18,8 @@ let
   tunnelId = "00000000-0000-0000-0000-000000000000";
   hostname = "app.example.com";
   backendPort = 8080;
-in {
+in
+{
   services.cloudflared = {
     enable = true;
     tunnels.${tunnelId} = {
@@ -42,14 +43,20 @@ in {
     serviceConfig = sandbox.serviceConfig // {
       ExecStart = lib.escapeShellArgs [
         "${pkgs.static-web-server}/bin/static-web-server"
-        "--host" "127.0.0.1"
-        "--port" (toString backendPort)
-        "--root" (pkgs.writeTextDir "index.html" "public is up\n")
+        "--host"
+        "127.0.0.1"
+        "--port"
+        (toString backendPort)
+        "--root"
+        (pkgs.writeTextDir "index.html" "public is up\n")
       ];
       Restart = "on-failure";
       IPAddressAllow = [ "localhost" ];
       IPAddressDeny = [ "any" ];
-      RestrictAddressFamilies = [ "AF_INET" "AF_INET6" ];
+      RestrictAddressFamilies = [
+        "AF_INET"
+        "AF_INET6"
+      ];
     };
   };
 }

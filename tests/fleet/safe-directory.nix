@@ -10,7 +10,10 @@
 let
   lib = pkgs.lib;
   mkHost = import ../../lib/mkHost.nix { inherit inputs; };
-  hostNode = mkHost.modulesFor { hostName = "checkout"; hostDir = ./host; };
+  hostNode = mkHost.modulesFor {
+    hostName = "checkout";
+    hostDir = ./host;
+  };
 
   # No inputs, so evaluating it needs no network.
   flake = pkgs.writeText "flake.nix" ''
@@ -43,11 +46,13 @@ pkgs.testers.runNixOSTest {
   defaults.networking.networkmanager.unmanaged = [ "eth1" ];
 
   nodes.checkout = {
-    imports = hostNode.modules ++ [{
-      # No ESP and no bootable disk in the test VM.
-      boot.loader.systemd-boot.enable = lib.mkForce false;
-      boot.loader.grub.enable = lib.mkForce false;
-    }];
+    imports = hostNode.modules ++ [
+      {
+        # No ESP and no bootable disk in the test VM.
+        boot.loader.systemd-boot.enable = lib.mkForce false;
+        boot.loader.grub.enable = lib.mkForce false;
+      }
+    ];
   };
 
   testScript = ''

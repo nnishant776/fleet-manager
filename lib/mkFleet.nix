@@ -38,7 +38,9 @@
 }:
 let
   lib = inputs.nixpkgs.lib;
-  fleetInputs = inputs // { inherit self; };
+  fleetInputs = inputs // {
+    inherit self;
+  };
   hostBranch = { config, lib, ... }: {
     conf.fleet.repo.ref = lib.mkDefault "host/${config.conf.host.name}";
   };
@@ -49,29 +51,54 @@ let
   };
 
   # A path of the flake as fleetmgr inventory publish names it, relative to it.
-  relative = p:
-    let s = toString p; root = toString self + "/";
-    in if lib.hasPrefix root s then lib.removePrefix root s
-       else throw "lib.mkFleet: ${s} is not inside the flake";
+  relative =
+    p:
+    let
+      s = toString p;
+      root = toString self + "/";
+    in
+    if lib.hasPrefix root s then
+      lib.removePrefix root s
+    else
+      throw "lib.mkFleet: ${s} is not inside the flake";
   mkUser = import ./mkUser.nix { inputs = fleetInputs; };
 
-  hostNames = builtins.attrNames (
-    lib.filterAttrs (_: t: t == "directory") (builtins.readDir hosts)
-  );
+  hostNames = builtins.attrNames (lib.filterAttrs (_: t: t == "directory") (builtins.readDir hosts));
 
-  hostPlatforms = lib.genAttrs hostNames (h:
+  hostPlatforms = lib.genAttrs hostNames (
+    h:
     let
       hostFile = import (hosts + "/${h}/default.nix");
-      raw = if builtins.isFunction hostFile then hostFile { config = {}; pkgs = {}; lib = lib; } else hostFile;
+      raw =
+        if builtins.isFunction hostFile then
+          hostFile {
+            config = { };
+            pkgs = { };
+            lib = lib;
+          }
+        else
+          hostFile;
     in
-      raw.nixpkgs.hostPlatform
+    raw.nixpkgs.hostPlatform
   );
 
   linuxHosts = lib.filterAttrs (_: p: (lib.systems.elaborate p).isLinux) hostPlatforms;
   darwinHosts = lib.filterAttrs (_: p: (lib.systems.elaborate p).isDarwin) hostPlatforms;
 
-  nixosConfigurations = lib.mapAttrs (h: _: mkHost { hostName = h; hostDir = hosts + "/${h}"; }) linuxHosts;
-  darwinConfigurations = lib.mapAttrs (h: _: mkHost { hostName = h; hostDir = hosts + "/${h}"; }) darwinHosts;
+  nixosConfigurations = lib.mapAttrs (
+    h: _:
+    mkHost {
+      hostName = h;
+      hostDir = hosts + "/${h}";
+    }
+  ) linuxHosts;
+  darwinConfigurations = lib.mapAttrs (
+    h: _:
+    mkHost {
+      hostName = h;
+      hostDir = hosts + "/${h}";
+    }
+  ) darwinHosts;
 
   # The two sets are keyed by host directory and a directory has one platform,
   # so they cannot overlap; unionOfDisjoint says so and fails loudly if that
@@ -84,15 +111,25 @@ let
   };
 
   # One set of apps per system any host uses; the scripts live in lib/apps.
-  systems = lib.unique (lib.attrValues (lib.attrsets.unionOfDisjoint linuxHosts darwinHosts) ++ extraSystems);
-  apps = lib.genAttrs systems (system:
+  systems = lib.unique (
+    lib.attrValues (lib.attrsets.unionOfDisjoint linuxHosts darwinHosts) ++ extraSystems
+  );
+  apps = lib.genAttrs systems (
+    system:
     import ./apps {
       inherit self libraryApps;
       inputs = fleetInputs;
       pkgs = inputs.nixpkgs.legacyPackages.${system};
-    });
-in {
-  inherit nixosConfigurations darwinConfigurations homeConfigurations apps;
+    }
+  );
+in
+{
+  inherit
+    nixosConfigurations
+    darwinConfigurations
+    homeConfigurations
+    apps
+    ;
 
   # What fleetmgr inventory publish needs to cut each host's branch.
   fleetLayout = {

@@ -8,5 +8,6 @@
 let
   image = import ../../lib/apps/rpi-image/image.nix { inherit inputs; };
 in
-pkgs.writeText "rpi-image-config"
-  (builtins.unsafeDiscardStringContext image.config.system.build.sdImage.drvPath)
+pkgs.writeText "rpi-image-config" (
+  builtins.unsafeDiscardStringContext image.config.system.build.sdImage.drvPath
+)

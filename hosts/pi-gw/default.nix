@@ -7,7 +7,13 @@
 #
 # This file only takes { config, pkgs, lib } so flake.nix can read the platform
 # from it; the board support, which needs `inputs`, is in hardware.nix.
-{ config, pkgs, lib, ... }: {
+{
+  config,
+  pkgs,
+  lib,
+  ...
+}:
+{
   nixpkgs.hostPlatform = "aarch64-linux";
 
   conf = {

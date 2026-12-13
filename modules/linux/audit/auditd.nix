@@ -1,25 +1,59 @@
 # What happened on this machine, for a reviewer who was not there. Rules are
 # kept few and specific; a rule on every root exec would drown the log in
 # service starts.
-{ config, lib, pkgs, ... }:
+{
+  config,
+  lib,
+  pkgs,
+  ...
+}:
 let
   # Watched for writes and attribute changes. A file is watched as itself; a
   # directory, everything under it.
   watches = [
     # The configuration and the generations built from it.
-    { path = config.conf.fleet.localPath; key = "fleet-manager"; }
-    { path = "/nix/var/nix/profiles"; key = "nix-profiles"; }
+    {
+      path = config.conf.fleet.localPath;
+      key = "fleet-manager";
+    }
+    {
+      path = "/nix/var/nix/profiles";
+      key = "nix-profiles";
+    }
     # Identity and privilege.
-    { path = "/etc/passwd"; key = "identity"; file = true; }
-    { path = "/etc/shadow"; key = "identity"; file = true; }
-    { path = "/etc/group"; key = "identity"; file = true; }
-    { path = "/etc/sudoers"; key = "sudo"; file = true; }
-    { path = "/etc/ssh"; key = "sshd"; }
+    {
+      path = "/etc/passwd";
+      key = "identity";
+      file = true;
+    }
+    {
+      path = "/etc/shadow";
+      key = "identity";
+      file = true;
+    }
+    {
+      path = "/etc/group";
+      key = "identity";
+      file = true;
+    }
+    {
+      path = "/etc/sudoers";
+      key = "sudo";
+      file = true;
+    }
+    {
+      path = "/etc/ssh";
+      key = "sshd";
+    }
   ]
   # Flatpak installs are audited rather than blocked.
-  ++ lib.optional config.conf.flatpak.enable { path = "/var/lib/flatpak"; key = "flatpak"; };
+  ++ lib.optional config.conf.flatpak.enable {
+    path = "/var/lib/flatpak";
+    key = "flatpak";
+  };
 
-  watchRule = w:
+  watchRule =
+    w:
     "-a always,exit -F ${if w.file or false then "path" else "dir"}=${w.path} -F perm=wa -k ${w.key}";
 
   # What has to exist before the rules load: a watched directory itself
@@ -42,7 +76,8 @@ in
       "-c"
       # Commands run as root by a logged-in person (sudo), not by services.
       "-a exit,always -F arch=b64 -F euid=0 -F auid>=1000 -F auid!=4294967295 -S execve -k root-exec"
-    ] ++ map watchRule watches;
+    ]
+    ++ map watchRule watches;
 
     systemd.services.audit-rules-nixos.serviceConfig.ExecStartPre =
       "${pkgs.coreutils}/bin/mkdir -p ${lib.escapeShellArgs needed}";

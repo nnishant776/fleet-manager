@@ -3,8 +3,12 @@
 # mkOverride 900 instead, which still loses to a host's plain definition.
 { config, lib, ... }:
 let
-  headless = builtins.elem config.conf.machineType [ "headless" "vm" ];
-in {
+  headless = builtins.elem config.conf.machineType [
+    "headless"
+    "vm"
+  ];
+in
+{
   config = {
     boot.kernel.sysctl = {
       "kernel.dmesg_restrict" = lib.mkDefault 1;
@@ -38,7 +42,12 @@ in {
     };
 
     # Network protocols nothing here uses, with a history of remotely reachable bugs.
-    boot.blacklistedKernelModules = [ "dccp" "sctp" "rds" "tipc" ];
+    boot.blacklistedKernelModules = [
+      "dccp"
+      "sctp"
+      "rds"
+      "tipc"
+    ];
 
     # Crashes are still logged, but no process memory is written to disk.
     systemd.coredump.settings.Coredump = {

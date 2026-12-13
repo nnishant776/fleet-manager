@@ -7,7 +7,12 @@
 # the missing parent directories as root. With `secrets.own` the whole file is
 # decrypted for the account alone (users/<name>/all), and fleetmgr-user-secret
 # prints one of the secrets the user keeps in it.
-{ config, lib, pkgs, ... }:
+{
+  config,
+  lib,
+  pkgs,
+  ...
+}:
 let
   cfg = config.conf.secrets;
   host = config.conf.host.name;
@@ -24,7 +29,10 @@ let
   # the one running it (id), not what $USER says.
   userSecret = pkgs.writeShellApplication {
     name = "fleetmgr-user-secret";
-    runtimeInputs = [ pkgs.coreutils pkgs.yq-go ];
+    runtimeInputs = [
+      pkgs.coreutils
+      pkgs.yq-go
+    ];
     text = ''
       if [ "$#" -ne 1 ]; then
         echo "usage: fleetmgr-user-secret <name>" >&2
@@ -55,39 +63,73 @@ let
   # root, with mode 0400. sops-nix sets whatever is declared, and its default
   # group is the owner's, on NixOS usually `users`, which every account is in.
   usersDir = "${cfg.statePath}/secrets/users/";
-  userOf = s:
-    let rest = lib.removePrefix usersDir (toString s.sopsFile);
-    in if rest == toString s.sopsFile then null else lib.head (lib.splitString "/" rest);
-  ownerOnly = lib.mapAttrsToList (n: s: let user = userOf s; in {
-    assertion = user == null || (lib.elem s.owner [ null "root" user ] && s.mode == "0400");
-    message = "sops.secrets.\"${n}\" comes from ${user}'s secrets file, so it must belong to ${user} or root, with mode 0400; it has owner ${toString s.owner} and mode ${s.mode}.";
-  }) config.sops.secrets;
+  userOf =
+    s:
+    let
+      rest = lib.removePrefix usersDir (toString s.sopsFile);
+    in
+    if rest == toString s.sopsFile then null else lib.head (lib.splitString "/" rest);
+  ownerOnly = lib.mapAttrsToList (
+    n: s:
+    let
+      user = userOf s;
+    in
+    {
+      assertion =
+        user == null
+        || (
+          lib.elem s.owner [
+            null
+            "root"
+            user
+          ]
+          && s.mode == "0400"
+        );
+      message = "sops.secrets.\"${n}\" comes from ${user}'s secrets file, so it must belong to ${user} or root, with mode 0400; it has owner ${toString s.owner} and mode ${s.mode}.";
+    }
+  ) config.sops.secrets;
   # The names this module uses, as paths under /run/secrets: a host's own
   # secret with one of them would collide with them there.
-  reserved = n: lib.elem n [ "users" "password" ] || lib.hasPrefix "users/" n || lib.hasPrefix "password/" n;
+  reserved =
+    n:
+    lib.elem n [
+      "users"
+      "password"
+    ]
+    || lib.hasPrefix "users/" n
+    || lib.hasPrefix "password/" n;
   noClash = lib.mapAttrsToList (n: s: {
     assertion = !(reserved n) || userOf s != null;
     message = "sops.secrets.\"${n}\": names users, password, users/… and password/… are taken by the users' own secrets; give it another name.";
   }) config.sops.secrets;
-in {
+in
+{
   config = lib.mkIf (cfg.repo.url != null) {
-    assertions = lib.mapAttrsToList (name: a: {
-      assertion = a.initialHashedPassword == null;
-      message = "conf.users.accounts.${name}: `secrets.password` and `initialHashedPassword` are both set; on a host with conf.secrets.repo.url the password comes from the secrets repository, so remove `initialHashedPassword` or set `secrets.password = false`.";
-    }) withPassword ++ ownerOnly ++ noClash;
+    assertions =
+      lib.mapAttrsToList (name: a: {
+        assertion = a.initialHashedPassword == null;
+        message = "conf.users.accounts.${name}: `secrets.password` and `initialHashedPassword` are both set; on a host with conf.secrets.repo.url the password comes from the secrets repository, so remove `initialHashedPassword` or set `secrets.password = false`.";
+      }) withPassword
+      ++ ownerOnly
+      ++ noClash;
 
     # NixOS refuses a configuration in which no administrator can log in, by
     # looking for a password or a key in the configuration. Keys from the
     # secrets arrive at runtime, out of its sight; the sync's check refuses a
     # snapshot that lacks them.
-    users.allowNoPasswordLogin = lib.mkIf (lib.any (a: a.privileged) (lib.attrValues withAuthorizedKeys)) (lib.mkDefault true);
+    users.allowNoPasswordLogin = lib.mkIf (lib.any (a: a.privileged) (
+      lib.attrValues withAuthorizedKeys
+    )) (lib.mkDefault true);
 
     sops.secrets =
-      lib.mapAttrs' (name: _: lib.nameValuePair "password/${name}" {
-        sopsFile = userFile name;
-        key = "password";
-        neededForUsers = true;
-      }) withPassword
+      lib.mapAttrs' (
+        name: _:
+        lib.nameValuePair "password/${name}" {
+          sopsFile = userFile name;
+          key = "password";
+          neededForUsers = true;
+        }
+      ) withPassword
       // lib.concatMapAttrs (name: _: {
         "users/${name}/ssh_key" = {
           sopsFile = userFile name;
@@ -105,26 +147,35 @@ in {
       # sshd opens the login keys as the account, so the file is the account's,
       # 0400. The sudo keys are root's alone: a key the account could add to
       # would not be a second factor for sudo.
-      // lib.mapAttrs' (name: _: lib.nameValuePair "users/${name}/authorized_keys" {
-        sopsFile = userFile name;
-        key = "authorized_keys";
-        owner = name;
-        mode = "0400";
-      }) withAuthorizedKeys
-      // lib.mapAttrs' (name: _: lib.nameValuePair "users/${name}/sudo_keys" {
-        sopsFile = userFile name;
-        key = "sudo_keys";
-        owner = "root";
-        mode = "0400";
-      }) withSudoKeys
+      // lib.mapAttrs' (
+        name: _:
+        lib.nameValuePair "users/${name}/authorized_keys" {
+          sopsFile = userFile name;
+          key = "authorized_keys";
+          owner = name;
+          mode = "0400";
+        }
+      ) withAuthorizedKeys
+      // lib.mapAttrs' (
+        name: _:
+        lib.nameValuePair "users/${name}/sudo_keys" {
+          sopsFile = userFile name;
+          key = "sudo_keys";
+          owner = "root";
+          mode = "0400";
+        }
+      ) withSudoKeys
       # The whole file, for the account alone: it holds the user's own secrets
       # (secrets.<name>), which the user stores themselves.
-      // lib.mapAttrs' (name: _: lib.nameValuePair "users/${name}/all" {
-        sopsFile = userFile name;
-        key = "";
-        owner = name;
-        mode = "0400";
-      }) withOwn;
+      // lib.mapAttrs' (
+        name: _:
+        lib.nameValuePair "users/${name}/all" {
+          sopsFile = userFile name;
+          key = "";
+          owner = name;
+          mode = "0400";
+        }
+      ) withOwn;
 
     environment.systemPackages = lib.optional (withOwn != { }) userSecret;
 

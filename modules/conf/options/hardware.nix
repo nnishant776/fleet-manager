@@ -3,7 +3,11 @@
     graphics = {
       enable = lib.mkEnableOption "hardware graphics acceleration";
       vendor = lib.mkOption {
-        type = lib.types.enum [ "intel" "amd" "nvidia" ];
+        type = lib.types.enum [
+          "intel"
+          "amd"
+          "nvidia"
+        ];
         default = "intel";
         description = "GPU vendor, which selects the driver packages.";
       };
@@ -45,50 +49,55 @@
         description = "Size of the EFI system partition.";
       };
       volumes = lib.mkOption {
-        type = lib.types.attrsOf (lib.types.submodule {
-          options = {
-            enable = lib.mkOption {
-              type = lib.types.bool;
-              default = true;
-              description = "Whether this volume exists. `false` removes a default volume, for example `swap` on a VM.";
+        type = lib.types.attrsOf (
+          lib.types.submodule {
+            options = {
+              enable = lib.mkOption {
+                type = lib.types.bool;
+                default = true;
+                description = "Whether this volume exists. `false` removes a default volume, for example `swap` on a VM.";
+              };
+              type = lib.mkOption {
+                type = lib.types.enum [
+                  "filesystem"
+                  "swap"
+                ];
+                default = "filesystem";
+                description = "What the volume holds.";
+              };
+              size = lib.mkOption {
+                type = lib.types.str;
+                example = "16G";
+                description = "Size in LVM syntax: `16G`, `20%VG`, `100%FREE`. Exactly one volume may use `100%FREE`.";
+              };
+              mountpoint = lib.mkOption {
+                type = lib.types.nullOr lib.types.str;
+                default = null;
+                description = "Where the volume is mounted. Required for filesystems.";
+              };
+              fsType = lib.mkOption {
+                type = lib.types.str;
+                default = "ext4";
+                description = "Filesystem to create; any that disko supports (`ext4`, `xfs`, `btrfs`, ...).";
+              };
+              mountOptions = lib.mkOption {
+                type = lib.types.listOf lib.types.str;
+                default = [ "defaults" ];
+                description = "Mount options.";
+              };
+              neededForBoot = lib.mkOption {
+                type = lib.types.bool;
+                default = false;
+                description = "Mount the volume in the initrd.";
+              };
+              priority = lib.mkOption {
+                type = lib.types.int;
+                default = 1000;
+                description = "Creation order within the volume group; lower is created first.";
+              };
             };
-            type = lib.mkOption {
-              type = lib.types.enum [ "filesystem" "swap" ];
-              default = "filesystem";
-              description = "What the volume holds.";
-            };
-            size = lib.mkOption {
-              type = lib.types.str;
-              example = "16G";
-              description = "Size in LVM syntax: `16G`, `20%VG`, `100%FREE`. Exactly one volume may use `100%FREE`.";
-            };
-            mountpoint = lib.mkOption {
-              type = lib.types.nullOr lib.types.str;
-              default = null;
-              description = "Where the volume is mounted. Required for filesystems.";
-            };
-            fsType = lib.mkOption {
-              type = lib.types.str;
-              default = "ext4";
-              description = "Filesystem to create; any that disko supports (`ext4`, `xfs`, `btrfs`, ...).";
-            };
-            mountOptions = lib.mkOption {
-              type = lib.types.listOf lib.types.str;
-              default = [ "defaults" ];
-              description = "Mount options.";
-            };
-            neededForBoot = lib.mkOption {
-              type = lib.types.bool;
-              default = false;
-              description = "Mount the volume in the initrd.";
-            };
-            priority = lib.mkOption {
-              type = lib.types.int;
-              default = 1000;
-              description = "Creation order within the volume group; lower is created first.";
-            };
-          };
-        });
+          }
+        );
         default = { };
         description = ''
           Logical volumes in the volume group `main`. Keys merge, so a host adds
@@ -109,12 +118,21 @@
 
     boot = {
       mode = lib.mkOption {
-        type = lib.types.enum [ "bios" "uefi" ];
+        type = lib.types.enum [
+          "bios"
+          "uefi"
+        ];
         default = "uefi";
         description = "Firmware interface the machine boots with.";
       };
       loader = lib.mkOption {
-        type = lib.types.nullOr (lib.types.enum [ "systemd-boot" "grub" "uboot" ]);
+        type = lib.types.nullOr (
+          lib.types.enum [
+            "systemd-boot"
+            "grub"
+            "uboot"
+          ]
+        );
         default = "systemd-boot";
         description = ''
           Bootloader to install. Defaults to GRUB when `mode` is `bios`.

@@ -1,21 +1,30 @@
-{ pkgs, lib, config, ... }:
+{
+  pkgs,
+  lib,
+  config,
+  ...
+}:
 let
   cfg = config.conf.virtualisation;
-  virtPackages = with pkgs; [
-    qemu
-    qemu_kvm
-    libvirt
-    virt-manager
-    bridge-utils
-    dnsmasq
-    vde2
-    # libvirt's networks follow the nftables firewall; it needs neither
-    # iptables nor ebtables for them.
-    nftables
-    dmidecode
-  ] ++ cfg.extraPackages;
+  virtPackages =
+    with pkgs;
+    [
+      qemu
+      qemu_kvm
+      libvirt
+      virt-manager
+      bridge-utils
+      dnsmasq
+      vde2
+      # libvirt's networks follow the nftables firewall; it needs neither
+      # iptables nor ebtables for them.
+      nftables
+      dmidecode
+    ]
+    ++ cfg.extraPackages;
 
-in {
+in
+{
   config = lib.mkIf cfg.enable {
     virtualisation.libvirtd = {
       enable = true;

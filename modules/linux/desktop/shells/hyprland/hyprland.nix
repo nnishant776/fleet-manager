@@ -1,8 +1,15 @@
-{ inputs, pkgs, lib, config, ... }:
+{
+  inputs,
+  pkgs,
+  lib,
+  config,
+  ...
+}:
 let
   cfg = config.conf.desktop;
   isHyprland = cfg.enable && cfg.environments.hyprland.enable;
-in {
+in
+{
   config = lib.mkIf isHyprland {
     environment.sessionVariables.NIXOS_OZONE_WL = "1";
 
@@ -26,7 +33,12 @@ in {
       ];
       config = {
         hyprland = {
-          default = [ "hyprland" "gtk" "lxqt" "gnome" ];
+          default = [
+            "hyprland"
+            "gtk"
+            "lxqt"
+            "gnome"
+          ];
         };
       };
     };
@@ -49,43 +61,54 @@ in {
       };
     };
 
-    environment.systemPackages = with pkgs; [
-      # Desktop utilities
-      kitty
-      nwg-displays
-      nwg-look
-      wl-mirror
-      wlr-randr
-      gpu-screen-recorder
+    environment.systemPackages =
+      with pkgs;
+      [
+        # Desktop utilities
+        kitty
+        nwg-displays
+        nwg-look
+        wl-mirror
+        wlr-randr
+        gpu-screen-recorder
 
-      # Configuration management dependencies
-      lua
-      luarocks
-    ] ++ lib.optionals (cfg.environments.hyprland.shell == "none") [
-      # App launchers
-      wofi
-      rofi
-      hyprlauncher
+        # Configuration management dependencies
+        lua
+        luarocks
+      ]
+      ++ lib.optionals (cfg.environments.hyprland.shell == "none") [
+        # App launchers
+        wofi
+        rofi
+        hyprlauncher
 
-      # Security and Auth
-      hyprpolkitagent
-      hyprlock
+        # Security and Auth
+        hyprpolkitagent
+        hyprlock
 
-      # Desktop Utilities
-      swaynotificationcenter
-      waybar
-      hyprpaper
-      grim
-      slurp
-      hyprshot
+        # Desktop Utilities
+        swaynotificationcenter
+        waybar
+        hyprpaper
+        grim
+        slurp
+        hyprshot
 
-      # Session management
-      hypridle
-    ] ++ lib.optionals (builtins.elem cfg.environments.hyprland.shell [ "dms" "noctalia" "caelestia" ]) [
-      # Base of the GTK3/GTK4 themes the Hyprland config's customisations/gtk.lua builds
-      # from the DMS/Noctalia palette (GTK's built-in themes ignore its color names);
-      # caelestia-cli sets gtk-theme to adw-gtk3-dark itself
-      adw-gtk3
-    ];
+        # Session management
+        hypridle
+      ]
+      ++
+        lib.optionals
+          (builtins.elem cfg.environments.hyprland.shell [
+            "dms"
+            "noctalia"
+            "caelestia"
+          ])
+          [
+            # Base of the GTK3/GTK4 themes the Hyprland config's customisations/gtk.lua builds
+            # from the DMS/Noctalia palette (GTK's built-in themes ignore its color names);
+            # caelestia-cli sets gtk-theme to adw-gtk3-dark itself
+            adw-gtk3
+          ];
   };
 }

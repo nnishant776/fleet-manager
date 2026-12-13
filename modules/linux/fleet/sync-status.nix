@@ -10,7 +10,12 @@
 # A second, smaller notice names users whose own secrets could not be updated
 # (/var/lib/fleet-sync/user-problems, a copy of the sync's list of them): the
 # machine updates, and those users keep the file they had.
-{ config, lib, pkgs, ... }:
+{
+  config,
+  lib,
+  pkgs,
+  ...
+}:
 let
   cfg = config.conf.fleet;
   au = cfg.autoUpdate;
@@ -23,7 +28,10 @@ let
   # The status, for people: what happened, what to do, and since when.
   describe = pkgs.writeShellApplication {
     name = "fleetmgr-sync-status";
-    runtimeInputs = [ pkgs.coreutils pkgs.gnused ];
+    runtimeInputs = [
+      pkgs.coreutils
+      pkgs.gnused
+    ];
     text = ''
       if [ ! -r ${status} ] && [ ! -r ${userProblems} ]; then
         echo "Configuration updates are working."
@@ -58,7 +66,12 @@ let
 
   notify = pkgs.writeShellApplication {
     name = "fleetmgr-sync-notify";
-    runtimeInputs = [ pkgs.coreutils pkgs.libnotify pkgs.systemd describe ];
+    runtimeInputs = [
+      pkgs.coreutils
+      pkgs.libnotify
+      pkgs.systemd
+      describe
+    ];
     text = ''
       idFile="''${XDG_RUNTIME_DIR:-/tmp}/fleetmgr-sync-notify.id"
 
@@ -106,53 +119,59 @@ let
         "$(fleetmgr-sync-status)" > "$idFile"
     '';
   };
-in {
-  config = lib.mkIf (enabled && cfg.repo.url != null && config.conf.platform == "nixos") (lib.mkMerge [
-    {
-      environment.systemPackages = [ describe ];
+in
+{
+  config = lib.mkIf (enabled && cfg.repo.url != null && config.conf.platform == "nixos") (
+    lib.mkMerge [
+      {
+        environment.systemPackages = [ describe ];
 
-      environment.loginShellInit = ''
-        if [ -r ${status} ]; then
-          printf '\n*** Configuration updates on this machine have stopped ***\n\n'
-          ${lib.getExe describe}
-          echo
-        elif [ -r ${userProblems} ]; then
-          printf "\n*** Some users' secrets on this machine have not updated ***\n\n"
-          ${lib.getExe describe}
-          echo
-        fi
-      '';
-    }
+        environment.loginShellInit = ''
+          if [ -r ${status} ]; then
+            printf '\n*** Configuration updates on this machine have stopped ***\n\n'
+            ${lib.getExe describe}
+            echo
+          elif [ -r ${userProblems} ]; then
+            printf "\n*** Some users' secrets on this machine have not updated ***\n\n"
+            ${lib.getExe describe}
+            echo
+          fi
+        '';
+      }
 
-    (lib.mkIf config.conf.desktop.enable {
-      systemd.user.services.fleetmgr-sync-notify = {
-        description = "Show whether this machine's configuration updates have stopped";
-        wantedBy = [ "graphical-session.target" ];
-        after = [ "graphical-session.target" ];
-        partOf = [ "graphical-session.target" ];
-        serviceConfig = {
-          Type = "oneshot";
-          ExecStart = lib.getExe notify;
+      (lib.mkIf config.conf.desktop.enable {
+        systemd.user.services.fleetmgr-sync-notify = {
+          description = "Show whether this machine's configuration updates have stopped";
+          wantedBy = [ "graphical-session.target" ];
+          after = [ "graphical-session.target" ];
+          partOf = [ "graphical-session.target" ];
+          serviceConfig = {
+            Type = "oneshot";
+            ExecStart = lib.getExe notify;
+          };
         };
-      };
 
-      # The sync replaces the file on every run that stops and removes it on
-      # one that succeeds; either starts the service above.
-      systemd.user.paths.fleetmgr-sync-notify = {
-        description = "Watch this machine's configuration update status";
-        wantedBy = [ "graphical-session.target" ];
-        partOf = [ "graphical-session.target" ];
-        pathConfig.PathChanged = [ status userProblems ];
-      };
+        # The sync replaces the file on every run that stops and removes it on
+        # one that succeeds; either starts the service above.
+        systemd.user.paths.fleetmgr-sync-notify = {
+          description = "Watch this machine's configuration update status";
+          wantedBy = [ "graphical-session.target" ];
+          partOf = [ "graphical-session.target" ];
+          pathConfig.PathChanged = [
+            status
+            userProblems
+          ];
+        };
 
-      # As in fleet/home-drift.nix: wantedBy only takes effect at the next
-      # login, so start both in a graphical session that was already running
-      # when the switch added them.
-      system.userActivationScripts.fleetSyncNotify = ''
-        if ${pkgs.systemd}/bin/systemctl --user is-active --quiet graphical-session.target; then
-          ${pkgs.systemd}/bin/systemctl --user start --no-block fleetmgr-sync-notify.path fleetmgr-sync-notify.service || true
-        fi
-      '';
-    })
-  ]);
+        # As in fleet/home-drift.nix: wantedBy only takes effect at the next
+        # login, so start both in a graphical session that was already running
+        # when the switch added them.
+        system.userActivationScripts.fleetSyncNotify = ''
+          if ${pkgs.systemd}/bin/systemctl --user is-active --quiet graphical-session.target; then
+            ${pkgs.systemd}/bin/systemctl --user start --no-block fleetmgr-sync-notify.path fleetmgr-sync-notify.service || true
+          fi
+        '';
+      })
+    ]
+  );
 }

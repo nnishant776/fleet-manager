@@ -18,7 +18,11 @@
 #   24  the file is older than what the host has (delivery-behind)
 #   25  ... for more than three runs in a row (rollback)
 #   26  what the host has passed its window, and nothing newer passed (stale)
-{ config, lib, pkgs }:
+{
+  config,
+  lib,
+  pkgs,
+}:
 let
   cfg = config.conf.fleet;
   d = cfg.delivery;
@@ -34,13 +38,19 @@ let
   tool = (import ../../../lib/delivery.nix { inherit pkgs; }).tool;
 
   signers =
-    if cfg.signing.allowedSignersFile != null
-    then "${cfg.signing.allowedSignersFile}"
-    else "/dev/null";
+    if cfg.signing.allowedSignersFile != null then "${cfg.signing.allowedSignersFile}" else "/dev/null";
 
   step = pkgs.writeShellApplication {
     name = "fleetmgr-delivery-step";
-    runtimeInputs = [ tool pkgs.coreutils pkgs.gnused pkgs.gnugrep pkgs.git pkgs.systemd pkgs.util-linux ];
+    runtimeInputs = [
+      tool
+      pkgs.coreutils
+      pkgs.gnused
+      pkgs.gnugrep
+      pkgs.git
+      pkgs.systemd
+      pkgs.util-linux
+    ];
     text = ''
       dir=${dir}
       handoff=${handoff}
@@ -293,7 +303,13 @@ let
 in
 {
   on = d.url != null;
-  inherit dir handoff unit tool step;
+  inherit
+    dir
+    handoff
+    unit
+    tool
+    step
+    ;
   configMirror = "file://${dir}/config.git";
   secretsMirror = "file://${dir}/secrets.git";
 }

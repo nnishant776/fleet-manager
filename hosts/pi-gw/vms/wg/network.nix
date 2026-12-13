@@ -10,7 +10,8 @@
 let
   a = import ../addresses.nix;
   w = a.wg;
-in {
+in
+{
   systemd.network = {
     links."10-uplink" = {
       matchConfig.MACAddress = w.mac;
@@ -23,7 +24,10 @@ in {
 
     networks."10-uplink" = {
       matchConfig.Name = "uplink";
-      address = [ "${w.vmV4}/24" "${w.vmV6}/64" ];
+      address = [
+        "${w.vmV4}/24"
+        "${w.vmV6}/64"
+      ];
       routes = [
         { Gateway = w.hostV4; }
         { Gateway = w.hostV6; }
@@ -42,7 +46,10 @@ in {
     };
     networks."20-br-lan" = {
       matchConfig.Name = "br-lan";
-      address = [ "${w.lanV4}/24" "${w.lanV6}/64" ];
+      address = [
+        "${w.lanV4}/24"
+        "${w.lanV6}/64"
+      ];
       networkConfig = {
         ConfigureWithoutCarrier = true;
         DHCPServer = true;
@@ -58,7 +65,7 @@ in {
         EmitDNS = true;
         DNS = [ w.lanV6 ];
       };
-      ipv6Prefixes = [{ Prefix = w.lanV6Prefix; }];
+      ipv6Prefixes = [ { Prefix = w.lanV6Prefix; } ];
       linkConfig.RequiredForOnline = "no";
     };
   };
@@ -81,11 +88,20 @@ in {
     enable = true;
     interfaces.uplink.allowedUDPPorts = [ w.port ];
     interfaces.br-lan = {
-      allowedTCPPorts = [ 22 53 ];
-      allowedUDPPorts = [ 53 67 ];
+      allowedTCPPorts = [
+        22
+        53
+      ];
+      allowedUDPPorts = [
+        53
+        67
+      ];
     };
     interfaces.wg0 = {
-      allowedTCPPorts = [ 22 53 ];
+      allowedTCPPorts = [
+        22
+        53
+      ];
       allowedUDPPorts = [ 53 ];
     };
   };

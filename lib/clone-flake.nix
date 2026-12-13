@@ -12,7 +12,10 @@
 { pkgs }:
 pkgs.writeShellApplication {
   name = "fleetmgr-clone-flake";
-  runtimeInputs = [ pkgs.git pkgs.openssh ];
+  runtimeInputs = [
+    pkgs.git
+    pkgs.openssh
+  ];
   text = ''
     if [ $# -ne 2 ]; then
       echo "usage: fleetmgr-clone-flake FLAKE-URL DIR" >&2

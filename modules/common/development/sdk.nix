@@ -1,9 +1,15 @@
-{ pkgs, lib, config, ... }:
+{
+  pkgs,
+  lib,
+  config,
+  ...
+}:
 let
   dev = config.conf.development;
 
-  getPackages = group: defaultPkgs:
-    (if group.packages != [] then group.packages else defaultPkgs) ++ group.extraPackages;
+  getPackages =
+    group: defaultPkgs:
+    (if group.packages != [ ] then group.packages else defaultPkgs) ++ group.extraPackages;
 
   defaultBasePackages = with pkgs; [
     gh
@@ -62,6 +68,7 @@ let
     ++ lib.optionals dev.sdk.nix.enable (getPackages dev.sdk.nix defaultNixPackages)
     ++ lib.optionals dev.sdk.cue.enable (getPackages dev.sdk.cue defaultCuePackages)
     ++ lib.optionals dev.sdk.lua.enable (getPackages dev.sdk.lua defaultLuaPackages);
-in {
+in
+{
   environment.systemPackages = lib.optionals dev.enable sdkPackages;
 }

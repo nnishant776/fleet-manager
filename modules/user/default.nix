@@ -3,16 +3,25 @@
 # Values here use lib.mkDefault so per-user organisation config
 # (users/<name>/, homeConfig) and, where permitted, the user's own config
 # can override them instead of colliding.
-{ config, pkgs, lib, osConfig, ... }:
+{
+  config,
+  pkgs,
+  lib,
+  osConfig,
+  ...
+}:
 let
   # A home is as old as the machine it was set up on, so Home Manager's state
   # version is the host's: its system.stateVersion on NixOS (set from
   # conf.host.stateVersion, or by the host directly), and on a Mac, whose
   # system.stateVersion is nix-darwin's own number, conf.host.stateVersion.
   hostStateVersion =
-    if builtins.isString (osConfig.system.stateVersion or null) then osConfig.system.stateVersion
-    else osConfig.conf.host.stateVersion or (import ../../lib/state-version.nix);
-in {
+    if builtins.isString (osConfig.system.stateVersion or null) then
+      osConfig.system.stateVersion
+    else
+      osConfig.conf.host.stateVersion or (import ../../lib/state-version.nix);
+in
+{
   imports = [
     ./packages.nix
     ./shell.nix

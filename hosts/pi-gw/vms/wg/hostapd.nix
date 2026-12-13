@@ -10,11 +10,14 @@ let
   a = import ../addresses.nix;
   ap = a.wg.apUsb;
   passwordFile = "/run/credentials/@system/wifi-password";
-in {
-  microvm.devices = [{
-    bus = "usb";
-    path = "vendorid=0x${ap.vendor},productid=0x${ap.product}";
-  }];
+in
+{
+  microvm.devices = [
+    {
+      bus = "usb";
+      path = "vendorid=0x${ap.vendor},productid=0x${ap.product}";
+    }
+  ];
   microvm.credentialFiles.wifi-password = "${(import ../names.nix).credentialsDir}/wg/wifi.password";
 
   # A stable name for the adapter, whatever bus path it lands on.
@@ -39,7 +42,7 @@ in {
         authentication = {
           # WPA3 for devices that have it, WPA2 for the rest.
           mode = "wpa3-sae-transition";
-          saePasswords = [{ inherit passwordFile; }];
+          saePasswords = [ { inherit passwordFile; } ];
           wpaPasswordFile = passwordFile;
         };
         settings.bridge = "br-lan";

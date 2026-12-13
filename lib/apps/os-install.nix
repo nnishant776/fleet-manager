@@ -32,9 +32,26 @@ let
 in
 pkgs.writeShellApplication {
   name = "os-install";
-  runtimeInputs = (with pkgs; [
-    jq fzf util-linux coreutils nixos-install-tools age sops git openssh qrencode
-  ]) ++ [ secretsSync.sync secretsSync.identity cloneFlake delivery pkgs.systemd ];
+  runtimeInputs =
+    (with pkgs; [
+      jq
+      fzf
+      util-linux
+      coreutils
+      nixos-install-tools
+      age
+      sops
+      git
+      openssh
+      qrencode
+    ])
+    ++ [
+      secretsSync.sync
+      secretsSync.identity
+      cloneFlake
+      delivery
+      pkgs.systemd
+    ];
   text = ''
     usage() {
       cat >&2 <<'EOF'
@@ -144,11 +161,11 @@ pkgs.writeShellApplication {
     done
 
     ${pkgs.lib.optionalString (!(self ? rev)) ''
-    if [ "$flake" = "$ownFlake" ]; then
-      echo "os-install: this flake has uncommitted changes, so the installed system" >&2
-      echo "  records no revision, and its configuration checkout starts at the tip" >&2
-      echo "  of the tracked branch, which may not match what is installed." >&2
-    fi
+      if [ "$flake" = "$ownFlake" ]; then
+        echo "os-install: this flake has uncommitted changes, so the installed system" >&2
+        echo "  records no revision, and its configuration checkout starts at the tip" >&2
+        echo "  of the tracked branch, which may not match what is installed." >&2
+      fi
     ''}
     if [ -n "$identity" ]; then
       # Made absolute because the init step below runs from another directory.

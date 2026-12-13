@@ -1,13 +1,21 @@
 { lib, config, ... }:
 let
   # A hostapd value, in hostapd.conf's own types.
-  hostapdAtom = lib.types.oneOf [ lib.types.bool lib.types.int lib.types.str ];
-in {
+  hostapdAtom = lib.types.oneOf [
+    lib.types.bool
+    lib.types.int
+    lib.types.str
+  ];
+in
+{
   options.conf.networking = {
     enable = lib.mkEnableOption "networking, managed as `backend` says";
 
     backend = lib.mkOption {
-      type = lib.types.enum [ "networkmanager" "networkd" ];
+      type = lib.types.enum [
+        "networkmanager"
+        "networkd"
+      ];
       default = "networkmanager";
       description = ''
         What manages the network. `networkmanager` suits machines whose users
@@ -62,18 +70,20 @@ in {
       wifi = {
         enable = lib.mkEnableOption "the Wi-Fi client";
         interfaces = lib.mkOption {
-          type = lib.types.attrsOf (lib.types.submodule {
-            options.routeMetric = lib.mkOption {
-              type = lib.types.nullOr lib.types.ints.unsigned;
-              default = null;
-              example = 2048;
-              description = ''
-                Which network carries internet traffic when several offer a
-                default route: the lowest metric wins. `null` leaves
-                networkd's default, 1024, the same as a wired network gets.
-              '';
-            };
-          });
+          type = lib.types.attrsOf (
+            lib.types.submodule {
+              options.routeMetric = lib.mkOption {
+                type = lib.types.nullOr lib.types.ints.unsigned;
+                default = null;
+                example = 2048;
+                description = ''
+                  Which network carries internet traffic when several offer a
+                  default route: the lowest metric wins. `null` leaves
+                  networkd's default, 1024, the same as a wired network gets.
+                '';
+              };
+            }
+          );
           default = { };
           example = lib.literalExpression ''
             {
@@ -96,130 +106,152 @@ in {
       };
 
       hotspots = lib.mkOption {
-        type = lib.types.attrsOf (lib.types.submodule ({ name, ... }: {
-          options = {
-            enable = lib.mkEnableOption ''
-              this hotspot. Off, its adapter is still kept from the Wi-Fi
-              client, so turning it on changes nothing else'';
+        type = lib.types.attrsOf (
+          lib.types.submodule (
+            { name, ... }: {
+              options = {
+                enable = lib.mkEnableOption ''
+                  this hotspot. Off, its adapter is still kept from the Wi-Fi
+                  client, so turning it on changes nothing else'';
 
-            ssid = lib.mkOption {
-              type = lib.types.str;
-              default = config.conf.host.name;
-              defaultText = lib.literalExpression "config.conf.host.name";
-              description = "Network name the hotspot shows, 1 to 32 bytes; each hotspot its own.";
-            };
+                ssid = lib.mkOption {
+                  type = lib.types.str;
+                  default = config.conf.host.name;
+                  defaultText = lib.literalExpression "config.conf.host.name";
+                  description = "Network name the hotspot shows, 1 to 32 bytes; each hotspot its own.";
+                };
 
-            band = lib.mkOption {
-              type = lib.types.enum [ "2g" "5g" "6g" ];
-              default = "5g";
-              description = ''
-                Frequency band. `6g` (Wi-Fi 6E) needs an adapter and a country
-                that allow a hotspot there; it always uses WPA3, as the band
-                requires.
-              '';
-            };
+                band = lib.mkOption {
+                  type = lib.types.enum [
+                    "2g"
+                    "5g"
+                    "6g"
+                  ];
+                  default = "5g";
+                  description = ''
+                    Frequency band. `6g` (Wi-Fi 6E) needs an adapter and a country
+                    that allow a hotspot there; it always uses WPA3, as the band
+                    requires.
+                  '';
+                };
 
-            channel = lib.mkOption {
-              type = lib.types.nullOr lib.types.ints.positive;
-              default = null;
-              description = "Channel within `band`; `null` picks 6 on `2g`, 36 on `5g` and 37 on `6g`.";
-            };
+                channel = lib.mkOption {
+                  type = lib.types.nullOr lib.types.ints.positive;
+                  default = null;
+                  description = "Channel within `band`; `null` picks 6 on `2g`, 36 on `5g` and 37 on `6g`.";
+                };
 
-            width = lib.mkOption {
-              type = lib.types.either (lib.types.enum [ "max" ]) (lib.types.enum [ 20 40 80 160 320 ]);
-              default = "max";
-              example = 80;
-              description = ''
-                Channel width in MHz. `"max"` takes the widest the adapter can
-                run as an access point on this band, where every channel of
-                the block around `channel` allows it under the country's
-                rules; if hostapd still refuses it, the next narrower. It
-                stays at 20 on `2g`, where 40 MHz crowds out neighbours. A
-                number pins the width; the hotspot does not start if that
-                width is not allowed. The service's log says what it chose.
-              '';
-            };
+                width = lib.mkOption {
+                  type = lib.types.either (lib.types.enum [ "max" ]) (
+                    lib.types.enum [
+                      20
+                      40
+                      80
+                      160
+                      320
+                    ]
+                  );
+                  default = "max";
+                  example = 80;
+                  description = ''
+                    Channel width in MHz. `"max"` takes the widest the adapter can
+                    run as an access point on this band, where every channel of
+                    the block around `channel` allows it under the country's
+                    rules; if hostapd still refuses it, the next narrower. It
+                    stays at 20 on `2g`, where 40 MHz crowds out neighbours. A
+                    number pins the width; the hotspot does not start if that
+                    width is not allowed. The service's log says what it chose.
+                  '';
+                };
 
-            radarChannels = lib.mkOption {
-              type = lib.types.bool;
-              default = false;
-              description = ''
-                Let `"max"` use channels shared with radar (most of 5 GHz
-                outside 36 to 48 and 149 to 165). An access point there must
-                listen for radar for a minute or more before it starts, and
-                move away when radar appears; many USB adapters cannot do
-                that. 160 MHz on 5 GHz always needs them.
-              '';
-            };
+                radarChannels = lib.mkOption {
+                  type = lib.types.bool;
+                  default = false;
+                  description = ''
+                    Let `"max"` use channels shared with radar (most of 5 GHz
+                    outside 36 to 48 and 149 to 165). An access point there must
+                    listen for radar for a minute or more before it starts, and
+                    move away when radar appears; many USB adapters cannot do
+                    that. 160 MHz on 5 GHz always needs them.
+                  '';
+                };
 
-            security = lib.mkOption {
-              type = lib.types.enum [ "wpa3" "wpa2-wpa3" ];
-              default = "wpa3";
-              description = ''
-                `wpa3` lets in WPA3 devices only. `wpa2-wpa3` also lets in older
-                WPA2 devices, with WPA2's weaker protection for them; not on `6g`.
-              '';
-            };
+                security = lib.mkOption {
+                  type = lib.types.enum [
+                    "wpa3"
+                    "wpa2-wpa3"
+                  ];
+                  default = "wpa3";
+                  description = ''
+                    `wpa3` lets in WPA3 devices only. `wpa2-wpa3` also lets in older
+                    WPA2 devices, with WPA2's weaker protection for them; not on `6g`.
+                  '';
+                };
 
-            address = lib.mkOption {
-              type = lib.types.strMatching "[0-9]+\\.[0-9]+\\.[0-9]+\\.[0-9]+/[0-9]+";
-              default = "10.42.0.1/24";
-              description = ''
-                The hotspot's own address and subnet. Devices that join get an
-                address in it and reach the internet through this machine.
-                Hotspots' subnets must not overlap.
-              '';
-            };
+                address = lib.mkOption {
+                  type = lib.types.strMatching "[0-9]+\\.[0-9]+\\.[0-9]+\\.[0-9]+/[0-9]+";
+                  default = "10.42.0.1/24";
+                  description = ''
+                    The hotspot's own address and subnet. Devices that join get an
+                    address in it and reach the internet through this machine.
+                    Hotspots' subnets must not overlap.
+                  '';
+                };
 
-            hostAccess = lib.mkOption {
-              type = lib.types.bool;
-              default = false;
-              description = ''
-                Let devices on this hotspot reach this machine's own services,
-                as devices on the uplink side can (SSH, say). Off, they reach
-                only its DHCP server. Either way they reach the internet, see
-                each other, and never reach devices on another hotspot.
-              '';
-            };
+                hostAccess = lib.mkOption {
+                  type = lib.types.bool;
+                  default = false;
+                  description = ''
+                    Let devices on this hotspot reach this machine's own services,
+                    as devices on the uplink side can (SSH, say). Off, they reach
+                    only its DHCP server. Either way they reach the internet, see
+                    each other, and never reach devices on another hotspot.
+                  '';
+                };
 
-            passwordFile = lib.mkOption {
-              type = lib.types.str;
-              default = "/var/lib/hotspot/${name}";
-              defaultText = lib.literalExpression ''"/var/lib/hotspot/<name>"'';
-              description = ''
-                File on the machine holding only this hotspot's password, 8 to
-                63 characters, without `|`. Read when the hotspot starts, never
-                copied into the Nix store. Create it as root, mode 0600.
-              '';
-            };
+                passwordFile = lib.mkOption {
+                  type = lib.types.str;
+                  default = "/var/lib/hotspot/${name}";
+                  defaultText = lib.literalExpression ''"/var/lib/hotspot/<name>"'';
+                  description = ''
+                    File on the machine holding only this hotspot's password, 8 to
+                    63 characters, without `|`. Read when the hotspot starts, never
+                    copied into the Nix store. Create it as root, mode 0600.
+                  '';
+                };
 
-            settings = lib.mkOption {
-              type = lib.types.attrsOf (lib.types.either hostapdAtom (lib.types.listOf hostapdAtom));
-              default = { };
-              example = { max_num_sta = 16; ap_max_inactivity = 600; };
-              description = ''
-                hostapd settings of this hotspot's own, added or overriding the
-                flake's: they come last, so they win. `true`/`false` become
-                1/0; a list writes the key once per item. Not `interface` or
-                `ctrl_interface`, which the service depends on. Not for
-                secrets: this ends up in the Nix store. Setting hostapd's
-                width keys here overrides `width` without its checks; set
-                `width` instead.
-              '';
-            };
+                settings = lib.mkOption {
+                  type = lib.types.attrsOf (lib.types.either hostapdAtom (lib.types.listOf hostapdAtom));
+                  default = { };
+                  example = {
+                    max_num_sta = 16;
+                    ap_max_inactivity = 600;
+                  };
+                  description = ''
+                    hostapd settings of this hotspot's own, added or overriding the
+                    flake's: they come last, so they win. `true`/`false` become
+                    1/0; a list writes the key once per item. Not `interface` or
+                    `ctrl_interface`, which the service depends on. Not for
+                    secrets: this ends up in the Nix store. Setting hostapd's
+                    width keys here overrides `width` without its checks; set
+                    `width` instead.
+                  '';
+                };
 
-            extraConfig = lib.mkOption {
-              type = lib.types.lines;
-              default = "";
-              description = ''
-                Lines added to this hotspot's hostapd configuration word for
-                word, after `settings`, for what `settings` cannot say. The
-                same limits apply. A line hostapd rejects stops this hotspot
-                only.
-              '';
-            };
-          };
-        }));
+                extraConfig = lib.mkOption {
+                  type = lib.types.lines;
+                  default = "";
+                  description = ''
+                    Lines added to this hotspot's hostapd configuration word for
+                    word, after `settings`, for what `settings` cannot say. The
+                    same limits apply. A line hostapd rejects stops this hotspot
+                    only.
+                  '';
+                };
+              };
+            }
+          )
+        );
         default = { };
         example = lib.literalExpression ''
           {
@@ -287,19 +319,28 @@ in {
         '';
       };
       tables = lib.mkOption {
-        type = lib.types.attrsOf (lib.types.submodule {
-          options = {
-            family = lib.mkOption {
-              type = lib.types.enum [ "ip" "ip6" "inet" "arp" "bridge" "netdev" ];
-              default = "inet";
-              description = "The table's family.";
+        type = lib.types.attrsOf (
+          lib.types.submodule {
+            options = {
+              family = lib.mkOption {
+                type = lib.types.enum [
+                  "ip"
+                  "ip6"
+                  "inet"
+                  "arp"
+                  "bridge"
+                  "netdev"
+                ];
+                default = "inet";
+                description = "The table's family.";
+              };
+              content = lib.mkOption {
+                type = lib.types.lines;
+                description = "The table's chains, sets and maps.";
+              };
             };
-            content = lib.mkOption {
-              type = lib.types.lines;
-              description = "The table's chains, sets and maps.";
-            };
-          };
-        });
+          }
+        );
         default = { };
         description = ''
           Whole nftables tables of this host's own, for what `inputRules`

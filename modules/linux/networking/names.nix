@@ -20,7 +20,12 @@
 # must still rename them. That replay comes before anything brings the
 # interface up because the systemd initrd, the only one since NixOS 26.11,
 # cleans up udev's records when it hands over.
-{ config, lib, pkgs, ... }:
+{
+  config,
+  lib,
+  pkgs,
+  ...
+}:
 let
   cfg = config.conf.networking;
 
@@ -28,7 +33,8 @@ let
   macHex = pkgs.writeShellScript "mac-hex" ''
     printf '%s' "$1" | ${pkgs.coreutils}/bin/tr -d :
   '';
-in {
+in
+{
   config = lib.mkIf cfg.macNames {
     services.udev.extraRules = ''
       ACTION!="add", GOTO="mac_names_end"

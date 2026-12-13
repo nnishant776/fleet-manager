@@ -1,7 +1,8 @@
 { lib, config, ... }:
 let
   cfg = config.conf.containers;
-in {
+in
+{
   config = lib.mkIf cfg.enable {
     virtualisation.docker = {
       enable = true;

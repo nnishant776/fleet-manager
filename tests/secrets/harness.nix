@@ -10,7 +10,16 @@
 { pkgs }:
 pkgs.writeShellApplication {
   name = "secrets-harness";
-  runtimeInputs = with pkgs; [ git openssh sops age mkpasswd coreutils util-linux jq ];
+  runtimeInputs = with pkgs; [
+    git
+    openssh
+    sops
+    age
+    mkpasswd
+    coreutils
+    util-linux
+    jq
+  ];
   text = ''
     usage() {
       cat >&2 <<'EOF'

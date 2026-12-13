@@ -7,8 +7,7 @@ let
   # null means "on if this host has opted in to secrets", so an opted-in host
   # is always reachable by the maintainer and a standalone machine is left
   # alone. An explicit value wins either way.
-  enabled =
-    if cfg.enable != null then cfg.enable else config.conf.secrets.repo.url != null;
+  enabled = if cfg.enable != null then cfg.enable else config.conf.secrets.repo.url != null;
 in
 {
   config = lib.mkIf (enabled && config.conf.platform == "nixos") {
@@ -68,7 +67,10 @@ in
       {
         users = [ cfg.user ];
         commands = [
-          { command = "ALL"; options = [ "NOPASSWD" ]; }
+          {
+            command = "ALL";
+            options = [ "NOPASSWD" ];
+          }
         ];
       }
     ];
@@ -85,9 +87,12 @@ in
     # support account.
     environment.etc."fleet/support".text = ''
       user=${cfg.user}
-      keys=${if cfg.keysFromSecrets
-        then "/run/secrets/users/${cfg.user}/authorized_keys"
-        else "/etc/ssh/authorized_keys.d/${cfg.user}"}
+      keys=${
+        if cfg.keysFromSecrets then
+          "/run/secrets/users/${cfg.user}/authorized_keys"
+        else
+          "/etc/ssh/authorized_keys.d/${cfg.user}"
+      }
     '';
 
     # Console login for when there is no network. neededForUsers puts the hash
@@ -97,7 +102,7 @@ in
       neededForUsers = true;
     };
 
-    users.users.${cfg.user}.hashedPasswordFile = lib.mkIf cfg.consolePassword
-      config.sops.secrets.support_password.path;
+    users.users.${cfg.user}.hashedPasswordFile =
+      lib.mkIf cfg.consolePassword config.sops.secrets.support_password.path;
   };
 }

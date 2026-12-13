@@ -1,4 +1,9 @@
-{ config, lib, flakeLib, ... }:
+{
+  config,
+  lib,
+  flakeLib,
+  ...
+}:
 let
   users = config.conf.users.accounts;
 
@@ -8,13 +13,20 @@ let
   # wpa_cli, which joins any network and rewrites the saved ones). These must
   # follow from a user's `privileged` flag — never from a hand-written group
   # list, and never from a service merely being enabled.
-  privilegedGroups = [ "wheel" "docker" "podman" "libvirtd" "networkmanager" "wpa_supplicant" ];
+  privilegedGroups = [
+    "wheel"
+    "docker"
+    "podman"
+    "libvirtd"
+    "networkmanager"
+    "wpa_supplicant"
+  ];
 
   net = config.conf.networking;
   networkManager = net.enable && net.backend == "networkmanager";
   # The group exists only while the networkd backend runs wpa_supplicant.
-  wpaControl = net.enable && net.backend == "networkd"
-    && net.wireless.enable && net.wireless.wifi.enable;
+  wpaControl =
+    net.enable && net.backend == "networkd" && net.wireless.enable && net.wireless.wifi.enable;
 
   # Accounts whose sudo also takes an SSH key.
   # Keys in the configuration (`sudoSshKeys`) or in the secrets repository
@@ -53,10 +65,14 @@ let
     "org.freedesktop.NetworkManager.enable-disable-connectivity-check"
   ];
 
-  groupsFor = user:
+  groupsFor =
+    user:
     user.groups
     # Seat access for a graphical session: not privilege-relevant.
-    ++ lib.optionals config.conf.desktop.enable [ "video" "input" ]
+    ++ lib.optionals config.conf.desktop.enable [
+      "video"
+      "input"
+    ]
     # Not a privilege — see the note on kvm above.
     ++ lib.optionals config.conf.virtualisation.enable [ "kvm" ]
     ++ lib.optionals user.privileged (
@@ -64,7 +80,10 @@ let
       ++ lib.optionals config.conf.sharing.ssh.enable [ "ssh-users" ]
       ++ lib.optionals networkManager [ "networkmanager" ]
       ++ lib.optionals wpaControl [ "wpa_supplicant" ]
-      ++ lib.optionals config.conf.containers.enable [ "docker" "podman" ]
+      ++ lib.optionals config.conf.containers.enable [
+        "docker"
+        "podman"
+      ]
       ++ lib.optionals config.conf.virtualisation.enable [ "libvirtd" ]
     )
     # Under networkd there is no narrow equivalent: unprivileged users cannot
@@ -100,19 +119,23 @@ in
     # not count, nor does ~/.ssh/authorized_keys, which anything running as
     # the user could add a key to. sudo only: login and su still want the
     # password.
-    environment.etc = lib.mapAttrs' (username: user:
+    environment.etc = lib.mapAttrs' (
+      username: user:
       lib.nameValuePair "ssh/sudo_keys.d/${username}" {
         text = lib.concatLines user.sudoSshKeys;
         # A copy owned by root, not a link into the store, which the module
         # would refuse: the store's directory is writable by the build users.
         mode = "0444";
-      }) sudoKeyFileUsers;
+      }
+    ) sudoKeyFileUsers;
     # Keys from the secrets repository (`secrets.sudoKeys`) are in root's
     # 0400 file under /run/secrets, read at each sudo.
     security.pam.sshAgentAuth = lib.mkIf (sudoKeyUsers != { }) {
       enable = true;
-      authorizedKeysFiles = [ "/etc/ssh/sudo_keys.d/%u" ]
-        ++ lib.optional fromSecrets "/run/secrets/users/%u/sudo_keys";
+      authorizedKeysFiles = [
+        "/etc/ssh/sudo_keys.d/%u"
+      ]
+      ++ lib.optional fromSecrets "/run/secrets/users/%u/sudo_keys";
     };
     security.pam.services.sudo.sshAgentAuth = lib.mkIf (sudoKeyUsers != { }) true;
     # `sudo -n` (never prompt), as scripts and remote deploys use it, skips
@@ -140,43 +163,44 @@ in
     assertions =
       (lib.mapAttrsToList (username: user: {
         assertion = user.sudoSshKeys == [ ] || user.privileged;
-        message = "conf.users.accounts.${username} lists sudoSshKeys but is not privileged;"
+        message =
+          "conf.users.accounts.${username} lists sudoSshKeys but is not privileged;"
           + " only privileged accounts can use sudo.";
       }) users)
-      ++
-      (lib.mapAttrsToList (username: user: {
+      ++ (lib.mapAttrsToList (username: user: {
         assertion = !user.secrets.sudoKeys || user.privileged;
-        message = "conf.users.accounts.${username} sets secrets.sudoKeys but is not privileged;"
+        message =
+          "conf.users.accounts.${username} sets secrets.sudoKeys but is not privileged;"
           + " only privileged accounts can use sudo.";
       }) users)
       ++
-      # `groups` is for non-privilege extras only, so that sudo-equivalent
-      # access is declared in exactly one place and can be checked.
-      (lib.mapAttrsToList (username: user: {
-        assertion = offendingGroups user == [ ];
-        message =
-          "conf.users.accounts.${username} lists privilege-granting group(s) "
-          + lib.concatStringsSep ", " (offendingGroups user)
-          + " in `groups`. Set `privileged = true` instead — those groups are"
-          + " derived from that flag.";
-      }) users)
+        # `groups` is for non-privilege extras only, so that sudo-equivalent
+        # access is declared in exactly one place and can be checked.
+        (lib.mapAttrsToList (username: user: {
+          assertion = offendingGroups user == [ ];
+          message =
+            "conf.users.accounts.${username} lists privilege-granting group(s) "
+            + lib.concatStringsSep ", " (offendingGroups user)
+            + " in `groups`. Set `privileged = true` instead — those groups are"
+            + " derived from that flag.";
+        }) users)
       ++
-      # Defence in depth: check the merged result, so a grant arriving from any
-      # other module is caught too. Only for accounts declared here — there is
-      # no users.users entry to inspect for the others.
-      (lib.mapAttrsToList (username: user: {
-        assertion =
-          user.privileged
-          || lib.intersectLists config.users.users.${username}.extraGroups privilegedGroups == [ ];
-        message =
-          "conf.users.accounts.${username} is not privileged but ended up in "
-          + lib.concatStringsSep ", "
-            (lib.intersectLists config.users.users.${username}.extraGroups privilegedGroups)
-          + ", which confers root or near-root. Something outside conf.users"
-          + " granted it.";
-      }) users)
-      ++
-      (lib.mapAttrsToList (username: user: {
+        # Defence in depth: check the merged result, so a grant arriving from any
+        # other module is caught too. Only for accounts declared here — there is
+        # no users.users entry to inspect for the others.
+        (lib.mapAttrsToList (username: user: {
+          assertion =
+            user.privileged
+            || lib.intersectLists config.users.users.${username}.extraGroups privilegedGroups == [ ];
+          message =
+            "conf.users.accounts.${username} is not privileged but ended up in "
+            + lib.concatStringsSep ", " (
+              lib.intersectLists config.users.users.${username}.extraGroups privilegedGroups
+            )
+            + ", which confers root or near-root. Something outside conf.users"
+            + " granted it.";
+        }) users)
+      ++ (lib.mapAttrsToList (username: user: {
         assertion = accountManaged user;
         message =
           "conf.users.accounts.${username} has manageAccount = false, which is not"
@@ -191,9 +215,10 @@ in
     # Not an assertion: a kiosk or an appliance managed entirely by the sync
     # timer legitimately has nobody who can sudo. On a workstation it is a
     # lockout, so it is worth saying out loud.
-    warnings = lib.optional (!(lib.any (u: u.privileged) (lib.attrValues users)))
-      ("conf.users.accounts on '${config.conf.host.name}' declares no privileged user,"
-        + " so no account on this machine can use sudo. Intentional for an"
-        + " appliance; a lockout for anything interactive.");
+    warnings = lib.optional (!(lib.any (u: u.privileged) (lib.attrValues users))) (
+      "conf.users.accounts on '${config.conf.host.name}' declares no privileged user,"
+      + " so no account on this machine can use sudo. Intentional for an"
+      + " appliance; a lockout for anything interactive."
+    );
   };
 }

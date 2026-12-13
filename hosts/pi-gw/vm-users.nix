@@ -26,15 +26,20 @@ let
 
   # What the VM's QEMU opens besides the pseudo-devices (null, urandom, ...)
   # that DevicePolicy=closed always allows.
-  devicesOf = name:
+  devicesOf =
+    name:
     let
       interfaces = (guestOf name).microvm.interfaces;
     in
-    [ "/dev/kvm rw" "/dev/net/tun rw" ]
+    [
+      "/dev/kvm rw"
+      "/dev/net/tun rw"
+    ]
     ++ lib.optional (lib.any (i: i.type == "tap" && i.tap.vhost) interfaces) "/dev/vhost-net rw"
     ++ lib.optional (lib.any (i: i.type == "macvtap") interfaces) "char-macvtap rw"
     ++ lib.optional (usesUsb name) "char-usb_device rw";
-in {
+in
+{
   assertions = map (name: {
     assertion = (guestOf name).networking.hostName == name;
     message = "guest ${name}: its hostName must be its name; vms/host-user.nix derives the host user from it";
@@ -46,7 +51,9 @@ in {
       group = userOf name;
     };
   });
-  users.groups = forEach (name: { ${userOf name} = { }; });
+  users.groups = forEach (name: {
+    ${userOf name} = { };
+  });
 
   systemd.tmpfiles.settings = {
     "10-microvm" = lib.mkMerge [
@@ -71,9 +78,19 @@ in {
     # Files QEMU passes to a VM as systemd credentials (microvm.credentialFiles),
     # readable by that VM's user only.
     "20-guest-credentials" = lib.mkMerge [
-      { "${credentialsDir}".d = { user = "root"; group = "root"; mode = "0755"; }; }
+      {
+        "${credentialsDir}".d = {
+          user = "root";
+          group = "root";
+          mode = "0755";
+        };
+      }
       (forEach (name: {
-        "${credentialsDir}/${name}".d = { user = "root"; group = userOf name; mode = "0750"; };
+        "${credentialsDir}/${name}".d = {
+          user = "root";
+          group = userOf name;
+          mode = "0750";
+        };
       }))
     ];
   };

@@ -1,4 +1,9 @@
-{ pkgs, lib, config, ... }:
+{
+  pkgs,
+  lib,
+  config,
+  ...
+}:
 let
   cfg = config.conf.desktop.multimedia;
   baseMultimediaPackages = with pkgs; [
@@ -30,7 +35,8 @@ let
 
   selectedMultimediaPackages = baseMultimediaPackages ++ cfg.extraPackages;
 
-in {
+in
+{
   config = lib.mkIf cfg.enable {
     environment.systemPackages = selectedMultimediaPackages;
 

@@ -22,7 +22,11 @@
 # - a secret stored for desk1 is delivered again by fleetmgr host secret, and
 #   desk1 takes it at its next sync.
 # Run it with `nix build .#checks.x86_64-linux.fleet-install-delivery`.
-{ pkgs, self, inputs }:
+{
+  pkgs,
+  self,
+  inputs,
+}:
 let
   lib = pkgs.lib;
   system = pkgs.stdenv.hostPlatform.system;
@@ -42,25 +46,43 @@ let
   id = "0123456789abcdef0123456789abcdef";
   passphrase = "desk1 disk passphrase";
   commitTime = 1767225600;
-  addresses = { desk1 = "192.168.1.1"; desk1v6 = "2001:db8:1::1"; forge = "192.168.1.2"; };
+  addresses = {
+    desk1 = "192.168.1.1";
+    desk1v6 = "2001:db8:1::1";
+    forge = "192.168.1.2";
+  };
 
   golden = ../../tools/fleetmgr/flows/testdata/install-delivery;
-  vmArgs = { forge = addresses.forge; address = addresses.desk1; address6 = addresses.desk1v6; };
+  vmArgs = {
+    forge = addresses.forge;
+    address = addresses.desk1;
+    address6 = addresses.desk1v6;
+  };
   vmModule = import ./install-delivery-vm.nix vmArgs;
 
   # desk1 as the installer evaluates it, at a revision of its own.
   placeholderRev = "0123456789abcdef0123456789abcdef01234567";
-  desk1 = (self.lib.mkFleet {
-    self = { outPath = golden; rev = placeholderRev; shortRev = builtins.substring 0 7 placeholderRev; };
-    hosts = golden + "/config/hosts";
-    hostBranches = true;
-  }).nixosConfigurations.desk1.extendModules { modules = [ vmModule ]; };
-  diskoScript = (desk1.extendModules {
-    modules = [{
-      disko.devices.disk.main.device = lib.mkForce "/dev/vda";
-      disko.devices.disk.main.content.partitions.main.content.passwordFile = lib.mkForce "/run/os-install-passphrase.placeholder";
-    }];
-  }).config.system.build.diskoScript;
+  desk1 =
+    (self.lib.mkFleet {
+      self = {
+        outPath = golden;
+        rev = placeholderRev;
+        shortRev = builtins.substring 0 7 placeholderRev;
+      };
+      hosts = golden + "/config/hosts";
+      hostBranches = true;
+    }).nixosConfigurations.desk1.extendModules
+      { modules = [ vmModule ]; };
+  diskoScript =
+    (desk1.extendModules {
+      modules = [
+        {
+          disko.devices.disk.main.device = lib.mkForce "/dev/vda";
+          disko.devices.disk.main.content.partitions.main.content.passwordFile =
+            lib.mkForce "/run/os-install-passphrase.placeholder";
+        }
+      ];
+    }).config.system.build.diskoScript;
   inputsOf = drv: pkgs.writeText "inputs-of-${drv.name}" (builtins.toJSON drv.drvAttrs);
   installerStore = [
     desk1.config.system.build.toplevel
@@ -71,35 +93,56 @@ let
     pkgs.stdenvNoCC
     pkgs.shellcheck-minimal
     pkgs.makeBinaryWrapper
-  ] ++ lib.concatMap (u: [ (inputsOf u.home.activationPackage) (inputsOf u.home-files) ])
-    (lib.attrValues desk1.config.home-manager.users)
-  ++ [ "${self}" ] ++ map (i: "${i}") (with inputs; [ nixpkgs home-manager disko sops-nix dms ]);
+  ]
+  ++ lib.concatMap (u: [
+    (inputsOf u.home.activationPackage)
+    (inputsOf u.home-files)
+  ]) (lib.attrValues desk1.config.home-manager.users)
+  ++ [ "${self}" ]
+  ++ map (i: "${i}") (
+    with inputs;
+    [
+      nixpkgs
+      home-manager
+      disko
+      sops-nix
+      dms
+    ]
+  );
 
   # The inventory pins fleet-manager at the stand-in's commit, as the install
   # test's does.
   ownLock = builtins.fromJSON (builtins.readFile ../../flake.lock);
-  underFleetManager = node: node // lib.optionalAttrs (node ? inputs) {
-    inputs = lib.mapAttrs (_: i: if builtins.isList i then [ "fleet-manager" ] ++ i else i) node.inputs;
-  };
-  inventoryLock = pkgs.writeText "flake.lock" (builtins.toJSON {
-    version = 7;
-    root = "root";
-    nodes = lib.mapAttrs (_: underFleetManager) (removeAttrs ownLock.nodes [ ownLock.root ]) // {
-      root.inputs.fleet-manager = "fleet-manager";
-      fleet-manager = underFleetManager {
-        inputs = ownLock.nodes.${ownLock.root}.inputs;
-        locked = {
-          type = "git";
-          url = upstream;
-          rev = "@rev@";
-          revCount = 1;
-          lastModified = commitTime;
-          narHash = self.narHash;
-        };
-        original = { type = "git"; url = upstream; };
-      };
+  underFleetManager =
+    node:
+    node
+    // lib.optionalAttrs (node ? inputs) {
+      inputs = lib.mapAttrs (_: i: if builtins.isList i then [ "fleet-manager" ] ++ i else i) node.inputs;
     };
-  });
+  inventoryLock = pkgs.writeText "flake.lock" (
+    builtins.toJSON {
+      version = 7;
+      root = "root";
+      nodes = lib.mapAttrs (_: underFleetManager) (removeAttrs ownLock.nodes [ ownLock.root ]) // {
+        root.inputs.fleet-manager = "fleet-manager";
+        fleet-manager = underFleetManager {
+          inputs = ownLock.nodes.${ownLock.root}.inputs;
+          locked = {
+            type = "git";
+            url = upstream;
+            rev = "@rev@";
+            revCount = 1;
+            lastModified = commitTime;
+            narHash = self.narHash;
+          };
+          original = {
+            type = "git";
+            url = upstream;
+          };
+        };
+      };
+    }
+  );
   inventoryFlake = pkgs.writeText "flake.nix" ''
     {
       inputs.fleet-manager.url = "git+${upstream}";
@@ -121,29 +164,35 @@ let
   '';
 
   # The inventory, with no host yet, beside the install test's repositories.
-  fixtures = pkgs.runCommand "fleet-install-delivery-fixtures" {
-    nativeBuildInputs = with pkgs; [ git openssh ];
-  } ''
-    export HOME=$TMPDIR/home GIT_AUTHOR_DATE="@${toString commitTime} +0000" GIT_COMMITTER_DATE="@${toString commitTime} +0000"
-    mkdir -p $HOME $out
-    cp -r ${base}/. $out/
-    chmod -R u+w $out
-    rm -rf $out/inventory.git
-    install -m 600 ${snakeOil.snakeOilEd25519PrivateKey} $TMPDIR/signing
-    rev=$(git -C $out/fleet-manager.git rev-parse HEAD)
-    mkdir $TMPDIR/inv && cd $TMPDIR/inv
-    mkdir fleet config && cp ${golden}/fleet/allowed_signers fleet/
-    cp ${./install-delivery-vm.nix} config/vm.nix
-    cp ${./install-vm.nix} config/install-vm.nix
-    cp ${inventoryFlake} flake.nix
-    sed "s/@rev@/$rev/" ${inventoryLock} > flake.lock
-    git init -q -b main
-    git add -A
-    git -c gpg.format=ssh -c user.signingKey=$TMPDIR/signing -c commit.gpgSign=true \
-      -c user.name=maintainer -c user.email=maintainer@test commit -q -m "inventory"
-    git init -q --bare -b main $out/inventory.git
-    git push -q $out/inventory.git main
-  '';
+  fixtures =
+    pkgs.runCommand "fleet-install-delivery-fixtures"
+      {
+        nativeBuildInputs = with pkgs; [
+          git
+          openssh
+        ];
+      }
+      ''
+        export HOME=$TMPDIR/home GIT_AUTHOR_DATE="@${toString commitTime} +0000" GIT_COMMITTER_DATE="@${toString commitTime} +0000"
+        mkdir -p $HOME $out
+        cp -r ${base}/. $out/
+        chmod -R u+w $out
+        rm -rf $out/inventory.git
+        install -m 600 ${snakeOil.snakeOilEd25519PrivateKey} $TMPDIR/signing
+        rev=$(git -C $out/fleet-manager.git rev-parse HEAD)
+        mkdir $TMPDIR/inv && cd $TMPDIR/inv
+        mkdir fleet config && cp ${golden}/fleet/allowed_signers fleet/
+        cp ${./install-delivery-vm.nix} config/vm.nix
+        cp ${./install-vm.nix} config/install-vm.nix
+        cp ${inventoryFlake} flake.nix
+        sed "s/@rev@/$rev/" ${inventoryLock} > flake.lock
+        git init -q -b main
+        git add -A
+        git -c gpg.format=ssh -c user.signingKey=$TMPDIR/signing -c commit.gpgSign=true \
+          -c user.name=maintainer -c user.email=maintainer@test commit -q -m "inventory"
+        git init -q --bare -b main $out/inventory.git
+        git push -q $out/inventory.git main
+      '';
 
   # What fleetmgr asks of the inventory's flake, answered from its files, as
   # in the install test; and the hosts' stores.
@@ -273,7 +322,11 @@ pkgs.testers.runNixOSTest {
       KbdInteractiveAuthentication = false;
     };
     users.users.git.isNormalUser = true;
-    environment.systemPackages = [ pkgs.git pkgs.curl fleetmgr ];
+    environment.systemPackages = [
+      pkgs.git
+      pkgs.curl
+      fleetmgr
+    ];
     systemd.services.forge-repos = {
       description = "Serve the fixture repositories";
       wantedBy = [ "multi-user.target" ];
@@ -319,7 +372,11 @@ pkgs.testers.runNixOSTest {
     virtualisation.memorySize = 4096;
     virtualisation.cores = 4;
     virtualisation.additionalPaths = installerStore;
-    environment.systemPackages = [ osInstall pkgs.git pkgs.cryptsetup ];
+    environment.systemPackages = [
+      osInstall
+      pkgs.git
+      pkgs.cryptsetup
+    ];
     networking.hosts.${addresses.forge} = [ "acme.test" ];
     security.pki.certificateFiles = [ "${acme}/ca.cert.pem" ];
     nix.settings = {

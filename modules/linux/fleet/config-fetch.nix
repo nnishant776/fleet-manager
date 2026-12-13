@@ -15,7 +15,8 @@ let
   state = config.conf.secrets.statePath;
   ssh = url != null && (lib.hasPrefix "ssh://" url || builtins.match "[^/:]+@[^/:]+:.*" url != null);
   pins = import ../../../lib/forge-host-keys.nix;
-in {
+in
+{
   inherit ssh;
   line = lib.optionalString ssh ''
     export GIT_SSH_COMMAND=${lib.escapeShellArg "ssh -i ${state}/config_deploy_key -o IdentitiesOnly=yes -o BatchMode=yes ${pins.options} -o UserKnownHostsFile=${state}/known_hosts -o StrictHostKeyChecking=accept-new"}

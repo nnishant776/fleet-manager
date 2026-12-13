@@ -4,7 +4,8 @@
 { lib, ... }:
 let
   a = import ./addresses.nix;
-in {
+in
+{
   imports = [ ./host-user.nix ];
 
   system.stateVersion = "26.05";

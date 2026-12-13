@@ -26,7 +26,10 @@
 let
   lib = pkgs.lib;
   mkHost = import ../../lib/mkHost.nix { inherit inputs; };
-  hostNode = mkHost.modulesFor { hostName = "hotspots"; hostDir = ./hotspot-host; };
+  hostNode = mkHost.modulesFor {
+    hostName = "hotspots";
+    hostDir = ./hotspot-host;
+  };
 
   radio = n: "wlx02000000${lib.fixedWidthString 2 "0" (toString n)}00";
   hotspotA = radio 2;
@@ -56,7 +59,13 @@ let
   # A phone: a radio in a namespace of its own, joining a hotspot with WPA3.
   # On 6 GHz it is told where to look, as scanning that band passively is
   # slow.
-  phone = { name, n, ssid, freq ? null }:
+  phone =
+    {
+      name,
+      n,
+      ssid,
+      freq ? null,
+    }:
     let
       conf = pkgs.writeText "${name}.conf" ''
         sae_pwe=2
@@ -68,9 +77,15 @@ let
         	${lib.optionalString (freq != null) "scan_freq=${toString freq}"}
         }
       '';
-    in pkgs.writeShellApplication {
+    in
+    pkgs.writeShellApplication {
       name = "phone-${name}";
-      runtimeInputs = with pkgs; [ iw iproute2 gawk wpa_supplicant ];
+      runtimeInputs = with pkgs; [
+        iw
+        iproute2
+        gawk
+        wpa_supplicant
+      ];
       text = ''
         phy=$(iw dev ${radio n} info | awk '/wiphy/ { print "phy" $2 }')
         ip netns add ${name}
@@ -80,10 +95,28 @@ let
       '';
     };
   phones = [
-    (phone { name = "a1"; n = 4; ssid = "pi a"; })
-    (phone { name = "a2"; n = 5; ssid = "pi a"; })
-    (phone { name = "b1"; n = 6; ssid = "pi b"; freq = 6135; })
-    (phone { name = "b2"; n = 7; ssid = "pi b"; freq = 6135; })
+    (phone {
+      name = "a1";
+      n = 4;
+      ssid = "pi a";
+    })
+    (phone {
+      name = "a2";
+      n = 5;
+      ssid = "pi a";
+    })
+    (phone {
+      name = "b1";
+      n = 6;
+      ssid = "pi b";
+      freq = 6135;
+    })
+    (phone {
+      name = "b2";
+      n = 7;
+      ssid = "pi b";
+      freq = 6135;
+    })
   ];
 
   # busybox udhcpc applies nothing itself; this sets the address and route.
@@ -106,23 +139,34 @@ pkgs.testers.runNixOSTest {
   node.pkgsReadOnly = false;
 
   nodes.hotspots = {
-    imports = hostNode.modules ++ [{
-      # No ESP and no bootable disk in the test VM.
-      boot.loader.systemd-boot.enable = lib.mkForce false;
-      boot.loader.grub.enable = lib.mkForce false;
+    imports = hostNode.modules ++ [
+      {
+        # No ESP and no bootable disk in the test VM.
+        boot.loader.systemd-boot.enable = lib.mkForce false;
+        boot.loader.grub.enable = lib.mkForce false;
 
-      boot.kernelModules = [ "mac80211_hwsim" ];
-      boot.extraModprobeConfig = "options mac80211_hwsim radios=10";
-      # The VM module turns Wi-Fi off in every test VM (mkVMOverride,
-      # priority 10); this one has radios.
-      networking.wireless.enable = lib.mkOverride 9 true;
+        boot.kernelModules = [ "mac80211_hwsim" ];
+        boot.extraModprobeConfig = "options mac80211_hwsim radios=10";
+        # The VM module turns Wi-Fi off in every test VM (mkVMOverride,
+        # priority 10); this one has radios.
+        networking.wireless.enable = lib.mkOverride 9 true;
 
-      environment.systemPackages = [ router pkgs.iw ] ++ phones;
-      # Stands in for the root-only files an admin creates before turning
-      # the hotspots on.
-      systemd.tmpfiles.rules = map (h: "f /var/lib/hotspot/${h} 0600 root root - ${password}")
-        [ hotspotA hotspotB hotspotC hotspotE hotspotF ];
-    }];
+        environment.systemPackages = [
+          router
+          pkgs.iw
+        ]
+        ++ phones;
+        # Stands in for the root-only files an admin creates before turning
+        # the hotspots on.
+        systemd.tmpfiles.rules = map (h: "f /var/lib/hotspot/${h} 0600 root root - ${password}") [
+          hotspotA
+          hotspotB
+          hotspotC
+          hotspotE
+          hotspotF
+        ];
+      }
+    ];
   };
 
   testScript = ''

@@ -1,7 +1,13 @@
-{ pkgs, lib, config, ... }:
+{
+  pkgs,
+  lib,
+  config,
+  ...
+}:
 let
   cfg = config.conf.hardware.graphics;
-in {
+in
+{
   config = lib.mkIf cfg.enable {
     hardware.enableRedistributableFirmware = true;
     hardware.graphics.enable = true;

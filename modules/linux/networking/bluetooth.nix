@@ -1,7 +1,13 @@
-{ config, pkgs, lib, ... }:
+{
+  config,
+  pkgs,
+  lib,
+  ...
+}:
 let
   cfg = config.conf.networking;
-in {
+in
+{
   config = lib.mkIf (cfg.enable && cfg.wireless.enable && cfg.wireless.bluetooth.enable) {
     environment.systemPackages = [ pkgs.bluez ];
 

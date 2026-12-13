@@ -27,7 +27,10 @@
       '';
     };
     channel = lib.mkOption {
-      type = lib.types.enum [ "stable" "unstable" ];
+      type = lib.types.enum [
+        "stable"
+        "unstable"
+      ];
       default = "stable";
       description = ''
         The nixpkgs branch the host runs on: the stable release, or unstable.

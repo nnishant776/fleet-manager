@@ -3,7 +3,8 @@
 { config, lib, ... }:
 let
   cfg = config.conf.secrets;
-in {
+in
+{
   config = lib.mkIf (cfg.repo.url != null) {
     # A string, so nothing enters the store; the snapshot only exists on the host.
     sops.defaultSopsFile = "${cfg.statePath}/secrets/hosts/${config.conf.host.name}.yaml";

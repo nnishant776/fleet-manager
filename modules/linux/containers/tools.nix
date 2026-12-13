@@ -1,12 +1,21 @@
-{ pkgs, lib, config, ... }:
+{
+  pkgs,
+  lib,
+  config,
+  ...
+}:
 let
   cfg = config.conf.containers;
-in {
+in
+{
   config = lib.mkIf cfg.enable {
-    environment.systemPackages = with pkgs; [
-      docker-buildx
-      docker-compose
-      podman-compose
-    ] ++ cfg.extraPackages;
+    environment.systemPackages =
+      with pkgs;
+      [
+        docker-buildx
+        docker-compose
+        podman-compose
+      ]
+      ++ cfg.extraPackages;
   };
 }

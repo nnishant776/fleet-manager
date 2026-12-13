@@ -27,7 +27,10 @@
 let
   lib = pkgs.lib;
   mkHost = import ../../lib/mkHost.nix { inherit inputs; };
-  hostNode = mkHost.modulesFor { hostName = "checkout"; hostDir = ./personal-host; };
+  hostNode = mkHost.modulesFor {
+    hostName = "checkout";
+    hostDir = ./personal-host;
+  };
 
   keys = pkgs.runCommand "fleet-personal-keys" { nativeBuildInputs = [ pkgs.openssh ]; } ''
     mkdir $out
@@ -37,42 +40,44 @@ let
   '';
 
   node = ownerPrivileged: {
-    imports = hostNode.modules ++ [{
-      boot.loader.systemd-boot.enable = lib.mkForce false;
-      boot.loader.grub.enable = lib.mkForce false;
-      # The test framework turns switching off unless a test asks for it.
-      system.switch.enable = lib.mkForce true;
+    imports = hostNode.modules ++ [
+      {
+        boot.loader.systemd-boot.enable = lib.mkForce false;
+        boot.loader.grub.enable = lib.mkForce false;
+        # The test framework turns switching off unless a test asks for it.
+        system.switch.enable = lib.mkForce true;
 
-      conf.fleet = {
-        repo.url = "file:///srv/upstream.git";
-        signing.allowedSignersFile = "${keys}/allowed_signers";
-        personal = {
-          enable = true;
-          inherit ownerPrivileged;
+        conf.fleet = {
+          repo.url = "file:///srv/upstream.git";
+          signing.allowedSignersFile = "${keys}/allowed_signers";
+          personal = {
+            enable = true;
+            inherit ownerPrivileged;
+          };
+          # A personal host whose owner takes updates by hand: no sync timer.
+          autoUpdate.dates = null;
         };
-        # A personal host whose owner takes updates by hand: no sync timer.
-        autoUpdate.dates = null;
-      };
-      # What modules/linux/sharing/ssh.nix sets on a host with secrets, which
-      # this one is not: no account reads keys from its home, so only the
-      # fleet-local match lets the owner do it.
-      services.openssh.authorizedKeysInHomedir = false;
-      systemd.services.fleetmgr-bootstrap.enable = false;
-    }
-    # What the inventory holds once `fleetmgr host adopt` has run: the owner
-    # declared with no uid, personal mode off. NixOS keeps the uid she has. The password comes
-    # from a file the test writes, in place of the secrets this host has none
-    # of. Only the administrator's host has it.
-    (lib.optionalAttrs ownerPrivileged {
-      specialisation.adopted.configuration = {
-        conf.fleet.personal.enable = lib.mkForce false;
-        conf.users.accounts.ann = {
-          fullName = "Ann Example";
-          privileged = true;
+        # What modules/linux/sharing/ssh.nix sets on a host with secrets, which
+        # this one is not: no account reads keys from its home, so only the
+        # fleet-local match lets the owner do it.
+        services.openssh.authorizedKeysInHomedir = false;
+        systemd.services.fleetmgr-bootstrap.enable = false;
+      }
+      # What the inventory holds once `fleetmgr host adopt` has run: the owner
+      # declared with no uid, personal mode off. NixOS keeps the uid she has. The password comes
+      # from a file the test writes, in place of the secrets this host has none
+      # of. Only the administrator's host has it.
+      (lib.optionalAttrs ownerPrivileged {
+        specialisation.adopted.configuration = {
+          conf.fleet.personal.enable = lib.mkForce false;
+          conf.users.accounts.ann = {
+            fullName = "Ann Example";
+            privileged = true;
+          };
+          users.users.ann.hashedPasswordFile = "/var/lib/adopt/ann-hash";
         };
-        users.users.ann.hashedPasswordFile = "/var/lib/adopt/ann-hash";
-      };
-    })];
+      })
+    ];
   };
 
   # The uid the first account the setup makes gets after bob's; the test

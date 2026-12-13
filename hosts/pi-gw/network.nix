@@ -15,7 +15,8 @@
 let
   a = import ./vms/addresses.nix;
   up = a.host.uplink;
-in {
+in
+{
   # NetworkManager keeps the Wi-Fi uplink, whose connection the first boot of
   # the rpi-image card writes; systemd-networkd owns the VM links.
   networking.networkmanager.unmanaged = [
@@ -39,7 +40,10 @@ in {
 
     networks."30-${a.wg.tap}" = {
       matchConfig.Name = a.wg.tap;
-      address = [ "${a.wg.hostV4}/24" "${a.wg.hostV6}/64" ];
+      address = [
+        "${a.wg.hostV4}/24"
+        "${a.wg.hostV6}/64"
+      ];
       networkConfig.IPv6AcceptRA = false;
       linkConfig.RequiredForOnline = "no";
     };

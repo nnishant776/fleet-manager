@@ -5,7 +5,12 @@
 # system untouched (nothing to roll back), while an activation failure means
 # the profile already moved and needs a rollback. Collapsing both into one
 # `nixos-rebuild switch` would make the two failure modes indistinguishable.
-{ config, lib, pkgs, ... }:
+{
+  config,
+  lib,
+  pkgs,
+  ...
+}:
 let
   cfg = config.conf.fleet;
   au = cfg.autoUpdate;
@@ -13,9 +18,7 @@ let
   # Public keys only, copied into the store. /dev/null when unset, which the
   # assertion below only allows for a host with no upstream.
   signers =
-    if cfg.signing.allowedSignersFile != null
-    then "${cfg.signing.allowedSignersFile}"
-    else "/dev/null";
+    if cfg.signing.allowedSignersFile != null then "${cfg.signing.allowedSignersFile}" else "/dev/null";
 
   # Present only on a host that opted in to secrets; see fleet/secrets-sync.nix.
   secretsOn = config.conf.secrets.repo.url != null;
@@ -24,8 +27,10 @@ let
     nix = config.nix.package;
   };
   secretsArgs = lib.escapeShellArgs [
-    "--state" config.conf.secrets.statePath
-    "--host" config.conf.host.name
+    "--state"
+    config.conf.secrets.statePath
+    "--host"
+    config.conf.host.name
   ];
 
   # A host that takes its commits from the store (fleet/delivery.nix) fetches
@@ -367,15 +372,20 @@ let
         fi
       fi
 
-      ${if au.resetLocalChanges then ''
-        git -C "$repo" reset --hard "$target"
-      '' else ''
-        if ! git -C "$repo" merge --ff-only "$target"; then
-          log "$repo has diverged from origin/$ref and cannot fast-forward"
-          log "this machine is parked on a revision no upstream describes"
-          stop diverged "The configuration checkout at $repo has changes of its own and cannot follow $ref, so this machine is not updating. It keeps running its current configuration."
-        fi
-      ''}
+      ${
+        if au.resetLocalChanges then
+          ''
+            git -C "$repo" reset --hard "$target"
+          ''
+        else
+          ''
+            if ! git -C "$repo" merge --ff-only "$target"; then
+              log "$repo has diverged from origin/$ref and cannot fast-forward"
+              log "this machine is parked on a revision no upstream describes"
+              stop diverged "The configuration checkout at $repo has changes of its own and cannot follow $ref, so this machine is not updating. It keeps running its current configuration."
+            fi
+          ''
+      }
 
       # The checkout belongs to the fleet: it is the verified commit and
       # nothing else. HEAD is detached at it, origin is the only remote, and
@@ -394,9 +404,9 @@ let
           [ "$r" = "refs/remotes/origin/$ref" ] || git -C "$repo" update-ref --no-deref -d "$r" || exit 1
         done || return 1${lib.optionalString au.resetLocalChanges ''
 
-        git -C "$repo" for-each-ref --format='%(refname:short)' refs/heads | while read -r b; do
-          git -C "$repo" branch -q -D "$b" || exit 1
-        done || return 1''}
+          git -C "$repo" for-each-ref --format='%(refname:short)' refs/heads | while read -r b; do
+            git -C "$repo" branch -q -D "$b" || exit 1
+          done || return 1''}
       }
       tidy || log "could not tidy $repo; it stays at $target"
 
@@ -440,19 +450,19 @@ let
 
       running="$(readlink -f /run/current-system)"${lib.optionalString secretsOn ''
 
-      # The new snapshot passed every check: it is the one in use from here
-      # on, for the activation below and for the next boot. Until that
-      # activation succeeds, the one to go back to is the snapshot the
-      # running system was activated with, or, when that is gone, the one
-      # in use now.
-      back="$(applied_name)"
-      if [ -z "$back" ]; then
-        back="$(snapshot)"
-        back="''${back#snapshots/}"
-      fi
-      if [ "$(snapshot)" != "snapshots/$staged" ] && ! use "$staged"; then
-        stop secrets "This machine could not refresh or verify its secrets, so it is not updating. It keeps running its current configuration."
-      fi''}
+        # The new snapshot passed every check: it is the one in use from here
+        # on, for the activation below and for the next boot. Until that
+        # activation succeeds, the one to go back to is the snapshot the
+        # running system was activated with, or, when that is gone, the one
+        # in use now.
+        back="$(applied_name)"
+        if [ -z "$back" ]; then
+          back="$(snapshot)"
+          back="''${back#snapshots/}"
+        fi
+        if [ "$(snapshot)" != "snapshots/$staged" ] && ! use "$staged"; then
+          stop secrets "This machine could not refresh or verify its secrets, so it is not updating. It keeps running its current configuration."
+        fi''}
       if [ "$newSystem" = "$running" ]; then${lib.optionalString secretsOn ''
 
         if [ "$(snapshot)" != "$(cat "$applied" 2>/dev/null || true)" ]; then
@@ -532,7 +542,7 @@ let
         fi
         systemctl start sshd.service || true${lib.optionalString secretsOn ''
 
-        record_applied''}
+          record_applied''}
         if support_intact "$(readlink -f "$systemProfile")"; then
           log "rolled back to generation $previousGen; support access works again"
           stop support-rollback "The latest configuration broke support access to this machine ($broke), so it went back to its previous one. It keeps running that until a fixed configuration arrives."
@@ -542,32 +552,37 @@ let
       }
 
       if ! activate nixos-rebuild switch --flake "$repo#$host"; then
-        ${if au.rollbackOnFailure then ''
-          log "activation failed — returning to generation $previousGen"
-          if roll_back; then${lib.optionalString secretsOn ''
+        ${
+          if au.rollbackOnFailure then
+            ''
+              log "activation failed — returning to generation $previousGen"
+              if roll_back; then${lib.optionalString secretsOn ''
 
-            record_applied''}
-            log "rolled back to generation $previousGen; this machine no longer"
-            log "matches $after and will show as drift until upstream is fixed"
-            stop activation "The latest configuration failed to start, so this machine went back to its previous one."
+                record_applied''}
+                log "rolled back to generation $previousGen; this machine no longer"
+                log "matches $after and will show as drift until upstream is fixed"
+                stop activation "The latest configuration failed to start, so this machine went back to its previous one."
+              else
+                log "ROLLBACK FAILED; the system may be in a mixed state"
+                stop activation "The latest configuration failed to start, and going back to the previous one failed too. This machine may be partly updated."
+              fi
+            ''
           else
-            log "ROLLBACK FAILED; the system may be in a mixed state"
-            stop activation "The latest configuration failed to start, and going back to the previous one failed too. This machine may be partly updated."
-          fi
-        '' else ''
-          # Left as it is, unless that leaves the maintainer locked out. The
-          # new snapshot stays with the new generation, which the next boot
-          # starts, and which it was checked against.
-          support_or_roll_back
-          log "activation failed at $after and rollbackOnFailure is off —"
-          log "leaving the system as it is, which may be partially activated"
-          stop activation "The latest configuration failed to start. This machine may be partly updated."
-        ''}
+            ''
+              # Left as it is, unless that leaves the maintainer locked out. The
+              # new snapshot stays with the new generation, which the next boot
+              # starts, and which it was checked against.
+              support_or_roll_back
+              log "activation failed at $after and rollbackOnFailure is off —"
+              log "leaving the system as it is, which may be partially activated"
+              stop activation "The latest configuration failed to start. This machine may be partly updated."
+            ''
+        }
       fi
 
       support_or_roll_back${lib.optionalString secretsOn ''
 
-      record_applied''}
+        record_applied''}
       rm -f "$status"
 
       # Reported, not acted on: rolling back on any degraded state would put a
@@ -594,8 +609,7 @@ let
   # null means "sync if this machine has an upstream at all", so a fleet host
   # converges by virtue of having been given a repository and a standalone
   # machine is left alone. An explicit value wins either way.
-  enabled =
-    if au.enable != null then au.enable else cfg.repo.url != null;
+  enabled = if au.enable != null then au.enable else cfg.repo.url != null;
 in
 {
   config = lib.mkMerge [
@@ -608,8 +622,8 @@ in
             + " is null: a fleet host must verify what it fetches before building it.";
         }
         {
-          assertion = !(import ./config-fetch.nix { inherit config lib; }).ssh
-            || config.conf.secrets.repo.url != null;
+          assertion =
+            !(import ./config-fetch.nix { inherit config lib; }).ssh || config.conf.secrets.repo.url != null;
           message =
             "conf.fleet.repo.url is an SSH address, which this host would fetch with its"
             + " own configuration key, but conf.secrets.repo.url is null, so it has no"
@@ -635,46 +649,46 @@ in
 
     (lib.mkIf (enabled && cfg.repo.url != null && config.conf.platform == "nixos") {
 
-    systemd.services.config-auto-update = {
-      description = "Sync ${cfg.localPath} from ${cfg.repo.ref} and rebuild";
-      documentation = [ "https://github.com/nnishant776/fleet-manager" ];
+      systemd.services.config-auto-update = {
+        description = "Sync ${cfg.localPath} from ${cfg.repo.ref} and rebuild";
+        documentation = [ "https://github.com/nnishant776/fleet-manager" ];
 
-      after = [ "network-online.target" ];
-      wants = [ "network-online.target" ];
+        after = [ "network-online.target" ];
+        wants = [ "network-online.target" ];
 
-      # Required because this service is part of the configuration it
-      # activates; otherwise switch-to-configuration restarts it mid-run and
-      # the run is killed by its own success.
-      restartIfChanged = false;
+        # Required because this service is part of the configuration it
+        # activates; otherwise switch-to-configuration restarts it mid-run and
+        # the run is killed by its own success.
+        restartIfChanged = false;
 
-      # Not sandboxed further: this unit exists to replace the running system,
-      # so it needs /nix, /etc, /boot and the profile writable, and ProtectHome
-      # would break nix's cache under /root. PrivateTmp is the one thing that
-      # costs nothing.
-      serviceConfig = {
-        Type = "oneshot";
-        PrivateTmp = true;
-        ExecStart = lib.getExe syncScript;
-        # /var/lib/fleet-sync, readable by every account, holds the status
-        # file the notice in fleet/sync-status.nix reads, and the last commit
-        # this machine accepted.
-        StateDirectory = "fleet-sync";
-        StateDirectoryMode = "0755";
+        # Not sandboxed further: this unit exists to replace the running system,
+        # so it needs /nix, /etc, /boot and the profile writable, and ProtectHome
+        # would break nix's cache under /root. PrivateTmp is the one thing that
+        # costs nothing.
+        serviceConfig = {
+          Type = "oneshot";
+          PrivateTmp = true;
+          ExecStart = lib.getExe syncScript;
+          # /var/lib/fleet-sync, readable by every account, holds the status
+          # file the notice in fleet/sync-status.nix reads, and the last commit
+          # this machine accepted.
+          StateDirectory = "fleet-sync";
+          StateDirectoryMode = "0755";
+        };
       };
-    };
 
-    # None with autoUpdate.dates = null: the host syncs by hand only, and the
-    # unit above runs only when something starts it.
-    systemd.timers.config-auto-update = lib.mkIf (au.dates != null) {
-      description = "Timer for ${cfg.localPath} configuration sync";
-      wantedBy = [ "timers.target" ];
-      timerConfig = {
-        OnCalendar = au.dates;
-        RandomizedDelaySec = au.randomizedDelaySec;
-        # Machines that were off at the scheduled time still converge.
-        Persistent = true;
+      # None with autoUpdate.dates = null: the host syncs by hand only, and the
+      # unit above runs only when something starts it.
+      systemd.timers.config-auto-update = lib.mkIf (au.dates != null) {
+        description = "Timer for ${cfg.localPath} configuration sync";
+        wantedBy = [ "timers.target" ];
+        timerConfig = {
+          OnCalendar = au.dates;
+          RandomizedDelaySec = au.randomizedDelaySec;
+          # Machines that were off at the scheduled time still converge.
+          Persistent = true;
+        };
       };
-    };
     })
   ];
 }

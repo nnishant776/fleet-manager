@@ -1,6 +1,10 @@
 { lib, ... }: {
   options.conf.platform = lib.mkOption {
-    type = lib.types.enum [ "nixos" "darwin" "system-manager" ];
+    type = lib.types.enum [
+      "nixos"
+      "darwin"
+      "system-manager"
+    ];
     readOnly = true;
     description = ''
       Which kind of system this configuration is deployed to. Set by

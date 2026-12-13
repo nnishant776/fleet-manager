@@ -8,7 +8,12 @@
 # Forwarded traffic is denied unless allowed on hosts that forward on purpose.
 # Each module that makes a host forward (containers, VMs, hotspots) turns that
 # on and allows its own traffic; a host's own forwardRules do the same here.
-{ config, lib, options, ... }:
+{
+  config,
+  lib,
+  options,
+  ...
+}:
 let
   cfg = config.conf.networking;
   fw = cfg.firewall;
@@ -42,13 +47,25 @@ let
   # The file declaring an option is skipped: its default counts as a
   # definition too.
   modulesDir = toString ../..;
-  fromModules = name:
-    let opt = options.conf.networking.firewall.${name}; in
-    lib.filter (d: lib.hasPrefix "${modulesDir}/" d.file && !lib.elem d.file opt.declarations)
-      opt.definitionsWithLocations;
-  moduleUses = lib.unique (map (d: d.file)
-    (lib.concatMap fromModules [ "inputRules" "forwardRules" "tables" ]));
-in {
+  fromModules =
+    name:
+    let
+      opt = options.conf.networking.firewall.${name};
+    in
+    lib.filter (
+      d: lib.hasPrefix "${modulesDir}/" d.file && !lib.elem d.file opt.declarations
+    ) opt.definitionsWithLocations;
+  moduleUses = lib.unique (
+    map (d: d.file) (
+      lib.concatMap fromModules [
+        "inputRules"
+        "forwardRules"
+        "tables"
+      ]
+    )
+  );
+in
+{
   config = lib.mkMerge [
     {
       networking.nftables.enable = true;

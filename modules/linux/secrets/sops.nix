@@ -6,7 +6,8 @@
 let
   cfg = config.conf.secrets;
   host = config.conf.host.name;
-in {
+in
+{
   config = lib.mkIf (cfg.repo.url != null) {
     # A string, not a path: the file exists only on the host, so nothing enters
     # the store.

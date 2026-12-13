@@ -1,7 +1,13 @@
-{ pkgs, lib, config, ... }:
+{
+  pkgs,
+  lib,
+  config,
+  ...
+}:
 let
   dev = config.conf.development;
-in {
+in
+{
   imports = [
     ./sdk.nix
     ./editors.nix
@@ -10,7 +16,8 @@ in {
   ];
 
   config.environment.systemPackages = lib.optionals dev.enable (
-    with pkgs; [
+    with pkgs;
+    [
       uv
     ]
     ++ dev.extraPackages

@@ -1,8 +1,10 @@
 { lib, config, ... }:
 let
   cfg = config.conf.desktop;
-  isNoctalia = cfg.enable && cfg.environments.hyprland.enable && (cfg.environments.hyprland.shell == "noctalia");
-in {
+  isNoctalia =
+    cfg.enable && cfg.environments.hyprland.enable && (cfg.environments.hyprland.shell == "noctalia");
+in
+{
   # nixpkgs' own noctalia module, on either branch: pkgs.noctalia from the
   # host's nixpkgs, so it shares the system's packages and comes from
   # cache.nixos.org. Its version follows conf.host.channel.

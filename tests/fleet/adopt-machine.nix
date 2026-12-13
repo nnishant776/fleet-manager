@@ -25,43 +25,57 @@
 #   from tests/fleet/adopt-host. Its first-boot clone is off, so the run
 #   stops at /etc/nixos, as the enroll test's does.
 # Run it with `nix build .#checks.x86_64-linux.fleet-adopt-machine`.
-{ pkgs, self, inputs }:
+{
+  pkgs,
+  self,
+  inputs,
+}:
 let
   lib = pkgs.lib;
   system = pkgs.stdenv.hostPlatform.system;
   fleetmgr = self.packages.${system}.fleetmgr;
   mkHost = import ../../lib/mkHost.nix { inherit inputs; };
-  fleetNode = mkHost.modulesFor { hostName = "laptop3"; hostDir = ./adopt-host; };
+  fleetNode = mkHost.modulesFor {
+    hostName = "laptop3";
+    hostDir = ./adopt-host;
+  };
 
   inventoryUrl = "ssh://git@forge/var/lib/forge/inventory.git";
   secretsUrl = "ssh://git@forge/var/lib/forge/secrets.git";
   # mkpasswd -m sha-512 -S adoptsalt alice-sudo-pw
   aliceHash = "$6$adoptsalt$Q9sCZ68fkgsxrmbmONGbPR7w.2YSl/b6bV4nHt0wOqdFLyC6WPxyIoUX9gVqKJe79GLPNkm3v7MkjZIqE/X5F/";
 
-  fixtures = pkgs.runCommand "fleet-adopt-fixtures" {
-    nativeBuildInputs = with pkgs; [ openssh age git ];
-  } ''
-    export HOME="$TMPDIR/home"
-    mkdir -p "$HOME" $out
-    for key in signing admin support; do
-      ssh-keygen -q -t ed25519 -N "" -C "$key@test" -f "$out/$key"
-    done
-    echo "maintainer@test namespaces=\"git\" $(cut -d' ' -f1,2 "$out/signing.pub")" > $out/allowed_signers
-    age-keygen -o "$out/recovery.key" 2>/dev/null
-    age-keygen -y "$out/recovery.key" > "$out/recovery.pub"
-    # A secrets repository as fleetmgr-secrets starts: main holds a README.
-    git init -q --bare -b main "$out/secrets.git"
-    git init -q -b main "$TMPDIR/secrets"
-    (
-      cd "$TMPDIR/secrets"
-      echo "# Secrets" > README.md
-      printf '*.enroll\n' > .gitignore
-      git add -A
-      git -c gpg.format=ssh -c "user.signingkey=$out/signing" -c commit.gpgsign=true \
-        -c user.name=maintainer -c user.email=maintainer@test commit -q -m "fleetmgr-secrets, empty"
-      git push -q "$out/secrets.git" main
-    )
-  '';
+  fixtures =
+    pkgs.runCommand "fleet-adopt-fixtures"
+      {
+        nativeBuildInputs = with pkgs; [
+          openssh
+          age
+          git
+        ];
+      }
+      ''
+        export HOME="$TMPDIR/home"
+        mkdir -p "$HOME" $out
+        for key in signing admin support; do
+          ssh-keygen -q -t ed25519 -N "" -C "$key@test" -f "$out/$key"
+        done
+        echo "maintainer@test namespaces=\"git\" $(cut -d' ' -f1,2 "$out/signing.pub")" > $out/allowed_signers
+        age-keygen -o "$out/recovery.key" 2>/dev/null
+        age-keygen -y "$out/recovery.key" > "$out/recovery.pub"
+        # A secrets repository as fleetmgr-secrets starts: main holds a README.
+        git init -q --bare -b main "$out/secrets.git"
+        git init -q -b main "$TMPDIR/secrets"
+        (
+          cd "$TMPDIR/secrets"
+          echo "# Secrets" > README.md
+          printf '*.enroll\n' > .gitignore
+          git add -A
+          git -c gpg.format=ssh -c "user.signingkey=$out/signing" -c commit.gpgsign=true \
+            -c user.name=maintainer -c user.email=maintainer@test commit -q -m "fleetmgr-secrets, empty"
+          git push -q "$out/secrets.git" main
+        )
+      '';
 
   # What fleetmgr asks of the inventory's flake, answered from its files.
   stubNix = pkgs.writeShellScript "nix" ''
@@ -164,13 +178,22 @@ pkgs.testers.runNixOSTest {
     users.users.alice = {
       isNormalUser = true;
       description = "Alice";
-      extraGroups = [ "wheel" "audio" ];
+      extraGroups = [
+        "wheel"
+        "audio"
+      ];
       hashedPassword = aliceHash;
       openssh.authorizedKeys.keyFiles = [ "${fixtures}/admin.pub" ];
     };
-    users.users.bob = { isNormalUser = true; description = "Bob"; };
+    users.users.bob = {
+      isNormalUser = true;
+      description = "Bob";
+    };
     # The VM cannot fetch fleet-manager to run its init, so it has the tool.
-    environment.systemPackages = [ self.packages.${system}.fleetmgr-secrets-sync pkgs.git ];
+    environment.systemPackages = [
+      self.packages.${system}.fleetmgr-secrets-sync
+      pkgs.git
+    ];
     # Going back activates the running system again, which tests leave out.
     system.switch.enable = true;
 
@@ -197,8 +220,14 @@ pkgs.testers.runNixOSTest {
   nodes.forge = { pkgs, ... }: {
     services.openssh.enable = true;
     users.users.git.isNormalUser = true;
-    environment.systemPackages = [ pkgs.git fleetmgr ];
-    nix.settings.experimental-features = [ "nix-command" "flakes" ];
+    environment.systemPackages = [
+      pkgs.git
+      fleetmgr
+    ];
+    nix.settings.experimental-features = [
+      "nix-command"
+      "flakes"
+    ];
   };
 
   testScript = ''

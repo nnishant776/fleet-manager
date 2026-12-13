@@ -4,7 +4,8 @@
 let
   # A ULA /48 for everything internal (RFC 4193; random Global ID).
   ula = "fd5e:2c8a:91d4";
-in {
+in
+{
   inherit ula;
 
   # The Pi's interfaces as the vendor kernel names them. Check with `ip link`
@@ -61,5 +62,10 @@ in {
   };
 
   # Resolvers the VMs use; never the ISP router.
-  upstreamDns = [ "1.1.1.1" "9.9.9.9" "2606:4700:4700::1111" "2620:fe::fe" ];
+  upstreamDns = [
+    "1.1.1.1"
+    "9.9.9.9"
+    "2606:4700:4700::1111"
+    "2620:fe::fe"
+  ];
 }

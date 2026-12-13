@@ -41,21 +41,33 @@ let
   dataDir = "/var/lib/fleetmgr-store";
 
   # The issuer's certificate and CA, its token key, and CI's SSH key.
-  pki = pkgs.runCommand "fleet-store-test-pki" { nativeBuildInputs = [ pkgs.openssl pkgs.openssh ]; } ''
-    mkdir $out
-    cd $out
-    openssl req -x509 -newkey rsa:2048 -nodes -keyout ca.key -out ca.crt -days 3650 -subj /CN=test-ca 2>/dev/null
-    openssl req -newkey rsa:2048 -nodes -keyout issuer.key -out issuer.csr -subj /CN=client 2>/dev/null
-    printf 'subjectAltName=DNS:client\n' > ext
-    openssl x509 -req -in issuer.csr -CA ca.crt -CAkey ca.key -CAcreateserial -out issuer.crt -days 3650 -extfile ext 2>/dev/null
-    openssl genrsa -out jwt.key 2048 2>/dev/null
-    openssl rsa -in jwt.key -noout -modulus | cut -d= -f2 > jwt.modulus
-    ssh-keygen -q -t ed25519 -N "" -C ci -f ci
-  '';
+  pki =
+    pkgs.runCommand "fleet-store-test-pki"
+      {
+        nativeBuildInputs = [
+          pkgs.openssl
+          pkgs.openssh
+        ];
+      }
+      ''
+        mkdir $out
+        cd $out
+        openssl req -x509 -newkey rsa:2048 -nodes -keyout ca.key -out ca.crt -days 3650 -subj /CN=test-ca 2>/dev/null
+        openssl req -newkey rsa:2048 -nodes -keyout issuer.key -out issuer.csr -subj /CN=client 2>/dev/null
+        printf 'subjectAltName=DNS:client\n' > ext
+        openssl x509 -req -in issuer.csr -CA ca.crt -CAkey ca.key -CAcreateserial -out issuer.crt -days 3650 -extfile ext 2>/dev/null
+        openssl genrsa -out jwt.key 2048 2>/dev/null
+        openssl rsa -in jwt.key -noout -modulus | cut -d= -f2 > jwt.modulus
+        ssh-keygen -q -t ed25519 -N "" -C ci -f ci
+      '';
 
   client-tool = pkgs.writeShellApplication {
     name = "store-client";
-    runtimeInputs = [ pkgs.python3 pkgs.openssh pkgs.openssl ];
+    runtimeInputs = [
+      pkgs.python3
+      pkgs.openssh
+      pkgs.openssl
+    ];
     text = ''exec python3 ${./store-client.py} "$@"'';
   };
 
@@ -122,23 +134,41 @@ pkgs.testers.runNixOSTest {
         ExecStart = "${pkgs.socat}/bin/socat TCP-LISTEN:8080,fork,reuseaddr UNIX-CONNECT:/run/fleetmgr-store/store.sock";
       };
     };
-    networking.firewall.allowedTCPPorts = [ 8080 8081 ];
+    networking.firewall.allowedTCPPorts = [
+      8080
+      8081
+    ];
 
     # A directory the store's user owns outside the store, which only the
     # sandbox keeps it from writing.
     systemd.tmpfiles.rules = [ "d /var/lib/store-elsewhere 0750 fleetmgr-store fleetmgr-store -" ];
-    systemd.services.store-probe.serviceConfig = config.systemd.services.fleetmgr-store.serviceConfig // {
-      Type = "oneshot";
-      ExecStart = probe;
-      Restart = "no";
-    };
-    environment.systemPackages = [ pkgs.curl pkgs.jq ];
+    systemd.services.store-probe.serviceConfig =
+      config.systemd.services.fleetmgr-store.serviceConfig
+      // {
+        Type = "oneshot";
+        ExecStart = probe;
+        Restart = "no";
+      };
+    environment.systemPackages = [
+      pkgs.curl
+      pkgs.jq
+    ];
   };
 
   nodes.client = { pkgs, ... }: {
-    environment.systemPackages = [ client-tool pkgs.curl pkgs.jq ];
-    environment.etc."store-test/maint" = { source = keys.snakeOilEd25519PrivateKey; mode = "0600"; };
-    environment.etc."store-test/ci" = { source = "${pki}/ci"; mode = "0600"; };
+    environment.systemPackages = [
+      client-tool
+      pkgs.curl
+      pkgs.jq
+    ];
+    environment.etc."store-test/maint" = {
+      source = keys.snakeOilEd25519PrivateKey;
+      mode = "0600";
+    };
+    environment.etc."store-test/ci" = {
+      source = "${pki}/ci";
+      mode = "0600";
+    };
     environment.etc."store-test/jwt.key".source = "${pki}/jwt.key";
     systemd.services.issuer = {
       wantedBy = [ "multi-user.target" ];

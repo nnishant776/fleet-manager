@@ -10,14 +10,19 @@
 let
   lib = pkgs.lib;
   mkHost = import ../../lib/mkHost.nix { inherit inputs; };
-  hostNode = mkHost.modulesFor { hostName = "ubootbox"; hostDir = ./host; };
-  hostWith = extra: inputs.nixpkgs.lib.nixosSystem
-    (hostNode // { modules = hostNode.modules ++ [ extra ]; });
+  hostNode = mkHost.modulesFor {
+    hostName = "ubootbox";
+    hostDir = ./host;
+  };
+  hostWith =
+    extra: inputs.nixpkgs.lib.nixosSystem (hostNode // { modules = hostNode.modules ++ [ extra ]; });
 
   cfg = (hostWith { }).config;
-  failedAssertions = extra:
-    map (a: a.message) (lib.filter (a: !a.assertion) (hostWith extra).config.assertions);
-  rejects = extra: lib.any (lib.hasInfix "loader = \"uboot\"") (failedAssertions extra)
+  failedAssertions =
+    extra: map (a: a.message) (lib.filter (a: !a.assertion) (hostWith extra).config.assertions);
+  rejects =
+    extra:
+    lib.any (lib.hasInfix "loader = \"uboot\"") (failedAssertions extra)
     || lib.any (lib.hasInfix "with loader = \"uboot\"") (failedAssertions extra);
 
   toplevel = cfg.system.build.toplevel;
@@ -25,10 +30,15 @@ in
 assert lib.assertMsg cfg.boot.loader.generic-extlinux-compatible.enable "extlinux is not on";
 assert lib.assertMsg (!cfg.boot.loader.grub.enable) "GRUB is still on";
 assert lib.assertMsg (!cfg.boot.loader.systemd-boot.enable) "systemd-boot is still on";
-assert lib.assertMsg (cfg.disko.devices.disk.main.content.partitions.boot.attributes == [ 2 ])
-  "/boot is not marked legacy BIOS bootable";
-assert lib.assertMsg (rejects { conf.hardware.boot.mode = "bios"; }) "uboot with mode = bios is accepted";
-assert lib.assertMsg (rejects { conf.hardware.boot.efiVariables = true; }) "uboot with efiVariables is accepted";
+assert lib.assertMsg (
+  cfg.disko.devices.disk.main.content.partitions.boot.attributes == [ 2 ]
+) "/boot is not marked legacy BIOS bootable";
+assert lib.assertMsg (rejects {
+  conf.hardware.boot.mode = "bios";
+}) "uboot with mode = bios is accepted";
+assert lib.assertMsg (rejects {
+  conf.hardware.boot.efiVariables = true;
+}) "uboot with efiVariables is accepted";
 pkgs.runCommand "boot-uboot" { } ''
   ${cfg.boot.loader.generic-extlinux-compatible.populateCmd} -c ${toplevel} -d boot
   conf=boot/extlinux/extlinux.conf

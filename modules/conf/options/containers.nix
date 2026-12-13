@@ -8,7 +8,12 @@
     };
     registries = lib.mkOption {
       type = lib.types.listOf lib.types.str;
-      default = [ "docker.io" "quay.io" "ghcr.io" "registry.k8s.io" ];
+      default = [
+        "docker.io"
+        "quay.io"
+        "ghcr.io"
+        "registry.k8s.io"
+      ];
       description = ''
         Registries images may be pulled from. Podman, skopeo and buildah reject
         any other source through `policy.json`; the list is also the

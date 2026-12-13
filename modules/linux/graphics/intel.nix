@@ -1,4 +1,9 @@
-{ pkgs, lib, config, ... }:
+{
+  pkgs,
+  lib,
+  config,
+  ...
+}:
 let
   cfg = config.conf.hardware.graphics;
   gfxPackages = [
@@ -9,7 +14,8 @@ let
     pkgs.vpl-gpu-rt
     pkgs.libva-utils
   ];
-in {
+in
+{
   config = lib.mkIf (cfg.enable && cfg.vendor == "intel") {
     hardware.graphics.extraPackages = gfxPackages;
 

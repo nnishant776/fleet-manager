@@ -2,7 +2,12 @@
 # not part of any host. Reads the files placed in firstboot/ on the card's FAT
 # partition, once, on first boot. Kept free of image-only options so the
 # rpi-image-firstboot VM test can boot it.
-{ config, lib, pkgs, ... }:
+{
+  config,
+  lib,
+  pkgs,
+  ...
+}:
 {
   # The installer fixes its hostname, which makes /etc/hostname read-only;
   # left unset, the first-boot service can give each card its own. NixOS also
@@ -60,19 +65,22 @@
       message = "rpi-image: NetworkManager and iwd must stay off; systemd-networkd and wpa_supplicant manage the network.";
     }
     {
-      assertion = config.networking.wireless.enable
+      assertion =
+        config.networking.wireless.enable
         && config.networking.wireless.allowAuxiliaryImperativeNetworks
         && config.networking.wireless.interfaces == [ ];
       message = "rpi-image: wpa_supplicant must run on every Wi-Fi interface and read /etc/wpa_supplicant/imperative.conf.";
     }
     {
-      assertion = config.systemd.network.enable
+      assertion =
+        config.systemd.network.enable
         && (config.systemd.network.networks."99-wireless-client-dhcp".networkConfig.DHCP or null) == "yes"
         && (config.systemd.network.networks."99-ethernet-default-dhcp".networkConfig.DHCP or null) == "yes";
       message = "rpi-image: systemd-networkd must give wired and Wi-Fi interfaces addresses by DHCP, IPv4 included.";
     }
     {
-      assertion = config.systemd.services.systemd-hostnamed.environment.SYSTEMD_ETC_HOSTNAME == "/etc/hostname";
+      assertion =
+        config.systemd.services.systemd-hostnamed.environment.SYSTEMD_ETC_HOSTNAME == "/etc/hostname";
       message = "rpi-image: hostnamed must write /etc/hostname, or the first boot cannot set the hostname.";
     }
   ];
@@ -81,7 +89,10 @@
     description = "Apply per-card settings from the firmware partition";
     wantedBy = [ "multi-user.target" ];
     # Before wpa_supplicant reads the networks, and before sshd reads the keys.
-    before = [ "wpa_supplicant.service" "sshd.service" ];
+    before = [
+      "wpa_supplicant.service"
+      "sshd.service"
+    ];
     unitConfig = {
       RequiresMountsFor = "/boot/firmware";
       ConditionPathExists = "!/var/lib/rpi-firstboot.done";

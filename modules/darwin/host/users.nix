@@ -1,4 +1,9 @@
-{ config, lib, flakeLib, ... }:
+{
+  config,
+  lib,
+  flakeLib,
+  ...
+}:
 let
   users = config.conf.users.accounts;
 
@@ -7,7 +12,8 @@ let
   accountManaged = flakeLib.accountManaged config.conf.platform;
 
   managedUsers = lib.filterAttrs (_: accountManaged) users;
-in {
+in
+{
   # knownUsers is also nix-darwin's delete list: drop a user from
   # conf.users.accounts and the next activation runs `dscl . -delete` for them.
   # Only accounts explicitly opted in appear here.
@@ -16,7 +22,8 @@ in {
   # Every user needs home set regardless of management, since Home Manager
   # reads it unconditionally. uid is required for managed accounts (no
   # default for the users nix-darwin creates) and otherwise left unset.
-  users.users = lib.mapAttrs (username: user:
+  users.users = lib.mapAttrs (
+    username: user:
     {
       home = "/Users/${username}";
       description = user.fullName;

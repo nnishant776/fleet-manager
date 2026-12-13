@@ -5,10 +5,8 @@ rec {
   # conf.users.accounts.<name>.manageAccount is nullOr bool: null resolves by
   # platform, since a NixOS machine declares accounts but a Mac gets them from
   # MDM. An explicit value wins.
-  accountManaged = platform: user:
-    if user.manageAccount != null
-    then user.manageAccount
-    else platform != "darwin";
+  accountManaged =
+    platform: user: if user.manageAccount != null then user.manageAccount else platform != "darwin";
 
   # Recursively marks a module's option definitions as lib.mkDefault, so a
   # host (or per-user module) can override them with a plain assignment
@@ -30,28 +28,40 @@ rec {
   mkDefaults =
     let
       # A value to define, rather than a tree of further definitions.
-      isLeaf = v:
-        !(builtins.isAttrs v)
-        || lib.isDerivation v
-        || v ? outPath
-        || v ? __functor;
+      isLeaf = v: !(builtins.isAttrs v) || lib.isDerivation v || v ? outPath || v ? __functor;
 
-      walk = v:
-        if builtins.isList v then v
-        else if isLeaf v then lib.mkDefault v
+      walk =
+        v:
+        if builtins.isList v then
+          v
+        else if isLeaf v then
+          lib.mkDefault v
         else if v ? _type then
           # Look through mkIf/mkMerge, but never re-prioritise a definition
           # that already states its own priority.
-          if v._type == "if" then v // { content = walk v.content; }
-          else if v._type == "merge" then v // { contents = map walk v.contents; }
-          else v
-        else lib.mapAttrs (_: walk) v;
+          if v._type == "if" then
+            v // { content = walk v.content; }
+          else if v._type == "merge" then
+            v // { contents = map walk v.contents; }
+          else
+            v
+        else
+          lib.mapAttrs (_: walk) v;
 
       # Module-system structure at the top level, not option definitions.
-      structural = [ "imports" "options" "_module" "_file" "key" "disabledModules" "freeformType" ];
+      structural = [
+        "imports"
+        "options"
+        "_module"
+        "_file"
+        "key"
+        "disabledModules"
+        "freeformType"
+      ];
     in
     defs:
-      if !(builtins.isAttrs defs) || lib.isDerivation defs
-      then throw "flakeLib.mkDefaults: expected an attribute set of option definitions"
-      else lib.mapAttrs (name: v: if builtins.elem name structural then v else walk v) defs;
+    if !(builtins.isAttrs defs) || lib.isDerivation defs then
+      throw "flakeLib.mkDefaults: expected an attribute set of option definitions"
+    else
+      lib.mapAttrs (name: v: if builtins.elem name structural then v else walk v) defs;
 }

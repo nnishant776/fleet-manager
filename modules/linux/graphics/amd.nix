@@ -1,11 +1,17 @@
-{ pkgs, lib, config, ... }:
+{
+  pkgs,
+  lib,
+  config,
+  ...
+}:
 let
   cfg = config.conf.hardware.graphics;
   gfxPackages = [
     pkgs.mesa
     pkgs.libva
   ];
-in {
+in
+{
   config = lib.mkIf (cfg.enable && cfg.vendor == "amd") {
     hardware.graphics.extraPackages = gfxPackages;
 

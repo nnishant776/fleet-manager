@@ -1,4 +1,10 @@
-{ config, pkgs, lib, ... }: {
+{
+  config,
+  pkgs,
+  lib,
+  ...
+}:
+{
   nixpkgs.hostPlatform = "aarch64-darwin";
   # nix-darwin's own state version, a number apart from conf.host.stateVersion.
   system.stateVersion = 6;

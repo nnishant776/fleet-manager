@@ -14,19 +14,37 @@
 let
   lib = pkgs.lib;
   mkHost = import ../../lib/mkHost.nix { inherit inputs; };
-  hostNode = mkHost.modulesFor { hostName = "checkout"; hostDir = ./host; };
+  hostNode = mkHost.modulesFor {
+    hostName = "checkout";
+    hostDir = ./host;
+  };
   keys = import (pkgs.path + "/nixos/tests/ssh-keys.nix") pkgs;
 
   # The default: on where the fleet manages the host, not on a personal one,
   # and an explicit value wins.
-  host = mkHost { hostName = "checkout"; hostDir = ./host; };
-  kill = modules: (host.extendModules { inherit modules; }).config.services.logind.settings.Login.KillUserProcesses;
-  managed = { conf.fleet.repo.url = "https://example.org/fleet.git"; };
+  host = mkHost {
+    hostName = "checkout";
+    hostDir = ./host;
+  };
+  kill =
+    modules:
+    (host.extendModules { inherit modules; }).config.services.logind.settings.Login.KillUserProcesses;
+  managed = {
+    conf.fleet.repo.url = "https://example.org/fleet.git";
+  };
   defaults =
     assert !(kill [ ]);
     assert kill [ managed ];
-    assert !(kill [ managed { conf.fleet.personal.enable = true; } ]);
-    assert !(kill [ managed { conf.fleet.killUserProcesses = false; } ]);
+    assert
+      !(kill [
+        managed
+        { conf.fleet.personal.enable = true; }
+      ]);
+    assert
+      !(kill [
+        managed
+        { conf.fleet.killUserProcesses = false; }
+      ]);
     assert kill [ { conf.fleet.killUserProcesses = true; } ];
     true;
 

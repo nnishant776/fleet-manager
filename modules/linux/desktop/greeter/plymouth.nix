@@ -7,7 +7,8 @@
 { config, lib, ... }:
 let
   plymouth = config.boot.plymouth;
-in {
+in
+{
   config = lib.mkIf (config.conf.desktop.enable && plymouth.enable) {
     # Tells the greetd module not to order greetd after plymouth-quit-wait.
     services.greetd.greeterManagesPlymouth = true;

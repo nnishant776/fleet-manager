@@ -34,10 +34,18 @@
 let
   lib = pkgs.lib;
   mkHost = import ../../lib/mkHost.nix { inherit inputs; };
-  hostNode = mkHost.modulesFor { hostName = "laptop3"; hostDir = ./delivery-host; };
+  hostNode = mkHost.modulesFor {
+    hostName = "laptop3";
+    hostDir = ./delivery-host;
+  };
   fixtures = import ./delivery-fixtures.nix { inherit pkgs; };
   fx = fixtures.files;
-  inherit (fixtures) id store t0 day;
+  inherit (fixtures)
+    id
+    store
+    t0
+    day
+    ;
   git = lib.getExe pkgs.git;
 
   # The store: GET /v1/bundles/<id> answers with /srv/store/<id>/file, its
@@ -134,45 +142,47 @@ pkgs.testers.runNixOSTest {
   };
 
   nodes.laptop3 = { nodes, ... }: {
-    imports = hostNode.modules ++ [{
-      boot.loader.systemd-boot.enable = lib.mkForce false;
-      boot.loader.grub.enable = lib.mkForce false;
-      # The test switches to the specialisation, and the syncs switch to the
-      # stand-in system.
-      system.switch.enable = true;
+    imports = hostNode.modules ++ [
+      {
+        boot.loader.systemd-boot.enable = lib.mkForce false;
+        boot.loader.grub.enable = lib.mkForce false;
+        # The test switches to the specialisation, and the syncs switch to the
+        # stand-in system.
+        system.switch.enable = true;
 
-      # A forge on its own disk; the test makes the repositories, the
-      # identity and the checkout, and runs the sync itself.
-      conf.fleet = {
-        repo.url = "file:///srv/inventory.git";
-        repo.ref = "host/laptop3";
-        signing.allowedSignersFile = "${fx}/allowed_signers";
-        support.enable = false;
-      };
-      conf.secrets.repo.url = "file:///srv/secrets.git";
-      systemd.services.fleetmgr-bootstrap.enable = false;
-      systemd.timers.config-auto-update.enable = false;
-
-      # The test moves the clock forward by weeks; timers that catch up on
-      # missed runs must not collect the store paths the test still needs.
-      nix.gc.automatic = lib.mkForce false;
-      nix.optimise.automatic = lib.mkForce false;
-
-      security.pki.certificateFiles = [ "${fx}/ca.crt" ];
-      networking.hosts.${nodes.store.networking.primaryIPAddress} = [ "store.example.org" ];
-      environment.systemPackages = [ pkgs.git ];
-
-      # Delivery on: one file at most a MiB, and a short wait for the clock,
-      # so that a host whose clock never synchronizes says so quickly.
-      specialisation.delivery.configuration = {
-        conf.fleet.delivery = {
-          url = store;
-          inherit id;
-          maxBytes = 1048576;
+        # A forge on its own disk; the test makes the repositories, the
+        # identity and the checkout, and runs the sync itself.
+        conf.fleet = {
+          repo.url = "file:///srv/inventory.git";
+          repo.ref = "host/laptop3";
+          signing.allowedSignersFile = "${fx}/allowed_signers";
+          support.enable = false;
         };
-        systemd.services.systemd-time-wait-sync.serviceConfig.TimeoutStartSec = lib.mkForce "5s";
-      };
-    }];
+        conf.secrets.repo.url = "file:///srv/secrets.git";
+        systemd.services.fleetmgr-bootstrap.enable = false;
+        systemd.timers.config-auto-update.enable = false;
+
+        # The test moves the clock forward by weeks; timers that catch up on
+        # missed runs must not collect the store paths the test still needs.
+        nix.gc.automatic = lib.mkForce false;
+        nix.optimise.automatic = lib.mkForce false;
+
+        security.pki.certificateFiles = [ "${fx}/ca.crt" ];
+        networking.hosts.${nodes.store.networking.primaryIPAddress} = [ "store.example.org" ];
+        environment.systemPackages = [ pkgs.git ];
+
+        # Delivery on: one file at most a MiB, and a short wait for the clock,
+        # so that a host whose clock never synchronizes says so quickly.
+        specialisation.delivery.configuration = {
+          conf.fleet.delivery = {
+            url = store;
+            inherit id;
+            maxBytes = 1048576;
+          };
+          systemd.services.systemd-time-wait-sync.serviceConfig.TimeoutStartSec = lib.mkForce "5s";
+        };
+      }
+    ];
   };
 
   testScript = ''

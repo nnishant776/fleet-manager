@@ -3,9 +3,10 @@ let
   cfg = config.conf.sharing;
   enabled = config.conf.networking.enable && cfg.ssh.enable;
   secretsHost = config.conf.secrets.repo.url != null;
-  fromSecrets = secretsHost
-    && lib.any (a: a.secrets.authorizedKeys) (lib.attrValues config.conf.users.accounts);
-in {
+  fromSecrets =
+    secretsHost && lib.any (a: a.secrets.authorizedKeys) (lib.attrValues config.conf.users.accounts);
+in
+{
   config = lib.mkIf enabled {
     services.openssh = lib.mkMerge [
       ({
@@ -40,15 +41,23 @@ in {
       (lib.mkIf secretsHost {
         authorizedKeysInHomedir = false;
       })
-      (if cfg.ssh.config != {} then cfg.ssh.config else {})
+      (if cfg.ssh.config != { } then cfg.ssh.config else { })
     ];
 
     # Brute-force protection only matters while passwords are accepted.
-    services.sshguard.enable = lib.mkDefault (config.services.openssh.settings.PasswordAuthentication == true);
+    services.sshguard.enable = lib.mkDefault (
+      config.services.openssh.settings.PasswordAuthentication == true
+    );
 
-    warnings = lib.optional
-      (config.conf.fleet.repo.url != null && config.services.openssh.settings.PasswordAuthentication == true)
-      ("conf.sharing.ssh on '${config.conf.host.name}': password authentication is on for a"
-        + " fleet host. Keys through conf.users.accounts.<name>.sshKeys are the intended path.");
+    warnings =
+      lib.optional
+        (
+          config.conf.fleet.repo.url != null
+          && config.services.openssh.settings.PasswordAuthentication == true
+        )
+        (
+          "conf.sharing.ssh on '${config.conf.host.name}': password authentication is on for a"
+          + " fleet host. Keys through conf.users.accounts.<name>.sshKeys are the intended path."
+        );
   };
 }

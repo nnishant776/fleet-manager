@@ -6,18 +6,22 @@ let
   # on none, for a board module that brings its own. U-Boot boots NixOS from
   # the /boot/extlinux/extlinux.conf that generic-extlinux-compatible writes.
   loaderModule =
-    if hwdCfg.boot.loader == null then null
-    else {
-      systemd-boot = "systemd-boot";
-      grub = "grub";
-      uboot = "generic-extlinux-compatible";
-    }.${hwdCfg.boot.loader};
+    if hwdCfg.boot.loader == null then
+      null
+    else
+      {
+        systemd-boot = "systemd-boot";
+        grub = "grub";
+        uboot = "generic-extlinux-compatible";
+      }
+      .${hwdCfg.boot.loader};
 
   earlyKms = {
     intel = [ "i915" ];
     amd = [ "amdgpu" ];
   };
-in {
+in
+{
   config = lib.mkMerge [
     {
       boot.loader.${loaderModule}.enable = true;
@@ -51,13 +55,15 @@ in {
       assertions = [
         {
           assertion = hwdCfg.boot.mode != "bios";
-          message = "conf.hardware.boot.loader = \"uboot\" on '${config.conf.host.name}' needs"
+          message =
+            "conf.hardware.boot.loader = \"uboot\" on '${config.conf.host.name}' needs"
             + " conf.hardware.boot.mode = \"uefi\" (the default): that gives conf.hardware.disk"
             + " the FAT /boot partition U-Boot reads extlinux.conf from, and \"bios\" has none.";
         }
         {
           assertion = !hwdCfg.boot.efiVariables;
-          message = "conf.hardware.boot.efiVariables on '${config.conf.host.name}' has nothing to"
+          message =
+            "conf.hardware.boot.efiVariables on '${config.conf.host.name}' has nothing to"
             + " write with loader = \"uboot\", which boots from extlinux.conf, not an EFI entry.";
         }
       ];
@@ -71,10 +77,11 @@ in {
       boot.loader.grub.users = lib.mkIf (hwdCfg.boot.grubPasswordHash != null) {
         root.hashedPassword = hwdCfg.boot.grubPasswordHash;
       };
-      warnings = lib.optional (hwdCfg.boot.grubPasswordHash == null)
-        ("conf.hardware.boot on '${config.conf.host.name}': GRUB's menu editor is open,"
-          + " so anyone at the keyboard can edit the kernel command line (init=/bin/sh)."
-          + " Set conf.hardware.boot.grubPasswordHash from grub-mkpasswd-pbkdf2.");
+      warnings = lib.optional (hwdCfg.boot.grubPasswordHash == null) (
+        "conf.hardware.boot on '${config.conf.host.name}': GRUB's menu editor is open,"
+        + " so anyone at the keyboard can edit the kernel command line (init=/bin/sh)."
+        + " Set conf.hardware.boot.grubPasswordHash from grub-mkpasswd-pbkdf2."
+      );
     })
 
     (lib.mkIf (hwdCfg.boot.splash.enable) {

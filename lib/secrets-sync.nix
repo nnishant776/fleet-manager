@@ -1,7 +1,10 @@
 # The host side of the fleet's secrets: the sync
 # script and the identity viewer. Built here, not in a module, so that the
 # fleet modules and os-install install exactly the same scripts.
-{ pkgs, nix ? pkgs.nix }:
+{
+  pkgs,
+  nix ? pkgs.nix,
+}:
 let
   pins = import ./forge-host-keys.nix;
 in
@@ -9,7 +12,17 @@ in
   sync = pkgs.writeShellApplication {
     name = "fleetmgr-secrets-sync";
     runtimeInputs = with pkgs; [
-      git openssh age sops yq-go coreutils util-linux findutils gnugrep gawk nix
+      git
+      openssh
+      age
+      sops
+      yq-go
+      coreutils
+      util-linux
+      findutils
+      gnugrep
+      gawk
+      nix
     ];
     text = ''
       usage() {
@@ -940,7 +953,12 @@ in
 
   identity = pkgs.writeShellApplication {
     name = "fleetmgr-identity";
-    runtimeInputs = with pkgs; [ yq-go qrencode coreutils openssh ];
+    runtimeInputs = with pkgs; [
+      yq-go
+      qrencode
+      coreutils
+      openssh
+    ];
     text = ''
       usage() {
         cat >&2 <<'EOF'

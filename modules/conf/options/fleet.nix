@@ -292,7 +292,7 @@
       '';
     };
 
-    logs.lokiUrl =lib.mkOption {
+    logs.lokiUrl = lib.mkOption {
       type = lib.types.nullOr lib.types.str;
       default = null;
       example = "http://loki.lan:3100/loki/api/v1/push";

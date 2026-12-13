@@ -4,7 +4,11 @@
 # network, with the forge's name. The host's own folder stays as fleetmgr host
 # new writes it. The test builds the installer with the same module, so the
 # system it installs is the one the installer holds.
-{ forge, address, address6 }:
+{
+  forge,
+  address,
+  address6,
+}:
 { lib, modulesPath, ... }:
 {
   imports = [
@@ -14,8 +18,18 @@
 
   # The test network has no DHCP. The other nodes know the host by both
   # addresses, and ssh tries the IPv6 one first.
-  networking.interfaces.eth1.ipv4.addresses = [ { inherit address; prefixLength = 24; } ];
-  networking.interfaces.eth1.ipv6.addresses = [ { address = address6; prefixLength = 64; } ];
+  networking.interfaces.eth1.ipv4.addresses = [
+    {
+      inherit address;
+      prefixLength = 24;
+    }
+  ];
+  networking.interfaces.eth1.ipv6.addresses = [
+    {
+      address = address6;
+      prefixLength = 64;
+    }
+  ];
   networking.hosts.${forge} = [ "forge" ];
 
   # The test driver gives root an empty password for the console; the

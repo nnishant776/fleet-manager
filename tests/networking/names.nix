@@ -12,24 +12,31 @@
 let
   lib = pkgs.lib;
   mkHost = import ../../lib/mkHost.nix { inherit inputs; };
-  hostNodeFor = name: mkHost.modulesFor { hostName = name; hostDir = ./names-host; };
+  hostNodeFor =
+    name:
+    mkHost.modulesFor {
+      hostName = name;
+      hostDir = ./names-host;
+    };
 
   node = name: macNames: {
-    imports = (hostNodeFor name).modules ++ [{
-      conf.host.name = lib.mkForce name;
-      conf.networking.macNames = lib.mkForce macNames;
-      # Test VMs turn predictable names off; "named" turns them back on, so
-      # the initrd names its card before the real system renames it.
-      networking.usePredictableInterfaceNames = lib.mkForce macNames;
+    imports = (hostNodeFor name).modules ++ [
+      {
+        conf.host.name = lib.mkForce name;
+        conf.networking.macNames = lib.mkForce macNames;
+        # Test VMs turn predictable names off; "named" turns them back on, so
+        # the initrd names its card before the real system renames it.
+        networking.usePredictableInterfaceNames = lib.mkForce macNames;
 
-      # No ESP and no bootable disk in the test VM.
-      boot.loader.systemd-boot.enable = lib.mkForce false;
-      boot.loader.grub.enable = lib.mkForce false;
+        # No ESP and no bootable disk in the test VM.
+        boot.loader.systemd-boot.enable = lib.mkForce false;
+        boot.loader.grub.enable = lib.mkForce false;
 
-      boot.kernelModules = [ "mac80211_hwsim" ];
-      boot.extraModprobeConfig = "options mac80211_hwsim radios=2";
-      environment.systemPackages = [ pkgs.iw ];
-    }];
+        boot.kernelModules = [ "mac80211_hwsim" ];
+        boot.extraModprobeConfig = "options mac80211_hwsim radios=2";
+        environment.systemPackages = [ pkgs.iw ];
+      }
+    ];
   };
 in
 pkgs.testers.runNixOSTest {

@@ -26,7 +26,11 @@ let
 
   update = pkgs.writeShellApplication {
     name = "ddns-aaaa";
-    runtimeInputs = with pkgs; [ curl jq iproute2 ];
+    runtimeInputs = with pkgs; [
+      curl
+      jq
+      iproute2
+    ];
     text = ''
       addr=$(ip -j -6 addr show dev ${a.host.uplink} scope global -temporary -deprecated -tentative \
         | jq -r '[.[].addr_info[] | select(.family == "inet6") | .local
@@ -69,7 +73,8 @@ let
       echo "${zone} -> $addr (TTL $ttl)"
     '';
   };
-in {
+in
+{
   systemd.services.ddns-aaaa = {
     description = "Point ${zone} at this host's stable IPv6 address";
     after = [ "network-online.target" ];

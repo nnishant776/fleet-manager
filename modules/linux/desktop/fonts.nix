@@ -1,4 +1,11 @@
-{ inputs, pkgs, lib, config, flakeLib, ... }:
+{
+  inputs,
+  pkgs,
+  lib,
+  config,
+  flakeLib,
+  ...
+}:
 let
   fontPackages = with pkgs; [
     noto-fonts
@@ -16,7 +23,8 @@ let
     inputs.apple-fonts.packages.${pkgs.stdenv.hostPlatform.system}.sf-pro
     inputs.apple-fonts.packages.${pkgs.stdenv.hostPlatform.system}.sf-mono
   ];
-in {
+in
+{
   # flakeLib.mkDefaults marks every scalar below as a default, so a host can
   # override any of them with a plain assignment. It leaves lists alone, so
   # fonts.packages must stay a plain value here rather than mkDefault:
@@ -25,32 +33,34 @@ in {
   # entries are wrapped in mkDefault deliberately, since those are
   # priority-ordered preference lists where a host should replace rather than
   # concatenate.
-  config = lib.mkIf config.conf.desktop.enable (flakeLib.mkDefaults {
-    fonts = {
-      fontDir.enable = true;
-      enableDefaultPackages = true;
-      packages = fontPackages;
-      fontconfig = {
-        enable = true;
-        antialias = true;
-        defaultFonts = {
-          serif = lib.mkDefault [ "NotoSerif Nerd Font" ];
-          sansSerif = lib.mkDefault [ "NotoSans Nerd Font" ];
-          monospace = lib.mkDefault [ "NotoSansM Nerd Font" ];
-          emoji = lib.mkDefault [ "Noto Color Emoji" ];
-        };
-        hinting = {
+  config = lib.mkIf config.conf.desktop.enable (
+    flakeLib.mkDefaults {
+      fonts = {
+        fontDir.enable = true;
+        enableDefaultPackages = true;
+        packages = fontPackages;
+        fontconfig = {
           enable = true;
-          autohint = true;
-          style = "slight";
+          antialias = true;
+          defaultFonts = {
+            serif = lib.mkDefault [ "NotoSerif Nerd Font" ];
+            sansSerif = lib.mkDefault [ "NotoSans Nerd Font" ];
+            monospace = lib.mkDefault [ "NotoSansM Nerd Font" ];
+            emoji = lib.mkDefault [ "Noto Color Emoji" ];
+          };
+          hinting = {
+            enable = true;
+            autohint = true;
+            style = "slight";
+          };
+          includeUserConf = true;
+          subpixel = {
+            rgba = "rgb";
+            lcdfilter = "default";
+          };
+          useEmbeddedBitmaps = true;
         };
-        includeUserConf = true;
-        subpixel = {
-          rgba = "rgb";
-          lcdfilter = "default";
-        };
-        useEmbeddedBitmaps = true;
       };
-    };
-  });
+    }
+  );
 }

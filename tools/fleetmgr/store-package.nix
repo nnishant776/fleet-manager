@@ -14,13 +14,24 @@ buildGoModule {
   inherit version;
   src = lib.fileset.toSource {
     root = ./.;
-    fileset = lib.fileset.unions [ ./go.mod ./go.sum ./cmd/fleetmgr-store ./internal/store ];
+    fileset = lib.fileset.unions [
+      ./go.mod
+      ./go.sum
+      ./cmd/fleetmgr-store
+      ./internal/store
+    ];
   };
   vendorHash = "sha256-Zm/jl2BxnEVSavuqHqowUKsTDT7nPIWYJ3KercnUTH4=";
-  subPackages = [ "cmd/fleetmgr-store" "internal/store" ];
+  subPackages = [
+    "cmd/fleetmgr-store"
+    "internal/store"
+  ];
   nativeCheckInputs = [ openssh ];
   env.CGO_ENABLED = "0";
-  ldflags = [ "-s" "-w" ];
+  ldflags = [
+    "-s"
+    "-w"
+  ];
   meta = {
     description = "The store delivery hosts fetch their encrypted bundles from";
     mainProgram = "fleetmgr-store";

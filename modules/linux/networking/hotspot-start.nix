@@ -3,17 +3,56 @@
 # allow, then hostapd. hostapd checks the width against the kernel's limits
 # for each channel, which combine the country's rules and the adapter's;
 # when it refuses, the next narrower width is tried.
-{ pkgs, lib, name, h, channel, customFile, countryCode }:
+{
+  pkgs,
+  lib,
+  name,
+  h,
+  channel,
+  customFile,
+  countryCode,
+}:
 let
   ch = toString channel;
-  bandNo = { "2g" = "1"; "5g" = "2"; "6g" = "4"; }.${h.band};
+  bandNo =
+    {
+      "2g" = "1";
+      "5g" = "2";
+      "6g" = "4";
+    }
+    .${h.band};
   # Widest first. "max" stays at 20 MHz on 2.4 GHz.
-  ladder = { "2g" = [ 20 ]; "5g" = [ 160 80 40 20 ]; "6g" = [ 320 160 80 40 20 ]; }.${h.band};
+  ladder =
+    {
+      "2g" = [ 20 ];
+      "5g" = [
+        160
+        80
+        40
+        20
+      ];
+      "6g" = [
+        320
+        160
+        80
+        40
+        20
+      ];
+    }
+    .${h.band};
   candidates = if h.width == "max" then ladder else [ h.width ];
 in
 pkgs.writeShellScript "hostapd-${name}-start" ''
   set -u
-  PATH=${lib.makeBinPath [ pkgs.iw pkgs.gawk pkgs.gnugrep pkgs.coreutils pkgs.hostapd ]}
+  PATH=${
+    lib.makeBinPath [
+      pkgs.iw
+      pkgs.gawk
+      pkgs.gnugrep
+      pkgs.coreutils
+      pkgs.hostapd
+    ]
+  }
   dir=/run/hostapd-${name}
   log() { echo "${name}: $*"; }
 
@@ -81,7 +120,7 @@ pkgs.writeShellScript "hostapd-${name}-start" ''
   # hotspot.nix).
   width_lines() {
     w=$1
-    ${lib.optionalString (h.band != "6g") ''if he_ap; then echo 'ieee80211ax=1'; fi''}
+    ${lib.optionalString (h.band != "6g") "if he_ap; then echo 'ieee80211ax=1'; fi"}
     case ${h.band} in
       2g)
         if [ "$w" = 40 ]; then
@@ -131,11 +170,11 @@ pkgs.writeShellScript "hostapd-${name}-start" ''
 
   for w in ${lib.concatMapStringsSep " " toString candidates}; do
     ${lib.optionalString (h.width == "max") ''
-    supports "$w" || continue
-    if ! usable "$w"; then
-      log "$w MHz: a channel around ${ch} does not allow it"
-      continue
-    fi
+      supports "$w" || continue
+      if ! usable "$w"; then
+        log "$w MHz: a channel around ${ch} does not allow it"
+        continue
+      fi
     ''}
     { cat "$dir/base.conf"; width_lines "$w"; cat ${customFile}; } > "$dir/hostapd.conf"
     if hostapd -B -P "$dir/hostapd.pid" "$dir/hostapd.conf"; then

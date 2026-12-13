@@ -22,7 +22,8 @@ let
     #   AllowedIPs = [ "10.10.100.2/32" "${a.ula}:100::2/128" ];
     # }
   ];
-in {
+in
+{
   systemd.services.wireguard-key = {
     description = "Generate the WireGuard private key";
     wantedBy = [ "systemd-networkd.service" ];
@@ -32,7 +33,10 @@ in {
       ConditionPathExists = "!/var/lib/wireguard/private.key";
     };
     serviceConfig.Type = "oneshot";
-    path = [ pkgs.wireguard-tools pkgs.coreutils ];
+    path = [
+      pkgs.wireguard-tools
+      pkgs.coreutils
+    ];
     script = ''
       install -d -m 0750 -g systemd-network /var/lib/wireguard
       umask 0137
@@ -57,7 +61,10 @@ in {
   };
   systemd.network.networks."30-wg0" = {
     matchConfig.Name = "wg0";
-    address = [ "${w.tunnelV4}/24" "${w.tunnelV6}/64" ];
+    address = [
+      "${w.tunnelV4}/24"
+      "${w.tunnelV6}/64"
+    ];
   };
 
   environment.systemPackages = [ pkgs.wireguard-tools ];

@@ -5,7 +5,8 @@
 { config, lib, ... }:
 let
   cfg = config.conf.desktop;
-in {
+in
+{
   config = lib.mkIf (cfg.enable && cfg.printing.enable) {
     services.printing = {
       enable = lib.mkDefault true;

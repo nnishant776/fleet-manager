@@ -9,7 +9,10 @@
 let
   lib = pkgs.lib;
   mkHost = import ../../lib/mkHost.nix { inherit inputs; };
-  hostNode = mkHost.modulesFor { hostName = "checkout"; hostDir = ./host; };
+  hostNode = mkHost.modulesFor {
+    hostName = "checkout";
+    hostDir = ./host;
+  };
 in
 pkgs.testers.runNixOSTest {
   name = "fleet-logs";
@@ -32,11 +35,13 @@ pkgs.testers.runNixOSTest {
   };
 
   nodes.host = {
-    imports = hostNode.modules ++ [{
-      boot.loader.systemd-boot.enable = lib.mkForce false;
-      boot.loader.grub.enable = lib.mkForce false;
-      conf.fleet.logs.lokiUrl = "http://loki:3100/loki/api/v1/push";
-    }];
+    imports = hostNode.modules ++ [
+      {
+        boot.loader.systemd-boot.enable = lib.mkForce false;
+        boot.loader.grub.enable = lib.mkForce false;
+        conf.fleet.logs.lokiUrl = "http://loki:3100/loki/api/v1/push";
+      }
+    ];
   };
 
   testScript = ''

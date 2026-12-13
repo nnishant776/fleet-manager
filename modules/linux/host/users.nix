@@ -6,28 +6,34 @@
     # users.users.<name>.openssh.authorizedKeys, which any module or host file
     # could set, for any account root included, are refused there too: sshd
     # reads them from /etc/ssh/authorized_keys.d.
-    assertions = lib.optionals (config.conf.secrets.repo.url != null)
-      ((lib.mapAttrsToList (username: user: {
+    assertions = lib.optionals (config.conf.secrets.repo.url != null) (
+      (lib.mapAttrsToList (username: user: {
         assertion = user.openssh.authorizedKeys.keys == [ ] && user.openssh.authorizedKeys.keyFiles == [ ];
-        message = "users.users.${username}.openssh.authorizedKeys is set on a host with secrets;"
+        message =
+          "users.users.${username}.openssh.authorizedKeys is set on a host with secrets;"
           + " login keys come only from the account's file in the secrets repository"
           + " (conf.users.accounts.<name>.secrets.authorizedKeys, set with"
           + " `fleetmgr secrets user-keys <name> <host>`).";
       }) config.users.users)
-      ++ lib.concatLists (lib.mapAttrsToList (username: user: [
-        {
-          assertion = user.sshKeys == [ ];
-          message = "conf.users.accounts.${username} lists sshKeys on a host with secrets;"
-            + " the keys go in the account's file in the secrets repository, with"
-            + " secrets.authorizedKeys, set with `fleetmgr secrets user-keys ${username} <host>`.";
-        }
-        {
-          assertion = user.sudoSshKeys == [ ];
-          message = "conf.users.accounts.${username} lists sudoSshKeys on a host with secrets;"
-            + " the keys go in the account's file in the secrets repository, with"
-            + " secrets.sudoKeys, set with `fleetmgr secrets user-keys ${username} <host>`.";
-        }
-      ]) config.conf.users.accounts));
+      ++ lib.concatLists (
+        lib.mapAttrsToList (username: user: [
+          {
+            assertion = user.sshKeys == [ ];
+            message =
+              "conf.users.accounts.${username} lists sshKeys on a host with secrets;"
+              + " the keys go in the account's file in the secrets repository, with"
+              + " secrets.authorizedKeys, set with `fleetmgr secrets user-keys ${username} <host>`.";
+          }
+          {
+            assertion = user.sudoSshKeys == [ ];
+            message =
+              "conf.users.accounts.${username} lists sudoSshKeys on a host with secrets;"
+              + " the keys go in the account's file in the secrets repository, with"
+              + " secrets.sudoKeys, set with `fleetmgr secrets user-keys ${username} <host>`.";
+          }
+        ]) config.conf.users.accounts
+      )
+    );
 
     users.users = lib.mkMerge [
       (lib.mapAttrs (username: user: {

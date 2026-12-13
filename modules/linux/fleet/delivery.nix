@@ -9,7 +9,12 @@
 # alone, that today's syncs fetch from. The unit is the only part that talks
 # to the store; root never parses what arrives before git has read it once
 # there.
-{ config, lib, pkgs, ... }:
+{
+  config,
+  lib,
+  pkgs,
+  ...
+}:
 let
   cfg = config.conf.fleet;
   d = cfg.delivery;
@@ -105,14 +110,21 @@ in
           ProtectHostname = true;
           ProtectProc = "invisible";
           ProcSubset = "pid";
-          RestrictAddressFamilies = [ "AF_UNIX" "AF_INET" "AF_INET6" ];
+          RestrictAddressFamilies = [
+            "AF_UNIX"
+            "AF_INET"
+            "AF_INET6"
+          ];
           RestrictNamespaces = true;
           RestrictRealtime = true;
           RestrictSUIDSGID = true;
           LockPersonality = true;
           MemoryDenyWriteExecute = true;
           SystemCallArchitectures = "native";
-          SystemCallFilter = [ "@system-service" "~@privileged" ];
+          SystemCallFilter = [
+            "@system-service"
+            "~@privileged"
+          ];
           CapabilityBoundingSet = "";
           RemoveIPC = true;
         };
@@ -131,7 +143,10 @@ in
 
     (lib.mkIf (delivery.on && enabled && cfg.repo.url != null && config.conf.platform == "nixos") {
       systemd.services.config-auto-update = {
-        after = [ "time-sync.target" "systemd-time-wait-sync.service" ];
+        after = [
+          "time-sync.target"
+          "systemd-time-wait-sync.service"
+        ];
         wants = [ "systemd-time-wait-sync.service" ];
       };
     })

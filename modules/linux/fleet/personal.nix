@@ -4,7 +4,13 @@
 # fleet host) and the support account. The owner's account is local to the
 # machine: it is not in the configuration, so accounts here are mutable, and
 # it is not in the inventory until the maintainer adopts it.
-{ config, lib, pkgs, utils, ... }:
+{
+  config,
+  lib,
+  pkgs,
+  utils,
+  ...
+}:
 let
   cfg = config.conf.fleet.personal;
   support = config.conf.fleet.support;
@@ -17,14 +23,32 @@ let
   # Names the owner may not take: every account the configuration declares
   # (root and the support account among them). The script also refuses any
   # name the machine already has.
-  reserved = lib.unique ([ "root" support.user ] ++ lib.attrNames config.users.users);
+  reserved = lib.unique (
+    [
+      "root"
+      support.user
+    ]
+    ++ lib.attrNames config.users.users
+  );
 
   # Groups for the owner. Each is added only if the machine has it, so a host
   # without sshd or with fewer services is not an error. NetworkManager's
   # blanket polkit rules follow the networkmanager group; an unprivileged owner
   # gets the allowlist of network-users instead (host/privilege.nix).
-  adminGroups = [ "wheel" "networkmanager" "ssh-users" "fleet-local" "docker" "podman" "libvirtd" ];
-  plainGroups = [ "network-users" "ssh-users" "fleet-local" ];
+  adminGroups = [
+    "wheel"
+    "networkmanager"
+    "ssh-users"
+    "fleet-local"
+    "docker"
+    "podman"
+    "libvirtd"
+  ];
+  plainGroups = [
+    "network-users"
+    "ssh-users"
+    "fleet-local"
+  ];
   ownerGroups = if cfg.ownerPrivileged then adminGroups else plainGroups;
 
   setup = pkgs.writeShellApplication {
@@ -135,11 +159,16 @@ let
       You create your account now.
 
       The maintainer keeps the system updated${lib.optionalString hasSupport " and can log in as ${support.user} to help"}.
-      ${if cfg.ownerPrivileged then ''
-      Your account is an administrator's: it can see that${lib.optionalString hasSupport " access"} and could change it.
-      '' else ''
-      Your account is an ordinary one: it can join and switch networks, but cannot change the system.
-      ''}
+      ${
+        if cfg.ownerPrivileged then
+          ''
+            Your account is an administrator's: it can see that${lib.optionalString hasSupport " access"} and could change it.
+          ''
+        else
+          ''
+            Your account is an ordinary one: it can join and switch networks, but cannot change the system.
+          ''
+      }
       EOF
       echo
 
@@ -183,14 +212,17 @@ let
 
   # Members of fleet-local also take keys from their own home; every other
   # account keeps what the rest of the configuration lists.
-  sshdFiles = lib.unique ([ "%h/.ssh/authorized_keys" ] ++ config.services.openssh.authorizedKeysFiles);
+  sshdFiles = lib.unique (
+    [ "%h/.ssh/authorized_keys" ] ++ config.services.openssh.authorizedKeysFiles
+  );
 in
 {
   config = lib.mkIf (cfg.enable && config.conf.platform == "nixos") {
     assertions = [
       {
         assertion = config.conf.networking.backend == "networkmanager";
-        message = "personal mode lets the owner manage Wi-Fi with NetworkManager;"
+        message =
+          "personal mode lets the owner manage Wi-Fi with NetworkManager;"
           + " conf.networking.backend must be \"networkmanager\" on '${config.conf.host.name}'.";
       }
     ];
@@ -223,7 +255,10 @@ in
     systemd.services.fleetmgr-owner-setup = {
       description = "Create the account of this machine's owner";
       wantedBy = [ "multi-user.target" ];
-      after = [ "NetworkManager.service" "systemd-user-sessions.service" ];
+      after = [
+        "NetworkManager.service"
+        "systemd-user-sessions.service"
+      ];
       before = [ "getty@tty1.service" ];
       restartIfChanged = false;
       stopIfChanged = false;

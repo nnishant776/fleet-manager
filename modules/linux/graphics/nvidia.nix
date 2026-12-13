@@ -1,9 +1,15 @@
-{ pkgs, lib, config, ... }:
+{
+  pkgs,
+  lib,
+  config,
+  ...
+}:
 let
   cfg = config.conf.hardware.graphics;
   gfxPackages = [
   ];
-in {
+in
+{
   config = lib.mkIf (cfg.enable && cfg.vendor == "nvidia") {
     hardware.graphics.extraPackages = gfxPackages;
 

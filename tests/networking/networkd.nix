@@ -19,7 +19,10 @@
 let
   lib = pkgs.lib;
   mkHost = import ../../lib/mkHost.nix { inherit inputs; };
-  hostNode = mkHost.modulesFor { hostName = "netd"; hostDir = ./host; };
+  hostNode = mkHost.modulesFor {
+    hostName = "netd";
+    hostDir = ./host;
+  };
 
   # Quotes, a backslash, a dollar and a hash: what a hand-written card file
   # may hold.
@@ -42,9 +45,11 @@ let
 
   # As lib/apps/rpi-image/firstboot-script.nix writes it: the SSID in hex,
   # the passphrase quoted, WPA2 and WPA3 both allowed. Then the office.
-  hex = s: lib.concatMapStrings
-    (c: lib.fixedWidthString 2 "0" (lib.toLower (lib.toHexString (lib.strings.charToInt c))))
-    (lib.stringToCharacters s);
+  hex =
+    s:
+    lib.concatMapStrings (
+      c: lib.fixedWidthString 2 "0" (lib.toLower (lib.toHexString (lib.strings.charToInt c)))
+    ) (lib.stringToCharacters s);
   networksFile = pkgs.writeText "imperative.conf" ''
     network={
     	ssid=${hex "home net"}
@@ -69,18 +74,20 @@ pkgs.testers.runNixOSTest {
   node.pkgsReadOnly = false;
 
   nodes.netd = {
-    imports = hostNode.modules ++ [{
-      # No ESP and no bootable disk in the test VM.
-      boot.loader.systemd-boot.enable = lib.mkForce false;
-      boot.loader.grub.enable = lib.mkForce false;
+    imports = hostNode.modules ++ [
+      {
+        # No ESP and no bootable disk in the test VM.
+        boot.loader.systemd-boot.enable = lib.mkForce false;
+        boot.loader.grub.enable = lib.mkForce false;
 
-      # Four simulated radios, loaded by the test after boot: wlan0 and wlan1
-      # for the routers, wlan2 and wlan3 for the host.
-      boot.extraModprobeConfig = "options mac80211_hwsim radios=4";
-      # The VM module turns Wi-Fi off in every test VM (mkVMOverride,
-      # priority 10); this one has radios.
-      networking.wireless.enable = lib.mkOverride 9 true;
-    }];
+        # Four simulated radios, loaded by the test after boot: wlan0 and wlan1
+        # for the routers, wlan2 and wlan3 for the host.
+        boot.extraModprobeConfig = "options mac80211_hwsim radios=4";
+        # The VM module turns Wi-Fi off in every test VM (mkVMOverride,
+        # priority 10); this one has radios.
+        networking.wireless.enable = lib.mkOverride 9 true;
+      }
+    ];
   };
 
   testScript = ''

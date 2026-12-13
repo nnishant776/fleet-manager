@@ -10,7 +10,10 @@
 let
   lib = pkgs.lib;
   mkHost = import ../../lib/mkHost.nix { inherit inputs; };
-  hostNode = mkHost.modulesFor { hostName = "sudokey"; hostDir = ./host; };
+  hostNode = mkHost.modulesFor {
+    hostName = "sudokey";
+    hostDir = ./host;
+  };
 
   keys = pkgs.runCommand "ssh-key-sudo-keys" { nativeBuildInputs = [ pkgs.openssh ]; } ''
     mkdir $out
@@ -44,20 +47,22 @@ pkgs.testers.runNixOSTest {
   node.pkgsReadOnly = false;
 
   nodes.sudokey = {
-    imports = hostNode.modules ++ [{
-      # No ESP and no bootable disk in the test VM.
-      boot.loader.systemd-boot.enable = lib.mkForce false;
-      boot.loader.grub.enable = lib.mkForce false;
+    imports = hostNode.modules ++ [
+      {
+        # No ESP and no bootable disk in the test VM.
+        boot.loader.systemd-boot.enable = lib.mkForce false;
+        boot.loader.grub.enable = lib.mkForce false;
 
-      conf.users.accounts = {
-        admin = {
-          sshKeys = [ (pub "admin-login") ];
-          sudoSshKeys = [ (pub "admin-sudo") ];
+        conf.users.accounts = {
+          admin = {
+            sshKeys = [ (pub "admin-login") ];
+            sudoSshKeys = [ (pub "admin-sudo") ];
+          };
+          carol.sshKeys = [ (pub "carol") ];
         };
-        carol.sshKeys = [ (pub "carol") ];
-      };
-      environment.systemPackages = [ pkgs.openssh ];
-    }];
+        environment.systemPackages = [ pkgs.openssh ];
+      }
+    ];
   };
 
   testScript = ''

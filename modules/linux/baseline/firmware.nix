@@ -2,8 +2,12 @@
 # guests take firmware from their platform instead.
 { config, lib, ... }:
 let
-  interactive = builtins.elem config.conf.machineType [ "laptop" "desktop" ];
-in {
+  interactive = builtins.elem config.conf.machineType [
+    "laptop"
+    "desktop"
+  ];
+in
+{
   config = {
     hardware.enableRedistributableFirmware = lib.mkDefault true;
     services.fwupd.enable = lib.mkDefault interactive;

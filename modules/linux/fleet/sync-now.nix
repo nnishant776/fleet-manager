@@ -11,7 +11,12 @@
 #
 # As root it shows the unit's log while it runs, then what the machine runs
 # against the newest commit of its branch, then what `fleetmgr-sync-status` says.
-{ config, lib, pkgs, ... }:
+{
+  config,
+  lib,
+  pkgs,
+  ...
+}:
 let
   cfg = config.conf.fleet;
   au = cfg.autoUpdate;
@@ -23,7 +28,11 @@ let
 
   syncNow = pkgs.writeShellApplication {
     name = "fleetmgr-sync-now";
-    runtimeInputs = [ pkgs.coreutils pkgs.git pkgs.systemd ];
+    runtimeInputs = [
+      pkgs.coreutils
+      pkgs.git
+      pkgs.systemd
+    ];
     text = ''
       repo=${lib.escapeShellArg cfg.localPath}
       ref=${lib.escapeShellArg cfg.repo.ref}
@@ -66,14 +75,20 @@ let
       [ "$rc" -eq 0 ] || exit 1
     '';
   };
-in {
+in
+{
   config = lib.mkIf (enabled && cfg.repo.url != null && config.conf.platform == "nixos") {
     environment.systemPackages = [ syncNow ];
 
     security.sudo.extraRules = [
       {
         groups = [ "wheel" ];
-        commands = [ { command = path; options = [ "NOPASSWD" ]; } ];
+        commands = [
+          {
+            command = path;
+            options = [ "NOPASSWD" ];
+          }
+        ];
       }
     ];
   };

@@ -3,7 +3,12 @@
 # Caelestia carry their own idle handling, and two lockers stack, so they are
 # left alone. A system-level user unit belongs to the organisation and does
 # not touch the user's Home Manager generation.
-{ config, lib, pkgs, ... }:
+{
+  config,
+  lib,
+  pkgs,
+  ...
+}:
 let
   cfg = config.conf.desktop;
   bareHyprland = cfg.environments.hyprland.enable && cfg.environments.hyprland.shell == "none";
@@ -12,11 +17,12 @@ let
   # The locker for whichever compositor is running.
   locker = pkgs.writeShellScript "org-lock" ''
     case "''${XDG_CURRENT_DESKTOP:-}" in
-      ${lib.optionalString bareHyprland ''*Hyprland*) exec ${pkgs.hyprlock}/bin/hyprlock ;;''}
+      ${lib.optionalString bareHyprland "*Hyprland*) exec ${pkgs.hyprlock}/bin/hyprlock ;;"}
       *) exec ${pkgs.swaylock}/bin/swaylock -f ;;
     esac
   '';
-in {
+in
+{
   config = lib.mkIf wanted {
     systemd.user.services.org-idle-lock = {
       description = "Lock the session when idle and before sleep";
