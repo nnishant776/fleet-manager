@@ -9,11 +9,10 @@
   config,
   lib,
   pkgs,
-  inputs,
   ...
 }:
 let
-  revision = inputs.self.rev or inputs.self.dirtyRev or "unknown";
+  revision = config.conf.fleet.revision;
 
   selfManaged = lib.attrNames (
     lib.filterAttrs (

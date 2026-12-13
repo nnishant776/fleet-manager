@@ -35,7 +35,7 @@ let
   lib = pkgs.lib;
   system = pkgs.stdenv.hostPlatform.system;
   fleetmgr = self.packages.${system}.fleetmgr;
-  mkHost = import ../../lib/mkHost.nix { inherit inputs; };
+  mkHost = import ../lib/mkHost.nix { inherit inputs; };
   fleetNode = mkHost.modulesFor {
     hostName = "laptop3";
     hostDir = ./adopt-host;

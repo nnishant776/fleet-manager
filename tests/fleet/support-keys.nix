@@ -28,7 +28,7 @@
 }:
 let
   lib = pkgs.lib;
-  mkHost = import ../../lib/mkHost.nix { inherit inputs; };
+  mkHost = import ../lib/mkHost.nix { inherit inputs; };
   hostNode = mkHost.modulesFor {
     hostName = "pi1";
     hostDir = ./support-keys-host;

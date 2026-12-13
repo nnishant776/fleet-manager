@@ -264,7 +264,7 @@
         # through mkHost; the Go tests keep the files what the generator writes.
         adopt-golden =
           let
-            mk = import ./lib/mkHost.nix { inherit inputs; };
+            mk = import ./tests/lib/mkHost.nix { inherit inputs; };
             hosts = ./tools/fleetmgr/flows/testdata/adopt/config/hosts;
             drv =
               h:

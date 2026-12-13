@@ -8,14 +8,15 @@
   config,
   lib,
   pkgs,
-  inputs,
   ...
 }:
 let
   cfg = config.conf.fleet;
-  # null when built from a tree with uncommitted changes, which has no
-  # revision anything could be checked out to.
-  revision = inputs.self.rev or null;
+  # The commit to check out: none when the system was built from a tree with
+  # uncommitted changes (a revision ending in -dirty), or from no git at all,
+  # which has no revision anything could be checked out to.
+  revision =
+    if builtins.match "[0-9a-f]{40}|[0-9a-f]{64}" cfg.revision != null then cfg.revision else null;
 
   # Present only on a host that opted in to secrets; see fleet/secrets-sync.nix.
   secretsOn = config.conf.secrets.repo.url != null;

@@ -1,4 +1,4 @@
-{ lib, ... }: {
+{ lib, inputs, ... }: {
   imports = [
     (lib.mkRemovedOptionModule [ "conf" "fleet" "repo" "deployKeySecret" ] ''
       A host now fetches an SSH conf.fleet.repo.url with its own configuration
@@ -95,6 +95,23 @@
         HEAD` states which revision the machine should be running. On NixOS
         it is trusted in /etc/gitconfig (`safe.directory`), so every account
         can use it although root owns it.
+      '';
+    };
+
+    revision = lib.mkOption {
+      type = lib.types.str;
+      default = inputs.self.rev or inputs.self.dirtyRev or "unknown";
+      defaultText = lib.literalExpression ''inputs.self.rev or inputs.self.dirtyRev or "unknown"'';
+      description = ''
+        The commit this system is built from, which /etc/org/revision and
+        each home's `org/revision` record: the flake's commit, that commit
+        with `-dirty` after it when the tree had uncommitted changes, or
+        `unknown` when there is no git. The first-boot clone checks out a
+        commit, and leaves the checkout at the tip for anything else.
+
+        Leave it alone on a real machine. The VM tests set a constant, so
+        that a commit that changes nothing a test builds leaves the test as
+        it was, and its result comes from the cache.
       '';
     };
 

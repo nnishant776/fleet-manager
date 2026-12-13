@@ -14,7 +14,7 @@
 { pkgs, inputs }:
 let
   lib = pkgs.lib;
-  mkHost = import ../../lib/mkHost.nix { inherit inputs; };
+  mkHost = import ../lib/mkHost.nix { inherit inputs; };
   hostNode = mkHost.modulesFor {
     hostName = "fwd";
     hostDir = ./forwarding-host;

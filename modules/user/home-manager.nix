@@ -22,6 +22,19 @@ let
   ungrantable = lib.filterAttrs (_: u: u.selfManagedHome && !usersCfg.manageHomes) usersCfg.accounts;
   buildUser = import ../../lib/buildUser.nix;
   flakeLib = import ../../lib/flakeLib.nix { inherit lib; };
+
+  # conf.fleet.revision, short, as a flake's shortRev and dirtyShortRev give
+  # it: the commit's first seven characters, with -dirty after them for a tree
+  # with uncommitted changes.
+  shortRevision =
+    let
+      revision = config.conf.fleet.revision;
+      commit = builtins.match "([0-9a-f]{7})[0-9a-f]*(-dirty)?" revision;
+    in
+    if commit == null then
+      revision
+    else
+      lib.concatStrings (map (s: if s == null then "" else s) commit);
 in
 {
   home-manager = {
@@ -31,7 +44,7 @@ in
 
     # Tagged with the flake revision so a second conflict on the same file
     # doesn't fail: a static extension would make that backup clash too.
-    backupFileExtension = "bak-${inputs.self.shortRev or inputs.self.dirtyShortRev or "unknown"}";
+    backupFileExtension = "bak-${shortRevision}";
     users = lib.mapAttrs (
       username: u:
       buildUser {
