@@ -15,6 +15,8 @@ no arguments offers these as a menu.
 | [`fleetmgr host secret`](host-secret.md) | Add or change a host secret: encrypt, commit, push, and declare it in the host's configuration |
 | [`fleetmgr host enroll`](host-enroll.md) | Enroll a running host: identity, enrollment, deploy key, first sync |
 | [`fleetmgr host rekey`](host-rekey.md) | Give an enrolled host a new, post-quantum age key over SSH, never leaving it a file it cannot open |
+| [`fleetmgr support-key add`](support-key-add.md) | Let one more key open a host's support account, testing it before you rely on it |
+| [`fleetmgr support-key remove`](support-key-remove.md) | Stop a key opening a host's support account, once another key is proven |
 | [`fleetmgr support-key rotate`](support-key-rotate.md) | Replace the key that opens a host's support account, testing each step |
 | [`fleetmgr inventory pin`](inventory-pin.md) | Pin fleet-manager's newest trusted commit, or a given one, in the inventory, check every host, commit and push |
 | [`fleetmgr inventory import`](inventory-import.md) | Copy a host's definition from fleet-manager into the inventory, adjusted, check it, commit, push and publish its branch |

@@ -24,9 +24,11 @@ func TestRunbookShowsFlagsStepsAndCommands(t *testing.T) {
 	for _, want := range []string{
 		"# fleetmgr support-key rotate\n",
 		"fleetmgr support-key rotate [HOST] [flags]",
-		"| `--old-key` | Its private key file |",
-		"9. **Sync HOST with the old key.**",
-		"   $ ssh -o ForwardAgent=no -o BatchMode=yes -o ConnectTimeout=10 -o ControlMaster=no -o ControlPath=none -o IdentitiesOnly=yes -o IdentityAgent=none -i OLD-KEY support@ADDRESS 'sudo -n systemctl start config-auto-update'",
+		"| `--old-key` | Its private key file, or the .pub of a key your agent holds |",
+		"10. **Sync HOST.**",
+		// A step written in Go that names its commands (engine.Documented).
+		"   $ ssh -v -o ForwardAgent=no -o ConnectTimeout=10 -o ControlMaster=no -o ControlPath=none -o IdentitiesOnly=yes -o PreferredAuthentications=publickey" +
+			" -o BatchMode=no -o StrictHostKeyChecking=yes -o PasswordAuthentication=no -o KbdInteractiveAuthentication=no -i OLD-KEY-FILE support@ADDRESS 'sudo -n systemctl start config-auto-update'",
 		"whoever holds it is still root on HOST.",
 	} {
 		if !strings.Contains(page, want) {

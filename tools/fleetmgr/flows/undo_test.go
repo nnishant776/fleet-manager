@@ -108,6 +108,8 @@ func TestSetupPutsBackAllowedSignersFromItsCopy(t *testing.T) {
 func TestAnInterruptedRotationKeepsTheNewKeyAndSaysTheSyncRunsOn(t *testing.T) {
 	dir := t.TempDir()
 	oldKey, newKey := filepath.Join(dir, "old"), filepath.Join(dir, "new")
+	writePub(t, oldKey+".pub", "ssh-ed25519 "+supportOldBlob)
+	host := &fakeSupport{accepts: func() []string { return []string{"ssh-ed25519 " + supportOldBlob} }}
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	x, fake, out := newFakeCtx(func(s engine.Spec) (engine.Result, error) {
@@ -118,6 +120,9 @@ func TestAnInterruptedRotationKeepsTheNewKeyAndSaysTheSyncRunsOn(t *testing.T) {
 		case s.Name == "ssh" && strings.Contains(args, "-i "+oldKey) && strings.Contains(args, "systemctl start"):
 			cancel() // Ctrl+C during the sync
 			return engine.Result{Code: -1}, errors.New("signal: terminated")
+		case s.Name == "ssh":
+			res, err, _ := host.respond(s)
+			return res, err
 		case s.Name == "nix" && strings.HasSuffix(args, "conf.fleet.support.keysFromSecrets"):
 			// Its keys are in the secrets: the inventory is not written.
 			return engine.Result{Stdout: "true"}, nil

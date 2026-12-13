@@ -5,24 +5,25 @@
 Replace the key that opens a host's support account, testing each step.
 
 support has sudo without a password, so its key is root on every host that
-lists it. This makes a new key, ideally on a hardware security key (a touch,
-and the PIN, on every login), adds it to conf.fleet.support.sshKeys next to the
-old key, wherever the host's folder sets that list, commits, pushes and
-publishes it, syncs the host with the old key, tests the new one, then takes
-the old key out of the list the same way, syncs with the new key, and checks
-the old key is refused. Each change is checked by evaluating the host first,
-and one that would leave support no key is refused. Optionally the new line
-accepts logins only from given addresses (from=). On a host whose
-configuration sets
-conf.fleet.support.keysFromSecrets, the keys are changed in the host's secrets
-(fleetmgr secrets user-keys, pushed) instead of its configuration, and the syncs
-apply them without a rebuild.
+lists it. This makes a new key, ideally on a hardware security key (a touch on
+every login, and its PIN when you load it into your agent), adds it to
+support's keys next to the old key, syncs the host with the old key, tests the
+new one, then takes the old key out the same way, syncs with the new key, and
+checks the old key is refused: fleetmgr support-key add, then fleetmgr
+support-key remove. Each login that tests a key checks the host accepted that
+key, not another your SSH settings offered. The keys are changed wherever the
+host takes them from: conf.fleet.support.sshKeys in its folder (each change
+checked by evaluating the host first, committed, pushed and published), or,
+on a host whose configuration sets conf.fleet.support.keysFromSecrets, its
+secrets (fleetmgr secrets user-keys, pushed), which the syncs apply without a
+rebuild. A change that would leave support no key is refused. Optionally the
+new line accepts logins only from given addresses (from=).
 
 ```
 fleetmgr support-key rotate [HOST] [flags]
 
 fleetmgr support-key rotate pi1 --old-key ~/.ssh/admin_key --new-key ~/.ssh/fleet_support --kind hardware
-fleetmgr support-key rotate pi1 --old-key ~/.ssh/admin_key --new-key ~/.ssh/fleet_support --from 192.168.0.0/24
+fleetmgr support-key rotate pi1 --old-key ~/.ssh/admin_key --new-key ~/.ssh/fleet_support --from 192.0.2.0/24
 ```
 
 ## Flags
@@ -34,10 +35,10 @@ fleetmgr support-key rotate pi1 --old-key ~/.ssh/admin_key --new-key ~/.ssh/flee
 | `--repo` | Your clone of the secrets repository, left on main, or the name of a repository (fleetmgr repo list), which means the tool's own clone of it; defaults to FLEETMGR_SECRETS_REPO, then this directory |
 | `--recovery` | Your passphrase-encrypted age identity (age -p). Empty: sops uses SOPS_AGE_KEY_FILE or SOPS_AGE_KEY |
 | `--address` | A name or IP address for SSH; defaults to the host's name |
-| `--old-key` | Its private key file |
-| `--new-key` | A private key file; made unless it exists |
-| `--kind` | hardware (a FIDO2 security key: touch and PIN) or software (a passphrase); hardware by default |
-| `--from` | Addresses or networks for sshd's from=, such as 192.168.0.0/24; empty for anywhere |
+| `--old-key` | Its private key file, or the .pub of a key your agent holds |
+| `--new-key` | A private key file; made unless it, or its .pub, is there |
+| `--kind` | hardware (a FIDO2 security key: a touch on every login, its PIN when you load it), software (Ed25519, with a passphrase) or pq (post-quantum, ML-DSA-44 with Ed25519, with a passphrase); hardware by default |
+| `--from` | Addresses or networks for sshd's from=, such as 192.0.2.0/24; empty for anywhere |
 
 Every command also takes `--dry-run` (show every step and command; look, but
 change nothing), `-y`/`--yes` (run changes without asking) and `--verbose`.
@@ -51,42 +52,65 @@ A value that is neither given nor has a default is asked for on a terminal.
 
 3. **Check the inventory.** The keys are changed in HOST's folder, in commits on top of the inventory's main, so the checkout must be clean, level with origin's main, and that commit signed by a key you trust, before anything is made.
 
-4. **Make the new key.** A hardware key keeps the private half on the device: every login needs a touch, and its PIN. A software key gets a passphrase.
-
-5. **Add the new key next to the old one.** Both are accepted for now, so the host can be reached whichever way the next steps go.
-
-6. **Push the inventory, with the new key.** Puts the commit on origin's main. A push that is not a fast-forward is refused: then someone else pushed first.
-
-7. **Publish HOST's branch of the inventory, with the new key.** The host fetches its own branch, host/HOST, not main. Only that branch is cut, checked to build from its own files alone, signed and pushed.
-
-8. **Deliver the hosts that fetch from a store.** A host whose conf.fleet.delivery.url is set takes only the secrets commit its manifest names, so fleetmgr deliver signs the manifest anew and uploads the host's bundle. A host without a store fetches the branch itself, and is left as it is.
-
-9. **Sync HOST with the old key.** It picks up the configuration that accepts both keys.
+4. **Check support lets you in now.** Before anything changes: a way in that works, to come back by if a step goes wrong.
 
    ```
-   $ ssh -o ForwardAgent=no -o BatchMode=yes -o ConnectTimeout=10 -o ControlMaster=no -o ControlPath=none -o IdentitiesOnly=yes -o IdentityAgent=none -i OLD-KEY support@ADDRESS 'sudo -n systemctl start config-auto-update'
+   $ ssh -v -o ForwardAgent=no -o ConnectTimeout=10 -o ControlMaster=no -o ControlPath=none -o IdentitiesOnly=yes -o PreferredAuthentications=publickey -o BatchMode=no -o StrictHostKeyChecking=yes -o PasswordAuthentication=no -o KbdInteractiveAuthentication=no -i OLD-KEY-FILE support@ADDRESS 'sudo -n id -u'
    ```
 
-10. **Test the new key.** With the new key only and nothing else offered: it must log in, and sudo must work.
+5. **Make the new key.** A hardware key keeps its private half on the security key: making it asks for the PIN and a touch, and every login for a touch. A software key gets a passphrase.
+
+6. **Add the new key beside the others.** The keys support takes now stay, so the host can be reached whichever way the next steps go.
+
+7. **Push the inventory, with the new key.** Puts the commit on origin's main. A push that is not a fast-forward is refused: then someone else pushed first.
+
+8. **Publish HOST's branch of the inventory, with the new key.** The host fetches its own branch, host/HOST, not main. Only that branch is cut, checked to build from its own files alone, signed and pushed.
+
+9. **Deliver the hosts that fetch from a store.** A host whose conf.fleet.delivery.url is set takes only the secrets commit its manifest names, so fleetmgr deliver signs the manifest anew and uploads the host's bundle. A host without a store fetches the branch itself, and is left as it is.
+
+10. **Sync HOST.** It picks up the change that accepts both keys. The login is one that works now: the new key is only tested after this.
 
    ```
-   $ ssh -o ForwardAgent=no -o BatchMode=yes -o ConnectTimeout=10 -o ControlMaster=no -o ControlPath=none -o IdentitiesOnly=yes -o IdentityAgent=none -i NEW-KEY support@ADDRESS 'sudo -n id -u'
+   $ ssh -v -o ForwardAgent=no -o ConnectTimeout=10 -o ControlMaster=no -o ControlPath=none -o IdentitiesOnly=yes -o PreferredAuthentications=publickey -o BatchMode=no -o StrictHostKeyChecking=yes -o PasswordAuthentication=no -o KbdInteractiveAuthentication=no -i OLD-KEY-FILE support@ADDRESS 'sudo -n systemctl start config-auto-update'
    ```
 
-11. **Remove the old key.** Until it is gone, whoever holds it is still root on HOST.
-
-12. **Push the inventory, without the old key.** Puts the commit on origin's main. A push that is not a fast-forward is refused: then someone else pushed first.
-
-13. **Publish HOST's branch of the inventory, without the old key.** The host fetches its own branch, host/HOST, not main. Only that branch is cut, checked to build from its own files alone, signed and pushed.
-
-14. **Deliver the hosts that fetch from a store.** A host whose conf.fleet.delivery.url is set takes only the secrets commit its manifest names, so fleetmgr deliver signs the manifest anew and uploads the host's bundle. A host without a store fetches the branch itself, and is left as it is.
-
-15. **Sync HOST with the new key.** It picks up the configuration without the old key.
+11. **Test the new key.** With the new key alone: the host must accept it, and sudo must work. Until then no other key is taken out.
 
    ```
-   $ ssh -o ForwardAgent=no -o BatchMode=yes -o ConnectTimeout=10 -o ControlMaster=no -o ControlPath=none -o IdentitiesOnly=yes -o IdentityAgent=none -i NEW-KEY support@ADDRESS 'sudo -n systemctl start config-auto-update'
+   $ ssh -v -o ForwardAgent=no -o ConnectTimeout=10 -o ControlMaster=no -o ControlPath=none -o IdentitiesOnly=yes -o PreferredAuthentications=publickey -o BatchMode=no -o StrictHostKeyChecking=yes -o PasswordAuthentication=no -o KbdInteractiveAuthentication=no -i NEW-KEY-FILE support@ADDRESS 'sudo -n id -u'
    ```
 
-16. **Check the old key is refused.** The rotation is done only when the old key no longer opens support.
+12. **Load the new key into your agent.** Logins then take a touch, with the PIN asked once, when you load it. The handle file goes: with the security key and a touch it opens support without the PIN. fleetmgr never loads a key into your agent, nor picks how long your agent keeps it.
 
-It needs `ssh`, `ssh-keygen` on the PATH; `fleetmgr doctor` says where to get them.
+   ```
+   $ ssh-add -L
+   $ ssh -v -o ForwardAgent=no -o ConnectTimeout=10 -o ControlMaster=no -o ControlPath=none -o IdentitiesOnly=yes -o PreferredAuthentications=publickey -o BatchMode=yes -i NEW-KEY-FILE support@ADDRESS 'sudo -n id -u'
+   ```
+
+13. **Remove the old key.** Until it is gone, whoever holds it is still root on HOST.
+
+14. **Push the inventory, without the old key.** Puts the commit on origin's main. A push that is not a fast-forward is refused: then someone else pushed first.
+
+15. **Publish HOST's branch of the inventory, without the old key.** The host fetches its own branch, host/HOST, not main. Only that branch is cut, checked to build from its own files alone, signed and pushed.
+
+16. **Deliver the hosts that fetch from a store.** A host whose conf.fleet.delivery.url is set takes only the secrets commit its manifest names, so fleetmgr deliver signs the manifest anew and uploads the host's bundle. A host without a store fetches the branch itself, and is left as it is.
+
+17. **Sync HOST.** It picks up the change without the old key. The login is one that works now: the new key is only tested after this.
+
+   ```
+   $ ssh -v -o ForwardAgent=no -o ConnectTimeout=10 -o ControlMaster=no -o ControlPath=none -o IdentitiesOnly=yes -o PreferredAuthentications=publickey -o BatchMode=no -o StrictHostKeyChecking=yes -o PasswordAuthentication=no -o KbdInteractiveAuthentication=no -i NEW-KEY-FILE support@ADDRESS 'sudo -n systemctl start config-auto-update'
+   ```
+
+18. **Check another key lets support in.** The key to remove must not be the only way in: support must let you in with a key you keep, and sudo must work.
+
+   ```
+   $ ssh -v -o ForwardAgent=no -o ConnectTimeout=10 -o ControlMaster=no -o ControlPath=none -o IdentitiesOnly=yes -o PreferredAuthentications=publickey -o BatchMode=no -o StrictHostKeyChecking=yes -o PasswordAuthentication=no -o KbdInteractiveAuthentication=no -i NEW-KEY-FILE support@ADDRESS 'sudo -n id -u'
+   ```
+
+19. **Check the removed key is refused.** The change is done only when the key no longer opens support.
+
+   ```
+   $ ssh -v -o ForwardAgent=no -o ConnectTimeout=10 -o ControlMaster=no -o ControlPath=none -o IdentitiesOnly=yes -o PreferredAuthentications=publickey -o IdentityAgent=none -o BatchMode=yes -i OLD-KEY-FILE support@ADDRESS true
+   ```
+
+It needs `ssh`, `ssh-keygen`, `ssh-add` on the PATH; `fleetmgr doctor` says where to get them.

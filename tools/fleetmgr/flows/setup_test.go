@@ -5,7 +5,6 @@ import (
 	"context"
 	"crypto/sha1"
 	"encoding/hex"
-	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -265,59 +264,53 @@ func TestSetupInstallsTheHookWhereAnOlderSetupPointedGitAtTheRepositorysOwn(t *t
 func TestSupportKeyRotationOnAHostWithKeysFromSecrets(t *testing.T) {
 	dir := t.TempDir()
 	oldKey, newKey := filepath.Join(dir, "old"), filepath.Join(dir, "new")
-	oldLine := "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOLDOLDOLDOLDOLDOLDOLDOLDOLDOLDOLDOLDOLDOLD old"
-	if err := os.WriteFile(oldKey+".pub", []byte(oldLine+"\n"), 0o644); err != nil {
+	oldLine := "ssh-ed25519 " + supportOldBlob + " old"
+	writePub(t, oldKey+".pub", oldLine)
+	if err := os.WriteFile(oldKey, []byte("private\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
+	keys := &secretsKeys{lines: []string{oldLine}}
+	host := &fakeSupport{accepts: func() []string { return keys.lines }}
 	var calls []string // what each user-keys call was given: its flag and the file's content
 	x, fake, out := newFakeCtx(func(s engine.Spec) (engine.Result, error) {
-		args := strings.Join(s.Args, " ")
-		switch {
-		case s.Name == "nix" && strings.Contains(args, "conf.fleet.support.keysFromSecrets"):
-			return engine.Result{Stdout: "true\n"}, nil
-		case s.Name == "fleetmgr":
+		if s.Name == "fleetmgr" {
 			for i, a := range s.Args {
 				if strings.HasSuffix(a, "-authorized-keys") {
 					b, _ := os.ReadFile(s.Args[i+1])
 					calls = append(calls, a+" "+string(b))
 				}
 			}
-		case s.Name == "ssh-keygen":
-			keygen(s)
-		case s.Name == "ssh" && strings.Contains(args, "-i "+newKey) && strings.HasSuffix(args, "sudo -n id -u"):
-			return engine.Result{Stdout: "0\n"}, nil
-		case s.Name == "ssh" && strings.Contains(args, "-i "+oldKey) && strings.HasSuffix(args, " true"):
-			return engine.Result{Code: 255}, errors.New("exited with code 255")
+		}
+		if res, err, ok := host.respond(s); ok {
+			return res, err
+		}
+		if res, err, ok := keys.respond(s); ok {
+			return res, err
+		}
+		if s.Name == "ssh-keygen" {
+			keygenPair(s)
 		}
 		return engine.Result{}, nil
 	})
 	err := engine.RunWith(x, SupportKeyRotate, map[string]string{
-		"host": "pi", "flake": "/flake", "old-key": oldKey, "new-key": newKey, "from": "192.168.0.0/24",
+		"host": "pi", "flake": "/flake", "old-key": oldKey, "new-key": newKey, "from": "192.0.2.0/24",
 		"repo": "/secrets", "recovery": "/rec.age",
 	})
 	if err != nil {
 		t.Fatalf("%v\n%s", err, out)
 	}
-	newLine := `from="192.168.0.0/24" ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAaJ2zd1Tv4i10L7o8kJBLT2upzNnBOJc13FgTh09Azx fleet`
+	newLine := `from="192.0.2.0/24" ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAaJ2zd1Tv4i10L7o8kJBLT2upzNnBOJc13FgTh09Azx fleet`
 	if len(calls) != 2 || calls[0] != "--add-authorized-keys "+newLine+"\n" || calls[1] != "--remove-authorized-keys "+oldLine+"\n" {
 		t.Errorf("user-keys was given %q", calls)
 	}
-	cmds := strings.Join(fake.Commands(), "\n")
-	pos := 0
-	for _, want := range []string{
+	inOrder(t, fake,
 		"fleetmgr secrets user-keys support pi --add-authorized-keys",
-		"-i " + oldKey + " support@pi 'sudo -n systemctl start config-auto-update'",
-		"-i " + newKey + " support@pi 'sudo -n id -u'",
+		"-i "+oldKey+" support@pi 'sudo -n systemctl start config-auto-update'",
+		"-i "+newKey+" support@pi 'sudo -n id -u'",
 		"fleetmgr secrets user-keys support pi --remove-authorized-keys",
-		"-i " + newKey + " support@pi 'sudo -n systemctl start config-auto-update'",
-		"-i " + oldKey + " support@pi true",
-	} {
-		i := strings.Index(cmds[pos:], want)
-		if i < 0 {
-			t.Fatalf("%q missing or out of order in:\n%s", want, cmds)
-		}
-		pos += i + len(want)
-	}
+		"-i "+newKey+" support@pi 'sudo -n systemctl start config-auto-update'",
+		"-i "+oldKey+".pub support@pi true",
+	)
 	if strings.Contains(out.String(), "In hosts/pi/default.nix") {
 		t.Errorf("configuration lines were shown:\n%s", out)
 	}
