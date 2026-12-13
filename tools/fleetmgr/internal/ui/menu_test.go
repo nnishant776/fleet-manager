@@ -68,6 +68,8 @@ func key(s string) tea.KeyPressMsg {
 		return tea.KeyPressMsg{Code: tea.KeyEscape}
 	case "backspace":
 		return tea.KeyPressMsg{Code: tea.KeyBackspace}
+	case "delete":
+		return tea.KeyPressMsg{Code: tea.KeyDelete}
 	case "ctrl+c":
 		return tea.KeyPressMsg{Code: 'c', Mod: tea.ModCtrl}
 	}
@@ -362,6 +364,80 @@ func TestMenuShortcuts(t *testing.T) {
 	if m.sel == again || len(m.stack) != 1 {
 		t.Errorf("started on the shortcut")
 	}
+}
+
+// x on a row that can be forgotten asks, and y takes the row out of the
+// menu: its section passes to the row after it, which is highlighted, and the
+// key line says what was done until the next key.
+func TestMenuForgetsARow(t *testing.T) {
+	forgot := map[string]int{}
+	forget := func(name string, err error) *Forget {
+		return &Forget{Ask: "Forget the answers this run kept?", Do: func() (string, error) {
+			if err != nil {
+				return "", err
+			}
+			forgot[name]++
+			return "Forgot the answers kept for " + name + ".", nil
+		}}
+	}
+	nas := &MenuNode{Section: "Unfinished", Name: "host check", Label: "Go on: Check a host, nas", Path: "host check",
+		Shortcut: true, Forget: forget("nas", nil)}
+	pi := &MenuNode{Name: "host check", Label: "Go on: Check a host, pi1", Path: "host check",
+		Shortcut: true, Forget: forget("pi1", nil)}
+	m := newMenu("What do you want to do?", append([]*MenuNode{nas, pi}, testTree()...), "", Look{})
+	m.Update(tea.WindowSizeMsg{Width: 100, Height: 30})
+	if m.sel != nas {
+		t.Fatalf("highlighted %q", path(m))
+	}
+	has(t, screen(m), "x forget")
+
+	send(m, "x")
+	has(t, screen(m), "Forget the answers this run kept? y yes · any other key: no")
+	send(m, "n")
+	if len(forgot) != 0 || m.tree[0] != nas || m.asking != nil {
+		t.Fatalf("n forgot: %v", forgot)
+	}
+	lacks(t, screen(m), "Forget the answers")
+
+	send(m, "x", "y")
+	if forgot["nas"] != 1 || m.tree[0] != pi || m.sel != pi || pi.Section != "Unfinished" {
+		t.Fatalf("y: forgot %v, first row %q, section %q", forgot, m.tree[0].Label, pi.Section)
+	}
+	lines := screen(m)
+	has(t, lines, " Unfinished")
+	has(t, lines, "› Go on: Check a host, pi1")
+	lacks(t, lines, "Go on: Check a host, nas")
+	has(t, lines, "Forgot the answers kept for nas.")
+	send(m, "down", "up")
+	lacks(t, screen(m), "Forgot the answers")
+
+	send(m, "delete", "y")
+	lines = screen(m)
+	if forgot["pi1"] != 1 || path(m) != "host" {
+		t.Fatalf("delete: forgot %v, highlighted %q", forgot, path(m))
+	}
+	lacks(t, lines, " Unfinished")
+	has(t, lines, " Hosts")
+
+	// A row without Forget is not asked about.
+	send(m, "x")
+	if m.asking != nil {
+		t.Error("x asked about a row that cannot be forgotten")
+	}
+	lacks(t, screen(m), "x forget")
+}
+
+// When forgetting fails, the row stays and the key line says why.
+func TestMenuForgetFails(t *testing.T) {
+	bad := &MenuNode{Section: "Unfinished", Name: "host check", Label: "Go on: Check a host, nas", Path: "host check", Shortcut: true,
+		Forget: &Forget{Ask: "Forget?", Do: func() (string, error) { return "", fmt.Errorf("permission denied") }}}
+	m := newMenu("What do you want to do?", append([]*MenuNode{bad}, testTree()...), "", Look{})
+	m.Update(tea.WindowSizeMsg{Width: 100, Height: 30})
+	send(m, "x", "y")
+	if m.tree[0] != bad || m.sel != bad {
+		t.Fatal("the row went")
+	}
+	has(t, screen(m), "Could not: permission denied")
 }
 
 func TestMenuGuideScrolls(t *testing.T) {

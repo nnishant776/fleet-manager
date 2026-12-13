@@ -287,6 +287,55 @@ func TestMenuTreePutsUnfinishedRunsFirst(t *testing.T) {
 	}
 }
 
+// An unfinished run's row can be forgotten from the menu: Do drops the kept
+// answers and says what it did.
+func TestMenuTreeRowsForgetTheirRun(t *testing.T) {
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	f := failFlow()
+	path := keep(t, f, "nas", time.Now(), map[string]string{"host": "nas"})
+	tree, entries := menuTree([]*Flow{f}, Groups{"host": {About: "Hosts"}},
+		[]Section{{Name: "Hosts", Flows: []*Flow{f}}}, ListUnfinished(time.Now()))
+	first := tree[0]
+	if first.Forget == nil || first.Forget.Ask == "" {
+		t.Fatalf("no Forget on %+v", first)
+	}
+	if !strings.HasSuffix(first.Guide.About[0], "x forgets the answers it kept.") {
+		t.Errorf("guide %q", first.Guide.About[0])
+	}
+	if entries[tree[1].Children[0]].unfinished != nil || tree[1].Children[0].Forget != nil {
+		t.Error("host check's own row can be forgotten")
+	}
+	said, err := first.Forget.Do()
+	if err != nil || said != "Forgot the answers kept for Check, nas." {
+		t.Fatalf("Do: %q, %v", said, err)
+	}
+	if _, err := os.Stat(path); !os.IsNotExist(err) {
+		t.Errorf("still kept: %v", err)
+	}
+	// Gone already, it is forgotten all the same.
+	if _, err := first.Forget.Do(); err != nil {
+		t.Errorf("again: %v", err)
+	}
+	if len(ListUnfinished(time.Now())) != 0 {
+		t.Error("still listed")
+	}
+}
+
+// A kept run is named after its file, which is what fleetmgr unfinished
+// forget takes.
+func TestKeptRunsHaveNames(t *testing.T) {
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	keep(t, failFlow(), "nas", time.Now(), map[string]string{"host": "nas"})
+	keep(t, adoptFlow(), "laptop3", time.Now().Add(-time.Hour), map[string]string{"host": "laptop3"})
+	var names []string
+	for _, u := range ListUnfinished(time.Now()) {
+		names = append(names, u.Name)
+	}
+	if strings.Join(names, " ") != "host-check-nas host-adopt-laptop3" {
+		t.Errorf("names %q", names)
+	}
+}
+
 func mustPath(t *testing.T, flow []string, subject string) string {
 	t.Helper()
 	p, err := runFile(flow, subject)

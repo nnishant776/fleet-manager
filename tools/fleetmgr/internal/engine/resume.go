@@ -50,6 +50,19 @@ type Unfinished struct {
 	Of      int               `json:"of"`
 	Title   string            `json:"title"` // of the step it stopped at
 	Answers map[string]string `json:"answers"`
+
+	// Name is the kept run's own name, its file's without .json, such as
+	// host-sync-pi1: what fleetmgr unfinished lists and forget takes.
+	Name string `json:"-"`
+	path string
+}
+
+// Forget drops what the run kept; one already gone is forgotten too.
+func (u Unfinished) Forget() error {
+	if err := os.Remove(u.path); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	return nil
 }
 
 var unsafeKey = regexp.MustCompile(`[^A-Za-z0-9._-]+`)
@@ -162,6 +175,7 @@ func loadUnfinished(path string, now time.Time) (*Unfinished, error) {
 		_ = os.Remove(path)
 		return nil, os.ErrNotExist
 	}
+	u.Name, u.path = strings.TrimSuffix(filepath.Base(path), ".json"), path
 	return &u, nil
 }
 

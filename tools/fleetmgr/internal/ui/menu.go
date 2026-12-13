@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"image/color"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -27,6 +28,16 @@ type MenuNode struct {
 	// Form is a command's options, which open when it is chosen; without
 	// one, choosing it is running it.
 	Form Form
+	// Forget, when set, lets x take the row out of the menu once the person
+	// says yes: an unfinished run's row, whose kept answers it drops.
+	Forget *Forget
+}
+
+// Forget is what x does on a row that has one: Ask is the question, and Do
+// does it and says what it did.
+type Forget struct {
+	Ask string
+	Do  func() (string, error)
 }
 
 // group says whether the node has rows below it.
@@ -92,6 +103,8 @@ type menuModel struct {
 	filter     string
 	prefs      MenuPrefs // the commands panel's width, and the docs hidden or not
 	showKeys   bool      // the list of keys (?) covers the screen
+	asking     *MenuNode // the row x asks about, until the next key
+	note       string    // what the last x did, until the next key
 
 	form    *formModel               // the options of the command opened, if one is
 	forms   map[*MenuNode]*formModel // each command's options as they were left
@@ -448,9 +461,21 @@ func (m *menuModel) quit() tea.Cmd {
 func (m *menuModel) key(msg tea.KeyPressMsg) tea.Cmd {
 	half := max(m.geometry().inner()/2, 1)
 	k := msg.String()
+	m.note = ""
 	if m.showKeys && k != "ctrl+c" {
 		// Any key closes the list of keys.
 		m.showKeys = false
+		return nil
+	}
+	if n := m.asking; n != nil {
+		// y forgets the row; any other key keeps it.
+		m.asking = nil
+		switch k {
+		case "y":
+			m.forget(n)
+		case "ctrl+c":
+			return m.quit()
+		}
 		return nil
 	}
 	if m.confirm != nil {
@@ -527,6 +552,10 @@ func (m *menuModel) key(msg tea.KeyPressMsg) tea.Cmd {
 		case "d":
 			m.prefs.DocsHidden = !m.prefs.DocsHidden
 			m.guideFocus = false
+		case "x", "delete":
+			if m.sel != nil && m.sel.Forget != nil {
+				m.asking = m.sel
+			}
 		case "<", ">", "=":
 			if g := m.geometry(); g.wide {
 				switch k {
@@ -549,6 +578,47 @@ func (m *menuModel) key(msg tea.KeyPressMsg) tea.Cmd {
 		}
 	}
 	return nil
+}
+
+// forget does what x was asked to do on the row n and takes the row out of
+// the menu, with the one after it highlighted. What it did, or why it could
+// not, is said on the key line.
+func (m *menuModel) forget(n *MenuNode) {
+	said, err := n.Forget.Do()
+	if err != nil {
+		m.note = "Could not: " + err.Error()
+		return
+	}
+	m.note = said
+	i := index(m.rows(), n)
+	var walk func([]*MenuNode) []*MenuNode
+	walk = func(nodes []*MenuNode) []*MenuNode {
+		nodes = without(nodes, n)
+		for _, c := range nodes {
+			if c.group() {
+				c.Children = walk(c.Children)
+			}
+		}
+		return nodes
+	}
+	m.tree = walk(m.tree)
+	delete(m.forms, n)
+	if rows := m.rows(); m.sel == n && len(rows) > 0 {
+		m.setSel(rows[min(max(i, 0), len(rows)-1)])
+	}
+}
+
+// without is nodes less n. When n begins a section, the row after it begins
+// it instead, unless that row begins one of its own.
+func without(nodes []*MenuNode, n *MenuNode) []*MenuNode {
+	i := index(nodes, n)
+	if i < 0 {
+		return nodes
+	}
+	if n.Section != "" && i+1 < len(nodes) && nodes[i+1].Section == "" {
+		nodes[i+1].Section = n.Section
+	}
+	return slices.Delete(slices.Clone(nodes), i, i+1)
 }
 
 // formKey handles a key on the options screen: the keys the whole menu has,
@@ -754,6 +824,12 @@ func (m *menuModel) keyLine() string {
 	if m.showKeys {
 		return " any key: back"
 	}
+	if m.asking != nil {
+		return " " + m.asking.Forget.Ask + " y yes" + sep + "any other key: no"
+	}
+	if m.note != "" {
+		return " " + m.note
+	}
 	docs := "d hide docs"
 	if m.prefs.DocsHidden {
 		docs = "d show docs"
@@ -765,6 +841,9 @@ func (m *menuModel) keyLine() string {
 	hints := []hint{{m.ascii("↑↓", "up/down") + " move", 0}, {open, 0}}
 	if len(m.stack) > 0 {
 		hints = append(hints, hint{"esc back", 0})
+	}
+	if m.sel != nil && m.sel.Forget != nil {
+		hints = append(hints, hint{"x forget", 1})
 	}
 	hints = append(hints, hint{"/ filter", 3}, hint{docs, 2})
 	if !m.prefs.DocsHidden {
@@ -784,6 +863,7 @@ func (m *menuModel) keysBody() []string {
 		{"home end", "the first or the last row"},
 		{"enter " + m.ascii("→", "right") + "  l", "open the highlighted group, or run the highlighted command"},
 		{"esc " + m.ascii("←", "left") + " backspace  h", "back up to the group above"},
+		{"x delete", "forget the highlighted unfinished run, after asking: the answers it kept are dropped"},
 		{"/", "filter every command by its path or its title; esc clears"},
 		{"tab", "move into the docs to scroll them with " + m.ascii("↑ ↓", "up down") + ", and back"},
 		{"pgup pgdn", "scroll the docs (ctrl+u ctrl+d too)"},

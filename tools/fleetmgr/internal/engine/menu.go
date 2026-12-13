@@ -95,9 +95,18 @@ func menuTree(flows []*Flow, groups Groups, menu []Section, unfinished []Unfinis
 			label += ", " + u.Subject
 		}
 		g := guideOf(f)
-		g.About = append([]string{fmt.Sprintf("An earlier run %s at step %d of %d, %s, on %s.",
+		g.About = append([]string{fmt.Sprintf("An earlier run %s at step %d of %d, %s, on %s. x forgets the answers it kept.",
 			u.Outcome, u.Step, u.Of, u.Title, u.When.Local().Format("2006-01-02 15:04"))}, g.About...)
 		n := &ui.MenuNode{Name: u.Flow, Label: label, Path: u.Flow, Guide: g, Shortcut: true}
+		n.Forget = &ui.Forget{
+			Ask: "Forget the answers this run kept?",
+			Do: func() (string, error) {
+				if err := u.Forget(); err != nil {
+					return "", err
+				}
+				return "Forgot the answers kept for " + strings.TrimPrefix(label, "Go on: ") + ".", nil
+			},
+		}
 		if len(root) == 0 {
 			n.Section = "Unfinished"
 		}
