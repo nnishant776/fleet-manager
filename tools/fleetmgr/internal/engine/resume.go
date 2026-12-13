@@ -104,6 +104,19 @@ func (c *Ctx) answer(in Input, value string) {
 	c.answers[in.Name] = value
 }
 
+// KeepAnswer sets one of the flow's inputs to a value the run found itself,
+// and keeps it as an answer: for the line that goes on and the kept answers,
+// so that a run that stops after this point carries on from it instead of
+// doing again what it has done. fleetmgr host reboot keeps the boot id it is
+// waiting to see go, once the host is rebooting. Never for a secret.
+func (c *Ctx) KeepAnswer(name, value string) {
+	c.Values[name] = value
+	if c.answers == nil {
+		c.answers = map[string]string{}
+	}
+	c.answers[name] = value
+}
+
 // GoOnLine is the command line that runs the flow again with the answers
 // given: its arguments first, then the other answers as flags, in the order
 // of its inputs.

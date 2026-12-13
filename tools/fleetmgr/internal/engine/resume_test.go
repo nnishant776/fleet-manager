@@ -385,3 +385,22 @@ func TestExecMarksAFleetmgrCommandAsPartOfTheFlow(t *testing.T) {
 		t.Errorf("other command: %v %q", err, res.Stdout)
 	}
 }
+
+// A value a step keeps as an answer is on the line that goes on, and kept,
+// so that the next run carries on from it.
+func TestAKeptAnswerIsKept(t *testing.T) {
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	f := failFlow(Input{Name: "after", Optional: true})
+	f.Steps = append([]Step{{Title: "find", Do: Func(func(x *Ctx) error { x.KeepAnswer("after", "b1"); return nil })}}, f.Steps...)
+	x, _, out := newCtx(Options{}, failing("fails"))
+	x.Resumable = true
+	if err := RunWith(x, f, map[string]string{"host": "nas", "address": "192.0.2.10"}); err == nil {
+		t.Fatal("expected a failure")
+	}
+	if !strings.Contains(out.String(), "--after b1") {
+		t.Errorf("the line to go on lacks the kept answer:\n%s", out)
+	}
+	if u, _ := readRecord(t, f, "nas"); u.Answers["after"] != "b1" {
+		t.Errorf("kept answers: %v", u.Answers)
+	}
+}
