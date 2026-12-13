@@ -203,8 +203,32 @@ A host checks a new commit against the file in the configuration it already
 runs, not the one it just fetched, so a pushed commit cannot add a key and
 approve itself. Rotating a key means adding the new one in a commit signed by a
 key already trusted, waiting for the fleet to converge, then removing the old
-one. A lost or stolen key is removed the same way, in a
-commit signed by a key still trusted. Do not rely on `valid-before` for that:
+one. fleetmgr does it in three steps:
+
+1. `fleetmgr signing-key add` makes the new key, unless its file is there: on
+   a security key (`--kind hardware`, the default, a touch for every commit),
+   or a software key with a passphrase, classic (`software`) or post-quantum
+   (`pq`). It adds the key beside the others in the inventory's
+   `fleet/allowed_signers`, in a commit signed with your current key. It
+   checks that every host reads that file, pushes, publishes each host's
+   branch if hosts have their own, and updates your copy of the inventory's
+   keys. With `--fleet-manager` and your checkout of fleet-manager, it also
+   adds the key to fleet-manager's list, on a branch of its own, and opens a
+   pull request for you to merge. Your copy of that list takes the key with
+   `fleetmgr repo sync` once you have merged it.
+2. `fleetmgr signing-key use` switches your checkouts and the tools' own
+   clones to the new key. First it checks that the key signs, that your
+   copies of the lists have it, and that every host runs a configuration
+   whose list has it, by reading over SSH the commit each host runs. Until
+   then a host would refuse your commits, so it changes nothing and names the
+   hosts to sync. `--skip-host` leaves out a host that does not sync. That
+   host then refuses every new commit until it is switched at its console.
+3. `fleetmgr signing-key remove` takes the old key out of both lists the same
+   way, once nothing signs with it. It never empties a list.
+
+A lost or stolen key is removed the same way, in a commit signed by a key
+still trusted. If it was the key you signed with, add and use another one
+first. Do not rely on `valid-before` for that:
 Git checks it against the commit's own date, which the signer chooses, so a
 stolen key can still sign backdated commits; the option only suits retiring a
 key on a planned date.
