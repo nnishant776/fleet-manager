@@ -15,7 +15,10 @@
       description = "Timezone string.";
     };
     stateVersion = lib.mkOption {
-      type = lib.types.strMatching "[0-9]{2}\\.(05|11)";
+      # Every month NixOS has released in: 13.10 and 14.04 to 26.05 and
+      # 26.11. An old machine brought in keeps the release it was installed
+      # with.
+      type = lib.types.strMatching "[0-9]{2}\\.(03|04|05|09|10|11|12)";
       default = import ../../../lib/state-version.nix;
       example = "26.05";
       description = ''

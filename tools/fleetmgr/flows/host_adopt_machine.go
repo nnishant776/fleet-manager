@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/nixedit"
 	"io"
 	"os"
 	"path"
@@ -664,18 +665,27 @@ func writeAdoptFolder(x *engine.Ctx) error {
 		return err
 	}
 	rel := x.Value("imp_paths")
-	x.UI.Text("default.nix, as fleetmgr writes it:\n\n" + string(files["default.nix"]))
+	if err := layOutHostFiles(rel, files); err != nil {
+		return err
+	}
+	for _, n := range adoptOwnFiles {
+		if d, ok := files[n]; ok {
+			x.UI.Text(n + ", as fleetmgr writes it:\n\n" + string(d))
+		}
+	}
 	var listed []string
 	for _, p := range sortedPaths(files) {
-		switch p {
-		case "default.nix":
-		case "previous.md":
+		switch {
+		case slices.Contains(adoptOwnFiles, p):
+		case p == "previous.md":
 			listed = append(listed, fmt.Sprintf("  %s (%d bytes, written by fleetmgr: what its /etc/nixos was)", p, len(files[p])))
+		case p == "hardware-configuration.nix":
+			listed = append(listed, fmt.Sprintf("  %s (%d bytes, from the machine, laid out with nixfmt)", p, len(files[p])))
 		default:
 			listed = append(listed, fmt.Sprintf("  %s (%d bytes, from the machine)", p, len(files[p])))
 		}
 	}
-	x.UI.Text("Beside it, as the machine has them:\n" + strings.Join(listed, "\n"))
+	x.UI.Text("Beside them, as the machine has them:\n" + strings.Join(listed, "\n"))
 	x.UI.Note("The files from the machine go into a repository every host's evaluation reads. Look at them for anything that does not belong there, such as a password in clear text.")
 	if ok, err := x.Approve(fmt.Sprintf("Write %d files into %s/%s?", len(files), x.Value("flake"), rel)); !ok || err != nil {
 		return err
@@ -685,6 +695,41 @@ func writeAdoptFolder(x *engine.Ctx) error {
 	}
 	x.Kept("adopt folder", rel+" in {{.flake}}, not committed: look at it, change it if it does not evaluate, and run this again to go on from it")
 	x.UI.OK("wrote " + rel)
+	return nil
+}
+
+// adoptOwnFiles are the files of an adopted host's folder fleetmgr writes
+// itself; the others are the machine's.
+var adoptOwnFiles = []string{"conf.nix", "default.nix", "hardware.nix"}
+
+// layOutHostFiles lays out with nixfmt, in place, fleetmgr's own files of
+// a host's folder (dir, relative to the checkout), each read back and
+// checked as the writer checks a change; and the machine's
+// hardware-configuration.nix too, when nixfmt changes no meaning of it.
+// What is in previous/ stays as the machine had it.
+func layOutHostFiles(dir string, files map[string][]byte) error {
+	t := &nixedit.Tools{}
+	defer t.Close()
+	for _, n := range adoptOwnFiles {
+		d, ok := files[n]
+		if !ok {
+			continue
+		}
+		rel := path.Join(dir, n)
+		out, err := t.Finish(rel, d)
+		if err != nil {
+			return fmt.Errorf("%s, as fleetmgr writes it: %w", rel, err)
+		}
+		if _, err := t.Read(rel, out); err != nil {
+			return fmt.Errorf("%s, as fleetmgr writes it: %w", rel, err)
+		}
+		files[n] = out
+	}
+	if hc, ok := files["hardware-configuration.nix"]; ok {
+		if out, err := t.Finish(path.Join(dir, "hardware-configuration.nix"), hc); err == nil {
+			files["hardware-configuration.nix"] = out
+		}
+	}
 	return nil
 }
 
@@ -819,5 +864,5 @@ func checkAdoptMachineTarget(x *engine.Ctx) error {
 	if x.Value("adopt_in_inventory") != "true" && x.Value("adopt_written") != "true" {
 		return nil
 	}
-	return settleWrittenDelivery(x, filepath.Join(x.Value("flake"), filepath.FromSlash(x.Value("imp_paths")), "default.nix"))
+	return settleWrittenDelivery(x, filepath.Join(x.Value("flake"), filepath.FromSlash(x.Value("imp_paths"))))
 }

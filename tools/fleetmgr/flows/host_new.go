@@ -29,8 +29,10 @@ var HostNew = &engine.Flow{
 		"\n" +
 		"Part 1, before the machine is installed: it asks what the host is (its platform, role and machine type,\n" +
 		"how it boots, its disk and whether to encrypt it, its network, timezone and locale, and its accounts), each\n" +
-		"answer also a flag. It writes the host's folder in the inventory: one default.nix, with the disk layout on,\n" +
-		"which the installer lays out. It checks the host evaluates, commits, pushes and publishes its branch, then\n" +
+		"answer also a flag. It writes the host's folder in the inventory: conf.nix, with those answers as the fleet's\n" +
+		"options (conf.*) and the disk layout on, which the installer lays out, and an empty default.nix for the host's\n" +
+		"own settings. Then it offers to set any other conf.* option (--set option=value, once per setting), each\n" +
+		"checked by evaluating the host. It checks the host evaluates, commits, pushes and publishes its branch, then\n" +
 		"checks the commits the install takes and prints the line to run on the machine booted from the NixOS\n" +
 		"installer, as fleetmgr install prep does.\n" +
 		"\n" +
@@ -42,7 +44,7 @@ var HostNew = &engine.Flow{
 		"read-only. Then you press Enter on the installer, which installs.\n" +
 		"\n" +
 		"With --delivery <store url>, the host takes its configuration and secrets from that store instead of the forge:\n" +
-		"default.nix also sets conf.fleet.delivery, with a new random id, the install line also names the store, the id and\n" +
+		"conf.nix also sets conf.fleet.delivery, with a new random id, the install line also names the store, the id and\n" +
 		"the SHA-256 of the signers file you trust, and part 2 ends by running fleetmgr deliver for the host, so that its\n" +
 		"file is at the store. The deploy keys are made and registered all the same.",
 	Example: "  fleetmgr host new desk1 --flake inventory --repo secrets\n" +
@@ -55,7 +57,7 @@ var HostNew = &engine.Flow{
 		{Name: "host", Prompt: "Name of the new host", Pattern: secrets.NamePattern,
 			Help: "Its name in the inventory and its hostname: lowercase letters, digits and -"},
 		{Name: "platform", Prompt: "Its platform", OneOf: []string{"x86_64-linux", "aarch64-linux"},
-			Help: "The platform, nixpkgs.hostPlatform: x86_64-linux or aarch64-linux"},
+			Help: "The platform, conf.host.platform: x86_64-linux or aarch64-linux"},
 		{Name: "role", Prompt: "Its role", OneOf: adoptRoles,
 			Help: "The role, conf.role: " + strings.Join(adoptRoles, ", ")},
 		{Name: "machine-type", Prompt: "Its machine type", OneOf: adoptMachineTypes,
@@ -75,11 +77,12 @@ var HostNew = &engine.Flow{
 			Help: "Such as en_US.UTF-8; by default the one the inventory's hosts share", Default: sharedHostValue("conf.host.locale")},
 		{Name: "account", Prompt: "Its accounts", Many: true, Pattern: newAccountPattern.String(),
 			Help: "An account, as name:Full Name, or name:Full Name:admin for an administrator; given once per account"},
-		{Name: "state-version", Prompt: "Its system.stateVersion", Optional: true, Pattern: `^[0-9]{2}\.[0-9]{2}$`,
+		{Name: "state-version", Prompt: "Its conf.host.stateVersion", Optional: true, Pattern: `^[0-9]{2}\.[0-9]{2}$`,
 			Help: "The NixOS release it is installed with; by default the release the inventory's hosts build with"},
 		{Name: "secrets-address", Prompt: "The secrets repository's address", Optional: true,
 			Help: "The secrets repository's address, conf.secrets.repo.url, for the host; by default the one the inventory's hosts share"},
 		deliveryStoreInput, deliveryIDInput,
+		setInput, overrideInput,
 		secrets.RepoInput, secrets.RecoveryInput,
 		{Name: "from", Prompt: "Its enrollment file", Optional: true,
 			Help: "The enrollment file the installer shows, copied here; without it, a run on a terminal waits for it"},
@@ -117,9 +120,17 @@ var newHostPart1 = []engine.Step{
 	},
 	{
 		Title: "Write {{.host}}'s folder into the inventory",
-		Why:   "One file, default.nix, from your answers, with the disk layout on: the installer lays the disk out from it. It is shown first, and written only once you agree.",
-		When:  newHostWrites,
-		Do:    engine.Func(writeNewHostFolder),
+		Why: "conf.nix, from your answers, with the disk layout on: the installer lays the disk out from it; and an empty default.nix, for the host's own settings. " +
+			"Both are laid out with nixfmt and read back, shown first, and written only once you agree.",
+		When: newHostWrites,
+		Do:   engine.Func(writeNewHostFolder),
+	},
+	{
+		Title: "Set anything else on {{.host}}",
+		Why: "Any other setting of the fleet's options (conf.*), from --set or picked from a list: each is written where it belongs, conf.nix for a new one, " +
+			"and the host is evaluated to check it has the value asked for and keeps its way in. Without a terminal, only --set.",
+		When: newHostExtras,
+		Do:   engine.Func(setNewHostExtras),
 	},
 	{
 		Title: "Check it evaluates in the inventory",
@@ -280,9 +291,8 @@ func checkNewHostTarget(x *engine.Ctx) error {
 // gets, from the folder an earlier run wrote if there is one; and refuses a
 // run that does not say what that folder says.
 func newHostDelivery(x *engine.Ctx) error {
-	file := filepath.Join(x.Value("flake"), filepath.FromSlash(x.Value("imp_paths")), "default.nix")
 	if x.Value("adopt_in_inventory") == "true" || x.Value("adopt_written") == "true" {
-		return settleWrittenDelivery(x, file)
+		return settleWrittenDelivery(x, filepath.Join(x.Value("flake"), filepath.FromSlash(x.Value("imp_paths"))))
 	}
 	if _, _, err := deliveryChosen(x); err != nil {
 		return err
@@ -388,23 +398,78 @@ func writeNewHostFolder(x *engine.Ctx) error {
 	}
 	s := fleetSettings{RepoURL: address, SecretsURL: secretsURL, SignersPath: signersFrom(x.Value("imp_hosts_dir")),
 		DeliveryURL: x.Value("delivery_url"), DeliveryID: x.Value("delivery_id")}
-	doc := newHostDefault(f, newHostDisk{Device: x.Value("disk"), Encrypt: x.Value("encrypt") == "true"}, s)
 	rel := x.Value("imp_paths")
-	x.UI.Text("default.nix, as fleetmgr writes it:\n\n" + doc)
-	if ok, err := x.Approve("Write " + x.Value("flake") + "/" + rel + "/default.nix?"); !ok || err != nil {
+	files := newHostFiles(f, newHostDisk{Device: x.Value("disk"), Encrypt: x.Value("encrypt") == "true"}, s)
+	if err := layOutHostFiles(rel, files); err != nil {
 		return err
 	}
-	if err := writeHostFolder(filepath.Join(x.Value("flake"), filepath.FromSlash(rel)), map[string][]byte{"default.nix": []byte(doc)}); err != nil {
+	for _, name := range keysSorted(files) {
+		x.UI.Text(name + ", as fleetmgr writes it:\n\n" + string(files[name]))
+	}
+	if ok, err := x.Approve("Write " + strings.Join(keysSorted(files), " and ") + " into " + x.Value("flake") + "/" + rel + "?"); !ok || err != nil {
+		return err
+	}
+	if err := writeHostFolder(filepath.Join(x.Value("flake"), filepath.FromSlash(rel)), files); err != nil {
 		return err
 	}
 	x.Kept("new folder", rel+" in {{.flake}}, not committed: look at it, change it if it does not evaluate, and run this again to go on from it")
-	x.UI.OK("wrote " + rel + "/default.nix")
+	x.UI.OK("wrote " + rel + "/" + strings.Join(keysSorted(files), ", "))
+	return nil
+}
+
+// newHostExtras says whether other settings are to be asked for or set.
+func newHostExtras(x *engine.Ctx) (bool, string) {
+	switch {
+	case x.Value("adopt_in_inventory") == "true":
+		return false, "it is in the inventory already"
+	case x.Options.DryRun:
+		return false, "dry run: the folder is not written, so nothing can be set in it"
+	case x.Value("set") == "" && (!x.UI.Interactive() || x.Options.Yes):
+		return false, "--set gives none"
+	}
+	return true, ""
+}
+
+// setNewHostExtras sets what --set gives, then, on a terminal, whatever else
+// is picked, in the folder the step before wrote; the writer checks each
+// and the host's way in.
+func setNewHostExtras(x *engine.Ctx) error {
+	rel := x.Value("imp_paths")
+	if _, err := engine.Silently(x, nil, "git", "-C", x.Value("flake"), "add", "--", rel); err != nil {
+		return fmt.Errorf("git add %s: %w", rel, err)
+	}
+	h, err := openNewHostNix(x, x.Value("host"), rel)
+	if err != nil {
+		return err
+	}
+	defer h.tools.Close()
+	if err := setGiven(x, h); err != nil {
+		return err
+	}
+	if x.UI.Interactive() && !x.Options.Yes {
+		if err := askSettings(x, h, "Set any other conf.* setting on "+x.Value("host")+"?"); err != nil {
+			return err
+		}
+	}
+	if !h.Changed() {
+		x.UI.Skip("nothing else to set")
+		return nil
+	}
+	x.UI.Text(strings.Join(h.notes, "\n"))
+	if err := h.Write(x); err != nil {
+		return err
+	}
+	x.Values["new_extras"] = strings.Join(h.notes, "\n")
+	x.UI.OK("set " + fmt.Sprint(len(h.reqs)) + " more, and " + x.Value("host") + " evaluates with them")
 	return nil
 }
 
 func commitNewHost(x *engine.Ctx) error {
 	x.Values["imp_subject"] = newHostSubject(x.Value("host"))
 	x.Values["imp_body"] = "Written by fleetmgr host new from the answers it was given, before the host is installed. It fetches " + x.Value("imp_address") + "."
+	if extras := x.Value("new_extras"); extras != "" {
+		x.Values["imp_body"] += "\n\nSet as well:\n" + extras
+	}
 	if _, err := engine.Cmd("git", "-C", "{{.flake}}", "commit", "-q", "-m", "{{.imp_subject}}", "-m", "{{.imp_body}}", "--", "{{.imp_paths}}").
 		OK("committed: {{.imp_subject}}").Run(x); err != nil {
 		return err

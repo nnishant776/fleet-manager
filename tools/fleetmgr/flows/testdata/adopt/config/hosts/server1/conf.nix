@@ -1,0 +1,40 @@
+# server1's settings of the fleet's options (conf.*), from the machine
+# as fleetmgr host adopt found it.
+{ ... }:
+{
+  conf = {
+    host = {
+      name = "server1";
+      platform = "x86_64-linux";
+      # The release it was installed with, which some services' data depends on.
+      stateVersion = "24.11";
+      timezone = "Europe/Berlin";
+      locale = "en_US.UTF-8";
+    };
+    role = "server";
+    machineType = "headless";
+    # Its disks stay as they were installed: hardware-configuration.nix names them.
+    hardware.disk.enable = false;
+    hardware.boot = {
+      mode = "bios";
+      loader = "grub";
+    };
+    networking.backend = "networkd";
+    users.accounts.ops = {
+      fullName = "Operations";
+      privileged = true;
+      # It had no password: it stays locked, reached with a key.
+      secrets.password = false;
+      secrets.authorizedKeys = true;
+    };
+    # A fleet host: it updates itself from signed commits of this repository,
+    # and takes its secrets, support's keys among them, from the secrets
+    # repository.
+    fleet = {
+      repo.url = "git@github.com:example-org/inventory.git";
+      signing.allowedSignersFile = ../../../fleet/allowed_signers;
+      support.keysFromSecrets = true;
+    };
+    secrets.repo.url = "git@github.com:example-org/secrets.git";
+  };
+}

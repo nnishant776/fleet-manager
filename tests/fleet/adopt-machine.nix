@@ -7,9 +7,10 @@
 # evaluates what the generator writes for real). The checks:
 # - fleetmgr records laptop3's host key only with the fingerprint from its
 #   console, and takes alice's sudo password from stdin without showing it;
-# - from a skeleton: the folder holds a default.nix written from what the
-#   machine is (its accounts, GRUB on its disk, its release), its hardware
-#   configuration, and its /etc/nixos in previous/; it is committed signed,
+# - from a skeleton: the folder holds a conf.nix written from what the
+#   machine is (its accounts, its release), a hardware.nix with GRUB on its
+#   disk, a default.nix of its own, its hardware configuration, and its
+#   /etc/nixos in previous/; it is committed signed,
 #   pushed, and the host's branch published;
 # - with its configuration copied: an evaluation that fails stops with a
 #   hint and leaves the folder uncommitted; the next run checks it again,
@@ -80,7 +81,7 @@ let
   # What fleetmgr asks of the inventory's flake, answered from its files.
   stubNix = pkgs.writeShellScript "nix" ''
     hosts=$INV/config/hosts
-    field() { grep -h "$1" "$hosts/$2/default.nix" | head -1 | sed 's/.*= \(".*"\);.*/\1/'; }
+    field() { grep -h "$1" "$hosts/$2"/*.nix | head -1 | sed 's/.*= \(".*"\);.*/\1/'; }
     # The host an attribute path names: nixosConfigurations.<host>.config…
     all="$*"; h=''${all#*nixosConfigurations.}; h=''${h%%.*}
     case "$all" in
@@ -300,17 +301,20 @@ pkgs.testers.runNixOSTest {
             assert want in out, f"output lacks {want!r}"
         assert "alice-sudo-pw" not in out, "the sudo password was shown"
         forge.succeed("grep -q '^laptop3 ssh-ed25519 ' /home/git/.ssh/known_hosts")
-        d = forge.succeed("su git -c 'git -C /var/lib/forge/inventory.git show main:config/hosts/laptop3-skeleton-only/default.nix'")
-        for want in ['system.stateVersion = "24.11";', 'boot.loader.grub.device = "/dev/vda";',
+        show = lambda f: forge.succeed(f"su git -c 'git -C /var/lib/forge/inventory.git show main:config/hosts/laptop3-skeleton-only/{f}'")
+        hw = show("hardware.nix")
+        assert 'boot.loader.grub.device = "/dev/vda";' in hw, f"hardware.nix lacks GRUB's device:\n{hw}"
+        d = show("conf.nix")
+        for want in ['stateVersion = "24.11";', 'platform = "x86_64-linux";',
                      'users.accounts.alice = {', 'privileged = true;', 'groups = [ "audio" ];',
                      'secrets.password = true;', 'secrets.authorizedKeys = true;',
                      'users.accounts.bob = {', 'secrets.password = false;',
                      'machineType = "vm";', 'timezone = "Europe/Berlin";',
                      'repo.url = "${inventoryUrl}";', 'secrets.repo.url = "${secretsUrl}";',
                      'signing.allowedSignersFile = ../../../fleet/allowed_signers;']:
-            assert want in d, f"default.nix lacks {want!r}:\n{d}"
+            assert want in d, f"conf.nix lacks {want!r}:\n{d}"
         main = files("main")
-        for f in ["default.nix", "hardware-configuration.nix", "previous/configuration.nix", "previous/hardware-configuration.nix"]:
+        for f in ["conf.nix", "default.nix", "hardware.nix", "hardware-configuration.nix", "previous/configuration.nix", "previous/hardware-configuration.nix"]:
             assert f"config/hosts/laptop3-skeleton-only/{f}" in main, f"main lacks {f}: {main}"
         verified("main")
         assert "config/hosts/laptop3-skeleton-only/default.nix" in files("host/laptop3-skeleton-only")
@@ -326,9 +330,12 @@ pkgs.testers.runNixOSTest {
         forge.succeed("test -e /home/git/inv/config/hosts/laptop4/previous/configuration.nix")
         assert "config/hosts/laptop4/default.nix" not in files("main")
         d = forge.succeed("cat /home/git/inv/config/hosts/laptop4/default.nix")
-        for want in ["imports = [ ./previous/configuration.nix ];", "hardware.boot.loader = null;",
+        for want in ["imports = [ ./previous/configuration.nix ];",
                      "openssh.authorizedKeys.keys = lib.mkForce [ ];", "hashedPassword = lib.mkForce null;"]:
             assert want in d, f"default.nix lacks {want!r}:\n{d}"
+        c = forge.succeed("cat /home/git/inv/config/hosts/laptop4/conf.nix")
+        for want in ["hardware.boot.loader = null;", 'platform = "x86_64-linux";']:
+            assert want in c, f"conf.nix lacks {want!r}:\n{c}"
         forge.succeed("rm /home/git/fail-eval")
         status, out = adopt("--copy-config --sync=false --switch-to /srv/none", name="laptop4")
         assert "an earlier run wrote its folder, which is checked again as it is" in out, out

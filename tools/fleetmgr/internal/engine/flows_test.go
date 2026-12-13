@@ -70,6 +70,7 @@ var samples = []string{
 	"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
 	"https://store.example.org", "Europe/Berlin", "en_US.UTF-8", "192.0.2.10",
 	"age1qyqszqgpqyqszqgpqyqszqgpqyqszqgpqyqszqgpqyqszqgpqyqs3290gq",
+	"conf.desktop.enable", "conf.desktop.enable=true",
 }
 
 // named are the samples tried first for options of these names, after the

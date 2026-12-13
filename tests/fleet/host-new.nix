@@ -8,8 +8,10 @@
 # fleet-manager's address is rewritten to a local repository. The deploy keys
 # are registered by the real gh, pointed at a stand-in for GitHub's API
 # (host-new-github.py), an HTTPS server on this machine. The checks:
-# - part 1, with every answer a flag: config/hosts/desk1/default.nix is written
-#   and committed with the subject the command knows its own by, signed,
+# - part 1, with every answer a flag: config/hosts/desk1/conf.nix, with the
+#   answers, and an empty default.nix are written, laid out with nixfmt (Nix
+#   reads them back), and committed with the subject the command knows its
+#   own by, signed,
 #   pushed to origin's main, and host/desk1 is published; install prep's
 #   checks pass and print the install line;
 # - part 2 stops with no enrollment file, saying to give --from;
@@ -126,6 +128,10 @@ pkgs.runCommand "fleet-host-new"
     esac
     EOF2
     chmod +x bin/nix
+    # The writer has Nix read back what it writes; the stub stands in for nix
+    # alone.
+    ln -s ${pkgs.nix}/bin/nix-instantiate bin/nix-instantiate
+    export NIX_STATE_DIR=$PWD/nix-state
     export PATH=$PWD/bin:${fleetmgr}/bin:${secretsSync}/bin:$PATH
 
     # fleet-manager: a bare origin with a signed bootstrap that supports pinned
@@ -236,22 +242,26 @@ pkgs.runCommand "fleet-host-new"
     # Part 1, and part 2 stopping for want of the enrollment file.
     if new > out1 2>&1; then echo "part 2 went on with no enrollment file"; cat out1; exit 1; fi
     grep -qF -e "--from" out1 || { echo "the stop does not say to give --from"; cat out1; exit 1; }
-    d=inv/config/hosts/desk1/default.nix
-    [ -f $d ] || { echo "default.nix was not written"; cat out1; exit 1; }
-    [ ! -e inv/config/hosts/desk1/hardware-configuration.nix ] || { echo "wrote a hardware configuration"; exit 1; }
-    for want in 'nixpkgs.hostPlatform = "x86_64-linux";' 'system.stateVersion = "26.05";' 'locale = "en_US.UTF-8";' \
+    d=inv/config/hosts/desk1/conf.nix
+    [ -f $d ] || { echo "conf.nix was not written"; cat out1; exit 1; }
+    [ -f inv/config/hosts/desk1/default.nix ] || { echo "default.nix was not written"; cat out1; exit 1; }
+    [ "$(ls inv/config/hosts/desk1)" = "$(printf 'conf.nix\ndefault.nix')" ] || { echo "wrote more than conf.nix and default.nix"; ls inv/config/hosts/desk1; exit 1; }
+    for want in 'platform = "x86_64-linux";' 'stateVersion = "26.05";' 'locale = "en_US.UTF-8";' \
       'device = "/dev/nvme0n1";' 'encrypt = true;' "users.accounts.alice" "users.accounts.bob" "privileged = true;" "$INV_URL"; do
-      grep -qF -e "$want" $d || { echo "default.nix lacks: $want"; cat $d; exit 1; }
+      grep -qF -e "$want" $d || { echo "conf.nix lacks: $want"; cat $d; exit 1; }
     done
+    if grep -q 'nixpkgs.hostPlatform\|system.stateVersion' inv/config/hosts/desk1/*.nix; then echo "wrote NixOS's own options, not conf's"; exit 1; fi
+    ${pkgs.nixfmt}/bin/nixfmt --check inv/config/hosts/desk1/*.nix || { echo "not laid out with nixfmt"; exit 1; }
     [ "$(git -C origin.git log -1 --format=%s main)" = "feat(hosts): desk1, set up by fleetmgr host new" ] \
       || { echo "main lacks the commit"; cat out1; exit 1; }
     git -C origin.git -c gpg.ssh.allowedSignersFile="$PWD/signers" verify-commit main 2>/dev/null \
       || { echo "main is not signed by the trusted key"; exit 1; }
-    [ "$(git -C origin.git show main:config/hosts/desk1/default.nix)" = "$(cat $d)" ]
+    [ "$(git -C origin.git show main:config/hosts/desk1/conf.nix)" = "$(cat $d)" ]
     git -C origin.git rev-parse -q --verify host/desk1 > /dev/null || { echo "host/desk1 is not published"; cat out1; exit 1; }
     git -C origin.git -c gpg.ssh.allowedSignersFile="$PWD/signers" verify-commit host/desk1 2>/dev/null \
       || { echo "host/desk1 is not signed by the trusted key"; exit 1; }
     git -C origin.git ls-tree -r --name-only host/desk1 | grep -qx config/hosts/desk1/default.nix
+    git -C origin.git ls-tree -r --name-only host/desk1 | grep -qx config/hosts/desk1/conf.nix
     if git -C origin.git ls-tree -r --name-only host/desk1 | grep -q alpha; then echo "host/desk1 holds alpha"; exit 1; fi
     grep -qF "REV=$fm_rev FLAKE=" out1 || { echo "no install line"; cat out1; exit 1; }
     grep -qF "$(git -C origin.git rev-parse host/desk1)" out1 || { echo "the install line does not name host/desk1's commit"; cat out1; exit 1; }

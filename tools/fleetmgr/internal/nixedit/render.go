@@ -146,6 +146,17 @@ func render(b *strings.Builder, v any, indent string) {
 			b.WriteString("[ ]")
 			return
 		}
+		if len(x) == 1 {
+			// One item stays on one line, as nixfmt keeps it; it lays out
+			// more than one an item a line.
+			if s := Render(x[0]); !strings.Contains(s, "\n") {
+				if needsParens(x[0]) {
+					s = "(" + s + ")"
+				}
+				b.WriteString("[ " + s + " ]")
+				return
+			}
+		}
 		b.WriteString("[\n")
 		for _, e := range x {
 			b.WriteString(indent + "  ")

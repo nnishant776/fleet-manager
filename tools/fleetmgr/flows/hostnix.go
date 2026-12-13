@@ -66,9 +66,21 @@ var fileHeaders = map[string]string{
 // openHostNix reads the host's folder. A file with changes not committed
 // is refused: a commit would take them too.
 func openHostNix(x *engine.Ctx, host, dir string) (*hostNix, error) {
+	return readHostNix(x, host, dir, false)
+}
+
+// openNewHostNix reads the folder of a host being made, written but not
+// committed yet, and staged for the flake to see it: there is no way in to
+// keep yet, and the files are fleetmgr's own.
+func openNewHostNix(x *engine.Ctx, host, dir string) (*hostNix, error) {
+	return readHostNix(x, host, dir, true)
+}
+
+func readHostNix(x *engine.Ctx, host, dir string, fresh bool) (*hostNix, error) {
 	h := &hostNix{
 		flake: x.Value("flake"), host: host, dir: dir, attr: "nixosConfigurations",
 		tools: &nixedit.Tools{}, orig: map[string][]byte{}, cur: map[string][]byte{}, fmtd: map[string][]byte{},
+		newHost: fresh,
 	}
 	if out, err := engine.Silently(x, nil, "nix", append(fleetNixFlags(), "eval", "--json", h.flake+"#darwinConfigurations", "--apply", "builtins.attrNames")...); err == nil {
 		var names []string
@@ -121,7 +133,7 @@ func openHostNix(x *engine.Ctx, host, dir string) (*hostNix, error) {
 			todo = append(todo, p)
 		}
 	}
-	if out, _ := engine.Silently(x, nil, "git", "-C", h.flake, "status", "--porcelain", "--", dir); out != "" {
+	if out, _ := engine.Silently(x, nil, "git", "-C", h.flake, "status", "--porcelain", "--", dir); out != "" && !fresh {
 		return nil, fmt.Errorf("%s has changes that are not committed:\n%s\nCommit or undo them first: fleetmgr commits only its own", dir, out)
 	}
 	return h, nil
@@ -226,7 +238,12 @@ func (h *hostNix) Change(x *engine.Ctx, r editReq) error {
 	if err != nil {
 		return err
 	}
-	info := infos[0]
+	return h.ChangeKnown(x, r, infos[0])
+}
+
+// ChangeKnown is Change, with what evaluating the host says of the option
+// already known.
+func (h *hostNix) ChangeKnown(x *engine.Ctx, r editReq, info optionInfo) error {
 	if !info.Exists {
 		return fmt.Errorf("%s has no option %s", h.host, nixedit.PathString(r.path))
 	}
@@ -286,6 +303,9 @@ func (h *hostNix) decide(x *engine.Ctx, r editReq, info optionInfo, spots []loca
 	}
 	switch r.op {
 	case opSet:
+		if len(info.Rest) > 0 {
+			return h.decideSetEntry(x, r, info, exact, opaque)
+		}
 		return h.decideSet(x, r, info, exact, opaque)
 	case opUnset, opUndeclare:
 		return h.decideUnset(x, r, info, exact, opaque)
@@ -308,6 +328,35 @@ func (h *hostNix) decide(x *engine.Ctx, r editReq, info optionInfo, spots []loca
 		return h.insert(r, fileFor(r.path), nixedit.Attrs{})
 	}
 	return nil
+}
+
+// decideSetEntry sets a whole entry of a set of entries, such as an
+// account of conf.users.accounts: a new one goes into fileFor's file; one
+// the folder defines as one plain set is replaced; any other is left to be
+// changed by hand, since a lib.mkForce of one entry would not take the
+// others' place.
+func (h *hostNix) decideSetEntry(x *engine.Ctx, r editReq, info optionInfo, exact, opaque []located) error {
+	p := nixedit.PathString(r.path)
+	switch {
+	case len(exact) == 0 && len(opaque) == 0 && !info.Entry:
+		return h.insert(r, fileFor(r.path), r.value)
+	case len(exact) == 1 && len(opaque) == 0 && exact[0].spot.Kind == nixedit.Exact && nixedit.IsLiteral(exact[0].spot.Value):
+		l := exact[0]
+		e, err := nixedit.SetValue(l.spot, nixedit.Render(r.value))
+		if err != nil {
+			return err
+		}
+		if changed, err := nixedit.Apply(h.cur[l.file], e); err == nil {
+			if out, err := h.tools.Format(l.file, changed); err == nil && bytes.Equal(out, h.cur[l.file]) {
+				x.UI.Skip(p + " is as asked already")
+				return nil
+			}
+		}
+		return h.apply(r, l.file, "", e)
+	case len(exact) == 0 && len(opaque) == 0:
+		return fmt.Errorf("%s is defined outside %s (%s): change it there", p, h.dir, strings.Join(h.outside(info), ", "))
+	}
+	return fmt.Errorf("%s is defined in a way fleetmgr does not change as a whole:\n%sChange it by hand", p, h.where(info, append(exact, opaque...)))
 }
 
 // sameValue says whether the evaluated value is v.

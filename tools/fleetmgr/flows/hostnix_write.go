@@ -111,6 +111,9 @@ func (h *hostNix) verify(x *engine.Ctx) error {
 		p := nixedit.PathString(r.path)
 		switch r.op {
 		case opSet:
+			if len(info.Rest) > 0 && !info.Entry {
+				return fmt.Errorf("%s is not defined after the change", p)
+			}
 			if info.HasValue && !jsonEqual(info.Value, r.value) {
 				return fmt.Errorf("%s evaluates to %s, not %s, after the change", p, oneLine(string(info.Value)), oneLine(nixedit.Render(r.value)))
 			}
@@ -284,29 +287,6 @@ func baseNames(paths []string) []string {
 		out[i] = path.Base(p)
 	}
 	return out
-}
-
-// newHostNix is a host folder being made: files fleetmgr renders, which the
-// changes after (host new's --set) edit like any other.
-func newHostNix(x *engine.Ctx, host, dir string, files map[string][]byte) (*hostNix, error) {
-	h := &hostNix{
-		flake: x.Value("flake"), host: host, dir: dir, attr: "nixosConfigurations",
-		tools: &nixedit.Tools{}, orig: map[string][]byte{}, cur: map[string][]byte{}, fmtd: map[string][]byte{},
-		newHost: true,
-	}
-	for _, name := range keysSorted(files) {
-		rel := path.Join(dir, name)
-		out, err := h.tools.Finish(rel, files[name])
-		if err != nil {
-			return nil, err
-		}
-		if _, err := h.tools.Read(rel, out); err != nil {
-			return nil, err
-		}
-		h.paths = append(h.paths, rel)
-		h.cur[rel] = out
-	}
-	return h, nil
 }
 
 // Rendered is the files as they will be written, by name in the folder.

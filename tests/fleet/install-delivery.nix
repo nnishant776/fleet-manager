@@ -3,9 +3,10 @@
 # fleet-manager and secrets repository. The forge also runs the real
 # fleetmgr-store (services.fleetmgr-store), behind a stand-in for cloudflared
 # that ends TLS for acme.test with nixpkgs' test certificate. The checks:
-# - host new --delivery, part 1, writes desk1's default.nix with its store and
-#   id, the file the Go tests keep in tools/fleetmgr/flows/testdata/
-#   install-delivery, publishes it, and prints the install line, which also
+# - host new --delivery, part 1, writes desk1's conf.nix, with its store and
+#   id, and default.nix, the files the Go tests keep in
+#   tools/fleetmgr/flows/testdata/install-delivery, publishes them, and prints
+#   the install line, which also
 #   names the store, the id, and the SHA-256 of fleet/allowed_signers;
 # - os-install, given that line, makes desk1's identity in memory and waits
 #   for its file at the store; host new, part 2, enrolls desk1, registers its
@@ -198,7 +199,7 @@ let
   # in the install test; and the hosts' stores.
   stubNix = pkgs.writeShellScript "nix" ''
     hosts=$INV/config/hosts
-    field() { grep -h "$1" "$hosts/$2/default.nix" | head -1 | sed 's/.*= \(".*"\);.*/\1/'; }
+    field() { grep -h "$1" "$hosts/$2"/*.nix | head -1 | sed 's/.*= \(".*"\);.*/\1/'; }
     each() {
       sep=""; printf '{'
       for d in "$hosts"/*/default.nix; do
@@ -208,9 +209,9 @@ let
       done
       printf '}\n'
     }
-    accounts() { printf '['; grep -o 'users\.accounts\.[a-z0-9-]*' "$hosts/$1/default.nix" | sed 's/.*\.\(.*\)/"\1"/' | paste -sd, | tr -d '\n'; printf ']'; }
+    accounts() { printf '['; grep -ho 'users\.accounts\.[a-z0-9-]*' "$hosts/$1"/*.nix | sed 's/.*\.\(.*\)/"\1"/' | paste -sd, | tr -d '\n'; printf ']'; }
     stored() {
-      if grep -q 'delivery = {' "$hosts/$1/default.nix"; then
+      if grep -q 'delivery = {' "$hosts/$1"/*.nix; then
         printf '{"url":%s,"id":%s,"windowDays":14,"secretsUrl":%s}' "$(field '        url = ' "$1")" "$(field '        id = ' "$1")" "$(field secrets.repo.url "$1")"
       else
         printf null
@@ -449,9 +450,9 @@ pkgs.testers.runNixOSTest {
     with subtest("host new --delivery writes desk1's folder with its store, and the line names the store"):
         status, out = host_new()
         assert status != 0 and "--from" in out, "part 2 went on with no enrollment file"
-        status, diff = forge.execute("diff ${golden}/config/hosts/desk1/default.nix /home/git/inv/config/hosts/desk1/default.nix")
-        assert status == 0, ("host new wrote another default.nix than tools/fleetmgr/flows/testdata/install-delivery holds: run"
-                             " TestTheDeliveryInstallTestHostIsTheGoldenOne with FLEETMGR_UPDATE_GOLDEN=1, and commit the file\n" + diff)
+        status, diff = forge.execute("diff -r ${golden}/config/hosts/desk1 /home/git/inv/config/hosts/desk1")
+        assert status == 0, ("host new wrote other files than tools/fleetmgr/flows/testdata/install-delivery holds: run"
+                             " TestTheDeliveryInstallTestHostIsTheGoldenOne with FLEETMGR_UPDATE_GOLDEN=1, and commit them\n" + diff)
         published = git("/var/lib/forge/inventory.git", "rev-parse", "host/desk1")
         m = re.search(r"FLAKE='([^']+)' sh /tmp/bootstrap desk1( --delivery \S+ --delivery-id \S+ --signers-sha256 \S+)\n", out)
         assert m, "no line naming the store"

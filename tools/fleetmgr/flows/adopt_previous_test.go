@@ -229,7 +229,7 @@ func TestAnEmptyEtcNixosIsNotedByTheCommitItRan(t *testing.T) {
 func TestPreviousMdIsAddedToTheFolder(t *testing.T) {
 	f := machineFacts{Host: "laptop3", Platform: "x86_64-linux", Boot: "uefi", Loader: "systemd-boot", Timezone: "UTC", Locale: "en_US.UTF-8",
 		StateVersion: "24.11", Role: "server", MachineType: "headless", Previous: map[string][]byte{"configuration.nix": []byte("{ }")}}
-	files, err := adoptFiles(f, fleetSettings{}, false)
+	files, err := adoptFiles(f, goldenSettings, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -237,7 +237,7 @@ func TestPreviousMdIsAddedToTheFolder(t *testing.T) {
 		t.Error("previous.md without a note")
 	}
 	f.PreviousNote = "# note\n"
-	files, err = adoptFiles(f, fleetSettings{}, false)
+	files, err = adoptFiles(f, goldenSettings, false)
 	if err != nil || string(files["previous.md"]) != "# note\n" {
 		t.Fatalf("previous.md: %v, %q", err, files["previous.md"])
 	}
@@ -247,13 +247,21 @@ func TestASkeletonSaysWhereItsStateVersionCameFrom(t *testing.T) {
 	f := machineFacts{Host: "laptop3", Platform: "x86_64-linux", Boot: "uefi", Loader: "systemd-boot", Timezone: "UTC", Locale: "en_US.UTF-8",
 		StateVersion: "24.11", Role: "server", MachineType: "headless"}
 	f.StateVersionFrom = "its /etc/nixos/configuration.nix, evaluated"
-	want := "  # The release it was installed with, which some services' data depends on:\n  # its /etc/nixos/configuration.nix, evaluated.\n  system.stateVersion = \"24.11\";"
-	if got := skeletonDefault(f, fleetSettings{}); !strings.Contains(got, want) {
+	needTools(t, "nix-instantiate", "nixfmt")
+	conf := func() string {
+		files := skeletonFiles(f, goldenSettings)
+		if err := layOutHostFiles("hosts/laptop3", files); err != nil {
+			t.Fatal(err)
+		}
+		return string(files["conf.nix"])
+	}
+	want := "      # The release it was installed with, which some services' data depends on:\n      # its /etc/nixos/configuration.nix, evaluated.\n      stateVersion = \"24.11\";"
+	if got := conf(); !strings.Contains(got, want) {
 		t.Errorf("with a source:\n%s", got)
 	}
 	f.StateVersionFrom = ""
-	old := "  # The release it was installed with, which some services' data depends on.\n  system.stateVersion = \"24.11\";"
-	if got := skeletonDefault(f, fleetSettings{}); !strings.Contains(got, old) {
+	old := "      # The release it was installed with, which some services' data depends on.\n      stateVersion = \"24.11\";"
+	if got := conf(); !strings.Contains(got, old) {
 		t.Errorf("without a source:\n%s", got)
 	}
 }

@@ -27,33 +27,73 @@ func TestTheDeliveryInstallTestHostIsTheGoldenOne(t *testing.T) {
 		DeliveryURL: "https://acme.test",
 		DeliveryID:  "0123456789abcdef0123456789abcdef",
 	}
-	doc := newHostDefault(f, newHostDisk{Device: "/dev/nvme0n1", Encrypt: true}, s)
-	checkGoldenIn(t, "testdata/install-delivery", "desk1", map[string][]byte{"default.nix": []byte(doc)})
+	files := laidOut(t, "desk1", newHostFiles(f, newHostDisk{Device: "/dev/nvme0n1", Encrypt: true}, s))
+	checkGoldenIn(t, "testdata/install-delivery", "desk1", files)
 	// The same host without a store is the install test's, line for line
 	// but for the delivery block.
-	plain, err := os.ReadFile("testdata/install/config/hosts/desk1/default.nix")
+	plain, err := os.ReadFile("testdata/install/config/hosts/desk1/conf.nix")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if strings.Replace(doc, deliveryBlock(s), "", 1) != string(plain) {
-		t.Error("with a store, default.nix differs from the one without in more than conf.fleet.delivery")
+	want := []string{
+		"      # It takes its configuration and secrets from this store, as one file",
+		"      # encrypted to it, instead of from the forge; its deploy keys stay.",
+		"      delivery = {",
+		`        url = "https://acme.test";`,
+		`        id = "0123456789abcdef0123456789abcdef";`,
+		"      };",
+	}
+	if extra := extraLines(string(files["conf.nix"]), string(plain)); strings.Join(extra, "\n") != strings.Join(want, "\n") {
+		t.Errorf("with a store, conf.nix differs from the one without in more than conf.fleet.delivery:\n%s", strings.Join(extra, "\n"))
+	}
+	if other, _ := os.ReadFile("testdata/install/config/hosts/desk1/default.nix"); string(other) != string(files["default.nix"]) {
+		t.Error("with a store, default.nix differs from the one without")
 	}
 }
 
-// What fleetBlock writes, writtenDelivery reads back; without a store there
-// is nothing to read, and the block is as it always was.
-func TestWrittenDeliveryReadsWhatFleetBlockWrites(t *testing.T) {
-	s := goldenSettings
-	if strings.Contains(fleetBlock(s), "delivery") {
+// extraLines are the lines of a that b does not have, b being a with lines
+// taken out.
+func extraLines(a, b string) []string {
+	al, bl := strings.Split(a, "\n"), strings.Split(b, "\n")
+	var extra []string
+	j := 0
+	for _, l := range al {
+		if j < len(bl) && l == bl[j] {
+			j++
+			continue
+		}
+		extra = append(extra, l)
+	}
+	if j < len(bl) {
+		extra = append(extra, "(missing: "+bl[j]+")")
+	}
+	return extra
+}
+
+// What fleetmgr writes, writtenDelivery reads back, from whichever file of
+// the folder sets it; without a store there is nothing to read.
+func TestWrittenDeliveryReadsWhatFleetmgrWrites(t *testing.T) {
+	f := goldenFacts("desk1", nil)
+	d := newHostDisk{Device: "/dev/vda"}
+	if _, _, ok := writtenDelivery(newHostFiles(f, d, goldenSettings)); ok {
+		t.Error("read a store from files without one")
+	}
+	if strings.Contains(string(newHostFiles(f, d, goldenSettings)["conf.nix"]), "delivery") {
 		t.Error("a host without a store has a delivery block")
 	}
-	if _, _, ok := writtenDelivery(fleetBlock(s)); ok {
-		t.Error("read a store from a block without one")
-	}
+	s := goldenSettings
 	s.DeliveryURL, s.DeliveryID = "https://store.example.org:8443/fleet", dlID
-	url, id, ok := writtenDelivery(fleetBlock(s))
-	if !ok || url != s.DeliveryURL || id != dlID {
-		t.Errorf("read %q %q %v from:\n%s", url, id, ok, fleetBlock(s))
+	for name, files := range map[string]map[string][]byte{
+		"host new":   newHostFiles(f, d, s),
+		"host adopt": skeletonFiles(f, s),
+		"by hand": {"default.nix": []byte("{ ... }:\n{\n  conf.fleet.delivery.url = \"" + s.DeliveryURL + "\";\n" +
+			"  conf.fleet.delivery.id = lib.mkDefault \"" + dlID + "\";\n}\n")},
+		"host enroll": {"default.nix": newHostFiles(f, d, goldenSettings)["conf.nix"], "delivery.nix": []byte(deliveryModule("desk1", s.DeliveryURL, dlID))},
+	} {
+		url, id, ok := writtenDelivery(files)
+		if !ok || url != s.DeliveryURL || id != dlID {
+			t.Errorf("%s: read %q %q %v", name, url, id, ok)
+		}
 	}
 }
 
@@ -109,22 +149,30 @@ func TestDeliveryChosenMakesOneIDARun(t *testing.T) {
 // must say the same.
 func TestSettleWrittenDelivery(t *testing.T) {
 	dir := t.TempDir()
-	plain := filepath.Join(dir, "plain.nix")
-	_ = os.WriteFile(plain, []byte(fleetBlock(goldenSettings)), 0o644)
+	f, d := goldenFacts("desk1", nil), newHostDisk{Device: "/dev/vda"}
+	plain := filepath.Join(dir, "plain")
+	if err := writeHostFolder(plain, newHostFiles(f, d, goldenSettings)); err != nil {
+		t.Fatal(err)
+	}
 	s := goldenSettings
 	s.DeliveryURL, s.DeliveryID = "https://store.example.org", dlID
-	stored := filepath.Join(dir, "stored.nix")
-	_ = os.WriteFile(stored, []byte(fleetBlock(s)), 0o644)
+	stored := filepath.Join(dir, "stored")
+	if err := writeHostFolder(stored, newHostFiles(f, d, s)); err != nil {
+		t.Fatal(err)
+	}
+	missing := filepath.Join(dir, "missing")
 	for name, c := range map[string]struct {
 		file, delivery, id, want string
 	}{
-		"no store, none asked": {plain, "", "", ""},
-		"a store, the same":    {stored, "https://store.example.org", "", ""},
-		"a store, its id":      {stored, "https://store.example.org", dlID, ""},
-		"no store, one asked":  {plain, "https://store.example.org", "", "asks for one"},
-		"a store, none asked":  {stored, "", "", "run this again with --delivery https://store.example.org"},
-		"a store, another":     {stored, "https://other.example.org", "", "not https://other.example.org"},
-		"a store, another id":  {stored, "https://store.example.org", strings.Repeat("f", 32), "the id " + dlID},
+		"no store, none asked":  {plain, "", "", ""},
+		"a store, the same":     {stored, "https://store.example.org", "", ""},
+		"a store, its id":       {stored, "https://store.example.org", dlID, ""},
+		"no store, one asked":   {plain, "https://store.example.org", "", "asks for one"},
+		"a store, none asked":   {stored, "", "", "run this again with --delivery https://store.example.org"},
+		"a store, another":      {stored, "https://other.example.org", "", "not https://other.example.org"},
+		"a store, another id":   {stored, "https://store.example.org", strings.Repeat("f", 32), "the id " + dlID},
+		"no folder, none asked": {missing, "", "", ""},
+		"no folder, one asked":  {missing, "https://store.example.org", "", "no such folder"},
 	} {
 		x, _, _ := newFakeCtx(nil)
 		x.Values["delivery"], x.Values["delivery-id"] = c.delivery, c.id

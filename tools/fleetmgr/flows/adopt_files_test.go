@@ -89,6 +89,16 @@ func goldenFacts(host string, previous map[string][]byte) machineFacts {
 	}
 }
 
+// laidOut is files as fleetmgr writes them: its own laid out with nixfmt.
+func laidOut(t *testing.T, dir string, files map[string][]byte) map[string][]byte {
+	t.Helper()
+	needTools(t, "nix-instantiate", "nixfmt")
+	if err := layOutHostFiles("config/hosts/"+dir, files); err != nil {
+		t.Fatal(err)
+	}
+	return files
+}
+
 func checkGolden(t *testing.T, dir string, files map[string][]byte) {
 	t.Helper()
 	checkGoldenIn(t, goldenRoot, dir, files)
@@ -131,7 +141,7 @@ func TestTheSkeletonIsTheGoldenOne(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	checkGolden(t, "laptop1", files)
+	checkGolden(t, "laptop1", laidOut(t, "laptop1", files))
 }
 
 func TestTheCopiedConfigurationIsTheGoldenOne(t *testing.T) {
@@ -142,7 +152,7 @@ func TestTheCopiedConfigurationIsTheGoldenOne(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	checkGolden(t, "laptop2", files)
+	checkGolden(t, "laptop2", laidOut(t, "laptop2", files))
 }
 
 func TestSignersFromClimbsOutOfTheHostsFolder(t *testing.T) {
@@ -158,7 +168,7 @@ func TestSignersFromClimbsOutOfTheHostsFolder(t *testing.T) {
 }
 
 func TestAFullNameCannotBreakOutOfItsString(t *testing.T) {
-	out := skeletonDefault(goldenFacts("laptop1", nil), goldenSettings)
+	out := string(skeletonFiles(goldenFacts("laptop1", nil), goldenSettings)["conf.nix"])
 	if !strings.Contains(out, `fullName = "Bob \"the builder\" \${x}";`) {
 		t.Fatalf("the name is not escaped:\n%s", out)
 	}
@@ -167,8 +177,12 @@ func TestAFullNameCannotBreakOutOfItsString(t *testing.T) {
 func TestGrubOnBiosNamesItsDevice(t *testing.T) {
 	f := goldenFacts("laptop1", nil)
 	f.Boot, f.Loader, f.GrubDevice = "bios", "grub", "/dev/disk/by-id/ata-DISK"
-	if out := skeletonDefault(f, goldenSettings); !strings.Contains(out, `boot.loader.grub.device = "/dev/disk/by-id/ata-DISK";`) {
+	if out := string(skeletonFiles(f, goldenSettings)["hardware.nix"]); !strings.Contains(out, `boot.loader.grub.device = "/dev/disk/by-id/ata-DISK";`) {
 		t.Fatalf("no device:\n%s", out)
+	}
+	f.Boot, f.Loader = "uefi", "systemd-boot"
+	if _, ok := skeletonFiles(f, goldenSettings)["hardware.nix"]; ok {
+		t.Error("a hardware.nix for systemd-boot, which needs nothing of it")
 	}
 }
 
@@ -198,20 +212,19 @@ func TestTheBiosSkeletonIsTheGoldenOne(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	checkGolden(t, "server1", files)
+	checkGolden(t, "server1", laidOut(t, "server1", files))
 }
 
 // desk1 is a new host: the disk layout on, no hardware-configuration.nix.
 func TestTheNewHostIsTheGoldenOne(t *testing.T) {
 	f := goldenFacts("desk1", nil)
 	f.StateVersion, f.Role, f.MachineType = "26.05", "developer", "desktop"
-	doc := newHostDefault(f, newHostDisk{Device: "/dev/nvme0n1", Encrypt: true}, goldenSettings)
-	checkGolden(t, "desk1", map[string][]byte{"default.nix": []byte(doc)})
+	checkGolden(t, "desk1", laidOut(t, "desk1", newHostFiles(f, newHostDisk{Device: "/dev/nvme0n1", Encrypt: true}, goldenSettings)))
 }
 
 // The install VM test (tests/fleet/install.nix) runs fleetmgr host new with
 // these answers, as flags, and installs desk1 from what it writes. The
-// installer gets the system built from this file, so the test checks the
+// installer gets the system built from these files, so the test checks the
 // run wrote the same.
 func TestTheInstallTestHostIsTheGoldenOne(t *testing.T) {
 	f := machineFacts{
@@ -224,6 +237,5 @@ func TestTheInstallTestHostIsTheGoldenOne(t *testing.T) {
 		SecretsURL:  "ssh://git@forge/var/lib/forge/secrets.git",
 		SignersPath: signersFrom("config/hosts"),
 	}
-	doc := newHostDefault(f, newHostDisk{Device: "/dev/nvme0n1", Encrypt: true}, s)
-	checkGoldenIn(t, "testdata/install", "desk1", map[string][]byte{"default.nix": []byte(doc)})
+	checkGoldenIn(t, "testdata/install", "desk1", laidOut(t, "desk1", newHostFiles(f, newHostDisk{Device: "/dev/nvme0n1", Encrypt: true}, s)))
 }

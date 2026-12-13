@@ -34,8 +34,10 @@ support and reads who the owner is (/var/lib/fleet/owner), their full name and h
 It stores the hash and the keys in the secrets repository (fleetmgr secrets user-password --hash-stdin and
 user-keys), after fleetmgr secrets user-enroll when you give the owner's enrollment file with --from, which
 is for an owner who will change their own password and keys later (fleetmgr user init makes the file).
-It changes nothing in the inventory. It prints the declaration for you to put into the host's own
-default.nix, and the commands that finish: publish with a sync, and check the host. The owner keeps
+Then it declares the owner's account in the host's folder of the inventory (conf.users.accounts, in its
+conf.nix unless the folder declares accounts elsewhere) and sets conf.fleet.personal.enable to false where
+the folder sets it, checks the host still evaluates and keeps its way in, shows the change, commits and
+pushes it, and prints the commands that finish: publish with a sync, and check the host. The owner keeps
 their uid, files and password: NixOS keeps an existing account's ids when it becomes declared.
 
 ```
@@ -89,15 +91,17 @@ A value that is neither given nor has a default is asked for on a terminal.
 
 3. **Read how HOST is configured.** Only a personal machine has an owner to adopt. Whether the owner is an administrator is read from its configuration, and carried over. Nothing is written.
 
-4. **Reach HOST.** As USER, with no agent forwarded, and only to a host whose key this machine already knows.
+4. **Check the inventory.** The owner is declared in a commit on top of the inventory's main, so the checkout must be clean, level with origin's main, and that commit signed by a key you trust. Nothing is stored before this holds.
+
+5. **Reach HOST.** As USER, with no agent forwarded, and only to a host whose key this machine already knows.
 
    ```
    $ ssh -o ForwardAgent=no -o BatchMode=yes -o ConnectTimeout=10 USER@ADDRESS 'id -un; hostname'
    ```
 
-5. **Read the owner from HOST.** As support, with sudo: who made the account (/var/lib/fleet/owner), what getent says of it, the password hash from the shadow file and the login keys in the owner's home. The hash is kept in memory only, never shown, and passed on standard input.
+6. **Read the owner from HOST.** As support, with sudo: who made the account (/var/lib/fleet/owner), what getent says of it, the password hash from the shadow file and the login keys in the owner's home. The hash is kept in memory only, never shown, and passed on standard input.
 
-6. **Open the secrets repository.** The change builds on the host's branch and encrypts for the recipients that branch names, so git must check its signatures against keys a pushed commit cannot change. New files are encrypted to the host and to your recovery recipient, which fleetmgr setup caches.
+7. **Open the secrets repository.** The change builds on the host's branch and encrypts for the recipients that branch names, so git must check its signatures against keys a pushed commit cannot change. New files are encrypted to the host and to your recovery recipient, which fleetmgr setup caches.
 
    ```
    $ cd REPO && git rev-parse --git-dir
@@ -108,65 +112,69 @@ if [ "$(git -C "$(dirname "$f")" rev-parse --is-inside-work-tree 2>/dev/null)" =
    $ cd REPO && git config --local --default '' --get core.hooksPath
    ```
 
-7. **Unlock your recovery identity.** Decrypted into this run's memory only, for the sops commands below. age asks for its passphrase.
+8. **Unlock your recovery identity.** Decrypted into this run's memory only, for the sops commands below. age asks for its passphrase.
 
    ```
    $ age -d RECOVERY
    ```
 
-8. **Enroll the owner in the secrets repository.** With their enrollment file the owner gets a branch of their own, user/\<owner>, and keeps their password and keys there with fleetmgr user. This is fleetmgr secrets user-enroll, run for the owner and this host.
+9. **Enroll the owner in the secrets repository.** With their enrollment file the owner gets a branch of their own, user/\<owner>, and keeps their password and keys there with fleetmgr user. This is fleetmgr secrets user-enroll, run for the owner and this host.
 
-9. **Store the owner's password hash.** As it is on the host: the owner keeps the password they have. This is fleetmgr secrets user-password --hash-stdin.
+10. **Store the owner's password hash.** As it is on the host: the owner keeps the password they have. This is fleetmgr secrets user-password --hash-stdin.
 
-10. **Store the owner's login keys.** The keys of their ~/.ssh/authorized_keys, which the configuration will read from the secrets instead. This is fleetmgr secrets user-keys --authorized-keys.
+11. **Store the owner's login keys.** The keys of their ~/.ssh/authorized_keys, which the configuration will read from the secrets instead. This is fleetmgr secrets user-keys --authorized-keys.
 
-11. **Push the secrets.** HOST fetches them from the forge on its next sync, and accepts the commits only if a key it trusts signed them. What the commands above left unpushed goes now.
+12. **Push the secrets.** HOST fetches them from the forge on its next sync, and accepts the commits only if a key it trusts signed them. What the commands above left unpushed goes now.
 
-12. **Next.** The declaration to add to the inventory, and the commands that finish.
+13. **Declare the owner in the inventory, and end personal mode.** The owner's account goes into the host's folder, with its password and keys from the secrets, and conf.fleet.personal.enable becomes false where the folder sets it. The host is evaluated to check both, and that it keeps its way in; the change is shown, and committed only once you agree.
 
-13. **Check the inventory.** The host is committed on top of the inventory's main, so the checkout must be clean, level with origin's main, and that commit signed by a key you trust. Its layout says where hosts go. A host it has already, from an earlier run, is not written again.
+14. **Push it.** Puts the commit on origin's main, from which the host's branch is published. A push that is not a fast-forward is refused: then someone else pushed first.
 
-14. **Know HOST's host key.** Every login checks it, so that nothing between here and there can answer in the host's place. A key this machine does not know yet is fetched, and recorded only once its fingerprint matches the one on the host's console.
+15. **Next.** The commands that finish: publish with a sync, and check the host.
 
-15. **Start an agent that holds one key.** ADMIN logs in with it. Only this agent is forwarded, never yours, which holds your signing key.
+16. **Check the inventory.** The host is committed on top of the inventory's main, so the checkout must be clean, level with origin's main, and that commit signed by a key you trust. Its layout says where hosts go. A host it has already, from an earlier run, is not written again.
 
-16. **Check ADMIN's sudo.** Without a password, by the key in the agent or a rule, nothing more is needed. Otherwise its password is asked for once, checked with a single attempt, kept in memory only, and handed to sudo on the host on stdin.
+17. **Know HOST's host key.** Every login checks it, so that nothing between here and there can answer in the host's place. A key this machine does not know yet is fetched, and recorded only once its fingerprint matches the one on the host's console.
 
-17. **Read HOST.** What its folder is written from: the platform, how it boots, its network, timezone and locale, the release it was installed with, its hardware configuration, its /etc/nixos, and the people's accounts, with their password hashes (kept in memory only, never shown) and login keys.
+18. **Start an agent that holds one key.** ADMIN logs in with it. Only this agent is forwarded, never yours, which holds your signing key.
 
-18. **Choose how HOST's folder starts.** Its own configuration, copied as it is, keeps everything it does; a skeleton keeps only what fleetmgr read, and the fleet's roles do the rest. Either way what of its /etc/nixos is its own goes into previous/, and previous.md says what the rest was.
+19. **Check ADMIN's sudo.** Without a password, by the key in the agent or a rule, nothing more is needed. Otherwise its password is asked for once, checked with a single attempt, kept in memory only, and handed to sudo on the host on stdin.
 
-19. **Write HOST's folder into the inventory.** Each file is shown first. If a later step fails, the folder stays, for you to look at or change; run this again to go on from it.
+20. **Read HOST.** What its folder is written from: the platform, how it boots, its network, timezone and locale, the release it was installed with, its hardware configuration, its /etc/nixos, and the people's accounts, with their password hashes (kept in memory only, never shown) and login keys.
 
-20. **Check it evaluates in the inventory.** The host is evaluated as the hosts will see it: the address it fetches, its branch, the signers file it uses, and that every host still evaluates. An evaluation that fails says why, with a hint where one is known, and leaves the folder as it is.
+21. **Choose how HOST's folder starts.** Its own configuration, copied as it is, keeps everything it does; a skeleton keeps only what fleetmgr read, and the fleet's roles do the rest. Either way what of its /etc/nixos is its own goes into previous/, and previous.md says what the rest was.
 
-21. **Commit it.** One commit that adds the host's folder. The repository's own git settings sign it.
+22. **Write HOST's folder into the inventory.** Each file is shown first. If a later step fails, the folder stays, for you to look at or change; run this again to go on from it.
 
-22. **Push it.** Puts the commit on origin's main. A push that is not a fast-forward is refused: then someone else pushed first. What you push is the commit you trust on main from then on.
+23. **Check it evaluates in the inventory.** The host is evaluated as the hosts will see it: the address it fetches, its branch, the signers file it uses, and that every host still evaluates. An evaluation that fails says why, with a hint where one is known, and leaves the folder as it is.
 
-23. **Publish its branch.** The host fetches its own branch, host/HOST, not main. Only that branch is cut, checked to build from its own files alone, signed and pushed.
+24. **Commit it.** One commit that adds the host's folder. The repository's own git settings sign it.
 
-24. **Look at HOST.** What is done already decides which of the next steps run.
+25. **Push it.** Puts the commit on origin's main. A push that is not a fast-forward is refused: then someone else pushed first. What you push is the commit you trust on main from then on.
 
-25. **Choose the commit to switch HOST to.** It does not run a configuration with secrets from this repository yet. Unless --switch-to names one, it gets a commit a key you trust has signed, as its own sync will take no other: for a private configuration the one fleetmgr install prep would install, otherwise the newest commit of main.
+26. **Publish its branch.** The host fetches its own branch, host/HOST, not main. Only that branch is cut, checked to build from its own files alone, signed and pushed.
 
-26. **Create HOST's identity.** Its age key decrypts its secrets, its deploy key fetches them, and its configuration key fetches a private configuration. All are made on the host and never leave it; init makes only what is missing. A host without fleetmgr's tools yet runs init from the fleet-manager commit checked above, before its switch, which for a private configuration needs the key.
+27. **Look at HOST.** What is done already decides which of the next steps run.
 
-27. **Copy its enrollment file here.** It holds the public halves only. Copied over SSH to a host whose key is known, so it cannot be swapped on the way; the checksums must match.
+28. **Choose the commit to switch HOST to.** It does not run a configuration with secrets from this repository yet. Unless --switch-to names one, it gets a commit a key you trust has signed, as its own sync will take no other: for a private configuration the one fleetmgr install prep would install, otherwise the newest commit of main.
 
-28. **Enroll HOST in the secrets repository.** fleetmgr secrets host-enroll creates its branch, host/HOST, with its empty file encrypted to it and to your recovery recipient, each step shown.
+29. **Create HOST's identity.** Its age key decrypts its secrets, its deploy key fetches them, and its configuration key fetches a private configuration. All are made on the host and never leave it; init makes only what is missing. A host without fleetmgr's tools yet runs init from the fleet-manager commit checked above, before its switch, which for a private configuration needs the key.
 
-29. **Push host/HOST.** HOST fetches its branch from GitHub; it accepts the commit only if it is signed by an allowed key.
+30. **Copy its enrollment file here.** It holds the public halves only. Copied over SSH to a host whose key is known, so it cannot be swapped on the way; the checksums must match.
+
+31. **Enroll HOST in the secrets repository.** fleetmgr secrets host-enroll creates its branch, host/HOST, with its empty file encrypted to it and to your recovery recipient, each step shown.
+
+32. **Push host/HOST.** HOST fetches its branch from GitHub; it accepts the commit only if it is signed by an allowed key.
 
    ```
    $ cd REPO && git push origin host/HOST
    ```
 
-30. **Register HOST's deploy key, read-only.** It is how HOST fetches the private secrets repository. Read-only: a host never writes to it.
+33. **Register HOST's deploy key, read-only.** It is how HOST fetches the private secrets repository. Read-only: a host never writes to it.
 
-31. **Register HOST's configuration key, read-only.** Its configuration comes over SSH, from a private repository, and this key is how HOST fetches it. Read-only, like the deploy key.
+34. **Register HOST's configuration key, read-only.** Its configuration comes over SSH, from a private repository, and this key is how HOST fetches it. Read-only, like the deploy key.
 
-32. **Open the secrets repository.** The change builds on the host's branch and encrypts for the recipients that branch names, so git must check its signatures against keys a pushed commit cannot change. New files are encrypted to the host and to your recovery recipient, which fleetmgr setup caches.
+35. **Open the secrets repository.** The change builds on the host's branch and encrypts for the recipients that branch names, so git must check its signatures against keys a pushed commit cannot change. New files are encrypted to the host and to your recovery recipient, which fleetmgr setup caches.
 
    ```
    $ cd REPO && git rev-parse --git-dir
@@ -177,52 +185,52 @@ if [ "$(git -C "$(dirname "$f")" rev-parse --is-inside-work-tree 2>/dev/null)" =
    $ cd REPO && git config --local --default '' --get core.hooksPath
    ```
 
-33. **Unlock your recovery identity.** Decrypted into this run's memory only, for the sops commands below. age asks for its passphrase.
+36. **Unlock your recovery identity.** Decrypted into this run's memory only, for the sops commands below. age asks for its passphrase.
 
    ```
    $ age -d RECOVERY
    ```
 
-34. **Store the accounts' passwords and keys.** Each account the host's configuration takes its password or login keys from the secrets for gets them from the machine as they are: its password hash, never shown, and the keys in its authorized_keys. Everyone keeps their password and keys.
+37. **Store the accounts' passwords and keys.** Each account the host's configuration takes its password or login keys from the secrets for gets them from the machine as they are: its password hash, never shown, and the keys in its authorized_keys. Everyone keeps their password and keys.
 
-35. **Store support's keys.** The support account logs in with them once the host runs the fleet's configuration, and fleetmgr confirms the new system with them.
+38. **Store support's keys.** The support account logs in with them once the host runs the fleet's configuration, and fleetmgr confirms the new system with them.
 
-36. **Push the secrets.** HOST fetches them before its switch, and accepts the commits only if a key it trusts signed them. What the steps above left unpushed goes now.
+39. **Push the secrets.** HOST fetches them before its switch, and accepts the commits only if a key it trusts signed them. What the steps above left unpushed goes now.
 
-37. **Deliver HOST through its store.** fleetmgr deliver signs HOST's manifest, the tag delivery/HOST, which names its branch of the inventory and its branch of the secrets, and uploads its file, encrypted to it alone, to DELIVERY: from now on that is where it takes them from. Its deploy keys stay registered, unused by its sync.
+40. **Deliver HOST through its store.** fleetmgr deliver signs HOST's manifest, the tag delivery/HOST, which names its branch of the inventory and its branch of the secrets, and uploads its file, encrypted to it alone, to DELIVERY: from now on that is where it takes them from. Its deploy keys stay registered, unused by its sync.
 
-38. **Check its configuration fits HOST as it is.** Without a reinstall, the configuration must describe the disks the machine has and boot the way it boots: a root or boot filesystem it does not have, or a UEFI boot loader on a machine without UEFI, would leave it unbootable after the switch.
+41. **Check its configuration fits HOST as it is.** Without a reinstall, the configuration must describe the disks the machine has and boot the way it boots: a root or boot filesystem it does not have, or a UEFI boot loader on a machine without UEFI, would leave it unbootable after the switch.
 
-39. **Check host/HOST holds the secrets the configuration declares.** After the switch the host's sync refuses a snapshot that lacks a secret the configuration declares, such as the keys of an account that takes them from its secrets. The branch is read as it is in git, without decrypting; if something is missing, this stops before the switch with the command that adds it.
+42. **Check host/HOST holds the secrets the configuration declares.** After the switch the host's sync refuses a snapshot that lacks a secret the configuration declares, such as the keys of an account that takes them from its secrets. The branch is read as it is in git, without decrypting; if something is missing, this stops before the switch with the command that adds it.
 
-40. **Warn that /etc/nixos on HOST will be replaced.** /etc/nixos belongs to the fleet's configuration: nothing it holds now is kept. This step changes nothing; it shows what is there and asks, before the switch, so that you can copy what you need first.
+43. **Warn that /etc/nixos on HOST will be replaced.** /etc/nixos belongs to the fleet's configuration: nothing it holds now is kept. This step changes nothing; it shows what is there and asks, before the switch, so that you can copy what you need first.
 
-41. **Fetch HOST's secrets before the switch.** The new system takes its secrets, support's keys among them, from the host's snapshot of the secrets repository, which only its sync makes. So the host fetches, verifies and decrypts them now, as its sync will, with the signers file of the configuration it is switched to.
+44. **Fetch HOST's secrets before the switch.** The new system takes its secrets, support's keys among them, from the host's snapshot of the secrets repository, which only its sync makes. So the host fetches, verifies and decrypts them now, as its sync will, with the signers file of the configuration it is switched to.
 
-42. **Build HOST's new system.** On the host, as a unit, so that a dropped connection does not stop it. Nothing changes on the host yet.
+45. **Build HOST's new system.** On the host, as a unit, so that a dropped connection does not stop it. Nothing changes on the host yet.
 
-43. **List what stops running on HOST.** A service that runs on the machine now and has no unit in the new system stops at the switch: the network, SSH or a database should not go unnoticed. Nothing changes here; with such services, it asks before going on.
+46. **List what stops running on HOST.** A service that runs on the machine now and has no unit in the new system stops at the switch: the network, SSH or a database should not go unnoticed. Nothing changes here; with such services, it asks before going on.
 
-44. **Try the new system on HOST, with a way back.** A timer is armed first: unless fleetmgr confirms the new system within TRIAL-MINUTES minutes, the host goes back to the one it runs now. Then the new system is activated, without becoming the boot default, so a reboot goes back as well.
+47. **Try the new system on HOST, with a way back.** A timer is armed first: unless fleetmgr confirms the new system within TRIAL-MINUTES minutes, the host goes back to the one it runs now. Then the new system is activated, without becoming the boot default, so a reboot goes back as well.
 
-45. **Confirm HOST works on its new system.** As USER, with nothing forwarded, as every step after this one logs in: if it can, the timer is stopped and the new system stays.
+48. **Confirm HOST works on its new system.** As USER, with nothing forwarded, as every step after this one logs in: if it can, the timer is stopped and the new system stays.
 
-46. **Make the new system HOST's boot default.** It becomes the system profile's newest generation and the boot loader's default, as a plain switch would have made it.
+49. **Make the new system HOST's boot default.** It becomes the system profile's newest generation and the boot loader's default, as a plain switch would have made it.
 
-47. **Make /etc/nixos the configuration repository's checkout.** The sync owns /etc/nixos and fetches the repository the configuration names. What was there is deleted, and the first-boot clone, fleetmgr-bootstrap, makes the checkout at the commit the host runs and records it as the first the machine accepted.
+50. **Make /etc/nixos the configuration repository's checkout.** The sync owns /etc/nixos and fetches the repository the configuration names. What was there is deleted, and the first-boot clone, fleetmgr-bootstrap, makes the checkout at the commit the host runs and records it as the first the machine accepted.
 
-48. **Sync HOST.** Its first sync with secrets: fetch and verify them, then its configuration.
+51. **Sync HOST.** Its first sync with secrets: fetch and verify them, then its configuration.
 
    ```
    $ ssh -o ForwardAgent=no -o BatchMode=yes -o ConnectTimeout=10 USER@ADDRESS 'sudo -n systemctl start config-auto-update'
    ```
 
-49. **Check HOST.** fleetmgr host check, as support with nothing forwarded: this also shows support works.
+52. **Check HOST.** fleetmgr host check, as support with nothing forwarded: this also shows support works.
 
    ```
    $ fleetmgr host check HOST --address ADDRESS --flake FLAKE
    ```
 
-50. **Next.** What HOST is now, and what is left to you.
+53. **Next.** What HOST is now, and what is left to you.
 
 It needs `git`, `nix`, `tar`, `ssh`, `ssh-agent`, `ssh-add`, `ssh-keyscan`, `sops`, `age`, `ssh-keygen` on the PATH; `fleetmgr doctor` says where to get them.

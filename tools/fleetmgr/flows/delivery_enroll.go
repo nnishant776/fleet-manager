@@ -22,6 +22,7 @@ import (
 	"strings"
 
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/engine"
+	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/nixedit"
 )
 
 // deliveryURLPattern is a store's base address as --delivery takes it: https,
@@ -73,38 +74,84 @@ func withDelivery(s engine.Step) engine.Step {
 	return s
 }
 
-// writtenDeliveryPattern finds conf.fleet.delivery as fleetBlock writes it.
-var writtenDeliveryPattern = regexp.MustCompile(`(?m)^\s*delivery = \{\n\s*url = "([^"\\$]*)";\n\s*id = "([0-9a-f]{32})";\n`)
+// writtenDeliveryID is an id fleetmgr gives a host at its store.
+var writtenDeliveryID = regexp.MustCompile(`^[0-9a-f]{32}$`)
 
-// writtenDelivery reads the store and the id from a default.nix fleetmgr
-// wrote, if it gave the host one.
-func writtenDelivery(doc string) (url, id string, ok bool) {
-	m := writtenDeliveryPattern.FindStringSubmatch(doc)
-	if m == nil {
-		return "", "", false
+// writtenDelivery reads the store and the id from the host's files, if
+// they give it one: conf.fleet.delivery's url and id, as plain strings.
+func writtenDelivery(files map[string][]byte) (url, id string, ok bool) {
+	plain := func(f *nixedit.File, p ...string) string {
+		for _, s := range f.Find(append([]string{"conf", "fleet", "delivery"}, p...)) {
+			inner, _ := nixedit.Peel(s.Value)
+			if s.Kind != nixedit.Exact {
+				continue
+			}
+			if v, err := nixedit.Decode(inner); err == nil {
+				if str, isStr := v.(string); isStr {
+					return str
+				}
+			}
+		}
+		return ""
 	}
-	return m[1], m[2], true
+	for _, name := range keysSorted(files) {
+		f, err := nixedit.Parse(files[name])
+		if err != nil {
+			continue
+		}
+		if u, i := plain(f, "url"), plain(f, "id"); u != "" && writtenDeliveryID.MatchString(i) {
+			return u, i, true
+		}
+	}
+	return "", "", false
 }
 
-// settleWrittenDelivery checks, for a host whose default.nix an earlier run
-// wrote, that --delivery says what the file says, and takes the id from it.
-func settleWrittenDelivery(x *engine.Ctx, file string) error {
+// hostFolderFiles are the .nix files of a host's folder, by name; none when
+// it does not exist.
+func hostFolderFiles(dir string) (map[string][]byte, error) {
+	entries, err := os.ReadDir(dir)
+	if os.IsNotExist(err) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	files := map[string][]byte{}
+	for _, e := range entries {
+		if e.Type().IsRegular() && strings.HasSuffix(e.Name(), ".nix") {
+			data, err := os.ReadFile(filepath.Join(dir, e.Name()))
+			if err != nil {
+				return nil, err
+			}
+			files[e.Name()] = data
+		}
+	}
+	return files, nil
+}
+
+// settleWrittenDelivery checks, for a host whose folder an earlier run
+// wrote, that --delivery says what its files say, and takes the id from
+// them.
+func settleWrittenDelivery(x *engine.Ctx, dir string) error {
 	given := x.Value("delivery")
-	doc, err := os.ReadFile(file)
-	if err != nil && (given != "" || !os.IsNotExist(err)) {
+	files, err := hostFolderFiles(dir)
+	if err != nil {
 		return err
 	}
-	url, id, has := writtenDelivery(string(doc))
+	if files == nil && given != "" {
+		return fmt.Errorf("%s: no such folder", dir)
+	}
+	url, id, has := writtenDelivery(files)
 	switch {
 	case !has && given == "":
 	case !has:
-		return fmt.Errorf("%s gives the host no store, and --delivery %s asks for one: run this without --delivery, or add conf.fleet.delivery to the file by hand", file, given)
+		return fmt.Errorf("%s gives the host no store, and --delivery %s asks for one: run this without --delivery, or add conf.fleet.delivery to its conf.nix by hand", dir, given)
 	case given == "":
-		return fmt.Errorf("%s gives the host the store %s: run this again with --delivery %s, as before", file, url, url)
+		return fmt.Errorf("%s gives the host the store %s: run this again with --delivery %s, as before", dir, url, url)
 	case given != url:
-		return fmt.Errorf("%s gives the host the store %s, not %s", file, url, given)
+		return fmt.Errorf("%s gives the host the store %s, not %s", dir, url, given)
 	case x.Value("delivery-id") != "" && x.Value("delivery-id") != id:
-		return fmt.Errorf("%s gives the host the id %s at its store, not %s", file, id, x.Value("delivery-id"))
+		return fmt.Errorf("%s gives the host the id %s at its store, not %s", dir, id, x.Value("delivery-id"))
 	default:
 		x.Values["delivery_url"], x.Values["delivery_id"] = url, id
 		x.UI.OK("it takes its configuration from " + url + ", as id " + id)

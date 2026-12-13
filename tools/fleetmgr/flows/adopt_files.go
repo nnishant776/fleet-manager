@@ -2,11 +2,11 @@ package flows
 
 import (
 	"fmt"
+	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/nixedit"
 	"os"
 	"path"
 	"path/filepath"
 	"sort"
-	"strconv"
 	"strings"
 )
 
@@ -81,168 +81,154 @@ func signersFrom(hostsDir string) string {
 	return strings.Repeat("../", depth) + "fleet/allowed_signers"
 }
 
-// accountsBlock is the accounts' declarations, indented for conf; fresh is
-// for a host that had no accounts before, so its comments say nothing of what
-// an account had.
-func accountsBlock(accounts []machineAccount, fresh bool) string {
-	var b strings.Builder
+// accountsAttrs are the accounts' declarations, under conf; fresh is for a
+// host that had no accounts before, so its comments say nothing of what an
+// account had.
+func accountsAttrs(accounts []machineAccount, fresh bool) nixedit.Attrs {
+	var out nixedit.Attrs
 	for _, a := range accounts {
-		b.WriteString("    users.accounts." + nixAttr(a.Name) + " = {\n")
-		b.WriteString("      fullName = " + nixString(a.Full) + ";\n")
-		b.WriteString("      privileged = " + strconv.FormatBool(a.Privileged) + ";\n")
-		if len(a.Groups) > 0 {
-			quoted := make([]string, len(a.Groups))
-			for i, g := range a.Groups {
-				quoted[i] = nixString(g)
-			}
-			b.WriteString("      groups = [ " + strings.Join(quoted, " ") + " ];\n")
-		}
-		switch {
-		case a.Password && fresh:
-			b.WriteString("      # The hash of the password set for it, from the secrets.\n")
-			b.WriteString("      secrets.password = true;\n")
-		case a.Password:
-			b.WriteString("      # The hash it had, from the secrets.\n")
-			b.WriteString("      secrets.password = true;\n")
-		case fresh:
-			b.WriteString("      # No password: it stays locked, reached with a key.\n")
-			b.WriteString("      secrets.password = false;\n")
-		default:
-			b.WriteString("      # It had no password: it stays locked, reached with a key.\n")
-			b.WriteString("      secrets.password = false;\n")
-		}
-		if a.Keys {
-			b.WriteString("      secrets.authorizedKeys = true;\n")
-		}
-		b.WriteString("    };\n")
+		out.Set(accountAttrs(a, fresh), "users", "accounts", a.Name)
 	}
-	return b.String()
+	return out
 }
 
-// fleetBlock is the settings every host of the inventory has.
-func fleetBlock(s fleetSettings) string {
-	return "    # A fleet host: it updates itself from signed commits of this repository,\n" +
-		"    # and takes its secrets, support's keys among them, from the secrets\n" +
-		"    # repository.\n" +
-		"    fleet = {\n" +
-		"      repo.url = " + nixString(s.RepoURL) + ";\n" +
-		"      signing.allowedSignersFile = " + s.SignersPath + ";\n" +
-		"      support.keysFromSecrets = true;\n" +
-		deliveryBlock(s) +
-		"    };\n" +
-		"    secrets.repo.url = " + nixString(s.SecretsURL) + ";\n"
+func accountAttrs(a machineAccount, fresh bool) nixedit.Attrs {
+	var acc nixedit.Attrs
+	acc.Set(a.Full, "fullName").Set(a.Privileged, "privileged")
+	if len(a.Groups) > 0 {
+		acc.Set(a.Groups, "groups")
+	}
+	switch {
+	case a.Password && fresh:
+		acc.Note("The hash of the password set for it, from the secrets.", true, "secrets", "password")
+	case a.Password:
+		acc.Note("The hash it had, from the secrets.", true, "secrets", "password")
+	case fresh:
+		acc.Note("No password: it stays locked, reached with a key.", false, "secrets", "password")
+	default:
+		acc.Note("It had no password: it stays locked, reached with a key.", false, "secrets", "password")
+	}
+	if a.Keys {
+		acc.Set(true, "secrets", "authorizedKeys")
+	}
+	return acc
 }
 
-// deliveryBlock is conf.fleet.delivery, inside fleetBlock's fleet = { … },
-// for a host that takes its configuration and secrets from a store; nothing
-// for one that fetches them from the forge.
-func deliveryBlock(s fleetSettings) string {
-	if s.DeliveryURL == "" {
-		return ""
+// fleetAttrs are the settings every host of the inventory has, under conf.
+func fleetAttrs(s fleetSettings) nixedit.Attrs {
+	var fleet nixedit.Attrs
+	fleet.Set(s.RepoURL, "repo", "url").
+		Set(nixedit.Path(s.SignersPath), "signing", "allowedSignersFile").
+		Set(true, "support", "keysFromSecrets")
+	if s.DeliveryURL != "" {
+		var d nixedit.Attrs
+		d.Set(s.DeliveryURL, "url").Set(s.DeliveryID, "id")
+		fleet.Note("It takes its configuration and secrets from this store, as one file\n"+
+			"encrypted to it, instead of from the forge; its deploy keys stay.", d, "delivery")
 	}
-	return "      # It takes its configuration and secrets from this store, as one file\n" +
-		"      # encrypted to it, instead of from the forge; its deploy keys stay.\n" +
-		"      delivery = {\n" +
-		"        url = " + nixString(s.DeliveryURL) + ";\n" +
-		"        id = " + nixString(s.DeliveryID) + ";\n" +
-		"      };\n"
+	var out nixedit.Attrs
+	out.Note("A fleet host: it updates itself from signed commits of this repository,\n"+
+		"and takes its secrets, support's keys among them, from the secrets\n"+
+		"repository.", fleet, "fleet").
+		Set(s.SecretsURL, "secrets", "repo", "url")
+	return out
 }
 
 func header(f machineFacts, how string) string {
-	return "# " + f.Host + ", adopted into the fleet by fleetmgr host adopt, from the\n" +
-		"# machine as it ran then. " + how + "\n"
+	return f.Host + ", adopted into the fleet by fleetmgr host adopt, from the\n" +
+		"machine as it ran then. " + how
 }
 
-// skeletonDefault is a minimal default.nix for the machine, beside its
+// confModule is conf.nix: the host's conf.* settings, under one conf.
+func confModule(head string, conf nixedit.Attrs) []byte {
+	var body nixedit.Attrs
+	body.Set(conf, "conf")
+	return []byte(nixedit.Module(head, body))
+}
+
+// skeletonFiles are conf.nix, a default.nix of the host's own, and
+// hardware.nix for GRUB, for a machine adopted beside its
 // hardware-configuration.nix.
-func skeletonDefault(f machineFacts, s fleetSettings) string {
-	var b strings.Builder
-	kept := "Its own /etc/nixos is kept in previous/, for\n# reference only: nothing imports it."
-	if f.PreviousNote != "" {
-		kept = "What its /etc/nixos held is in previous.md and\n# previous/, for reference only: nothing imports them."
-	}
-	b.WriteString(header(f, kept))
-	b.WriteString("{ ... }:\n{\n")
-	b.WriteString("  nixpkgs.hostPlatform = " + nixString(f.Platform) + ";\n")
-	b.WriteString("  # The release it was installed with, which some services' data depends on")
+func skeletonFiles(f machineFacts, s fleetSettings) map[string][]byte {
+	var host nixedit.Attrs
+	stateNote := "The release it was installed with, which some services' data depends on"
 	if f.StateVersionFrom != "" {
-		b.WriteString(":\n  # " + f.StateVersionFrom)
+		stateNote += ":\n" + f.StateVersionFrom
 	}
-	b.WriteString(".\n")
-	b.WriteString("  system.stateVersion = " + nixString(f.StateVersion) + ";\n")
-	if f.Loader == "grub" && f.Boot == "bios" {
-		b.WriteString("  boot.loader.grub.device = " + nixString(f.GrubDevice) + ";\n")
+	host.Set(f.Host, "name").Set(f.Platform, "platform").
+		Note(stateNote+".", f.StateVersion, "stateVersion").
+		Set(f.Timezone, "timezone").Set(f.Locale, "locale")
+	var conf nixedit.Attrs
+	conf.Set(host, "host").Set(f.Role, "role").Set(f.MachineType, "machineType").
+		Note("Its disks stay as they were installed: hardware-configuration.nix names them.", false, "hardware", "disk", "enable")
+	var boot nixedit.Attrs
+	boot.Set(f.Boot, "mode").Set(f.Loader, "loader")
+	conf.Set(boot, "hardware", "boot").Set(f.Backend, "networking", "backend")
+	conf = append(conf, accountsAttrs(f.Accounts, false)...)
+	conf = append(conf, fleetAttrs(s)...)
+	kept := "Its own /etc/nixos is kept in previous/, for\nreference only: nothing imports it."
+	if f.PreviousNote != "" {
+		kept = "What its /etc/nixos held is in previous.md and\nprevious/, for reference only: nothing imports them."
 	}
-	if f.Loader == "grub" && f.Boot == "uefi" {
-		b.WriteString("  boot.loader.grub = {\n    efiSupport = true;\n    device = \"nodev\";\n  };\n")
+	files := map[string][]byte{
+		"conf.nix":    confModule(f.Host+"'s settings of the fleet's options (conf.*), from the machine\nas fleetmgr host adopt found it.", conf),
+		"default.nix": []byte(nixedit.Module(header(f, kept)+"\nIts settings of the fleet's options are in conf.nix; this file is yours.", nil)),
 	}
-	b.WriteString("\n  conf = {\n")
-	b.WriteString("    host = {\n")
-	b.WriteString("      name = " + nixString(f.Host) + ";\n")
-	b.WriteString("      timezone = " + nixString(f.Timezone) + ";\n")
-	b.WriteString("      locale = " + nixString(f.Locale) + ";\n")
-	b.WriteString("    };\n")
-	b.WriteString("    role = " + nixString(f.Role) + ";\n")
-	b.WriteString("    machineType = " + nixString(f.MachineType) + ";\n")
-	b.WriteString("    # Its disks stay as they were installed: hardware-configuration.nix names them.\n")
-	b.WriteString("    hardware.disk.enable = false;\n")
-	b.WriteString("    hardware.boot = {\n")
-	b.WriteString("      mode = " + nixString(f.Boot) + ";\n")
-	b.WriteString("      loader = " + nixString(f.Loader) + ";\n")
-	b.WriteString("    };\n")
-	b.WriteString("    networking.backend = " + nixString(f.Backend) + ";\n")
-	b.WriteString(accountsBlock(f.Accounts, false))
-	b.WriteString(fleetBlock(s))
-	b.WriteString("  };\n}\n")
-	return b.String()
+	var hw nixedit.Attrs
+	switch {
+	case f.Loader == "grub" && f.Boot == "bios":
+		hw.Set(f.GrubDevice, "boot", "loader", "grub", "device")
+	case f.Loader == "grub" && f.Boot == "uefi":
+		var g nixedit.Attrs
+		g.Set(true, "efiSupport").Set("nodev", "device")
+		hw.Set(g, "boot", "loader", "grub")
+	}
+	if len(hw) > 0 {
+		files["hardware.nix"] = []byte(nixedit.Module(f.Host+"'s boot loader, as the machine had it.", hw))
+	}
+	return files
 }
 
-// copiedDefault is a default.nix that imports the machine's own
-// configuration, unchanged in previous/, and adds what the fleet needs.
-func copiedDefault(f machineFacts, s fleetSettings) string {
-	var b strings.Builder
-	b.WriteString(header(f, "Its own configuration is in previous/, as\n# it was; this file adds only what the fleet needs."))
-	b.WriteString("{ lib, ... }:\n{\n")
-	b.WriteString("  imports = [ ./previous/configuration.nix ];\n\n")
-	b.WriteString("  # Read by the fleet before anything is evaluated, so it is set here too.\n")
-	b.WriteString("  nixpkgs.hostPlatform = " + nixString(f.Platform) + ";\n\n")
-	b.WriteString("  conf = {\n")
-	b.WriteString("    # The same as its own configuration's, which the fleet sets as well.\n")
-	b.WriteString("    host = {\n")
-	b.WriteString("      name = " + nixString(f.Host) + ";\n")
-	b.WriteString("      timezone = " + nixString(f.Timezone) + ";\n")
-	b.WriteString("      locale = " + nixString(f.Locale) + ";\n")
-	b.WriteString("    };\n")
-	b.WriteString("    role = " + nixString(f.Role) + ";\n")
-	b.WriteString("    machineType = " + nixString(f.MachineType) + ";\n")
-	b.WriteString("    # Its disks and its boot loader stay as its own configuration has them.\n")
-	b.WriteString("    hardware.disk.enable = false;\n")
-	b.WriteString("    hardware.boot.loader = null;\n")
-	b.WriteString("    networking.backend = " + nixString(f.Backend) + ";\n")
-	b.WriteString(accountsBlock(f.Accounts, false))
-	b.WriteString(fleetBlock(s))
-	b.WriteString("  };\n")
-	// What a host with secrets refuses, set by the old configuration.
+// copiedFiles are conf.nix and a default.nix that imports the machine's own
+// configuration, unchanged in previous/, and puts aside what a host with
+// secrets refuses.
+func copiedFiles(f machineFacts, s fleetSettings) map[string][]byte {
+	var host nixedit.Attrs
+	host.Set(f.Host, "name").Set(f.Platform, "platform").Set(f.Timezone, "timezone").Set(f.Locale, "locale")
+	var conf nixedit.Attrs
+	conf.Note("The same as its own configuration's, which the fleet sets as well.", host, "host").
+		Set(f.Role, "role").Set(f.MachineType, "machineType").
+		Note("Its disks and its boot loader stay as its own configuration has them.", false, "hardware", "disk", "enable").
+		Set(nil, "hardware", "boot", "loader").
+		Set(f.Backend, "networking", "backend")
+	conf = append(conf, accountsAttrs(f.Accounts, false)...)
+	conf = append(conf, fleetAttrs(s)...)
+
 	names := []string{"root"}
 	for _, a := range f.Accounts {
 		names = append(names, a.Name)
 	}
-	b.WriteString("\n  # A host with secrets takes login keys and passwords from them only; the\n" +
-		"  # old configuration's are put aside.\n")
-	b.WriteString("  users.users = {\n")
+	var users nixedit.Attrs
 	for _, n := range names {
-		b.WriteString("    " + nixAttr(n) + " = {\n")
-		b.WriteString("      openssh.authorizedKeys.keys = lib.mkForce [ ];\n")
-		b.WriteString("      openssh.authorizedKeys.keyFiles = lib.mkForce [ ];\n")
+		var u nixedit.Attrs
+		u.Set(nixedit.Override{Value: []any{}}, "openssh", "authorizedKeys", "keys").
+			Set(nixedit.Override{Value: []any{}}, "openssh", "authorizedKeys", "keyFiles")
 		if n != "root" && passwordMoves(f, n) {
 			for _, o := range []string{"hashedPassword", "initialPassword", "initialHashedPassword", "password"} {
-				b.WriteString("      " + o + " = lib.mkForce null;\n")
+				u.Set(nixedit.Override{Value: nil}, o)
 			}
 		}
-		b.WriteString("    };\n")
+		users.Set(u, n)
 	}
-	b.WriteString("  };\n}\n")
-	return b.String()
+	var body nixedit.Attrs
+	body.Set([]any{nixedit.Path("./previous/configuration.nix")}, "imports").
+		Note("A host with secrets takes login keys and passwords from them only; the\n"+
+			"old configuration's are put aside.", users, "users", "users")
+	return map[string][]byte{
+		"conf.nix": confModule(f.Host+"'s settings of the fleet's options (conf.*).", conf),
+		"default.nix": []byte(nixedit.Module(header(f, "Its own configuration is in previous/, as\n"+
+			"it was; this file adds only what the fleet needs, and conf.nix its\nsettings of the fleet's options."), body)),
+	}
 }
 
 // newHostDisk is how fleetmgr host new lays out a new host's disk: the
@@ -252,46 +238,36 @@ type newHostDisk struct {
 	Encrypt bool
 }
 
-// newHostDefault is the default.nix of a host that fleetmgr host new sets up
-// before it is installed: no hardware-configuration.nix beside it, since the
-// installer lays the disk out from conf.hardware.disk and NixOS's default
-// initrd modules cover common hardware.
-func newHostDefault(f machineFacts, d newHostDisk, s fleetSettings) string {
-	var b strings.Builder
-	b.WriteString("# " + f.Host + ", set up by fleetmgr host new before it was installed.\n")
-	b.WriteString("{ ... }:\n{\n")
-	b.WriteString("  nixpkgs.hostPlatform = " + nixString(f.Platform) + ";\n")
-	b.WriteString("  # The release it is installed with, which some services' data depends on;\n")
-	b.WriteString("  # it stays when the fleet moves to a newer one.\n")
-	b.WriteString("  system.stateVersion = " + nixString(f.StateVersion) + ";\n")
-	b.WriteString("\n  conf = {\n")
-	b.WriteString("    host = {\n")
-	b.WriteString("      name = " + nixString(f.Host) + ";\n")
-	b.WriteString("      timezone = " + nixString(f.Timezone) + ";\n")
-	b.WriteString("      locale = " + nixString(f.Locale) + ";\n")
-	b.WriteString("    };\n")
-	b.WriteString("    role = " + nixString(f.Role) + ";\n")
-	b.WriteString("    machineType = " + nixString(f.MachineType) + ";\n")
-	b.WriteString("    # The installer lays the disk out from this: os-install -d can name\n")
-	b.WriteString("    # another disk at install time")
+// newHostFiles are the conf.nix and default.nix of a host that fleetmgr host
+// new sets up before it is installed: no hardware-configuration.nix beside
+// them, since the installer lays the disk out from conf.hardware.disk and
+// NixOS's default initrd modules cover common hardware.
+func newHostFiles(f machineFacts, d newHostDisk, s fleetSettings) map[string][]byte {
+	var host nixedit.Attrs
+	host.Set(f.Host, "name").Set(f.Platform, "platform").
+		Note("The release it is installed with, which some services' data depends on;\n"+
+			"it stays when the fleet moves to a newer one.", f.StateVersion, "stateVersion").
+		Set(f.Timezone, "timezone").Set(f.Locale, "locale")
+	diskNote := "The installer lays the disk out from this: os-install -d can name\nanother disk at install time"
 	if f.Boot == "bios" {
-		b.WriteString(", except that GRUB installs to this one")
+		diskNote += ", except that GRUB installs to this one"
 	}
-	b.WriteString(".\n")
-	b.WriteString("    hardware.disk = {\n")
-	b.WriteString("      enable = true;\n")
-	b.WriteString("      device = " + nixString(d.Device) + ";\n")
-	b.WriteString("      encrypt = " + strconv.FormatBool(d.Encrypt) + ";\n")
-	b.WriteString("    };\n")
-	b.WriteString("    hardware.boot = {\n")
-	b.WriteString("      mode = " + nixString(f.Boot) + ";\n")
-	b.WriteString("      loader = " + nixString(f.Loader) + ";\n")
-	b.WriteString("    };\n")
-	b.WriteString("    networking.backend = " + nixString(f.Backend) + ";\n")
-	b.WriteString(accountsBlock(f.Accounts, true))
-	b.WriteString(fleetBlock(s))
-	b.WriteString("  };\n}\n")
-	return b.String()
+	var disk nixedit.Attrs
+	disk.Set(true, "enable").Set(d.Device, "device").Set(d.Encrypt, "encrypt")
+	var boot nixedit.Attrs
+	boot.Set(f.Boot, "mode").Set(f.Loader, "loader")
+	var conf nixedit.Attrs
+	conf.Set(host, "host").Set(f.Role, "role").Set(f.MachineType, "machineType").
+		Note(diskNote+".", disk, "hardware", "disk").
+		Set(boot, "hardware", "boot").
+		Set(f.Backend, "networking", "backend")
+	conf = append(conf, accountsAttrs(f.Accounts, true)...)
+	conf = append(conf, fleetAttrs(s)...)
+	return map[string][]byte{
+		"conf.nix": confModule(f.Host+", set up by fleetmgr host new before it was installed.", conf),
+		"default.nix": []byte(nixedit.Module(f.Host+"'s own settings. fleetmgr put the ones it asked about in conf.nix;\n"+
+			"both files are yours to change.", nil)),
+	}
 }
 
 func passwordMoves(f machineFacts, name string) bool {
@@ -303,9 +279,11 @@ func passwordMoves(f machineFacts, name string) bool {
 	return false
 }
 
-// adoptFiles is the host's folder, by path in it: default.nix, and either
-// hardware-configuration.nix beside it (the skeleton) or nothing more, with
-// the machine's own /etc/nixos in previous/ either way.
+// adoptFiles is the host's folder, by path in it: conf.nix and default.nix,
+// and either hardware-configuration.nix beside them, with hardware.nix for
+// GRUB (the skeleton), or nothing more, with the machine's own /etc/nixos in
+// previous/ either way. fleetmgr's own files are as the renderer writes
+// them; the writer lays out every .nix file with nixfmt (hostNix).
 func adoptFiles(f machineFacts, s fleetSettings, copy bool) (map[string][]byte, error) {
 	files := map[string][]byte{}
 	for p, data := range f.Previous {
@@ -318,15 +296,18 @@ func adoptFiles(f machineFacts, s fleetSettings, copy bool) (map[string][]byte, 
 	if f.PreviousNote != "" {
 		files["previous.md"] = []byte(f.PreviousNote)
 	}
+	own := skeletonFiles
 	if copy {
 		if _, ok := f.Previous["configuration.nix"]; !ok {
 			return nil, fmt.Errorf("%s's /etc/nixos has no configuration.nix to import", f.Host)
 		}
-		files["default.nix"] = []byte(copiedDefault(f, s))
-		return files, nil
+		own = copiedFiles
+	} else {
+		files["hardware-configuration.nix"] = []byte(f.HardwareConfig)
 	}
-	files["default.nix"] = []byte(skeletonDefault(f, s))
-	files["hardware-configuration.nix"] = []byte(f.HardwareConfig)
+	for name, data := range own(f, s) {
+		files[name] = data
+	}
 	return files, nil
 }
 

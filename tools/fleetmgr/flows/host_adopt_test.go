@@ -1,6 +1,7 @@
 package flows
 
 import (
+	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
@@ -15,11 +16,11 @@ const (
 	adoptHash = "$y$j9T$saltsalt$HASHHASHHASHHASHHASHHASHHASHHASHHASHHASHHAS"
 	adoptKey1 = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAaJ2zd1Tv4i10L7o8kJBLT2upzNnBOJc13FgTh09Azx alice@laptop"
 	adoptKey2 = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOtherOtherOtherOtherOtherOtherOtherOtherOth alice@phone"
-	adoptDef  = `{ ... }: {
-  imports = [
-    ./hardware.nix
-  ];
+	adoptDef  = `{ ... }:
+{
   nixpkgs.hostPlatform = "x86_64-linux";
+  # Its owner makes their account at the first boot.
+  conf.fleet.personal.enable = true;
 }
 `
 )
@@ -41,6 +42,9 @@ type adoptEnv struct {
 
 func newAdoptEnv(t *testing.T) *adoptEnv {
 	t.Helper()
+	// The owner is declared through the writer, which has Nix read back
+	// and nixfmt lay out what it writes.
+	needTools(t, "nix-instantiate", "nixfmt")
 	e := newImportEnv(t)
 	// The recovery recipient fleetmgr setup caches, in the state folder the
 	// environment made.
@@ -60,7 +64,32 @@ func newAdoptEnv(t *testing.T) *adoptEnv {
 	return a
 }
 
-func (a *adoptEnv) hostDir() string { return filepath.Join(a.inv, "config", "hosts", "laptop1") }
+func (a *adoptEnv) hostDir() string {
+	return filepath.Join(a.inv, filepath.FromSlash(a.layoutHosts), "laptop1")
+}
+
+// ownerInfo is what evaluating laptop1 says of the owner's account and of
+// personal mode, from its files as they are.
+func (a *adoptEnv) ownerInfo(args string) string {
+	conf, _ := os.ReadFile(filepath.Join(a.hostDir(), "conf.nix"))
+	def, _ := os.ReadFile(filepath.Join(a.hostDir(), "default.nix"))
+	rel := a.layoutHosts + "/laptop1/"
+	accounts := optionInfo{Exists: true, Rest: []string{"alice"}, Type: "attrsOf", Prio: 100,
+		Files: []string{testStore + "/" + rel + "conf.nix"}, Defined: true, Entry: strings.Contains(string(conf), "users.accounts.alice")}
+	enabled := !strings.Contains(string(def), "enable = false")
+	v, _ := json.Marshal(enabled)
+	personal := optionInfo{Exists: true, Type: "bool", Prio: 100, Files: []string{testStore + "/" + rel + "default.nix"},
+		Defined: true, HasValue: true, Value: v}
+	var out []optionInfo
+	if strings.Contains(args, `\"accounts\"`) {
+		out = append(out, accounts)
+	}
+	if strings.Contains(args, `\"personal\"`) {
+		out = append(out, personal)
+	}
+	js, _ := json.Marshal(out)
+	return string(js)
+}
 
 func (a *adoptEnv) write() {
 	a.t.Helper()
@@ -102,6 +131,16 @@ func (a *adoptEnv) respond(s engine.Spec) (engine.Result, error) {
 		return ok("")
 	case "nix":
 		switch {
+		case strings.Contains(args, ".options --apply"):
+			return ok(a.ownerInfo(args))
+		case strings.Contains(args, "flake metadata"):
+			return ok(`{"path":"` + testStore + `"}`)
+		case strings.Contains(args, "fromSecrets = "):
+			return ok(`{"ssh":true,"support":true,"keys":0,"fromSecrets":true,"repo":"x","secretsRepo":"y","delivery":null}`)
+		case strings.Contains(args, "eval --raw") && strings.HasSuffix(args, "toplevel.drvPath"):
+			return ok("/nix/store/laptop1.drv")
+		case strings.Contains(args, "darwinConfigurations"):
+			return ok("[]")
 		case strings.Contains(args, "config.conf.fleet.personal.enable else null"):
 			if a.personal {
 				return ok("true")
@@ -122,6 +161,12 @@ func (a *adoptEnv) respond(s engine.Spec) (engine.Result, error) {
 		}
 		return a.importEnv.respond(s)
 	case "git":
+		if strings.Contains(args, "-C "+a.inv+" ls-files -- ") {
+			return ok(a.layoutHosts + "/laptop1/default.nix\n")
+		}
+		if strings.HasPrefix(args, "diff --no-index") {
+			return ok("")
+		}
 		if strings.Contains(args, "-C "+a.inv+" ") {
 			return a.importEnv.respond(s)
 		}
@@ -162,25 +207,32 @@ func (a *adoptEnv) nothingChanged(t *testing.T, fake *engine.Fake, out string) {
 	}
 }
 
-// inventoryUntouched fails when the run wrote into the inventory: a file, or
-// any git command that stages, commits or pushes there.
-func (a *adoptEnv) inventoryUntouched(t *testing.T, fake *engine.Fake) {
+// ownerDeclared fails unless the run declared the owner in conf.nix, took
+// the host out of personal mode in default.nix, and committed both, after
+// the secrets were pushed.
+func (a *adoptEnv) ownerDeclared(t *testing.T, fake *engine.Fake) (conf, def string) {
 	t.Helper()
+	c, err := os.ReadFile(filepath.Join(a.hostDir(), "conf.nix"))
+	if err != nil {
+		t.Fatalf("no conf.nix: %v", err)
+	}
+	d, _ := os.ReadFile(filepath.Join(a.hostDir(), "default.nix"))
+	if !strings.Contains(string(d), "conf.fleet.personal.enable = false;") || strings.Contains(string(d), "enable = true") {
+		t.Errorf("personal mode is not off in default.nix:\n%s", d)
+	}
+	if !strings.Contains(string(d), "# Its owner makes their account at the first boot.") {
+		t.Errorf("default.nix lost its comment:\n%s", d)
+	}
+	for _, no := range []string{"uid =", "gid =", "owner.nix"} {
+		if strings.Contains(string(c), no) {
+			t.Errorf("conf.nix holds %q:\n%s", no, c)
+		}
+	}
 	if fileExists(filepath.Join(a.hostDir(), "owner.nix")) {
 		t.Errorf("owner.nix is there")
 	}
-	if got, _ := os.ReadFile(filepath.Join(a.hostDir(), "default.nix")); string(got) != a.def {
-		t.Errorf("default.nix changed:\n%s", got)
-	}
-	for _, c := range fake.Commands() {
-		if strings.Contains(c, "-C "+a.inv+" ") || strings.Contains(c, "HEAD:refs/heads/main") {
-			for _, w := range []string{" add ", " commit ", " push ", " reset ", " checkout ", " commit-tree "} {
-				if strings.Contains(c, w) {
-					t.Errorf("wrote into the inventory: %s", c)
-				}
-			}
-		}
-	}
+	inOrder(t, fake, "sops set --value-stdin users/alice/laptop1.yaml", "commit -q -m 'feat(hosts): laptop1, alice adopted, personal mode off'", "push origin HEAD:refs/heads/main")
+	return string(c), string(d)
 }
 
 func TestHostAdoptRefusesAHostNobodyHasSetUp(t *testing.T) {
@@ -248,17 +300,22 @@ func TestHostAdoptStoresTheOwnersSecretsAndPrintsTheDeclaration(t *testing.T) {
 		"git commit -q -m 'user-keys: alice on laptop1'",
 		"push origin host/laptop1",
 	)
-	a.inventoryUntouched(t, fake)
-
-	next := out[strings.LastIndex(out, "alice's password hash"):]
+	conf, _ := a.ownerDeclared(t, fake)
 	for _, want := range []string{
-		"alice's password hash and keys are in the secrets. Now declare the account in the inventory and take the host out of personal mode, in config/hosts/laptop1/default.nix (the layout's hosts dir):",
-		"conf.users.accounts.alice = {",
+		"users.accounts.alice = {",
 		`fullName = "Alice \"Al\" Example";`,
 		"privileged = true;",
 		"secrets.password = true;",
 		"secrets.authorizedKeys = true;",
-		"and remove conf.fleet.personal.enable = true (or set it to false).",
+	} {
+		if !strings.Contains(conf, want) {
+			t.Errorf("conf.nix lacks %q:\n%s", want, conf)
+		}
+	}
+
+	next := out[strings.LastIndex(out, "alice's password hash"):]
+	for _, want := range []string{
+		"alice's password hash and keys are in the secrets, and the inventory declares alice with personal mode off.",
 		"fleetmgr inventory publish laptop1 --flake " + a.inv + " --sync",
 		"fleetmgr host check laptop1 --flake " + a.inv,
 		"alice keeps their uid, files and password.",
@@ -269,7 +326,7 @@ func TestHostAdoptStoresTheOwnersSecretsAndPrintsTheDeclaration(t *testing.T) {
 			t.Errorf("the next steps lack %q:\n%s", want, next)
 		}
 	}
-	// Nothing is declared with an id, and the text never names one.
+	// The text never names an id.
 	for _, no := range []string{"uid =", "gid =", "owner.nix", "uid 1000"} {
 		if strings.Contains(next, no) {
 			t.Errorf("the next steps hold %q:\n%s", no, next)
@@ -287,13 +344,17 @@ func TestHostAdoptDeclaresAnOrdinaryOwnerWithoutKeys(t *testing.T) {
 		t.Fatalf("%v\n%s", err, out)
 	}
 	next := out[strings.LastIndex(out, "alice's password hash"):]
-	for _, want := range []string{"alice's password hash is in the secrets.", "privileged = false;", "secrets.password = true;"} {
-		if !strings.Contains(next, want) {
-			t.Errorf("the next steps lack %q:\n%s", want, next)
+	if !strings.Contains(next, "alice's password hash is in the secrets") {
+		t.Errorf("the next steps lack what was stored:\n%s", next)
+	}
+	conf, _ := a.ownerDeclared(t, fake)
+	for _, want := range []string{"privileged = false;", "secrets.password = true;"} {
+		if !strings.Contains(conf, want) {
+			t.Errorf("conf.nix lacks %q:\n%s", want, conf)
 		}
 	}
-	if strings.Contains(next, "authorizedKeys") {
-		t.Errorf("declares keys that were not stored:\n%s", next)
+	if strings.Contains(conf, "authorizedKeys") {
+		t.Errorf("declares keys that were not stored:\n%s", conf)
 	}
 	for _, c := range fake.Commands() {
 		if strings.Contains(c, "authorized_keys'") && strings.Contains(c, "sops set") {
@@ -308,23 +369,24 @@ func TestHostAdoptDeclaresAnOrdinaryOwnerWithoutKeys(t *testing.T) {
 func TestHostAdoptEscapesTheFullNameAsANixString(t *testing.T) {
 	a := newAdoptEnv(t)
 	a.gecos = `Al "A" \ ${x}`
-	err, _, out := a.run(map[string]string{}, nil)
+	err, fake, out := a.run(map[string]string{}, nil)
 	if err != nil {
 		t.Fatalf("%v\n%s", err, out)
 	}
-	if want := `fullName = "Al \"A\" \\ \${x}";`; !strings.Contains(out, want) {
-		t.Errorf("the next steps lack %q:\n%s", want, out)
+	if conf, _ := a.ownerDeclared(t, fake); !strings.Contains(conf, `fullName = "Al \"A\" \\ \${x}";`) {
+		t.Errorf("the name is not a Nix string:\n%s", conf)
 	}
 }
 
 func TestHostAdoptTakesTheHostsFolderFromTheLayout(t *testing.T) {
 	a := newAdoptEnv(t)
 	a.layoutHosts = "machines"
-	err, _, out := a.run(map[string]string{}, nil)
+	err, fake, out := a.run(map[string]string{}, nil)
 	if err != nil {
 		t.Fatalf("%v\n%s", err, out)
 	}
-	if !strings.Contains(flat(out), "in machines/laptop1/default.nix (the layout's hosts dir)") {
+	a.ownerDeclared(t, fake)
+	if !strings.Contains(flat(out), "machines/laptop1") {
 		t.Errorf("did not use the layout's folder:\n%s", out)
 	}
 }
@@ -353,8 +415,8 @@ func TestHostAdoptEnrollsTheOwnerFirstWithTheirEnrollmentFile(t *testing.T) {
 			}
 		}
 	}
-	a.inventoryUntouched(t, fake)
-	for _, want := range []string{"alice's password hash, keys and enrollment are in the secrets.", "they change their password and keys with fleetmgr user password / fleetmgr user keys"} {
+	a.ownerDeclared(t, fake)
+	for _, want := range []string{"alice's password hash, keys and enrollment are in the secrets, and the inventory declares alice", "they change their password and keys with fleetmgr user password / fleetmgr user keys"} {
 		if !strings.Contains(flat(out), want) {
 			t.Errorf("the next steps lack %q:\n%s", want, out)
 		}

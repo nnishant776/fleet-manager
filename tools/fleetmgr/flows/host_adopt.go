@@ -11,13 +11,14 @@ import (
 
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/engine"
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/fleetmgr"
+	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/nixedit"
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/secrets"
 )
 
 // HostAdopt brings what a machine holds under the fleet. For a personal
 // machine of the inventory, that is its owner: it reads the owner from the
-// host, stores their password hash and login keys in the secrets, and prints
-// the declaration the maintainer adds to the host's own default.nix. For a
+// host, stores their password hash and login keys in the secrets, declares
+// the owner in the host's folder and takes it out of personal mode. For a
 // machine the inventory does not have, it is the machine itself
 // (host_adopt_machine.go).
 var HostAdopt = &engine.Flow{
@@ -54,8 +55,10 @@ var HostAdopt = &engine.Flow{
 		"It stores the hash and the keys in the secrets repository (fleetmgr secrets user-password --hash-stdin and\n" +
 		"user-keys), after fleetmgr secrets user-enroll when you give the owner's enrollment file with --from, which\n" +
 		"is for an owner who will change their own password and keys later (fleetmgr user init makes the file).\n" +
-		"It changes nothing in the inventory. It prints the declaration for you to put into the host's own\n" +
-		"default.nix, and the commands that finish: publish with a sync, and check the host. The owner keeps\n" +
+		"Then it declares the owner's account in the host's folder of the inventory (conf.users.accounts, in its\n" +
+		"conf.nix unless the folder declares accounts elsewhere) and sets conf.fleet.personal.enable to false where\n" +
+		"the folder sets it, checks the host still evaluates and keeps its way in, shows the change, commits and\n" +
+		"pushes it, and prints the commands that finish: publish with a sync, and check the host. The owner keeps\n" +
 		"their uid, files and password: NixOS keeps an existing account's ids when it becomes declared.",
 	Example: "  fleetmgr host adopt laptop3 --address 192.168.1.20 --admin alice --skeleton --flake inventory --repo secrets\n" +
 		"  fleetmgr host adopt laptop1 --flake inventory --repo secrets\n" +
@@ -91,6 +94,13 @@ var ownerAdoptSteps = []engine.Step{
 		Title: "Read how {{.host}} is configured",
 		Why:   "Only a personal machine has an owner to adopt. Whether the owner is an administrator is read from its configuration, and carried over. Nothing is written.",
 		Do:    engine.Func(readAdoptConfig),
+	},
+	{
+		Title: "Check the inventory",
+		Why: "The owner is declared in a commit on top of the inventory's main, so the checkout must be clean, level with origin's main, and that commit signed by a key you trust. " +
+			"Nothing is stored before this holds.",
+		Required: true,
+		Do:       engine.Func(checkHostInInventory),
 	},
 	hostReachStep,
 	{
@@ -135,8 +145,20 @@ var ownerAdoptSteps = []engine.Step{
 		Do:    engine.Func(pushOwnerSecrets),
 	},
 	{
+		Title: "Declare the owner in the inventory, and end personal mode",
+		Why: "The owner's account goes into the host's folder, with its password and keys from the secrets, and conf.fleet.personal.enable becomes false where the folder sets it. " +
+			"The host is evaluated to check both, and that it keeps its way in; the change is shown, and committed only once you agree.",
+		Do: engine.Func(declareOwner),
+	},
+	{
+		Title: "Push it",
+		Why:   "Puts the commit on origin's main, from which the host's branch is published. A push that is not a fast-forward is refused: then someone else pushed first.",
+		When:  inventoryAhead,
+		Do:    engine.Func(pushImport),
+	},
+	{
 		Title: "Next",
-		Why:   "The declaration to add to the inventory, and the commands that finish.",
+		Why:   "The commands that finish: publish with a sync, and check the host.",
 		Do:    engine.Func(showAdoptNext),
 	},
 }
@@ -186,17 +208,6 @@ func readAdoptConfig(x *engine.Ctx) error {
 		x.UI.OK(x.Value("host") + " is a personal machine whose owner is an administrator")
 	} else {
 		x.UI.OK(x.Value("host") + " is a personal machine whose owner is an ordinary user")
-	}
-	// Where the host's folder is, for the text at the end; config/hosts when
-	// the layout cannot be read.
-	x.Values["adopt_hosts_dir"] = "config/hosts"
-	if res, err := engine.Cmd("nix", "eval", "--json", "{{.flake}}#fleetLayout").ReadOnly().Quiet().Run(x); err == nil {
-		var l layout
-		if json.Unmarshal([]byte(res.Stdout), &l) == nil {
-			if d, err := cleanLayoutDir("hosts", l.Hosts); err == nil {
-				x.Values["adopt_hosts_dir"] = d
-			}
-		}
 	}
 	return nil
 }
@@ -394,27 +405,42 @@ func nixString(s string) string {
 	return b.String()
 }
 
-// nixAttr is a name as an attribute name: bare when it can be, else quoted.
-func nixAttr(name string) string {
-	if regexp.MustCompile(`^[a-zA-Z_][a-zA-Z0-9_-]*$`).MatchString(name) {
-		return name
+// ownerAccount is the owner's declaration, under conf.users.accounts.
+func ownerAccount(full string, privileged, keys bool) nixedit.Attrs {
+	var acc nixedit.Attrs
+	acc.Set(full, "fullName").Set(privileged, "privileged").
+		Note("The hash the owner had, from the secrets.", true, "secrets", "password")
+	if keys {
+		acc.Set(true, "secrets", "authorizedKeys")
 	}
-	return nixString(name)
+	return acc
 }
 
-// adoptDeclaration is the account's declaration, to put into the host's
-// default.nix.
-func adoptDeclaration(name, full string, privileged, keys bool) string {
-	var b strings.Builder
-	b.WriteString("conf.users.accounts." + nixAttr(name) + " = {\n")
-	b.WriteString("  fullName = " + nixString(full) + ";\n")
-	b.WriteString("  privileged = " + strconv.FormatBool(privileged) + ";\n")
-	b.WriteString("  secrets.password = true;\n")
-	if keys {
-		b.WriteString("  secrets.authorizedKeys = true;\n")
+// declareOwner declares the owner's account in the host's folder and takes
+// the host out of personal mode, in one commit.
+func declareOwner(x *engine.Ctx) error {
+	host, owner := x.Value("host"), x.Value("owner")
+	h, err := openHostNix(x, host, x.Value("imp_paths"))
+	if err != nil {
+		return err
 	}
-	b.WriteString("};")
-	return b.String()
+	defer h.tools.Close()
+	acc := ownerAccount(x.Value("owner_full"), x.Value("adopt_privileged") == "true", x.Value("owner_keys") != "")
+	if err := h.Change(x, editReq{op: opSet, path: []string{"conf", "users", "accounts", owner}, value: acc}); err != nil {
+		return err
+	}
+	if err := h.Change(x, editReq{op: opSet, path: []string{"conf", "fleet", "personal", "enable"}, value: false}); err != nil {
+		return err
+	}
+	subject := "feat(hosts): " + host + ", " + owner + " adopted, personal mode off"
+	if err := h.Commit(x, subject, "Written by fleetmgr host adopt, once "+owner+"'s password hash and keys were in the secrets. "+
+		owner+" keeps their uid, files and password."); err != nil {
+		return err
+	}
+	if h.Changed() && !x.Options.DryRun {
+		x.Kept("push import", "the commit “"+subject+"” in {{.flake}}, not pushed yet (git -C {{.flake}} push origin HEAD:refs/heads/main)")
+	}
+	return nil
 }
 
 func showAdoptNext(x *engine.Ctx) error {
@@ -436,19 +462,8 @@ func showAdoptNext(x *engine.Ctx) error {
 	default:
 		stored += " is"
 	}
-	dir := x.Value("adopt_hosts_dir")
-	if dir == "" {
-		dir = "config/hosts"
-	}
 	var b strings.Builder
-	b.WriteString(stored + " in the secrets. Now declare the account in the inventory and take the host out of personal mode, in " +
-		dir + "/" + host + "/default.nix (the layout's hosts dir):\n\n")
-	decl := adoptDeclaration(owner, x.Value("owner_full"), x.Value("adopt_privileged") == "true", keys)
-	for _, l := range strings.Split(decl, "\n") {
-		b.WriteString("  " + l + "\n")
-	}
-	b.WriteString("\nand remove conf.fleet.personal.enable = true (or set it to false).\n" +
-		"Then commit, push, and publish with a sync:\n" +
+	b.WriteString(stored + " in the secrets, and the inventory declares " + owner + " with personal mode off. Publish it with a sync, and check the host:\n" +
 		"  fleetmgr inventory publish " + host + " --flake " + flake + " --sync\n" +
 		"  fleetmgr host check " + host + " --flake " + flake + "\n\n" +
 		owner + " keeps their uid, files and password. From then on ")

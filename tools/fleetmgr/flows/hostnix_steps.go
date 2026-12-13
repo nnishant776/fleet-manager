@@ -1,0 +1,189 @@
+package flows
+
+// What the flows that write a host's files share: the inputs for settings
+// given on the command line and for overriding, the check that the host is
+// in the inventory, and making changes given as text, from flags or asked
+// for one at a time.
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"strings"
+
+	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/engine"
+	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/nixedit"
+)
+
+// setInput is a setting given on the command line, for host new.
+var setInput = engine.Input{Name: "set", Prompt: "Other settings", Many: true, Optional: true, Pattern: `^conf\.[^=]+=.*$`,
+	Help: "Another setting of the fleet's options, as option=value, such as conf.desktop.enable=true; given once per setting"}
+
+// overrideInput answers yes, on the command line, to overriding with
+// lib.mkForce a setting fleetmgr cannot change where it is.
+var overrideInput = engine.Input{Name: "override", Prompt: "Override with lib.mkForce?", Bool: true,
+	Help: "Where a setting is also set outside the host's files, or in a way fleetmgr does not change in place, write a lib.mkForce that takes its place; --yes alone does not"}
+
+// checkHostInInventory checks the inventory's checkout, as host new does,
+// and that the host is in it: the folder its layout gives, tracked.
+func checkHostInInventory(x *engine.Ctx) error {
+	if err := checkInventoryCheckout(x); err != nil {
+		return err
+	}
+	hosts, branches, err := inventoryLayout(x)
+	if err != nil {
+		return err
+	}
+	x.Values["imp_hosts_dir"], x.Values["imp_host_branches"] = hosts, fmt.Sprint(branches)
+	rel := hosts + "/" + x.Value("host")
+	x.Values["imp_paths"] = rel
+	if tracked, _ := engine.Silently(x, nil, "git", "-C", x.Value("flake"), "ls-files", "--", rel); tracked == "" {
+		return fmt.Errorf("%s is not in the inventory (%s)", x.Value("host"), rel)
+	}
+	x.UI.OK(x.Value("host") + "'s folder is " + rel)
+	return nil
+}
+
+// inventoryLayout is where the inventory keeps its hosts, and whether they
+// fetch branches of their own.
+func inventoryLayout(x *engine.Ctx) (hosts string, branches bool, err error) {
+	res, err := engine.Cmd("nix", "eval", "--json", "{{.flake}}#fleetLayout").ReadOnly().Quiet().OK("read the inventory's layout").Run(x)
+	if err != nil {
+		return "", false, err
+	}
+	var l layout
+	if err := json.Unmarshal([]byte(res.Stdout), &l); err != nil {
+		return "", false, fmt.Errorf("fleetLayout: %w", err)
+	}
+	hosts, err = cleanLayoutDir("hosts", l.Hosts)
+	return hosts, l.HostBranches, err
+}
+
+// inventoryAhead says whether there is a commit to push.
+func inventoryAhead(x *engine.Ctx) (bool, string) {
+	if x.Options.DryRun {
+		return true, ""
+	}
+	out, err := engine.Silently(x, nil, "git", "-C", x.Value("flake"), "rev-list", "--count", "refs/remotes/origin/main..HEAD")
+	if err == nil && out == "0" {
+		return false, "nothing changed"
+	}
+	return true, ""
+}
+
+// changeText makes one change given as text: the option's name, as Nix
+// writes it, and the value, as the option's type reads it.
+func (h *hostNix) changeText(x *engine.Ctx, op editOp, name, value string) error {
+	p, err := nixedit.SplitPath(name)
+	if err != nil {
+		return fmt.Errorf("%s: %w", name, err)
+	}
+	if len(p) == 0 || p[0] != "conf" {
+		return fmt.Errorf("%s is not a conf.* option: fleetmgr sets only the fleet's options", name)
+	}
+	infos, err := h.query(x, p)
+	if err != nil {
+		return err
+	}
+	info := infos[0]
+	if !info.Exists {
+		return fmt.Errorf("%s has no option %s", h.host, name)
+	}
+	if len(info.Rest) > 0 {
+		return fmt.Errorf("%s is inside %s, of type %s, which fleetmgr host set does not write: change it by hand",
+			name, nixedit.PathString(p[:len(p)-len(info.Rest)]), info.Type)
+	}
+	r := editReq{op: op, path: p}
+	switch op {
+	case opSet:
+		if r.value, err = valueFor(info, value, false); err != nil {
+			return fmt.Errorf("%s: %w", name, err)
+		}
+	case opAdd, opRemove:
+		if info.Type != "listOf" {
+			return fmt.Errorf("%s is not a list, but of type %s: set it instead", name, info.Type)
+		}
+		if r.value, err = valueFor(info, value, true); err != nil {
+			return fmt.Errorf("%s: %w", name, err)
+		}
+	case opUnset:
+		if value != "" {
+			return errors.New("unset takes no value")
+		}
+	}
+	return h.ChangeKnown(x, r, info)
+}
+
+// setGiven makes the changes --set gives, as option=value each.
+func setGiven(x *engine.Ctx, h *hostNix) error {
+	for _, l := range lines(x.Value("set")) {
+		name, value, ok := strings.Cut(l, "=")
+		if !ok {
+			return fmt.Errorf("--set %s: give it as option=value", l)
+		}
+		if err := h.changeText(x, opSet, strings.TrimSpace(name), value); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// askSettings asks, on a terminal, for settings to make, one at a time:
+// the option from the list of those fleetmgr writes, then its value. A
+// change that cannot be made says why, and the next is asked for.
+func askSettings(x *engine.Ctx, h *hostNix, question string) error {
+	var options []string
+	for {
+		more, err := x.UI.Confirm(question, false)
+		if err != nil || !more {
+			return err
+		}
+		question = "Set another?"
+		if options == nil {
+			if options, err = h.settableOptions(x); err != nil {
+				return err
+			}
+		}
+		name, err := x.UI.Choose("Which setting?", "A conf.* option of "+h.host+"; / filters the list", options)
+		if err != nil {
+			return err
+		}
+		p, _ := nixedit.SplitPath(name)
+		infos, err := h.query(x, p)
+		if err != nil {
+			return err
+		}
+		info := infos[0]
+		help := oneLine(info.Description)
+		if info.HasValue {
+			help = "Now " + oneLine(string(info.Value)) + ". " + help
+		}
+		op, item := opSet, false
+		if info.Type == "listOf" {
+			act, err := x.UI.Choose(name+" is a list", help, []string{"add an item", "remove an item"})
+			if err != nil {
+				return err
+			}
+			op, item = map[string]editOp{"add an item": opAdd, "remove an item": opRemove}[act], true
+		}
+		var text string
+		switch kind, choices := valueKind(info, item); kind {
+		case "bool", "choice":
+			if info.Type == "nullOr" && !item {
+				choices = append(choices, "null")
+			}
+			text, err = x.UI.Choose(name, help, choices)
+		default:
+			text, err = x.UI.Input(name, help, "", func(v string) error {
+				_, err := valueFor(info, v, item)
+				return err
+			})
+		}
+		if err != nil {
+			return err
+		}
+		if err := h.changeText(x, op, name, text); err != nil {
+			x.UI.Fail(err.Error())
+		}
+	}
+}

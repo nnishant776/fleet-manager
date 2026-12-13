@@ -4,8 +4,9 @@
 # the inventory and the secrets over SSH and plays the maintainer's machine;
 # the installer node stands in for the NixOS installer, with the target disk;
 # desk1 is that disk booted. The checks:
-# - host new, part 1, writes desk1's default.nix, the same file the Go tests
-#   keep in tools/fleetmgr/flows/testdata/install, commits and publishes it,
+# - host new, part 1, writes desk1's conf.nix and default.nix, the same files
+#   the Go tests keep in tools/fleetmgr/flows/testdata/install, commits and
+#   publishes them,
 #   and prints the install line, whose FLAKE names host/desk1 at its commit;
 # - os-install, run on a terminal with that FLAKE, makes desk1's identity in
 #   memory, shows the enrollment file and waits; host new, part 2, takes the
@@ -249,8 +250,8 @@ let
   # What fleetmgr asks of the inventory's flake, answered from its files.
   stubNix = pkgs.writeShellScript "nix" ''
     hosts=$INV/config/hosts
-    # field PATTERN HOST: the value on the first line of the host's default.nix that has PATTERN
-    field() { grep -h "$1" "$hosts/$2/default.nix" | head -1 | sed 's/.*= \(".*"\);.*/\1/'; }
+    # field PATTERN HOST: the value on the first line of the host's files that has PATTERN
+    field() { grep -h "$1" "$hosts/$2"/*.nix | head -1 | sed 's/.*= \(".*"\);.*/\1/'; }
     # each COMMAND: {"<host>": <what COMMAND HOST prints>} for every host
     each() {
       sep=""; printf '{'
@@ -261,7 +262,7 @@ let
       done
       printf '}\n'
     }
-    accounts() { printf '['; grep -o 'users\.accounts\.[a-z0-9-]*' "$hosts/$1/default.nix" | sed 's/.*\.\(.*\)/"\1"/' | paste -sd, | tr -d '\n'; printf ']'; }
+    accounts() { printf '['; grep -ho 'users\.accounts\.[a-z0-9-]*' "$hosts/$1"/*.nix | sed 's/.*\.\(.*\)/"\1"/' | paste -sd, | tr -d '\n'; printf ']'; }
     drv() { printf '"/nix/store/%s.drv"' "$1"; }
     # The host an attribute path names: nixosConfigurations.<host>.config…
     all="$*"; h=''${all#*nixosConfigurations.}; h=''${h%%.*}
@@ -460,9 +461,9 @@ pkgs.testers.runNixOSTest {
         status, out = host_new()
         assert status != 0 and "--from" in out, "part 2 went on with no enrollment file"
         # The installer holds the system built from the golden copy.
-        status, diff = forge.execute("diff ${golden}/config/hosts/desk1/default.nix /home/git/inv/config/hosts/desk1/default.nix")
-        assert status == 0, ("host new wrote another default.nix than tools/fleetmgr/flows/testdata/install holds: run"
-                             " TestTheInstallTestHostIsTheGoldenOne with FLEETMGR_UPDATE_GOLDEN=1, and commit the file\n" + diff)
+        status, diff = forge.execute("diff -r ${golden}/config/hosts/desk1 /home/git/inv/config/hosts/desk1")
+        assert status == 0, ("host new wrote other files than tools/fleetmgr/flows/testdata/install holds: run"
+                             " TestTheInstallTestHostIsTheGoldenOne with FLEETMGR_UPDATE_GOLDEN=1, and commit them\n" + diff)
         published = forge.succeed("su git -c 'git -C /var/lib/forge/inventory.git rev-parse host/desk1'").strip()
         m = re.search(r"FLAKE='([^']+)'", out)
         assert m, "no FLAKE in the install line"
