@@ -1,16 +1,16 @@
 # Activates a new NixOS system for a trial. fleetmgr runs it as root on the
-# host, with the system's store path and how many minutes the trial lasts:
+# host, with the system's store path and how many seconds the trial lasts:
 #
-#   sh trial-switch.sh NEW MINUTES
+#   sh trial-switch.sh NEW SECONDS
 #
 # First it arms a timer, fleetmgr-trial-rollback, that activates the system
-# running now again after MINUTES, unless fleetmgr logs in to the new system
+# running now again after SECONDS, unless fleetmgr logs in to the new system
 # and stops it. Then it activates NEW with switch-to-configuration test, as a
 # unit, so that a dropped connection cannot cut the activation in half. test
 # leaves the boot default as it is, so a reboot brings back the system that
 # ran before too. An activation that fails goes back at once.
 set -eu
-new=$1 minutes=$2
+new=$1 seconds=$2
 path=/run/wrappers/bin:/run/current-system/sw/bin
 old=$(readlink -f /run/current-system)
 
@@ -66,11 +66,11 @@ activate() { # activate UNIT SYSTEM: SYSTEM's switch-to-configuration test, as U
 systemctl stop fleetmgr-trial-rollback.timer 2>/dev/null || true
 systemctl reset-failed fleetmgr-trial-rollback.timer fleetmgr-trial-rollback.service \
   fleetmgr-trial-switch.service fleetmgr-trial-back.service 2>/dev/null || true
-systemd-run --quiet --unit=fleetmgr-trial-rollback --on-active="${minutes}min" \
+systemd-run --quiet --unit=fleetmgr-trial-rollback --on-active="${seconds}s" \
   --timer-property=AccuracySec=1s \
   --description="Go back to the system that ran before fleetmgr's trial switch" \
   --setenv=PATH="$path" "$old/bin/switch-to-configuration" test
-echo "armed: unless the new system is confirmed, $(hostname) goes back to $old at $(date -d "now + $minutes min" +%H:%M:%S)"
+echo "armed: unless the new system is confirmed, $(hostname) goes back to $old at $(date -d "now + $seconds sec" +%H:%M:%S)"
 
 s=0
 activate fleetmgr-trial-switch "$new" || s=$?

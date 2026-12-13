@@ -3,7 +3,9 @@ package flows
 import (
 	_ "embed"
 	"fmt"
+	"math"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
 
@@ -21,12 +23,31 @@ import (
 //go:embed trial-switch.sh
 var trialSwitchScript string
 
-// trialMinutesInput is how long the trial lasts.
+// trialMinutesInput is how long the trial lasts. A fraction of a minute is
+// fine, down to ten seconds, which only a test wants: the timer runs in
+// seconds.
 var trialMinutesInput = engine.Input{
 	Name: "trial-minutes", Prompt: "Minutes the host has to prove its new system",
-	Help:    "After the switch, fleetmgr must log in to the new system as support within this time, or the host goes back to the system it ran before; 5 by default",
-	Pattern: `^[1-9][0-9]?$`,
+	Help:    "After the switch, fleetmgr must log in to the new system as support within this time, or the host goes back to the system it ran before; 5 by default. A fraction is fine: 0.5 is thirty seconds",
+	Pattern: `^([1-9][0-9]?|[0-9]{0,2}\.[0-9]{1,2})$`,
 	Default: func(*engine.Ctx) (string, error) { return "5", nil },
+	Resolve: func(_ *engine.Ctx, v string) (string, error) {
+		_, err := trialSeconds(v)
+		return v, err
+	},
+}
+
+// trialSeconds is the trial's length in whole seconds, from --trial-minutes.
+func trialSeconds(minutes string) (int, error) {
+	m, err := strconv.ParseFloat(minutes, 64)
+	if err != nil {
+		return 0, fmt.Errorf("--trial-minutes %s is not a number of minutes", minutes)
+	}
+	s := int(math.Round(m * 60))
+	if s < 10 {
+		return 0, fmt.Errorf("--trial-minutes %s is shorter than ten seconds, too short for fleetmgr to log in to the new system", minutes)
+	}
+	return s, nil
 }
 
 // storePath is a system's path as the host may print it.
@@ -200,12 +221,17 @@ func buildNewSystem(x *engine.Ctx) error {
 }
 
 func tryNewSystem(x *engine.Ctx) error {
+	seconds, err := trialSeconds(x.Value("trial-minutes"))
+	if err != nil {
+		return err
+	}
+	x.Values["trial_seconds"] = strconv.Itoa(seconds)
 	x.Values["trial_script"] = trialSwitchScript
 	if _, err := fleetmgr.OnAdmin("sudo -n install -d -m 0755 /run/fleetmgr-trial && sudo -n sh -c 'umask 077 && cat > /run/fleetmgr-trial/trial-switch.sh'").
 		StdinFrom("trial_script").StdinNote("trial-switch.sh").Run(x); err != nil {
 		return err
 	}
-	cmd := fleetmgr.OnAdmin("sudo -n sh /run/fleetmgr-trial/trial-switch.sh {{.new_system}} {{.trial-minutes}}").OK("activated for a trial").
+	cmd := fleetmgr.OnAdmin("sudo -n sh /run/fleetmgr-trial/trial-switch.sh {{.new_system}} {{.trial_seconds}}").OK("activated for a trial").
 		Before(func(x *engine.Ctx) error {
 			x.Running("trial", "{{.host}} runs its new system for a trial: unless it is confirmed, it goes back to the one before by itself within {{.trial-minutes}} minutes")
 			return nil

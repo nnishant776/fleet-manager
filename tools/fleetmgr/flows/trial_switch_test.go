@@ -174,3 +174,31 @@ func TestTheSecretsAreFetchedWithTheConfigurationsSigners(t *testing.T) {
 		t.Fatalf("ran %+v", got)
 	}
 }
+
+// The trial's minutes reach the host as seconds, so a fraction of a minute,
+// which a test wants, is a timer of its own.
+func TestTheTrialScriptIsGivenTheMinutesInSeconds(t *testing.T) {
+	for minutes, want := range map[string]string{"5": "300", "0.25": "15"} {
+		x, fake := trialCtx(t, func(engine.Spec) (engine.Result, error) { return engine.Result{}, nil })
+		x.Values["trial-minutes"] = minutes
+		if err := tryNewSystem(x); err != nil {
+			t.Fatal(err)
+		}
+		if got := ranMatching(fake, "trial-switch.sh "+trialSystem+" "+want+"'"); len(got) != 1 {
+			t.Errorf("--trial-minutes %s: the script was not given %s seconds: %v", minutes, want, fake.Ran)
+		}
+	}
+}
+
+func TestTheTrialIsTenSecondsAtLeast(t *testing.T) {
+	for minutes, want := range map[string]int{"1": 60, "99": 5940, ".5": 30, "1.5": 90, "0.17": 10} {
+		if got, err := trialSeconds(minutes); err != nil || got != want {
+			t.Errorf("--trial-minutes %s: %d seconds (%v), not %d", minutes, got, err, want)
+		}
+	}
+	for _, minutes := range []string{"0.1", "0", "0.0", "x"} {
+		if _, err := trialSeconds(minutes); err == nil {
+			t.Errorf("--trial-minutes %s was taken", minutes)
+		}
+	}
+}

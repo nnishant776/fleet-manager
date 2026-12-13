@@ -377,11 +377,16 @@ pkgs.testers.runNixOSTest {
         " --authorized-keys /home/git/support.pub --repo /home/git/w --recovery \"\" --yes'",
     )
 
+    # The trial's window, short for the test. fleetmgr has confirmed the new
+    # system about eight seconds after the timer was armed, and waiting for a
+    # user's systemd to stop first can add ten.
+    trial_seconds = 20
+
     def switch_to(flake):
         status, out = forge.execute(
             "cd /home/git && timeout 600 su git -c 'SOPS_AGE_KEY_FILE=/home/git/recovery.key"
-            f" fleetmgr host enroll newhost --flake {flake} --switch-to {flake} --trial-minutes 1 --key /home/git/admin"
-            " --repo /home/git/w --recovery \"\" --sync=false --yes"
+            f" fleetmgr host enroll newhost --flake {flake} --switch-to {flake} --trial-minutes {trial_seconds / 60:.2f}"
+            " --key /home/git/admin --repo /home/git/w --recovery \"\" --sync=false --yes"
             " --register-with \"cat >> /home/git/.ssh/authorized_keys\"' 2>&1"
         )
         print(out)
@@ -410,8 +415,8 @@ pkgs.testers.runNixOSTest {
         assert new != real and new.startswith("/nix/store/"), new
         assert newhost.succeed("readlink -f /nix/var/nix/profiles/system").strip() == new
         newhost.fail("systemctl is-active fleetmgr-trial-rollback.timer")
-        # It stays past the trial's minute.
-        newhost.sleep(75)
+        # It stays past the trial's window.
+        newhost.sleep(trial_seconds + 15)
         assert newhost.succeed("readlink -f /run/current-system").strip() == new
   '';
 }
