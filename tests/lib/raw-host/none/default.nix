@@ -1,0 +1,4 @@
+{ ... }:
+{
+  conf.host.channel = "stable";
+}

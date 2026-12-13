@@ -126,6 +126,8 @@
               find . -name '*.nix' -not -path '*/testdata/*' -print0 | xargs -0 nixfmt --check
               touch $out
             '';
+        # lib/rawHost.nix: a host's platform and branch, from default.nix or conf.nix.
+        lib-raw-host = import ./tests/lib/raw-host.nix { pkgs = nixpkgs.legacyPackages.x86_64-linux; };
         # Builds fleetmgr, which runs its unit tests.
         fleetmgr = self.packages.x86_64-linux.fleetmgr;
         # Builds fleetmgr-store, which runs its unit tests.

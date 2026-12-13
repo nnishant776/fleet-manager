@@ -11,28 +11,15 @@ let
   flakeLib = import ./flakeLib.nix { inherit lib; };
   channels = import ./channels.nix { inherit inputs; };
 
-  # The host's default.nix as plain values, read before the host is evaluated:
-  # mkHost needs the host's platform and branch to know how to build it, so
-  # both must be plain values in default.nix itself.
-  rawHostOf =
-    hostDir:
-    let
-      hostFile = import (hostDir + "/default.nix");
-    in
-    if builtins.isFunction hostFile then
-      hostFile {
-        config = { };
-        pkgs = { };
-        lib = lib;
-      }
-    else
-      hostFile;
+  # The host's platform and branch, read as plain values from its default.nix
+  # or conf.nix before the host is evaluated (lib/rawHost.nix).
+  rawHostOf = import ./rawHost.nix { inherit lib; };
 
   # The host's branch, by conf.host.channel, and that branch's inputs.
   channelOf =
     { hostName, hostDir }:
     let
-      name = (rawHostOf hostDir).conf.host.channel or "stable";
+      name = (rawHostOf hostName hostDir).channel;
     in
     {
       inherit name;
@@ -74,16 +61,33 @@ let
   };
 
   # mkHost took the host's inputs from the conf.host.channel it read in
-  # default.nix. The evaluated value must be the same, or the host would be
-  # built on the other branch without a word.
+  # default.nix or conf.nix. The evaluated value must be the same, or the host
+  # would be built on the other branch without a word.
   hostChannel = hostName: channel: { config, ... }: {
     assertions = [
       {
         assertion = config.conf.host.channel == channel;
         message =
           "hosts/${hostName}: conf.host.channel is \"${config.conf.host.channel}\","
-          + " but lib/mkHost.nix read \"${channel}\" in default.nix and built the host on that branch."
-          + " Set conf.host.channel in the host's default.nix as a plain value:"
+          + " but lib/mkHost.nix read \"${channel}\" in default.nix or conf.nix and built the host on that branch."
+          + " Set conf.host.channel in the host's conf.nix or default.nix as a plain value:"
+          + " not in another file, and not inside mkIf or mkMerge.";
+      }
+    ];
+  };
+
+  # conf.host.platform sets nixpkgs.hostPlatform. mkHost chose how to build the
+  # host from the platform it read in default.nix or conf.nix; the evaluated
+  # one must be the same.
+  hostPlatform = hostName: platform: { config, ... }: {
+    nixpkgs.hostPlatform = lib.mkIf (config.conf.host.platform != null) config.conf.host.platform;
+    assertions = [
+      {
+        assertion = config.nixpkgs.hostPlatform.system == (lib.systems.elaborate platform).system;
+        message =
+          "hosts/${hostName}: the platform is \"${config.nixpkgs.hostPlatform.system}\","
+          + " but lib/mkHost.nix read \"${(lib.systems.elaborate platform).system}\" in default.nix or conf.nix and built the host for that."
+          + " Set conf.host.platform in the host's conf.nix (or nixpkgs.hostPlatform in its default.nix) as a plain value:"
           + " not in another file, and not inside mkIf or mkMerge.";
       }
     ];
@@ -98,6 +102,7 @@ let
     ++ [
       (hostIdentity hostName)
       (hostChannel hostName (channelOf { inherit hostName hostDir; }).name)
+      (hostPlatform hostName (rawHostOf hostName hostDir).platform)
       ../modules/conf
       ../modules/common
       ../modules/user/home-manager.nix
@@ -134,9 +139,9 @@ let
   mkHost =
     { hostName, hostDir }:
     let
-      rawHost = rawHostOf hostDir;
+      rawHost = rawHostOf hostName hostDir;
       pick = (channelOf { inherit hostName hostDir; }).inputs;
-      system = rawHost.nixpkgs.hostPlatform;
+      system = rawHost.platform;
       sysElaborate = lib.systems.elaborate system;
       isLinux = sysElaborate.isLinux;
       isDarwin = sysElaborate.isDarwin;

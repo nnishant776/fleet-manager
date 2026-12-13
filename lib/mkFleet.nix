@@ -65,22 +65,9 @@ let
 
   hostNames = builtins.attrNames (lib.filterAttrs (_: t: t == "directory") (builtins.readDir hosts));
 
-  hostPlatforms = lib.genAttrs hostNames (
-    h:
-    let
-      hostFile = import (hosts + "/${h}/default.nix");
-      raw =
-        if builtins.isFunction hostFile then
-          hostFile {
-            config = { };
-            pkgs = { };
-            lib = lib;
-          }
-        else
-          hostFile;
-    in
-    raw.nixpkgs.hostPlatform
-  );
+  # Each host's platform, from its default.nix or conf.nix (lib/rawHost.nix).
+  rawHostOf = import ./rawHost.nix { inherit lib; };
+  hostPlatforms = lib.genAttrs hostNames (h: (rawHostOf h (hosts + "/${h}")).platform);
 
   linuxHosts = lib.filterAttrs (_: p: (lib.systems.elaborate p).isLinux) hostPlatforms;
   darwinHosts = lib.filterAttrs (_: p: (lib.systems.elaborate p).isDarwin) hostPlatforms;

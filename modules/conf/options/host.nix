@@ -26,6 +26,26 @@
         `system.stateVersion` is nix-darwin's own number, set apart.
       '';
     };
+    platform = lib.mkOption {
+      type = lib.types.nullOr (
+        lib.types.enum [
+          "x86_64-linux"
+          "aarch64-linux"
+          "x86_64-darwin"
+          "aarch64-darwin"
+        ]
+      );
+      default = null;
+      example = "x86_64-linux";
+      description = ''
+        The platform the host runs on; it sets `nixpkgs.hostPlatform`.
+        lib/mkHost.nix reads it before it evaluates the host, so set it in the
+        host's `conf.nix` or `default.nix`, as a plain value. A host may set
+        `nixpkgs.hostPlatform` in its `default.nix` instead. Not to be confused
+        with `conf.platform`, the kind of system (NixOS or nix-darwin), which
+        lib/mkHost.nix sets.
+      '';
+    };
     channel = lib.mkOption {
       type = lib.types.enum [
         "stable"
@@ -35,8 +55,8 @@
       description = ''
         The nixpkgs branch the host runs on: the stable release, or unstable.
         Home Manager and nix-darwin follow it. lib/mkHost.nix reads it before
-        it evaluates the host, so set it in the host's `default.nix`, as a
-        plain value.
+        it evaluates the host, so set it in the host's `conf.nix` or
+        `default.nix`, as a plain value.
       '';
     };
     locale = lib.mkOption {
