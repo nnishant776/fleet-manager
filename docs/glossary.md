@@ -51,6 +51,9 @@ In this chapter: [A](#a) · [B](#b) · [C](#c) · [D](#d) · [E](#e) · [F](#f) 
 - **`conf.*`**: The fleet's vocabulary of options, which every host sets and
   the modules implement. See
   [From `conf.*` to a system](how-it-works.md#from-conf-to-a-system).
+- **`conf.nix`**: The file in a host's folder where fleetmgr writes the host's
+  `conf.*` settings. See [How fleetmgr writes a host's
+  files](fleetmgr.md#how-fleetmgr-writes-a-hosts-files).
 - **configuration**: The flake a host builds, either fleet-manager itself or a
   private inventory. See [The pieces](how-it-works.md#the-pieces).
 - **configuration deploy key**: A host's read-only key for a private

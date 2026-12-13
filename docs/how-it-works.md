@@ -133,10 +133,11 @@ flowchart TB
 ## From `conf.*` to a system
 
 `lib.mkFleet` (or this repository's `flake.nix`) finds one folder per host and
-builds it with NixOS or nix-darwin, after `nixpkgs.hostPlatform`. Every `.nix`
-file in the folder is a module. The host sets `conf.*` options, the shared
-vocabulary declared in `modules/conf/options/`, and writes anything the
-vocabulary does not cover as plain NixOS or nix-darwin options beside them.
+builds it with NixOS or nix-darwin, after `conf.host.platform` (or
+`nixpkgs.hostPlatform`). Every `.nix` file in the folder is a module. The host
+sets `conf.*` options, the shared vocabulary declared in
+`modules/conf/options/`, and writes anything the vocabulary does not cover as
+plain NixOS or nix-darwin options beside them.
 
 `conf.role` (what the machine is for) and `conf.machineType` (what it
 physically is) set defaults with `lib.mkDefault`, so a plain value in the host
@@ -627,19 +628,19 @@ boots, its network, timezone and locale, the release it was installed with,
 its hardware configuration, its `/etc/nixos`, and the people's accounts. Then:
 
 1. It writes the host's folder in the inventory. Either the machine's own
-   configuration is copied as it is (`--copy-config`), and a `default.nix`
-   imports it and adds only what the fleet needs, or the folder starts from a
-   minimal skeleton (`--skeleton`). What of the machine's `/etc/nixos` is
-   the host's own goes into `previous/`: all of a plain `configuration.nix` or
-   of a flake that defines the host, but of a fleet-manager checkout only the
-   host's folder and its local changes. A flake without the machine's host
-   gives nothing: the folder is written from what fleetmgr read on the machine.
-   `previous.md` beside
-   it says what the rest was, the checkout's origin and commit, or the
-   fleet-manager commit the machine ran when its `/etc/nixos` was empty. Files
-   that look like secrets are left out. For a skeleton, `system.stateVersion`
-   is read from the configuration the machine was built from, and otherwise
-   must be given with `--state-version`, since fleetmgr does not guess it.
+   configuration is copied as it is (`--copy-config`), and a `conf.nix` and a
+   `default.nix` that imports it add only what the fleet needs, or the folder
+   starts from a minimal skeleton (`--skeleton`). What of the machine's
+   `/etc/nixos` is the host's own goes into `previous/`: all of a plain
+   `configuration.nix` or of a flake that defines the host, but of a
+   fleet-manager checkout only the host's folder and its local changes. A
+   flake without the machine's host gives nothing: the folder is written from
+   what fleetmgr read on the machine. `previous.md` beside it says what the
+   rest was, the checkout's origin and commit, or the fleet-manager commit the
+   machine ran when its `/etc/nixos` was empty. Files that look like secrets
+   are left out. For a skeleton, the release (`conf.host.stateVersion`) is
+   read from the configuration the machine was built from, and otherwise must
+   be given with `--state-version`, since fleetmgr does not guess it.
 2. It checks that the host evaluates. If it does not, it says why, with a
    hint for the common errors, and leaves the folder for the maintainer to
    change; the next run goes on from it.
@@ -670,13 +671,17 @@ reads its own `~/.ssh/authorized_keys`. Nothing of the owner goes to the
 inventory or the secrets.
 
 **Adoption.** Later, `fleetmgr host adopt` brings the owner in. On a personal
-machine of the inventory it logs in as `support` and reads who the owner is. It reads their password hash with sudo, never shows it and passes it
-on standard input only, and reads their `~/.ssh/authorized_keys`. It stores
-the hash and the keys in the secrets, pushes them, and prints the declaration
-to add to the host's folder. The maintainer adds it, removes `personal.enable`,
-publishes and syncs. From then on the host is an ordinary fleet host. On a
-machine the inventory does not have, `host adopt` takes in the whole machine
-instead ([Bringing in a running machine](#bringing-in-a-running-machine)).
+machine of the inventory it logs in as `support` and reads who the owner is.
+It reads their password hash with sudo, never shows it and passes it on
+standard input only, and reads their `~/.ssh/authorized_keys`. It stores the
+hash and the keys in the secrets and pushes them. Then it declares the owner
+in `conf.users.accounts` in the inventory, sets `conf.fleet.personal.enable`
+to false where the folder sets it, checks, commits and pushes, and prints the
+commands to publish with a sync and to check the host. It needs the inventory
+checkout clean and level with origin's `main`. From then on the host is an
+ordinary fleet host. On a machine the inventory does not have, `host adopt`
+takes in the whole machine instead ([Bringing in a running
+machine](#bringing-in-a-running-machine)).
 
 Both are in
 [Personal machines](accounts.md#personal-machines) in *Accounts and homes*.
@@ -747,16 +752,21 @@ host's console, compared by the maintainer or given with `--host-key`.
 **The commands.** What each command does on the host, and as whom, is in the
 table under [What manages it](#what-manages-it). Rotating support's key is the
 one with more steps: `fleetmgr support-key rotate` makes a new key and adds it
-next to the old one, syncs with the old key, tests the new one, removes the old
-one, syncs again, and checks that the old key is refused. Moving a host to a
-new age key is another: `fleetmgr host rekey` puts the new key beside the old
-one, re-encrypts the host's files and syncs, and drops the old key only once
-the host shows that every file opens with the new key alone, both in the
-snapshot it uses and in any its sync keeps to go back to. On the host, the
-commands that change the keys or the snapshots take one lock in turn, so no
-sync can make another snapshot current between that check and the old key's
-removal. The commands are in
-[The fleetmgr tool](fleetmgr.md), with a page each in the [runbooks](../tools/fleetmgr/runbooks/README.md).
+next to the old one, syncs with the old key, tests the new one, removes the
+old one, syncs again, and checks that the old key is refused. On a host
+without `conf.fleet.support.keysFromSecrets`, it changes
+`conf.fleet.support.sshKeys` itself, wherever the folder sets that list: it
+adds the new key, commits, pushes, publishes (and delivers) before it syncs
+with the old key, and after testing the new key it removes every line of the
+old key the same way. A change that would leave support no key is refused.
+Moving a host to a new age key is another: `fleetmgr host rekey` puts the new
+key beside the old one, re-encrypts the host's files and syncs, and drops the
+old key only once the host shows that every file opens with the new key alone,
+both in the snapshot it uses and in any its sync keeps to go back to. On the
+host, the commands that change the keys or the snapshots take one lock in
+turn, so no sync can make another snapshot current between that check and the
+old key's removal. The commands are in [The fleetmgr tool](fleetmgr.md), with
+a page each in the [runbooks](../tools/fleetmgr/runbooks/README.md).
 
 ## A newer fleet-manager, CI and releases
 

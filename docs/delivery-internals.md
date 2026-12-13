@@ -1223,7 +1223,7 @@ do what they always did.
 
 | Command | What it writes |
 |---|---|
-| `host new`, `host adopt` | `conf.fleet.delivery = { url = …; id = …; };` in the `default.nix` it writes for the host |
+| `host new`, `host adopt` | `conf.fleet.delivery = { url = …; id = …; };` in the `conf.nix` it writes for the host |
 | `host enroll` | The host is in the inventory already, so a file of its own, `delivery.nix`, beside its definition (every `.nix` file there is a module of the host). It is shown first, committed once it evaluates, pushed to `main`, and published to the host's branch. A host that has the store already keeps it; another `--delivery` is an error |
 
 Each then enrolls the host's secrets and registers its deploy keys as it always

@@ -172,6 +172,7 @@ written from the command itself.
   - [Installing it](fleetmgr.md#installing-it)
   - [The menu](fleetmgr.md#the-menu)
   - [Without prompts](fleetmgr.md#without-prompts)
+  - [How fleetmgr writes a host's files](fleetmgr.md#how-fleetmgr-writes-a-hosts-files)
   - [A run that stops](fleetmgr.md#a-run-that-stops)
   - [Runbooks](fleetmgr.md#runbooks)
   - [On the installer](fleetmgr.md#on-the-installer)

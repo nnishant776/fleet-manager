@@ -436,7 +436,7 @@ Each of them:
 1. makes the host's id, 32 random hexadecimal digits, and writes it with the
    store's URL as `conf.fleet.delivery` into the host's definition.
    `--delivery-id` gives an id of your own. `host new` and `host adopt` write it
-   into the `default.nix` they write. `host enroll`, whose host the inventory has
+   into the `conf.nix` they write. `host enroll`, whose host the inventory has
    already, writes `delivery.nix` beside the definition, shows it, commits it,
    pushes `main` and publishes the host's branch;
 2. enrolls the host's secrets and registers its deploy keys, as without

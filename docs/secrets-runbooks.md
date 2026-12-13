@@ -424,8 +424,14 @@ fleetmgr host secret laptop1 wifi_psk
 ```
 
 which asks for the value (hidden), encrypts it into `hosts/laptop1.yaml` on
-`host/laptop1`, commits, pushes the branch, and shows the lines the host's
-configuration needs.
+`host/laptop1`, commits, pushes the branch, and declares the secret in the
+host's `secrets.nix` (`sops.secrets."wifi_psk" = { };`), as in [How fleetmgr
+writes a host's files](fleetmgr.md#how-fleetmgr-writes-a-hosts-files). A
+secret declared already, in any file, is left as it is. The inventory comes
+from `--inventory`, or else from fleetmgr's own clone of the inventory whose
+signers the secrets clone checks against; without either, it prints the line
+to add instead. `--remove` takes the declaration out and touches no secret:
+the encrypted value stays in `hosts/laptop1.yaml`.
 
 By hand, work in a temporary worktree of the host's branch, so the clone
 stays on `main`. `SOPS_AGE_KEY_CMD` makes sops ask for the recovery passphrase:

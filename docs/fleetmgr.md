@@ -20,6 +20,7 @@ In this chapter:
 - [Installing it](#installing-it)
 - [The menu](#the-menu)
 - [Without prompts](#without-prompts)
+- [How fleetmgr writes a host's files](#how-fleetmgr-writes-a-hosts-files)
 - [A run that stops](#a-run-that-stops)
 - [Runbooks](#runbooks)
 - [On the installer](#on-the-installer)
@@ -98,6 +99,50 @@ it.
 Every question has a flag, so a command also runs without prompts. `--dry-run`
 shows every step and command for a real host, and runs only the ones that
 look; `--yes` makes the changes without asking.
+
+## How fleetmgr writes a host's files
+
+Every `.nix` file in a host's folder is a module of the host. fleetmgr writes
+these files itself, laid out with nixfmt:
+
+- `conf.nix`: the host's settings of the fleet's options (`conf.*`) that
+  fleetmgr writes.
+- `default.nix`: the host's own. `fleetmgr host new` writes it empty, for your
+  settings.
+- `hardware.nix`: hardware settings (`boot.loader.*`, `hardware.*`,
+  `fileSystems`, `swapDevices`). fleetmgr writes it for GRUB on an adopted
+  machine (`boot.loader.grub.device`).
+- `secrets.nix`: `sops.secrets."<name>" = { };` declarations.
+- `custom.nix`: anything else fleetmgr adds that fits none of the above.
+
+fleetmgr reads every `.nix` file of the folder, and the files they import from
+inside the folder. It changes a setting where it is defined, in any of these
+files, including ones you wrote by hand. A setting defined nowhere yet goes to
+the file for its kind (`conf.*` to `conf.nix`). Nothing moves between files.
+
+A setting also set elsewhere at the same priority, for example in a module, is
+a conflict. fleetmgr asks whether to override it with `lib.mkForce`;
+`--override` says yes on the command line, and `--yes` alone does not. The
+override goes in the file for its kind, or in `custom.nix` when that file
+defines the setting already. A setting already forced with `lib.mkForce`
+elsewhere is refused.
+
+Every change is checked before it is committed. Nix reads each file, and
+nixfmt lays it out without changing its meaning. The evaluated host has the
+value asked for, from the file changed, and still evaluates. Its way in stays:
+SSH, the support account and its keys, and the addresses it updates from. Then
+the diff is shown, and it is committed once you agree. A file that nixfmt lays
+out differently first gets a commit of its own that only lays it out.
+
+`fleetmgr host set <host> <option> [value]` uses this for one `conf.*` option
+of a plain type (bool, number, string, enum, or an item of a list of those).
+`--action set|unset|add|remove` says what to do, and `--override` answers a
+conflict. It also pushes, publishes the host's branch, and delivers the host if
+it fetches from a store. Its runbook is
+[host set](../tools/fleetmgr/runbooks/host-set.md). `fleetmgr host new` has a
+step "Set anything else" that sets other `conf.*` options from
+`--set option=value` (repeatable) or, on a terminal, picked one at a time from
+a list; each is checked by evaluating the host.
 
 ## A run that stops
 

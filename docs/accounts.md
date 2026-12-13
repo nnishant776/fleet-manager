@@ -109,10 +109,12 @@ Adoption brings the owner into the fleet, in two parts. Run
 host as support and reads who the owner is, their full name and home, their
 password hash (never shown, and passed on standard input only) and the keys in
 their `~/.ssh/authorized_keys`, and stores the hash and the keys in the
-secrets. It changes nothing in the inventory. It prints the declaration to add
-to the host's own `default.nix` (the account, with its password and keys taken
-from the secrets), tells you to remove `conf.fleet.personal.enable = true`, and
-shows the commands that finish: `fleetmgr inventory publish laptop1 --sync` and
+secrets. Then it declares the owner in `conf.users.accounts`, in `conf.nix`,
+with the password and keys taken from the secrets, sets
+`conf.fleet.personal.enable` to false where the folder sets it, checks,
+commits and pushes. It needs the inventory checkout clean and level with
+origin's `main`. It prints the commands that finish:
+`fleetmgr inventory publish laptop1 --sync` and
 `fleetmgr host check laptop1`. The owner keeps their uid, their files and their
 password: NixOS keeps an existing account's ids when the account becomes
 declared. From then on the host is an ordinary managed fleet host: accounts are

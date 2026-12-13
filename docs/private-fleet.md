@@ -191,13 +191,15 @@ the pin the same way, so an unsigned or older commit is never pinned by mistake.
 does everything on your side of a new host's install in one run. Part one asks
 what the host is (its platform, role, machine type, boot, disk, network and
 accounts; each answer is also a flag), writes its folder
-`config/hosts/<host>/default.nix`, commits, pushes and publishes its branch,
-and prints the line to run on the installer. It then waits for the installer's
-enrollment file: copy it to the path it names, or run the command again later
-with `--from <file>`. Part two sets up the host's secrets, pushes its branch
-and registers its keys, and the installer goes on. Each step looks first and
-skips what is done, so you can run it again at any time. The steps below are
-what it does for you.
+`config/hosts/<host>/` (`conf.nix` with the answers, and an empty
+`default.nix` for your own settings; see [How fleetmgr writes a host's
+files](fleetmgr.md#how-fleetmgr-writes-a-hosts-files)), commits, pushes and
+publishes its branch, and prints the line to run on the installer. It then
+waits for the installer's enrollment file: copy it to the path it names, or
+run the command again later with `--from <file>`. Part two sets up the host's
+secrets, pushes its branch and registers its keys, and the installer goes on.
+Each step looks first and skips what is done, so you can run it again at any
+time. The steps below are what it does for you.
 
 Run `fleetmgr install prep <host> --flake <checkout of it>` on your machine, and
 the line it prints on the installer
@@ -253,37 +255,40 @@ once, or reads from `--admin-password-stdin`. It compares the machine's host
 key with the fingerprint its console shows. Then it reads the machine and
 writes the host's folder:
 
-- **`--skeleton`**: a minimal `default.nix`, with the machine's platform, boot
-  loader, network, timezone, locale, release and accounts, beside its
+- **`--skeleton`**: a `conf.nix` with the machine's platform
+  (`conf.host.platform`), boot loader, network, timezone, locale, release
+  (`conf.host.stateVersion`) and accounts, an empty `default.nix`, and, for
+  GRUB, a `hardware.nix` with `boot.loader.grub.device`, beside its
   `hardware-configuration.nix`. A role and a machine type are guessed and
   asked for (`--role`, `--machine-type`). On a BIOS machine with GRUB,
   `--grub-device` names the disk if fleetmgr cannot tell.
 - **`--copy-config`**: the machine's own configuration, unchanged in
-  `previous/`, which a `default.nix` imports, adding only what the fleet
-  needs. It puts aside what a host with secrets refuses: login keys and
-  passwords in the configuration. A configuration that reads `<nixpkgs>` or
-  files outside `/etc/nixos`, or that sets what the fleet's modules set too,
-  does not evaluate as it is. fleetmgr says why, with a hint, and leaves the
-  folder for you to change in the inventory checkout; run it again to go on.
-  A flake in `/etc/nixos` cannot be copied, since its inputs are not the
-  inventory's: use the skeleton.
+  `previous/`. A `conf.nix` adds what the fleet needs, and a `default.nix`
+  imports `./previous/configuration.nix`. It puts aside what a host with
+  secrets refuses: login keys and passwords in the configuration. A
+  configuration that reads `<nixpkgs>` or files outside `/etc/nixos`, or that
+  sets what the fleet's modules set too, does not evaluate as it is. fleetmgr
+  says why, with a hint, and leaves the folder for you to change in the
+  inventory checkout; run it again to go on. A flake in `/etc/nixos` cannot be
+  copied, since its inputs are not the inventory's: use the skeleton.
 
 Either way what of the machine's `/etc/nixos` is the host's own is kept in
 `previous/`: all of a plain `configuration.nix` or of a flake that defines the
 host, but of a fleet-manager checkout only the host's folder and its local
 changes. A flake without the machine's host gives nothing: the folder is
-written from what fleetmgr read on the machine. `previous.md` beside it
-says what the rest was, the checkout's origin and commit, or the fleet-manager
+written from what fleetmgr read on the machine. `previous.md` beside it says
+what the rest was, the checkout's origin and commit, or the fleet-manager
 commit the machine ran when its `/etc/nixos` was empty. Files that look like
-secrets are left out. For a skeleton, `system.stateVersion` is read from the
-configuration the machine was built from, and otherwise must be given with
-`--state-version`, since fleetmgr does not guess it. The files are shown
-before they are written. Look at what comes from the machine for
-anything that does not belong in the inventory, such as a password in clear
-text. Then fleetmgr commits, pushes and publishes the host's branch, stores
-the accounts' password hashes and login keys in the secrets as the machine
-has them, with support's from `--support-keys`, lists the services that would
-stop, and goes on as `host enroll` does, below.
+secrets are left out. `hardware-configuration.nix` is laid out with nixfmt
+when that changes no meaning; `previous/` stays as the machine had it. For a
+skeleton, the release is read from the configuration the machine was built
+from, and otherwise must be given with `--state-version`, since fleetmgr does
+not guess it. The files are shown before they are written. Look at what comes
+from the machine for anything that does not belong in the inventory, such as a
+password in clear text. Then fleetmgr commits, pushes and publishes the host's
+branch, stores the accounts' password hashes and login keys in the secrets as
+the machine has them, with support's from `--support-keys`, lists the services
+that would stop, and goes on as `host enroll` does, below.
 
 **With `fleetmgr host enroll`.** Add its folder to the inventory, push, publish
 its branch, then run `fleetmgr host enroll <host> --flake <checkout of it>`. For a
@@ -391,7 +396,7 @@ tunnel's credential, as in
 
 **A new host, or one you bring in.** `fleetmgr host new`, `host adopt` and
 `host enroll` take `--delivery <store url>`. `host new` and `host adopt` write
-`conf.fleet.delivery` into the `default.nix` they write, with a new random id
+`conf.fleet.delivery` into the `conf.nix` they write, with a new random id
 (`--delivery-id` gives one); `host enroll`, whose host the inventory has
 already, adds `delivery.nix` beside its definition, commits, pushes and
 publishes it. Each then enrolls the host as without, registers its keys, and

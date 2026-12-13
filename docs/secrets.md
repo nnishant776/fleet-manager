@@ -244,7 +244,8 @@ can read from `/etc/shadow` already.
 `hosts/<host>.yaml` starts empty (`{}`) and holds whatever the machine needs.
 A module reads key `<name>` from this file by declaring
 `sops.secrets."<name>" = { };`. The default file is the host's own, and the
-decrypted value appears at `/run/secrets/<name>`.
+decrypted value appears at `/run/secrets/<name>`. `fleetmgr host secret`
+writes that declaration in the host's folder for you.
 
 Secrets can be grouped. A `/` in the name nests it, both in the file and
 under `/run/secrets`:

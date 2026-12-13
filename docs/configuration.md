@@ -40,8 +40,9 @@ In this chapter:
 | `host.name` | str | `"localhost"` | Hostname. Must equal the host directory name |
 | `host.timezone` | str | `"Asia/Kolkata"` | Timezone. NixOS only |
 | `host.locale` | str | `"en_IN"` | Locale; also sets the `LC_*` variables. NixOS only |
-| `host.stateVersion` | release, e.g. `"26.05"` | `lib/state-version.nix` (`"26.11"`) | Release the host was installed with: sets `system.stateVersion` on NixOS and the homes' `home.stateVersion`. Every declared host sets its own and never changes it |
-| `host.channel` | enum: `stable`/`unstable` | `"stable"` | nixpkgs branch the host runs on; set it in the host's `default.nix` |
+| `host.stateVersion` | release, e.g. `"26.05"` | `lib/state-version.nix` (`"26.11"`) | Release the host was installed with: sets `system.stateVersion` on NixOS and the homes' `home.stateVersion`. Older release months, such as `"20.09"`, are accepted too. Every declared host sets its own and never changes it |
+| `host.platform` | enum: `x86_64-linux`, `aarch64-linux`, `x86_64-darwin`, `aarch64-darwin` | `null` | The host's platform. The build reads it as a plain value from the host's `default.nix` or `conf.nix` before evaluating; `nixpkgs.hostPlatform` in `default.nix` still works |
+| `host.channel` | enum: `stable`/`unstable` | `"stable"` | nixpkgs branch the host runs on; set it in the host's `default.nix` or `conf.nix` |
 
 ### Stable or unstable
 
@@ -56,8 +57,9 @@ conf.host = {
 ```
 
 - Home Manager and nix-darwin follow the host's branch. Self-managed homes do too.
-- Write the value in the host's `default.nix`, as a plain value. The build
-  reads it there before anything else, as it reads `nixpkgs.hostPlatform`. Set
+- Write the value in the host's `default.nix` or `conf.nix`, as a plain value.
+  The build reads it there before anything else, as it reads
+  `conf.host.platform` (or `nixpkgs.hostPlatform`). Set
   anywhere else (another file, or inside `mkIf`), the build stops and says so.
 - Moving a host to unstable is a large update. Most packages change.
 - Moving back to stable makes programs older. Some programs keep their data in
