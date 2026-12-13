@@ -133,6 +133,10 @@ func (f *File) ListRemove(list Node, item any) ([]Edit, error) {
 		}
 		edits = append(edits, Edit{Start: start, End: end})
 	}
+	if len(edits) > 0 && len(edits) == len(list.Fields("element")) {
+		// Every item goes: an empty list, as nixfmt writes one.
+		return []Edit{{Start: list.Start(), End: list.End(), Text: "[ ]"}}, nil
+	}
 	return edits, nil
 }
 
@@ -161,4 +165,33 @@ func Describe(file string, s Spot) string {
 		t = strings.TrimSpace(t[:i]) + " …"
 	}
 	return fmt.Sprintf("%s:%d: %s", file, s.Line(), t)
+}
+
+// EnsureArg makes the module take name as an argument, as lib for an added
+// lib.mkForce: added to its argument set when missing, or a head
+// { name, ... }: put before a module that is a plain set. No edit when it
+// has it already, or takes its arguments as one name (args: …), which
+// fleetmgr does not change.
+func (f *File) EnsureArg(name string) (Edit, bool, error) {
+	top := f.Root().Field("expression").Unparen()
+	switch top.Kind() {
+	case "function_expression":
+		formals := top.Field("formals")
+		if !formals.Valid() {
+			return Edit{}, false, ErrNoPlace
+		}
+		for _, fm := range formals.Fields("formal") {
+			if fm.Field("name").Text() == name {
+				return Edit{}, false, nil
+			}
+		}
+		open := formals.Token("{")
+		if !open.Valid() {
+			return Edit{}, false, ErrNoPlace
+		}
+		return Edit{Start: open.End(), End: open.End(), Text: " " + name + ","}, true, nil
+	case "attrset_expression", "rec_attrset_expression":
+		return Edit{Start: top.Start(), End: top.Start(), Text: "{ " + name + ", ... }:\n"}, true, nil
+	}
+	return Edit{}, false, ErrNoPlace
 }

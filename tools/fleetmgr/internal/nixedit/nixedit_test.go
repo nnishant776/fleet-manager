@@ -489,3 +489,30 @@ func TestSubsetBuild(t *testing.T) {
 		t.Fatal("built without -tags grammar_subset,grammar_subset_nix: every grammar gotreesitter ships is embedded")
 	}
 }
+
+func TestEnsureArg(t *testing.T) {
+	tools := needTools(t)
+	for src, want := range map[string]string{
+		"{ ... }:\n{\n  a = 1;\n}\n":         "{ lib, ... }:\n{\n  a = 1;\n}\n",
+		"{ config, ... }:\n{\n  a = 1;\n}\n": "{ lib, config, ... }:\n{\n  a = 1;\n}\n",
+		"{ lib, ... }:\n{\n  a = 1;\n}\n":    "{ lib, ... }:\n{\n  a = 1;\n}\n",
+		"{\n  a = 1;\n}\n":                   "{ lib, ... }:\n{\n  a = 1;\n}\n",
+	} {
+		f := mustParse(t, src)
+		e, ok, err := f.EnsureArg("lib")
+		if err != nil {
+			t.Fatal(err)
+		}
+		out := []byte(src)
+		if ok {
+			out, _ = Apply(f.Src, e)
+		}
+		got, err := tools.Finish("t.nix", out)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if string(got) != want {
+			t.Errorf("%q: got %q, want %q", src, got, want)
+		}
+	}
+}
