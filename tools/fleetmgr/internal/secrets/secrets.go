@@ -184,6 +184,11 @@ func Open(recovery bool) engine.Step {
 					Expect: func(string) (string, error) { return "", nil },
 				},
 				engine.Probe{
+					What:   "{{.repo}} is the secrets repository, not a flake",
+					Cmd:    repoCmd("sh", "-c", flakeMarks),
+					Expect: notAFlake,
+				},
+				engine.Probe{
 					What: "git checks signatures against your own copy of the keys",
 					Cmd:  repoCmd("sh", "-c", signersOutsideCheckout),
 					Expect: func(out string) (string, error) {
@@ -220,6 +225,35 @@ func Open(recovery bool) engine.Step {
 			}),
 		),
 	}
+}
+
+// flakeMarks prints which of the names that tell a flake apart are at the
+// top of the checkout. A secrets repository has none of them: its main holds
+// a README and its tooling, its branches hosts/, users/ and enroll. An
+// inventory and fleet-manager each have a flake.nix.
+const flakeMarks = `for f in flake.nix config tools modules; do [ -e "$f" ] && echo "$f"; done; true`
+
+// notAFlake refuses a checkout with a flake.nix, saying what it looks like:
+// secrets commands default to the folder they are run from, which is easily
+// the inventory's checkout.
+func notAFlake(out string) (string, error) {
+	has := map[string]bool{}
+	for _, f := range strings.Fields(out) {
+		has[f] = true
+	}
+	if !has["flake.nix"] {
+		return "", nil
+	}
+	what := "a Nix flake"
+	switch {
+	case has["config"]:
+		what = "an inventory (it has config/)"
+	case has["modules"] && has["tools"]:
+		what = "fleet-manager (it has modules/ and tools/)"
+	}
+	return "", fmt.Errorf("it holds flake.nix, so it looks like %s, not the secrets repository. "+
+		"Without --repo, secrets commands use FLEETMGR_SECRETS_REPO, then the folder you run them from. "+
+		"Point at the secrets with --repo NAME, a name fleetmgr repo list shows, or export FLEETMGR_SECRETS_REPO=NAME", what)
 }
 
 // Unlock decrypts the recovery identity into this run's environment only.
