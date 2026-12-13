@@ -160,8 +160,11 @@ var RepoAdd = &engine.Flow{
 				}
 				return "", nil
 			}},
-		{Name: "signing-key", Prompt: "Signing key", Help: "The SSH private key that signs commits made in the clone; made by fleetmgr setup",
-			Default: func(*engine.Ctx) (string, error) {
+		{Name: "signing-key", Prompt: "Signing key", Help: "The SSH private key that signs commits made in the clone; made by fleetmgr setup; by default the key the tools' other clones sign with",
+			Default: func(x *engine.Ctx) (string, error) {
+				if k := signingKeyInUse(x); k != "" {
+					return k, nil
+				}
 				home, err := os.UserHomeDir()
 				return filepath.Join(home, ".ssh", "fleet_manager_config_signing_key"), err
 			}},

@@ -68,6 +68,7 @@ func newSigningWorld(t *testing.T) *signingWorld {
 		}
 	}
 	w.git(w.inv, "config", "gpg.ssh.allowedSignersFile", w.copyPath(w.invAddr))
+	w.git(w.fm, "config", "gpg.ssh.allowedSignersFile", w.copyPath(w.fmAddr))
 	w.newKey = filepath.Join(w.root, "new")
 	if out, err := exec.Command("ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-C", "new@test", "-f", w.newKey).CombinedOutput(); err != nil {
 		t.Fatalf("%v\n%s", err, out)
@@ -262,5 +263,149 @@ func TestSigningKeygenNamesTheKeyForSigning(t *testing.T) {
 	}
 	if got := strings.Join(keygenArgsFor("signing", "pq", "k"), " "); got != "-t mldsa44-ed25519 -a 100 -C fleet signing -f k" {
 		t.Errorf("pq: %s", got)
+	}
+}
+
+// mergeFleetManager merges add's branch into fleet-manager's main on its
+// origin, and takes the change into your copy, as repo sync would.
+func (w *signingWorld) mergeFleetManager(t *testing.T) {
+	t.Helper()
+	branch := signersBranch(true, fingerprintOf(t, w.newKey+".pub"))
+	w.git(w.fm, "fetch", "-q", "origin")
+	w.git(w.fm, "push", "-q", "origin", "refs/remotes/origin/"+branch+":refs/heads/main")
+	if err := fleetmgr.WriteSignersCopy(w.copyPath(w.fmAddr), []byte(w.originFile(w.fm, "main", "fleet/allowed_signers"))); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func (w *signingWorld) use(extra map[string]string) error {
+	flags := map[string]string{"flake": w.inv, "key": w.newKey, "fleet-manager": w.fm}
+	for k, v := range extra {
+		flags[k] = v
+	}
+	return w.run(SigningKeyUse, flags)
+}
+
+func signingKeyIn(t *testing.T, dir string) string {
+	t.Helper()
+	out, _ := exec.Command("git", "-C", dir, "config", "--get", "user.signingKey").Output()
+	return strings.TrimSpace(string(out))
+}
+
+// use waits until every host runs a list with the key, and your copies of
+// both lists have it; then it switches each checkout that signs, and a
+// commit it makes is signed with the new key.
+func TestSigningKeyUseWaitsForEveryHostAndBothLists(t *testing.T) {
+	w := newSigningWorld(t)
+	before := gitOut(t, w.inv, "rev-parse", "HEAD")
+	if err := w.add(nil); err != nil {
+		t.Fatalf("%v\n%s", err, w.out)
+	}
+	after := gitOut(t, w.inv, "rev-parse", "HEAD")
+	old := signingKeyIn(t, w.inv)
+
+	w.running["nas"] = before
+	if err := w.use(nil); err == nil || !strings.Contains(flat(w.out.String()), "your copy of fleet-manager's keys") {
+		t.Fatalf("fleet-manager's list without the key: %v\n%s", err, w.out)
+	}
+	w.mergeFleetManager(t)
+	if err := w.use(nil); err == nil || !strings.Contains(flat(w.out.String()), "nas runs "+short(before)+", whose list does not have the key yet") {
+		t.Fatalf("a host on the old list: %v\n%s", err, w.out)
+	}
+	if k := signingKeyIn(t, w.inv); k != old {
+		t.Errorf("switched anyway: %s", k)
+	}
+	w.running["nas"] = after
+
+	// A checkout that checks signatures against a list without the key
+	// stops the switch.
+	secrets := filepath.Join(w.root, "secrets")
+	w.git(w.root, "init", "-q", "-b", "main", secrets)
+	w.git(secrets, "config", "user.signingKey", w.key+".pub")
+	w.git(secrets, "config", "gpg.ssh.allowedSignersFile", filepath.Join(w.root, "old-only"))
+	_ = os.WriteFile(filepath.Join(w.root, "old-only"), []byte(w.pub), 0o644)
+	if err := w.use(map[string]string{"checkout": secrets}); err == nil || !strings.Contains(flat(w.out.String()), secrets+" checks signatures against "+filepath.Join(w.root, "old-only")+", which does not have the key") {
+		t.Fatalf("a checkout whose keys lack it: %v\n%s", err, w.out)
+	}
+	if k := signingKeyIn(t, w.inv); k != old {
+		t.Errorf("switched the inventory though the switch stopped: %s", k)
+	}
+
+	w.git(secrets, "config", "gpg.ssh.allowedSignersFile", w.copyPath(w.invAddr))
+	if err := w.use(map[string]string{"checkout": secrets}); err != nil {
+		t.Fatalf("%v\n%s", err, w.out)
+	}
+	for _, dir := range []string{w.inv, w.fm, secrets} {
+		if k := signingKeyIn(t, dir); k != w.newKey+".pub" {
+			t.Errorf("%s signs with %s", dir, k)
+		}
+	}
+	if !strings.Contains(w.out.String(), "the signature checks out with") {
+		t.Errorf("no test signature:\n%s", w.out)
+	}
+	// What the inventory checkout commits now verifies with the new key.
+	out, err := exec.Command("git", "-C", w.inv, "commit", "-q", "--allow-empty", "-m", "with the new key").CombinedOutput()
+	if err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	_ = os.WriteFile(filepath.Join(w.root, "new-only"), []byte(`new@test namespaces="git" `+w.newPub()+"\n"), 0o644)
+	if out, err := exec.Command("git", "-C", w.inv, "-c", "gpg.ssh.allowedSignersFile="+filepath.Join(w.root, "new-only"), "verify-commit", "HEAD").CombinedOutput(); err != nil {
+		t.Errorf("a commit after the switch is not signed with the new key: %v\n%s", err, out)
+	}
+	// setup and repo add now offer the key the checkouts sign with.
+	x := &engine.Ctx{Context: context.Background(), Runner: engine.Exec{}, Values: map[string]string{"config": w.inv}}
+	if k := signingKeyOfCheckout(x, w.inv); k != w.newKey {
+		t.Errorf("setup would offer %s", k)
+	}
+}
+
+// A host that cannot be reached stops the switch, unless it is left out.
+func TestSigningKeyUseLeavesOutOnlyTheHostsYouName(t *testing.T) {
+	w := newSigningWorld(t)
+	if err := w.add(nil); err != nil {
+		t.Fatalf("%v\n%s", err, w.out)
+	}
+	w.mergeFleetManager(t)
+	if err := w.use(nil); err == nil || !strings.Contains(flat(w.out.String()), "nas: what it runs could not be read") {
+		t.Fatalf("an unreachable host: %v\n%s", err, w.out)
+	}
+	if err := w.use(map[string]string{"skip-host": "nas\nlaptop3"}); err == nil || !strings.Contains(flat(w.out.String()), "laptop3, given to leave out, is not a host of the inventory") {
+		t.Fatalf("a host to leave out that is not one: %v\n%s", err, w.out)
+	}
+	if err := w.use(map[string]string{"skip-host": "nas"}); err != nil {
+		t.Fatalf("%v\n%s", err, w.out)
+	}
+	if !strings.Contains(flat(w.out.String()), "nas is left out (--skip-host)") || signingKeyIn(t, w.inv) != w.newKey+".pub" {
+		t.Errorf("%s", w.out)
+	}
+}
+
+// A signing key on a security key leaves only its .pub once loaded: setup
+// never makes a key over it.
+func TestSetupKeepsASigningKeyWithOnlyItsPublicHalf(t *testing.T) {
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	dir := t.TempDir()
+	config, repo := filepath.Join(dir, "config"), filepath.Join(dir, "secrets")
+	_ = os.MkdirAll(filepath.Join(config, "fleet"), 0o755)
+	_ = os.MkdirAll(repo, 0o755)
+	key := filepath.Join(dir, "yubikey")
+	writePub(t, key+".pub", skLine)
+	x, fake, out := newFakeCtx(func(s engine.Spec) (engine.Result, error) {
+		if s.Name == "sh" && strings.Contains(strings.Join(s.Args, " "), "age-keygen -y") {
+			return engine.Result{Stdout: "age1freshrecipient\n"}, nil
+		}
+		return engine.Result{}, nil
+	})
+	err := engine.RunWith(x, Setup, map[string]string{
+		"config": config, "repo": repo, "recovery": filepath.Join(dir, "recovery.age"), "signing-key": key, "label": "me@test",
+	})
+	if err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	if ranAny(fake, "ssh-keygen -t ed25519") {
+		t.Errorf("made a key over %s.pub:\n%s", key, strings.Join(fake.Commands(), "\n"))
+	}
+	if !strings.Contains(out.String(), key+".pub exists") {
+		t.Errorf("%s", out)
 	}
 }

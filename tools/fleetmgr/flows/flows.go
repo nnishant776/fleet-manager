@@ -25,7 +25,7 @@ var Groups = engine.Groups{
 // host, then this machine, then the secrets repository one change at a time.
 var Menu = []engine.Section{
 	{Name: "Hosts", Flows: []*engine.Flow{HostCheck, HostSync, HostReboot, HostSet, HostSecret, HostEnroll, HostRekey, SupportKeyAdd, SupportKeyRemove, SupportKeyRotate, InventoryPin, InventoryImport, HostAdopt, HostNew, InventoryPublish, Deliver, StoreRevive}},
-	{Name: "This machine", Flows: []*engine.Flow{Install, InstallPrep, Setup, TrustSigners, SigningKeyAdd, RepoAdd, RepoList, RepoSync, Doctor, Unfinished, UnfinishedForget}},
+	{Name: "This machine", Flows: []*engine.Flow{Install, InstallPrep, Setup, TrustSigners, SigningKeyAdd, SigningKeyUse, RepoAdd, RepoList, RepoSync, Doctor, Unfinished, UnfinishedForget}},
 	{Name: "Secrets", Flows: []*engine.Flow{
 		SecretsUserPassword, SecretsUserKey, SecretsUserKeys, SecretsUserEnroll, SecretsUserRetire, SecretsUserRemove, SecretsHostEnroll, SecretsHostRekey, SecretsHostRetire, SecretsRecoveryRotate, SecretsRecoveryFinish,
 	}},

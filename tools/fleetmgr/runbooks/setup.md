@@ -24,7 +24,7 @@ fleetmgr setup --config ~/Projects/nixos-config --repo ~/Projects/secrets
 | `--config` | The fleet-manager checkout; defaults to this directory's flake, then /etc/nixos |
 | `--repo` | Your clone of the secrets repository, left on main, or the name of a repository (fleetmgr repo list), which means the tool's own clone of it; defaults to FLEETMGR_SECRETS_REPO, then this directory |
 | `--recovery` | Where the passphrase-encrypted age identity lives; ~/.fleet/recovery.age by default |
-| `--signing-key` | The SSH private key that signs commits; created if it does not exist |
+| `--signing-key` | The SSH private key that signs commits; created if it does not exist; by default the key the configuration checkout, or else the tools' clones, sign with |
 | `--label` | Free text that git does not compare with anything; your GitHub noreply address, for example |
 
 Every command also takes `--dry-run` (show every step and command; look, but

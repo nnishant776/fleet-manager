@@ -32,7 +32,7 @@ fleetmgr repo add git@github.com:example-org/secrets.git --signers-from inventor
 | `--url` | The address git clones it from: SSH or https (a local one needs file://) |
 | `--name` | What --flake and --repo take for it; the last part of its address by default |
 | `--signers-from` | For a repository without fleet/allowed_signers, such as the secrets repository: the name of the repository whose keys sign its commits; your inventory's when the secrets repository is the one asked for |
-| `--signing-key` | The SSH private key that signs commits made in the clone; made by fleetmgr setup |
+| `--signing-key` | The SSH private key that signs commits made in the clone; made by fleetmgr setup; by default the key the tools' other clones sign with |
 | `--git-name` | The author name of the commits made in the clone; by default the one git uses where you run this |
 | `--git-email` | The author email of the commits made in the clone, such as your forge's noreply address; by default the one git uses where you run this |
 

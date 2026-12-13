@@ -42,8 +42,14 @@ var Setup = &engine.Flow{
 				home, err := os.UserHomeDir()
 				return filepath.Join(home, ".fleet", "recovery.age"), err
 			}},
-		{Name: "signing-key", Prompt: "Signing key", Help: "The SSH private key that signs commits; created if it does not exist",
-			Default: func(*engine.Ctx) (string, error) {
+		{Name: "signing-key", Prompt: "Signing key", Help: "The SSH private key that signs commits; created if it does not exist; by default the key the configuration checkout, or else the tools' clones, sign with",
+			Default: func(x *engine.Ctx) (string, error) {
+				if k := signingKeyOfCheckout(x, x.Value("config")); k != "" {
+					return k, nil
+				}
+				if k := signingKeyInUse(x); k != "" {
+					return k, nil
+				}
 				home, err := os.UserHomeDir()
 				return filepath.Join(home, ".ssh", "fleet_manager_config_signing_key"), err
 			}},
@@ -84,6 +90,11 @@ var Setup = &engine.Flow{
 			When: func(x *engine.Ctx) (bool, string) {
 				if fileExists(x.Value("signing-key")) {
 					return false, x.Value("signing-key") + " exists"
+				}
+				// A key on a security key leaves only its .pub once loaded into
+				// your agent: making a key there would write over it.
+				if fileExists(x.Value("signing-key") + ".pub") {
+					return false, x.Value("signing-key") + ".pub exists"
 				}
 				return true, ""
 			},
