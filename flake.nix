@@ -245,6 +245,13 @@
           inherit inputs self;
           pkgs = nixpkgs.legacyPackages.x86_64-linux;
         };
+        # fleetmgr signing-key add, use and remove, with a post-quantum key,
+        # on a host that checks each commit against the list of the
+        # configuration it runs.
+        fleet-signing-keys = import ./tests/fleet/signing-keys.nix {
+          inherit inputs self;
+          pkgs = nixpkgs.legacyPackages.x86_64-linux;
+        };
         fleetmgr-sync-status = import ./tests/fleet/sync-status.nix {
           inherit inputs;
           pkgs = nixpkgs.legacyPackages.x86_64-linux;
