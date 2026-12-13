@@ -228,7 +228,11 @@ release, which is whatever `main` had when CI last ran.
 `host-rekey`, `host-retire`, `user-password`, `user-key`, `user-keys` (a user's
 login and sudo keys, pushed with the branch), `user-enroll`, `user-retire` and
 `user-remove` (a user's file on a host's branch, once the host no longer needs
-it). See
+it). They work in the folder `--repo` names, else the one `FLEETMGR_SECRETS_REPO`
+names, else the folder you run them from, and refuse a folder that holds a
+`flake.nix`, such as an inventory, since that is not the secrets repository.
+`secrets host-enroll` and `host-rekey` are only the secrets half of
+`fleetmgr host enroll` and `host rekey`. See
 [Secrets](secrets.md). `nix run .#fleetmgr-secrets` is kept as
 another name for it, for what ran it before. The commands that a user with a branch
 of their own runs for themselves are `fleetmgr user init`, `password`, `keys` and
