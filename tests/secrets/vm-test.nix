@@ -20,12 +20,16 @@
 # Dave changes his own password, login key and secrets with fleetmgr user, from a
 # directory and home of his own with his identity and signing key, signed by
 # him, and the host hands him his secret with fleetmgr-user-secret, to him alone.
-# Last, the host never loses support's access. With a stand-in for the real
+# Then the host never loses support's access. With a stand-in for the real
 # system that declares its secrets: a commit that seals support's file to
 # another key, one that deletes it, secrets the system fails to start with, a
 # new configuration that fails with new secrets, and a switch that breaks
 # support access each leave the host with the secrets and the system it had,
 # and support logs in over SSH, after a reboot too.
+# Last, the maintainer moves the recovery key to a new, post-quantum one with
+# fleetmgr secrets recovery rotate and finish, a script answering age's
+# passphrase prompts: the host opens its secrets after a sync in the middle of
+# the move and after it, and at the end the old recovery key opens no file.
 # No network and no hosting service are involved. Run it with
 # `nix build .#checks.x86_64-linux.secrets-sync` (see README.md).
 {
@@ -340,6 +344,29 @@ let
     git push -q origin HEAD:refs/heads/user/erin
   '';
 
+  # For subtest 40: expect ANSWERS N A1 ... AN COMMAND... runs the command on
+  # a terminal of its own and answers age's passphrase prompts with A1 to AN,
+  # in order; it exits as the command does.
+  answerPassphrases = pkgs.writeText "answer-passphrases.exp" ''
+    set timeout 300
+    set n [lindex $argv 0]
+    set answers [lrange $argv 1 $n]
+    spawn {*}[lrange $argv [expr {$n + 1}] end]
+    foreach a $answers {
+      expect {
+        -re {(Enter|Confirm) passphrase} { send -- "$a\r" }
+        timeout { puts "\nno passphrase prompt came"; exit 98 }
+        eof { puts "\nit ended before every passphrase was asked for"; exit 97 }
+      }
+    }
+    expect {
+      timeout { puts "\nit did not end"; exit 98 }
+      eof
+    }
+    catch wait result
+    exit [lindex $result 3]
+  '';
+
   # For subtests 34 to 39, a stand-in for the real system, as in
   # tests/fleet/sync-status.nix, so that the sync can build it: a flake with no
   # inputs that declares the secrets the real system declares (declared.json,
@@ -486,6 +513,8 @@ pkgs.testers.runNixOSTest {
       pkgs.sops
       pkgs.age
       pkgs.mkpasswd
+      # For subtest 40: a terminal that answers age's passphrase prompts.
+      pkgs.expect
       self.packages.${pkgs.stdenv.hostPlatform.system}.fleetmgr
     ];
 
@@ -1768,5 +1797,86 @@ pkgs.testers.runNixOSTest {
           assert new_calls() == [], seen
           fleet.fail("test -e /var/lib/fleet-sync/status")
           support_logs_in()
+
+      with subtest("40: the recovery key moves to a post-quantum one, and the host opens its secrets all along"):
+          import re
+
+          fleet_dir = "/home/git/.fleet"
+          state = "/home/git/.local/state/fleet"
+          old = forge.succeed("cat ${fixtures}/recovery.pub").strip()
+          pw = dave_password()
+          files = [
+              ("host/${hostName}", "hosts/${hostName}.yaml"),
+              ("host/${hostName}", "users/alice/${hostName}.yaml"),
+              ("user/dave", "users/dave/${hostName}.yaml"),
+          ]
+
+          def recipients(ref, path):
+              out = as_git(f"git -C /var/lib/forge/secrets.git show {ref}:{path}")
+              # The recipients in the sops metadata, not the users listed with theirs.
+              return sorted(l.split("recipient:", 1)[1].strip() for l in out.splitlines() if l.strip().removeprefix("- ").startswith("recipient:"))
+
+          def opens_with_old_key(ref, path):
+              # With the old recovery key alone, and no keys file sops would read.
+              as_git(f"git -C /var/lib/forge/secrets.git show {ref}:{path} > /tmp/sealed.yaml")
+              status, _ = forge.execute(
+                  "su git -c 'mkdir -p /tmp/noconf && SOPS_AGE_KEY_FILE=/home/git/recovery.key"
+                  " XDG_CONFIG_HOME=/tmp/noconf sops -d /tmp/sealed.yaml' >/dev/null 2>&1"
+              )
+              return status == 0
+
+          def host_opens_its_secrets():
+              status, out = run_sync()
+              assert status == 0, out
+              assert applied() == link(), (applied(), link())
+              fleet.fail("test -e /var/lib/fleet/user-problems")
+              assert dave_password() == pw, dave_password()
+              support_logs_in()
+
+          def with_passphrases(answers, command):
+              # The command on a terminal, age's prompts answered; its output
+              # without colours, its lines joined.
+              out = as_git(f"cd /home/git/w && expect ${answerPassphrases} {len(answers)} {' '.join(answers)} {command} 2>&1")
+              return " ".join(re.sub(r"\x1b\[[0-9;?]*[A-Za-z]", "", out).split())
+
+          before = {f: recipients(*f) for f in files}
+          # The recovery identity as fleetmgr setup keeps it, behind a passphrase,
+          # and the maintainer's clone level with the forge, which rotate asks for.
+          as_git(f"mkdir -p {fleet_dir} && expect ${answerPassphrases} 2 old-pass old-pass age -p -o {fleet_dir}/recovery.age /home/git/recovery.key")
+          as_git(
+              "git -C /home/git/w fetch -q origin && for b in $(git -C /home/git/w for-each-ref"
+              ' --format="%(refname:short)" refs/heads/host/ refs/heads/user/); do git -C /home/git/w branch -f "$b" "origin/$b"; done'
+          )
+
+          # Rotate: the old passphrase, the new one twice, and again to check it.
+          out = with_passphrases(
+              ["old-pass", "new-pass", "new-pass", "new-pass"],
+              f"fleetmgr secrets recovery rotate --repo /home/git/w --recovery {fleet_dir}/recovery.age --yes",
+          )
+          # Erin, retired, has a branch no host reads: it is left as it is.
+          assert "user/erin: no host lists erin" in out, out
+          new = forge.succeed(f"cat {state}/recovery.pub").strip()
+          assert new.startswith("age1pq1"), new
+          assert forge.succeed(f"cat {state}/recovery-previous.pub").strip() == old
+          forge.succeed(f"test -e {fleet_dir}/recovery-classic.age", f"test ! -e {fleet_dir}/recovery-new.age")
+          for f in files:
+              assert recipients(*f) == sorted(before[f] + [new]), (f, recipients(*f))
+          # In the middle of the move the host takes files with both recovery keys,
+          # dave's too, and the old key still opens them.
+          host_opens_its_secrets()
+          assert opens_with_old_key(*files[0])
+
+          # Finish: the new passphrase.
+          out = with_passphrases(
+              ["new-pass"],
+              f"fleetmgr secrets recovery finish --repo /home/git/w --recovery {fleet_dir}/recovery.age --yes",
+          )
+          assert f"rm {fleet_dir}/recovery-classic.age" in out, out
+          forge.fail(f"test -e {state}/recovery-previous.pub")
+          forge.succeed(f"test -e {fleet_dir}/recovery-classic.age")
+          for f in files:
+              assert recipients(*f) == sorted([r for r in before[f] if r != old] + [new]), (f, recipients(*f))
+              assert not opens_with_old_key(*f), f
+          host_opens_its_secrets()
     '';
 }
