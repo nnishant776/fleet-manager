@@ -46,6 +46,7 @@ let
 
   defaultNixPackages = with pkgs; [
     nil
+    nixfmt
   ];
 
   defaultLuaPackages = with pkgs; [
