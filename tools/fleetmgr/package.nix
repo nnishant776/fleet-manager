@@ -17,6 +17,7 @@
   age,
   mkpasswd,
   gh,
+  nixfmt,
   version ? "0.1.0",
 }:
 let
@@ -64,6 +65,7 @@ let
     age
     mkpasswd
     gh
+    nixfmt
   ];
 in
 symlinkJoin {

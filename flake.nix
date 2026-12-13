@@ -114,6 +114,18 @@
       );
 
       checks.x86_64-linux = {
+        # Every .nix file is as nixfmt lays it out, but fleetmgr's test
+        # fixtures (testdata), which keep the shapes they test.
+        nixfmt =
+          nixpkgs.legacyPackages.x86_64-linux.runCommand "nixfmt"
+            {
+              nativeBuildInputs = [ nixpkgs.legacyPackages.x86_64-linux.nixfmt ];
+            }
+            ''
+              cd ${self}
+              find . -name '*.nix' -not -path '*/testdata/*' -print0 | xargs -0 nixfmt --check
+              touch $out
+            '';
         # Builds fleetmgr, which runs its unit tests.
         fleetmgr = self.packages.x86_64-linux.fleetmgr;
         # Builds fleetmgr-store, which runs its unit tests.
@@ -430,6 +442,8 @@
         packages
         checks
         ;
+      # nix fmt: the nixfmt the nixfmt check and fleetmgr use.
+      formatter = lib.genAttrs systems (system: nixpkgs.legacyPackages.${system}.nixfmt);
       # The store delivery hosts fetch their bundles from, for the machine that
       # runs it to import; no host gets it otherwise.
       nixosModules.fleetmgr-store = ./modules/linux/fleet/store.nix;

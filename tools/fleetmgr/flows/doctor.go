@@ -29,6 +29,7 @@ var Tools = []Tool{
 	{Name: "age-keygen", Package: "age", For: "the recovery identity"},
 	{Name: "mkpasswd", Package: "mkpasswd", For: "password hashes"},
 	{Name: "nix", Package: "nix", For: "reading the configuration"},
+	{Name: "nixfmt", Package: "nixfmt", For: "laying out the Nix files it writes"},
 	{Name: "gh", Package: "gh", Optional: true, For: "adding deploy keys; without it fleetmgr shows the web steps"},
 }
 
