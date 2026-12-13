@@ -41,7 +41,7 @@ A value that is neither given nor has a default is asked for on a terminal.
 3. **Reach HOST.** As USER, with no agent forwarded, and only to a host whose key this machine already knows.
 
    ```
-   $ ssh -o ForwardAgent=no -o BatchMode=yes -o ConnectTimeout=10 -o ControlMaster=no -o ControlPath=SSH_CONTROL USER@ADDRESS 'id -un; hostname'
+   $ ssh -o ForwardAgent=no -o BatchMode=yes -o ConnectTimeout=10 USER@ADDRESS 'id -un; hostname'
    ```
 
 4. **See what it runs and what is published.** The sync should take the host to the newest commit of the branch it tracks; the host's revision now, and that commit, are what the check afterwards compares.
@@ -53,25 +53,25 @@ A value that is neither given nor has a default is asked for on a terminal.
 7. **Configuration and sync.** The running system should be the revision its checkout holds, and the last sync should have succeeded.
 
    ```
-   $ ssh -o ForwardAgent=no -o BatchMode=yes -o ConnectTimeout=10 -o ControlMaster=no -o ControlPath=SSH_CONTROL USER@ADDRESS 'r=$(cat /etc/org/revision); h=$(git -C /etc/nixos rev-parse HEAD 2>/dev/null || echo none); s=$(systemctl show -p ActiveState --value config-auto-update.service 2>/dev/null); echo "$r $h $s"'
-   $ ssh -o ForwardAgent=no -o BatchMode=yes -o ConnectTimeout=10 -o ControlMaster=no -o ControlPath=SSH_CONTROL USER@ADDRESS 'test -d /etc/nixos/.git || { echo none; exit 0; }; git -C /etc/nixos status --porcelain | wc -l'
-   $ ssh -o ForwardAgent=no -o BatchMode=yes -o ConnectTimeout=10 -o ControlMaster=no -o ControlPath=SSH_CONTROL USER@ADDRESS 'systemctl show -p LoadState,Result,ExecMainExitTimestamp --value config-auto-update.service; m=$(systemctl show -p ExecMainExitTimestampMonotonic --value config-auto-update.service); echo "age $m $(cut -d'\'' '\'' -f1 /proc/uptime)"; echo "now $(systemctl show -p ActiveState --value config-auto-update.service) $(systemctl show -p ExecMainStartTimestamp --value config-auto-update.service)"; echo "trigger $(systemctl show -p TriggeredBy --value config-auto-update.service)"; if systemctl cat fleetmgr-delivery-fetch.service >/dev/null 2>&1; then echo delivery; sudo -n cat /var/lib/fleet-sync/delivery/last 2>/dev/null | sed '\''s/^/delivery /'\''; fi'
-   $ ssh -o ForwardAgent=no -o BatchMode=yes -o ConnectTimeout=10 -o ControlMaster=no -o ControlPath=SSH_CONTROL USER@ADDRESS 'systemctl cat config-auto-update.timer >/dev/null 2>&1 || { if systemctl cat config-auto-update.service >/dev/null 2>&1; then echo by-hand; else echo none; fi; exit 0; }; systemctl is-active config-auto-update.timer || true; systemctl is-enabled config-auto-update.timer 2>/dev/null || true'
-   $ ssh -o ForwardAgent=no -o BatchMode=yes -o ConnectTimeout=10 -o ControlMaster=no -o ControlPath=SSH_CONTROL USER@ADDRESS 'cat /var/lib/fleet-sync/status 2>/dev/null || true'
+   $ ssh -o ForwardAgent=no -o BatchMode=yes -o ConnectTimeout=10 USER@ADDRESS 'r=$(cat /etc/org/revision); h=$(git -C /etc/nixos rev-parse HEAD 2>/dev/null || echo none); s=$(systemctl show -p ActiveState --value config-auto-update.service 2>/dev/null); echo "$r $h $s"'
+   $ ssh -o ForwardAgent=no -o BatchMode=yes -o ConnectTimeout=10 USER@ADDRESS 'test -d /etc/nixos/.git || { echo none; exit 0; }; git -C /etc/nixos status --porcelain | wc -l'
+   $ ssh -o ForwardAgent=no -o BatchMode=yes -o ConnectTimeout=10 USER@ADDRESS 'systemctl show -p LoadState,Result,ExecMainExitTimestamp --value config-auto-update.service; m=$(systemctl show -p ExecMainExitTimestampMonotonic --value config-auto-update.service); echo "age $m $(cut -d'\'' '\'' -f1 /proc/uptime)"; echo "now $(systemctl show -p ActiveState --value config-auto-update.service) $(systemctl show -p ExecMainStartTimestamp --value config-auto-update.service)"; echo "trigger $(systemctl show -p TriggeredBy --value config-auto-update.service)"; if systemctl cat fleetmgr-delivery-fetch.service >/dev/null 2>&1; then echo delivery; sudo -n cat /var/lib/fleet-sync/delivery/last 2>/dev/null | sed '\''s/^/delivery /'\''; fi'
+   $ ssh -o ForwardAgent=no -o BatchMode=yes -o ConnectTimeout=10 USER@ADDRESS 'systemctl cat config-auto-update.timer >/dev/null 2>&1 || { if systemctl cat config-auto-update.service >/dev/null 2>&1; then echo by-hand; else echo none; fi; exit 0; }; systemctl is-active config-auto-update.timer || true; systemctl is-enabled config-auto-update.timer 2>/dev/null || true'
+   $ ssh -o ForwardAgent=no -o BatchMode=yes -o ConnectTimeout=10 USER@ADDRESS 'cat /var/lib/fleet-sync/status 2>/dev/null || true'
    ```
 
 8. **Secrets.** The snapshot names the secrets commit the host last accepted; /run/secrets holds what activation decrypted.
 
    ```
-   $ ssh -o ForwardAgent=no -o BatchMode=yes -o ConnectTimeout=10 -o ControlMaster=no -o ControlPath=SSH_CONTROL USER@ADDRESS 'sudo -n test -d /var/lib/fleet || { echo none; exit 0; }; if sudo -n readlink /var/lib/fleet/secrets; then sudo -n cat /var/lib/fleet/secrets/manifest 2>/dev/null || true; else echo missing; fi'
-   $ ssh -o ForwardAgent=no -o BatchMode=yes -o ConnectTimeout=10 -o ControlMaster=no -o ControlPath=SSH_CONTROL USER@ADDRESS 'cat /var/lib/fleet-sync/user-problems 2>/dev/null || true'
-   $ ssh -o ForwardAgent=no -o BatchMode=yes -o ConnectTimeout=10 -o ControlMaster=no -o ControlPath=SSH_CONTROL USER@ADDRESS 'sudo -n find -H /run/secrets /run/secrets-for-users -mindepth 1 ! -type d -printf '\''%P\n'\'' 2>/dev/null | sort -u'
+   $ ssh -o ForwardAgent=no -o BatchMode=yes -o ConnectTimeout=10 USER@ADDRESS 'sudo -n test -d /var/lib/fleet || { echo none; exit 0; }; if sudo -n readlink /var/lib/fleet/secrets; then sudo -n cat /var/lib/fleet/secrets/manifest 2>/dev/null || true; else echo missing; fi'
+   $ ssh -o ForwardAgent=no -o BatchMode=yes -o ConnectTimeout=10 USER@ADDRESS 'cat /var/lib/fleet-sync/user-problems 2>/dev/null || true'
+   $ ssh -o ForwardAgent=no -o BatchMode=yes -o ConnectTimeout=10 USER@ADDRESS 'sudo -n find -H /run/secrets /run/secrets-for-users -mindepth 1 ! -type d -printf '\''%P\n'\'' 2>/dev/null | sort -u'
    ```
 
 9. **Health.** A failed unit is worth knowing about before changing anything else.
 
    ```
-   $ ssh -o ForwardAgent=no -o BatchMode=yes -o ConnectTimeout=10 -o ControlMaster=no -o ControlPath=SSH_CONTROL USER@ADDRESS 'systemctl is-system-running || true; systemctl --failed --no-legend --plain | cut -d'\'' '\'' -f1'
+   $ ssh -o ForwardAgent=no -o BatchMode=yes -o ConnectTimeout=10 USER@ADDRESS 'systemctl is-system-running || true; systemctl --failed --no-legend --plain | cut -d'\'' '\'' -f1'
    ```
 
 It needs `ssh`, `git`, `nix` on the PATH; `fleetmgr doctor` says where to get them.

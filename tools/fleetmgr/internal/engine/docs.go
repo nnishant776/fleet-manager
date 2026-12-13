@@ -207,7 +207,10 @@ func commands(a Action) []string {
 
 func (c *Command) doc() string {
 	s := Spec{Name: docText(c.name), Dir: docText(c.dir)}
-	for _, a := range c.args {
+	for i, a := range c.args {
+		if c.liveOnly[i] {
+			continue
+		}
 		s.Args = append(s.Args, docText(a))
 	}
 	for _, kv := range c.env {

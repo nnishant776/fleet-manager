@@ -81,7 +81,7 @@ A value that is neither given nor has a default is asked for on a terminal.
 
    ```
    $ ssh -v -o ForwardAgent=no -o ConnectTimeout=10 -o ControlMaster=no -o ControlPath=none -o IdentitiesOnly=yes -o PreferredAuthentications=publickey -o BatchMode=no -o StrictHostKeyChecking=yes -o PasswordAuthentication=no -o KbdInteractiveAuthentication=no -i LOGIN-KEY-FILE support@ADDRESS 'sudo -n systemctl start config-auto-update'
-   $ ssh -o ForwardAgent=no -o BatchMode=yes -o ConnectTimeout=10 -o ControlMaster=no -o ControlPath=SSH_CONTROL support@ADDRESS 'sudo -n systemctl start config-auto-update'
+   $ ssh -o ForwardAgent=no -o BatchMode=yes -o ConnectTimeout=10 support@ADDRESS 'sudo -n systemctl start config-auto-update'
    ```
 
 12. **Test the new key.** With the new key alone: the host must accept it, and sudo must work. Until then no other key is taken out.

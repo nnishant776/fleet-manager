@@ -3,6 +3,7 @@ package engine
 import (
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 )
 
@@ -32,6 +33,41 @@ type Command struct {
 	prepare     func(*Ctx) error // runs before the command is filled in, every time
 	before      func(*Ctx) error // runs just before the command does, and only if it does
 	after       func(*Ctx) error // runs when the command has succeeded
+	liveOnly    map[int]bool     // args left out of the runbooks and of what a dry run shows (LiveOnly)
+}
+
+// LiveOnly marks args, found in that order among the command's own, as
+// mattering to a live run only: the runbooks, and what a dry run shows, leave
+// them out, since there they would only puzzle a reader, as the socket of a
+// run's shared SSH connection does. A live run shows them: they are run.
+func (c *Command) LiveOnly(args ...string) *Command {
+	for i := 0; i+len(args) <= len(c.args); i++ {
+		if len(args) > 0 && slices.Equal(c.args[i:i+len(args)], args) {
+			if c.liveOnly == nil {
+				c.liveOnly = map[int]bool{}
+			}
+			for j := range args {
+				c.liveOnly[i+j] = true
+			}
+			return c
+		}
+	}
+	panic(fmt.Sprintf("LiveOnly: %q are not among the arguments of %s", args, c.name))
+}
+
+// withoutLiveOnly is args, which line up with the command's own, without
+// those LiveOnly marked.
+func (c *Command) withoutLiveOnly(args []string) []string {
+	if len(c.liveOnly) == 0 {
+		return args
+	}
+	var kept []string
+	for i, a := range args {
+		if !c.liveOnly[i] {
+			kept = append(kept, a)
+		}
+	}
+	return kept
 }
 
 // Prepare runs f before the command is filled in from the values, each time
@@ -197,7 +233,12 @@ func (c *Command) exec(x *Ctx, asQuietCheck bool) (Result, error) {
 	if err != nil {
 		return Result{}, err
 	}
-	x.UI.Command(c.shown(x, s))
+	if shown := s; x.Options.DryRun {
+		shown.Args = c.withoutLiveOnly(s.Args)
+		x.UI.Command(c.shown(x, shown))
+	} else {
+		x.UI.Command(c.shown(x, s))
+	}
 	// A dry run still looks, so that it shows what would really happen; it
 	// only leaves out what changes something.
 	if x.Options.DryRun && !c.readOnly {

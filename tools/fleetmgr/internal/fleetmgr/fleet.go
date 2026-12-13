@@ -116,14 +116,15 @@ func Hosts(x *engine.Ctx) ([]string, error) {
 // OnHost runs a shell script on the host over SSH, as the flow's user, with
 // no agent forwarded, and never asking for a password or an unknown host key:
 // a host whose key is not known yet fails, and says so. Within a run it shares
-// the run's connection to the host (connections.go).
+// the run's connection to the host (connections.go); the options that do
+// that are left out of its runbook and of what a dry run shows (LiveOnly).
 func OnHost(script string) *engine.Command { return OnHostAs("{{.user}}", script) }
 
 // OnHostAs is OnHost as the account login, templated.
 func OnHostAs(login, script string) *engine.Command {
 	args := []string{"-o", "ForwardAgent=no", "-o", "BatchMode=yes", "-o", "ConnectTimeout=10"}
 	args = append(append(args, shareOptions...), login+"@{{.address}}", script)
-	return engine.Cmd("ssh", args...).Prepare(controlPath(login)).Before(openConnection(login)).Explain(SSHTrouble(login))
+	return engine.Cmd("ssh", args...).LiveOnly(shareOptions...).Prepare(controlPath(login)).Before(openConnection(login)).Explain(SSHTrouble(login))
 }
 
 // FreshLogin runs a script on the host as the flow's user, like OnHost, but

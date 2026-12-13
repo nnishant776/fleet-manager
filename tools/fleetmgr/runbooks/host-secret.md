@@ -72,7 +72,7 @@ if [ "$(git -C "$(dirname "$f")" rev-parse --is-inside-work-tree 2>/dev/null)" =
 5. **Read the current value off HOST.** As USER, with nothing forwarded; the value is kept in memory and never shown.
 
    ```
-   $ ssh -o ForwardAgent=no -o BatchMode=yes -o ConnectTimeout=10 -o ControlMaster=no -o ControlPath=SSH_CONTROL USER@ADDRESS 'sudo -n cat FROM-HOST'
+   $ ssh -o ForwardAgent=no -o BatchMode=yes -o ConnectTimeout=10 USER@ADDRESS 'sudo -n cat FROM-HOST'
    ```
 
 6. **Unlock your recovery identity.** Decrypted into this run's memory only, for the sops commands below. age asks for its passphrase.
@@ -116,13 +116,13 @@ if [ "$(git -C "$(dirname "$f")" rev-parse --is-inside-work-tree 2>/dev/null)" =
 17. **Sync HOST.** It fetches the new secrets commit and its configuration, and activation decrypts the secret.
 
    ```
-   $ ssh -o ForwardAgent=no -o BatchMode=yes -o ConnectTimeout=10 -o ControlMaster=no -o ControlPath=SSH_CONTROL USER@ADDRESS 'sudo -n systemctl start config-auto-update'
+   $ ssh -o ForwardAgent=no -o BatchMode=yes -o ConnectTimeout=10 USER@ADDRESS 'sudo -n systemctl start config-auto-update'
    ```
 
 18. **Check the secret arrived.** sops writes it to /run/secrets when the configuration declares it.
 
    ```
-   $ ssh -o ForwardAgent=no -o BatchMode=yes -o ConnectTimeout=10 -o ControlMaster=no -o ControlPath=SSH_CONTROL USER@ADDRESS 'sudo -n stat -L -c '\''%U %a'\'' /run/secrets/NAME 2>/dev/null || echo missing'
+   $ ssh -o ForwardAgent=no -o BatchMode=yes -o ConnectTimeout=10 USER@ADDRESS 'sudo -n stat -L -c '\''%U %a'\'' /run/secrets/NAME 2>/dev/null || echo missing'
    ```
 
 It needs `git`, `sops`, `age` on the PATH; `fleetmgr doctor` says where to get them.

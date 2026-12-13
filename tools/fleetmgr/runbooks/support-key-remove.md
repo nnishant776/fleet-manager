@@ -62,7 +62,7 @@ A value that is neither given nor has a default is asked for on a terminal.
 
    ```
    $ ssh -v -o ForwardAgent=no -o ConnectTimeout=10 -o ControlMaster=no -o ControlPath=none -o IdentitiesOnly=yes -o PreferredAuthentications=publickey -o BatchMode=no -o StrictHostKeyChecking=yes -o PasswordAuthentication=no -o KbdInteractiveAuthentication=no -i LOGIN-KEY-FILE support@ADDRESS 'sudo -n systemctl start config-auto-update'
-   $ ssh -o ForwardAgent=no -o BatchMode=yes -o ConnectTimeout=10 -o ControlMaster=no -o ControlPath=SSH_CONTROL support@ADDRESS 'sudo -n systemctl start config-auto-update'
+   $ ssh -o ForwardAgent=no -o BatchMode=yes -o ConnectTimeout=10 support@ADDRESS 'sudo -n systemctl start config-auto-update'
    ```
 
 10. **Check another key lets support in.** The key to remove must not be the only way in: support must let you in with a key you keep, and sudo must work.
