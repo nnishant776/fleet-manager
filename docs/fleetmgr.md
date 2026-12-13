@@ -11,8 +11,9 @@ anything, and checks the result. `fleetmgr` alone shows a menu, and
 `fleetmgr <command> --help` explains a command.
 
 This chapter covers installing it, the menu, running it without prompts, what
-a run that stops leaves behind, and how the installer gets it. Each command has
-a page of its own in the [runbooks](../tools/fleetmgr/runbooks/README.md).
+a run that stops leaves behind, using a key on a security key, and how the
+installer gets it. Each command has a page of its own in the
+[runbooks](../tools/fleetmgr/runbooks/README.md).
 
 <!-- book:sections -->
 In this chapter:
@@ -22,6 +23,7 @@ In this chapter:
 - [Without prompts](#without-prompts)
 - [How fleetmgr writes a host's files](#how-fleetmgr-writes-a-hosts-files)
 - [A run that stops](#a-run-that-stops)
+- [A key on a security key](#a-key-on-a-security-key)
 - [Runbooks](#runbooks)
 - [On the installer](#on-the-installer)
 - [fleetmgr secrets](#fleetmgr-secrets)
@@ -167,6 +169,38 @@ as `host-sync-pi1`, where it stopped, and the command that goes on from it.
 anything else, and `--all` drops every run's. The menu lists unfinished runs
 first: opening one fills in its options with the answers it kept, and `x` on
 one drops them, after asking. Kept answers expire after 14 days.
+
+## A key on a security key
+
+A key kept on a security key, such as a YubiKey (type `sk-ssh-ed25519`),
+works with fleetmgr through your agent. Load its keys before a run:
+`ssh-add -K` asks for the security key's PIN and loads the keys it holds. Add
+`-t` and a time, such as `-t 8h`, for the agent to forget them after that.
+fleetmgr never loads a key itself and never picks how long the agent keeps it.
+Its logins never prompt, so a key meant for them should ask for a touch only,
+with its PIN asked when it is loaded: one that asks for the PIN on every use
+(`verify-required`) may not log in.
+
+- A login asks for a touch once per host per run. fleetmgr opens one
+  connection to each host it logs in to, and the run's logins share it. Logins
+  that test something, such as a new key, or whether a host lets support in
+  after a change, open a connection of their own, and ask for a touch of
+  their own.
+- Each signed commit or tag asks for a touch, and so does each request signed
+  for a store.
+- Before each of these fleetmgr says "Touch your security key when it blinks".
+  When one fails, it says to try again, and how to load the key. A signing key
+  that is on a security key but not in your agent is pointed out before it
+  fails.
+- Nothing fleetmgr loads or opens outlives the run: the shared connections,
+  and the one-key agent of the admin steps, end with it, also when fleetmgr is
+  killed outright or crashes. On Linux the kernel stops them with fleetmgr;
+  elsewhere they end within the hour.
+
+`fleetmgr doctor` says whether ssh can use such keys, whether one is plugged
+in, whether its PIN is set (with `fido2-token`, from libfido2, on PATH), and
+whether your agent holds keys on one. Those lines only inform: a machine
+without a security key is fine.
 
 ## Runbooks
 
