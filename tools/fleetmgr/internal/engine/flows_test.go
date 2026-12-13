@@ -75,7 +75,8 @@ var samples = []string{
 
 // named are the samples tried first for options of these names, after the
 // tricky value, so that the lines read like real ones.
-var named = map[string]string{"user": "alice", "host": "pi1", "login": "admin", "address": "192.0.2.10"}
+var named = map[string]string{"user": "alice", "host": "pi1", "login": "admin", "address": "192.0.2.10",
+	"after-boot": "11111111-1111-4111-8111-111111111111"}
 
 // fill gives options values, as a person would on the options screen. The
 // tricky value goes first; keep takes each option or not; on chooses the

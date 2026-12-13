@@ -255,6 +255,7 @@ flowchart TB
   |---|---|---|
   | `fleetmgr host check` | `support` | reads the running revision, the checkout, how and when the last sync ended, the timer, the secrets snapshot, `/run/secrets`, the keys its files are encrypted to, and failed units; changes nothing |
   | `fleetmgr host sync` | `support` | starts the sync with `sudo -n systemctl start config-auto-update`, shows its log if it fails, then checks as `host check` does |
+  | `fleetmgr host reboot` | `support`, a new login each time | refuses the machine fleetmgr runs on and a host whose sync is running, then reboots it with `sudo -n systemctl reboot`, waits until it answers on a new boot, and checks support, sudo, failed units, the system it booted and that `/run/secrets` is not empty |
   | `fleetmgr inventory publish --sync` | `support` | the same, for each host whose branch changed |
   | `fleetmgr host secret --from-host` | `support` | reads a secret's current value with `sudo -n cat`; with `--sync`, starts the sync and checks the secret arrived |
   | `fleetmgr support-key add`, `remove` | `support`, with a key that works | starts the sync, tests the new key alone (add) or checks the removed key is refused (remove) |
