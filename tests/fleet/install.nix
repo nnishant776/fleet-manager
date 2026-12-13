@@ -37,6 +37,8 @@ let
   lib = pkgs.lib;
   system = pkgs.stdenv.hostPlatform.system;
   fleetmgr = self.packages.${system}.fleetmgr;
+  # What of this flake the installer evaluates fleet-manager from.
+  flakeSource = import ../lib/flake-source.nix { inherit lib; };
   # nixpkgs' test keys: the maintainer signs with the ed25519 one, whose
   # public half fleet/allowed_signers lists, so that the file, part of desk1's
   # system, is the same here as on the installer.
@@ -120,7 +122,7 @@ let
   ]) (lib.attrValues desk1.config.home-manager.users)
   # The inventory's inputs, which nix takes from the store by their hash:
   # fleet-manager, and those of its inputs a host's evaluation reads.
-  ++ [ "${self}" ]
+  ++ [ "${flakeSource}" ]
   ++ map (i: "${i}") (
     with inputs;
     [
@@ -133,8 +135,9 @@ let
   );
 
   # The inventory pins fleet-manager at the stand-in repository's commit,
-  # which install prep checks, by the hash of the fleet-manager under test,
-  # which is what nix uses; fleet-manager's own inputs are this repository's,
+  # which install prep checks, by the hash of the fleet-manager under test
+  # (tests/lib/flake-source.nix, hashed by the fixtures), which is what nix
+  # uses; fleet-manager's own inputs are this repository's,
   # with their follows made relative to the inventory's root.
   ownLock = builtins.fromJSON (builtins.readFile ../../flake.lock);
   underFleetManager =
@@ -157,7 +160,7 @@ let
             rev = "@rev@";
             revCount = 1;
             lastModified = commitTime;
-            narHash = self.narHash;
+            narHash = "@narHash@";
           };
           original = {
             type = "git";
@@ -195,6 +198,8 @@ let
         nativeBuildInputs = with pkgs; [
           git
           openssh
+          # nix-hash, for the hash of the fleet-manager the inventory pins.
+          nix
           age
           gnused
         ];
@@ -237,7 +242,7 @@ let
         mkdir fleet config && cp ${golden}/fleet/allowed_signers fleet/
         cp ${./install-vm.nix} config/vm.nix
         cp ${inventoryFlake} flake.nix
-        sed "s/@rev@/$rev/" ${inventoryLock} > flake.lock
+        sed -e "s/@rev@/$rev/" -e "s|@narHash@|$(nix-hash --type sha256 --sri ${flakeSource})|" ${inventoryLock} > flake.lock
         commit inventory "inventory"
 
         # The secrets repository, as fleetmgr-secrets starts it.
@@ -346,7 +351,13 @@ let
       --secrets-address ${secretsUrl} --register-with /home/git/bin/register "$@"
   '';
 
-  osInstall = import ../../lib/apps/os-install.nix { inherit pkgs self; };
+  osInstall = import ../../lib/apps/os-install.nix {
+    inherit pkgs;
+    self = {
+      outPath = "${flakeSource}";
+      rev = (import ../lib/revision.nix).conf.fleet.revision;
+    };
+  };
   # os-install as a person runs it, on a terminal: script's, whose input is
   # what the test appends to /tmp/os-install.in. FLAKE is the install line's.
   runOsInstall = pkgs.writeShellScript "run-os-install" ''

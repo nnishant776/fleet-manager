@@ -115,14 +115,20 @@
 
       checks.x86_64-linux = {
         # Every .nix file is as nixfmt lays it out, but fleetmgr's test
-        # fixtures (testdata), which keep the shapes they test.
+        # fixtures (testdata), which keep the shapes they test. Only the .nix
+        # files go in, so a change to anything else leaves the check cached.
         nixfmt =
           nixpkgs.legacyPackages.x86_64-linux.runCommand "nixfmt"
             {
               nativeBuildInputs = [ nixpkgs.legacyPackages.x86_64-linux.nixfmt ];
             }
             ''
-              cd ${self}
+              cd ${
+                lib.fileset.toSource {
+                  root = ./.;
+                  fileset = lib.fileset.fileFilter (f: f.hasExt "nix") ./.;
+                }
+              }
               find . -name '*.nix' -not -path '*/testdata/*' -print0 | xargs -0 nixfmt --check
               touch $out
             '';

@@ -32,6 +32,8 @@ let
   lib = pkgs.lib;
   system = pkgs.stdenv.hostPlatform.system;
   fleetmgr = self.packages.${system}.fleetmgr;
+  # What of this flake the installer evaluates fleet-manager from.
+  flakeSource = import ../lib/flake-source.nix { inherit lib; };
   snakeOil = import "${pkgs.path}/nixos/tests/ssh-keys.nix" pkgs;
   # nixpkgs' test CA, and its certificate for acme.test, the store's name.
   acme = "${pkgs.path}/nixos/tests/common/acme/server";
@@ -99,7 +101,7 @@ let
     (inputsOf u.home.activationPackage)
     (inputsOf u.home-files)
   ]) (lib.attrValues desk1.config.home-manager.users)
-  ++ [ "${self}" ]
+  ++ [ "${flakeSource}" ]
   ++ map (i: "${i}") (
     with inputs;
     [
@@ -134,7 +136,7 @@ let
             rev = "@rev@";
             revCount = 1;
             lastModified = commitTime;
-            narHash = self.narHash;
+            narHash = "@narHash@";
           };
           original = {
             type = "git";
@@ -171,6 +173,8 @@ let
         nativeBuildInputs = with pkgs; [
           git
           openssh
+          # nix-hash, for the hash of the fleet-manager the inventory pins.
+          nix
         ];
       }
       ''
@@ -186,7 +190,7 @@ let
         cp ${./install-delivery-vm.nix} config/vm.nix
         cp ${./install-vm.nix} config/install-vm.nix
         cp ${inventoryFlake} flake.nix
-        sed "s/@rev@/$rev/" ${inventoryLock} > flake.lock
+        sed -e "s/@rev@/$rev/" -e "s|@narHash@|$(nix-hash --type sha256 --sri ${flakeSource})|" ${inventoryLock} > flake.lock
         git init -q -b main
         git add -A
         git -c gpg.format=ssh -c user.signingKey=$TMPDIR/signing -c commit.gpgSign=true \
@@ -306,7 +310,13 @@ let
       --delivery ${store} --delivery-id ${id} "$@"
   '';
 
-  osInstall = import ../../lib/apps/os-install.nix { inherit pkgs self; };
+  osInstall = import ../../lib/apps/os-install.nix {
+    inherit pkgs;
+    self = {
+      outPath = "${flakeSource}";
+      rev = (import ../lib/revision.nix).conf.fleet.revision;
+    };
+  };
   # os-install on a terminal, as in the install test, with the line's flags.
   runOsInstall = pkgs.writeShellScript "run-os-install" ''
     touch /tmp/os-install.in

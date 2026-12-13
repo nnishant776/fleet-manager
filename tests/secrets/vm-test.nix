@@ -40,6 +40,7 @@
 let
   lib = pkgs.lib;
   mkHost = import ../lib/mkHost.nix { inherit inputs; };
+  flakeSource = import ../lib/flake-source.nix { inherit lib; };
   hostName = "scratch-secrets";
 
   hostNode = mkHost.modulesFor {
@@ -185,12 +186,11 @@ let
           git push -q origin host/${hostName}
         )
 
-        # The configuration upstream: this flake's files in one signed commit.
+        # The configuration upstream: this flake's files in one signed commit,
+        # those a host is built from (tests/lib/flake-source.nix).
         git init -q --bare -b main "$out/config.git"
         mkdir "$TMPDIR/config"
-        cp -r --no-preserve=mode ${self}/. "$TMPDIR/config/"
-        # A worktree carries a .git file that points outside the sandbox.
-        rm -rf "$TMPDIR/config/.git"
+        cp -r --no-preserve=mode ${flakeSource}/. "$TMPDIR/config/"
         git init -q -b main "$TMPDIR/config"
         git -C "$TMPDIR/config" remote add origin "$out/config.git"
         (
