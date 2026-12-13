@@ -45,6 +45,8 @@ no arguments offers these as a menu.
 | [`fleetmgr secrets host-enroll`](secrets-host-enroll.md) | Only the secrets repository's half of fleetmgr host enroll: admit a host from an enrollment file you already have |
 | [`fleetmgr secrets host-rekey`](secrets-host-rekey.md) | Only the secrets repository's half of fleetmgr host rekey: point a reinstalled host at the new key in its enrollment file |
 | [`fleetmgr secrets host-retire`](secrets-host-retire.md) | Remove a host and its files |
+| [`fleetmgr secrets recovery rotate`](secrets-recovery-rotate.md) | Make a new post-quantum recovery identity, and add it to every file beside the old one |
+| [`fleetmgr secrets recovery finish`](secrets-recovery-finish.md) | Remove the previous recovery key from every file, once the new one opens them all |
 | [`fleetmgr user init`](user-init.md) | Make your age identity, your signing key and the enrollment file to give the maintainer |
 | [`fleetmgr user password`](user-password.md) | Set your password on hosts, on your own branch |
 | [`fleetmgr user keys`](user-keys.md) | Set the SSH keys that may log in as you, or unlock your sudo, on hosts, on your own branch |
