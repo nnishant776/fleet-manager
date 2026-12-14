@@ -1,6 +1,14 @@
-# Every flake check, the VM tests among them, each in a job of its own on
-# GitHub's runners, side by side, on every pull request and push to main;
-# all but two, listed below, which run on the maintainer's machine.
+# The flake checks, each in a job of its own on GitHub's runners, side by
+# side; all but two, listed below, which run on the maintainer's machine.
+#
+# Each push to a pull request runs the quick checks: those that evaluate,
+# format and build without starting a machine. The VM tests, the checks whose
+# derivation needs the kvm or nixos-test system feature, run as well once the
+# pull request has the vm-tests label (gh pr edit <number> --add-label
+# vm-tests): adding the label starts a run, and so does each push while the
+# label is there. A run by hand (gh workflow run checks --ref <branch>) runs
+# them all. A push to main does not run them again: a merge moves main to the
+# commit its pull request already tested.
 #
 # The repository is public, so standard runners cost nothing; at most 20 jobs
 # run at once. A runner gives KVM, which install-nix-action opens to the
@@ -12,21 +20,29 @@
 name: checks
 
 on:
+  # labeled is there for the vm-tests label. GitHub starts a run for any
+  # label, as it cannot filter by name; for another label the run skips its
+  # jobs.
   pull_request:
-  push:
-    branches: [main]
+    types: [opened, synchronize, reopened, labeled]
   workflow_dispatch:
 
 permissions:
   contents: read
 
-# A newer push to the same pull request or branch cancels the run before it.
+# A newer run for the same pull request or branch cancels the run before it:
+# a push, or the vm-tests label added. A run for another label skips its
+# jobs, but the group is set before that, and a run cancels the one in
+# progress in its group even if it then runs nothing. So such a run takes a
+# group of its own, named by its run id, and cancels nothing.
 concurrency:
-  group: checks-${{ github.ref }}
+  group: checks-${{ case(github.event.action == 'labeled' && github.event.label.name != 'vm-tests', github.run_id, github.ref) }}
   cancel-in-progress: true
 
 jobs:
   list:
+    # Not for a label other than vm-tests; the check job is skipped with it.
+    if: github.event.action != 'labeled' || github.event.label.name == 'vm-tests'
     runs-on: ubuntu-latest
     outputs:
       checks: ${{ steps.list.outputs.checks }}
@@ -39,17 +55,52 @@ jobs:
       # - rpi-image-firstboot evaluates with the Raspberry Pi project's own
       #   nixpkgs, which the public cache barely holds, so a runner builds a
       #   whole system from source.
+      #
+      # A check is a VM test when its derivation needs the kvm or nixos-test
+      # system feature. A NixOS test (pkgs.testers.runNixOSTest) hides its
+      # derivation's attributes behind lib.lazyDerivation; its
+      # config.rawTestDerivation is the derivation itself. Should that name
+      # change, the VM tests would count as quick and run on every push,
+      # never the other way round. A check whose evaluation throws or fails
+      # an assertion counts as quick too, so that its own job shows why.
+      #
+      # Telling them apart evaluates the checks that evaluate NixOS systems,
+      # a minute or two; a run with the VM tests runs every check, so it reads
+      # only their names.
       - name: List the checks
         id: list
         env:
           LOCAL_ONLY: pi-gw-vm-users rpi-image-firstboot
+          # The VM tests as well: on a run by hand, or for a pull request with
+          # the label, the one just added among them.
+          VM_TESTS: ${{ github.event_name == 'workflow_dispatch' || github.event.label.name == 'vm-tests' || contains(github.event.pull_request.labels.*.name, 'vm-tests') }}
         run: |
-          checks=$(nix eval --json .#checks.x86_64-linux --apply builtins.attrNames |
-            jq -c --arg skip "$LOCAL_ONLY" '($skip | split(" ")) as $s | map(select(. as $n | $s | index($n) | not))')
+          if [ "$VM_TESTS" = true ]; then
+            kinds=$(nix eval --json .#checks.x86_64-linux --apply 'builtins.mapAttrs (name: check: "all")')
+            kind=all
+          else
+            kinds=$(nix eval --json .#checks.x86_64-linux --apply '
+              checks: builtins.mapAttrs (name: check:
+                let
+                  features = check.requiredSystemFeatures
+                    or check.config.rawTestDerivation.requiredSystemFeatures or [ ];
+                  vm = builtins.elem "kvm" features || builtins.elem "nixos-test" features;
+                in
+                if (builtins.tryEval vm).value then "vm" else "quick") checks')
+            kind=quick
+            echo "The VM tests do not run: the pull request has no vm-tests label."
+          fi
+          # The checks of that kind, the local ones left out.
+          checks=$(jq -c --arg skip "$LOCAL_ONLY" --arg kind "$kind" '($skip | split(" ")) as $s
+            | to_entries | map(select(.value == $kind and (.key as $n | $s | index($n) | not)) | .key)' <<<"$kinds")
+          echo "Checks: $checks"
           echo "checks=$checks" >> "$GITHUB_OUTPUT"
 
   check:
     needs: list
+    # A matrix over an empty list is an error, so with nothing to run there is
+    # no job. The condition comes before the matrix.
+    if: needs.list.outputs.checks != '[]'
     name: ${{ matrix.check }}
     runs-on: ubuntu-latest
     timeout-minutes: 90
