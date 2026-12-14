@@ -314,7 +314,12 @@ How to set one is under
 
 `fleetmgr secrets …` is the maintainer's tool, run in a clone of the secrets
 repository, with `--recovery ~/.fleet/recovery.age` for the passphrase-protected
-recovery identity. For a host it has `host-enroll`, `host-rekey`, `host-retire`,
+recovery identity. age asks for the passphrase itself. The unlocked identity
+stays in the run's memory, and only its `sops` commands get it. On Linux they
+get it as a sealed file in memory (`SOPS_AGE_KEY_FILE=/dev/fd/N`), not in
+their environment, which `ps eww` would show; on macOS it is `SOPS_AGE_KEY`.
+Any program running as you can still open that file through `/proc` while a
+`sops` command runs. For a host it has `host-enroll`, `host-rekey`, `host-retire`,
 `user-password`, `user-key` and `user-remove`. The clone stays on
 `main`: a command for a host works in a temporary worktree of that host's
 branch, commits there, and removes the worktree, and it refuses to build on a
