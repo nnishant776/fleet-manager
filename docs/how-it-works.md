@@ -819,7 +819,10 @@ takes these binaries when it has no pinned commit; see
 **The tests.** Every flake check, the VM tests and the `docs` check of this
 book among them, runs in CI on each pull request and push to `main`, each
 check in a job of its own on GitHub's runners, side by side. The runners give
-KVM; a job without it fails at once. Locally, `nix flake check` runs them all,
+KVM; a job without it fails at once. Two checks run only locally:
+`pi-gw-vm-users` runs VMs inside its test VM, which the runners' own VMs
+can't nest, and `rpi-image-firstboot` would build a whole system from the
+Raspberry Pi project's nixpkgs on every run. Locally, `nix flake check` runs them all,
 or `nix build .#checks.x86_64-linux.<check>` one. The VM tests build their
 hosts from a constant revision, so a commit that changes nothing a test builds
 leaves its result cached. `nix run .#secrets-harness` stands in for the

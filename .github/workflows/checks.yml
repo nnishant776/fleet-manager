@@ -1,5 +1,6 @@
 # Every flake check, the VM tests among them, each in a job of its own on
-# GitHub's runners, side by side, on every pull request and push to main.
+# GitHub's runners, side by side, on every pull request and push to main;
+# all but two, listed below, which run on the maintainer's machine.
 #
 # The repository is public, so standard runners cost nothing; at most 20 jobs
 # run at once. A runner gives KVM, which install-nix-action opens to the
@@ -32,9 +33,20 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - uses: cachix/install-nix-action@3dc140bfc76c49fbd4dd958429132e3746bcb086 # v31.11.5
+      # Two checks are left to the maintainer's machine:
+      # - pi-gw-vm-users runs VMs inside its test VM, a third level of KVM
+      #   under the runner's own VM; there its guests never boot.
+      # - rpi-image-firstboot evaluates with the Raspberry Pi project's own
+      #   nixpkgs, which the public cache barely holds, so a runner builds a
+      #   whole system from source.
       - name: List the checks
         id: list
-        run: echo "checks=$(nix eval --json .#checks.x86_64-linux --apply builtins.attrNames)" >> "$GITHUB_OUTPUT"
+        env:
+          LOCAL_ONLY: pi-gw-vm-users rpi-image-firstboot
+        run: |
+          checks=$(nix eval --json .#checks.x86_64-linux --apply builtins.attrNames |
+            jq -c --arg skip "$LOCAL_ONLY" '($skip | split(" ")) as $s | map(select(. as $n | $s | index($n) | not))')
+          echo "checks=$checks" >> "$GITHUB_OUTPUT"
 
   check:
     needs: list
