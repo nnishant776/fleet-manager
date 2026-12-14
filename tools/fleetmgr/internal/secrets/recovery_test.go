@@ -3,6 +3,8 @@ package secrets
 import (
 	"os"
 	"path/filepath"
+	"runtime"
+	"slices"
 	"testing"
 
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/engine"
@@ -74,12 +76,31 @@ func TestSameIdentityComparesTheKeysAlone(t *testing.T) {
 }
 
 func TestUseIdentityForSopsReplacesTheOneUnlockedBefore(t *testing.T) {
-	x := &engine.Ctx{Hidden: []engine.HiddenEnv{
+	for _, before := range []engine.HiddenEnv{
 		{Entry: "SOPS_AGE_KEY=AGE-SECRET-KEY-OLD", To: []string{"sops"}},
-		{Entry: "OTHER=1", To: []string{"ssh"}},
-	}}
-	UseIdentityForSops(x, "AGE-SECRET-KEY-PQ-NEW\n")
-	if len(x.Hidden) != 2 || x.Hidden[0].Entry != "OTHER=1" || x.Hidden[1].Entry != "SOPS_AGE_KEY=AGE-SECRET-KEY-PQ-NEW" {
-		t.Errorf("hidden: %+v", x.Hidden)
+		SopsKey("AGE-SECRET-KEY-OLD"),
+	} {
+		x := &engine.Ctx{Hidden: []engine.HiddenEnv{before, {Entry: "OTHER=1", To: []string{"ssh"}}}}
+		UseIdentityForSops(x, "AGE-SECRET-KEY-PQ-NEW\n")
+		if len(x.Hidden) != 2 || x.Hidden[0].Entry != "OTHER=1" || !sameHidden(x.Hidden[1], SopsKey("AGE-SECRET-KEY-PQ-NEW")) {
+			t.Errorf("hidden: %+v", x.Hidden)
+		}
+	}
+}
+
+func sameHidden(a, b engine.HiddenEnv) bool {
+	return a.Entry == b.Entry && a.File == b.File && slices.Equal(a.To, b.To)
+}
+
+// On Linux, sops gets the identity in a file in memory, never in its
+// environment; elsewhere in SOPS_AGE_KEY.
+func TestSopsKeyIsAFileOnLinux(t *testing.T) {
+	k := SopsKey("AGE-SECRET-KEY-PQ-1X\n")
+	want := engine.HiddenEnv{Entry: "SOPS_AGE_KEY=AGE-SECRET-KEY-PQ-1X", To: []string{"sops"}}
+	if runtime.GOOS == "linux" {
+		want = engine.HiddenEnv{Entry: "SOPS_AGE_KEY_FILE=AGE-SECRET-KEY-PQ-1X", To: []string{"sops"}, File: true}
+	}
+	if !sameHidden(k, want) {
+		t.Errorf("SopsKey: %+v, want %+v", k, want)
 	}
 }

@@ -117,7 +117,7 @@ func userEditFlow(f engine.Flow, e userEdit) *engine.Flow {
 				}
 				return true, ""
 			},
-			Do: engine.Cmd("age", "-d", "{{.identity}}").ReadOnly().Prompts().CaptureEnv("SOPS_AGE_KEY", "sops").OK("unlocked for this run"),
+			Do: engine.Cmd("age", "-d", "{{.identity}}").ReadOnly().Prompts().CaptureHidden(secrets.SopsKey).OK("unlocked for this run"),
 		},
 		secrets.OpenWork(),
 		engine.Step{Title: e.title, Why: e.why, Do: engine.Func(func(x *engine.Ctx) error { return editOwnFiles(x, e) })},

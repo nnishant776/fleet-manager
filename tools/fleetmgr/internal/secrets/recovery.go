@@ -185,8 +185,8 @@ func EncryptedFiles(x *engine.Ctx, ref string) ([]EncryptedFile, error) {
 }
 
 // OpensWith checks that a file on a ref opens with identity and with nothing
-// else: none of the identities sops would also read (SOPS_AGE_KEY_FILE,
-// SOPS_AGE_KEY_CMD, its own keys file) is in reach. The file is decrypted to
+// else: none of the identities sops would also read (the other SOPS_AGE_KEY
+// variables, its own keys file) is in reach. The file is decrypted to
 // nowhere; nothing of it is shown or kept.
 func OpensWith(x *engine.Ctx, ref, path, identity string) error {
 	doc, err := repoCmd("git", "show", ref+":"+path).RunQuiet(x)
@@ -206,12 +206,21 @@ func OpensWith(x *engine.Ctx, ref, path, identity string) error {
 	if err := os.Mkdir(empty, 0o700); err != nil {
 		return err
 	}
-	res, err := x.Runner.Run(x.Context, engine.Spec{
-		Name: "env",
-		Args: []string{"-u", "SOPS_AGE_KEY_FILE", "-u", "SOPS_AGE_KEY_CMD", "XDG_CONFIG_HOME=" + empty,
-			"sops", "--decrypt", "--output", os.DevNull, file},
-		Hidden: []string{"SOPS_AGE_KEY=" + identity},
-	})
+	key := SopsKey(identity)
+	var args []string
+	for _, v := range []string{sopsKeyEnv, sopsKeyFileEnv, sopsKeyCmdEnv} {
+		if v != sopsKeyVar(key) {
+			args = append(args, "-u", v)
+		}
+	}
+	args = append(args, "XDG_CONFIG_HOME="+empty, "sops", "--decrypt", "--output", os.DevNull, file)
+	spec := engine.Spec{Name: "env", Args: args}
+	if key.File {
+		spec.HiddenFiles = []string{key.Entry}
+	} else {
+		spec.Hidden = []string{key.Entry}
+	}
+	res, err := x.Runner.Run(x.Context, spec)
 	if err != nil {
 		msg := strings.TrimSpace(res.Stderr)
 		if i := strings.LastIndexByte(msg, '\n'); i >= 0 {
@@ -223,13 +232,13 @@ func OpensWith(x *engine.Ctx, ref, path, identity string) error {
 }
 
 // UseIdentityForSops makes identity the one the run's later sops commands
-// decrypt with (SOPS_AGE_KEY), in place of any the run unlocked before.
+// decrypt with (SopsKey), in place of any the run unlocked before.
 func UseIdentityForSops(x *engine.Ctx, identity string) {
 	kept := x.Hidden[:0]
 	for _, h := range x.Hidden {
-		if !(strings.HasPrefix(h.Entry, "SOPS_AGE_KEY=") && slices.Contains(h.To, "sops")) {
+		if !isSopsKey(h) {
 			kept = append(kept, h)
 		}
 	}
-	x.Hidden = append(kept, engine.HiddenEnv{Entry: "SOPS_AGE_KEY=" + strings.TrimSpace(identity), To: []string{"sops"}})
+	x.Hidden = append(kept, SopsKey(identity))
 }

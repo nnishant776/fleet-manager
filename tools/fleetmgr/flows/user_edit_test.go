@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/engine"
+	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/secrets"
 )
 
 const (
@@ -145,11 +146,12 @@ func TestUserPasswordChangesTheFilesOfTheHostsAndPushesTheBranch(t *testing.T) {
 			t.Errorf("stored %q", s.Stdin)
 		}
 		// The unlocked identity reaches sops and nothing else.
-		if s.Name != "sops" && len(s.Hidden) > 0 {
+		got := append(append([]string{}, s.Hidden...), s.HiddenFiles...)
+		if s.Name != "sops" && len(got) > 0 {
 			t.Errorf("%s got the identity", s.Name)
 		}
-		if s.Name == "sops" && (len(s.Hidden) != 1 || s.Hidden[0] != "SOPS_AGE_KEY=AGE-SECRET-KEY-1TEST") {
-			t.Errorf("sops got %v", s.Hidden)
+		if want := secrets.SopsKey("AGE-SECRET-KEY-1TEST").Entry; s.Name == "sops" && (len(got) != 1 || got[0] != want) {
+			t.Errorf("sops got %v", got)
 		}
 	}
 	// Judged by his own key and the signers, nothing else.

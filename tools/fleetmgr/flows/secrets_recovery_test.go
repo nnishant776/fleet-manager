@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/engine"
+	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/secrets"
 )
 
 const (
@@ -235,10 +236,18 @@ func TestRecoveryRotateAddsTheNewKeyEverywhereAndPutsTheNewIdentityInPlace(t *te
 	for _, s := range fake.Ran {
 		if s.Name == "env" && slices.Contains(s.Args, "--decrypt") {
 			checks++
-			if !slices.ContainsFunc(s.Hidden, func(h string) bool {
-				return strings.HasPrefix(h, "SOPS_AGE_KEY=") && strings.Contains(h, newRecoveryIdentity)
-			}) || !slices.Contains(s.Args, "SOPS_AGE_KEY_FILE") {
-				t.Errorf("check %v %v", s.Args, s.Hidden)
+			// The identity file, comments and all, as SopsKey passes it.
+			set, _, _ := strings.Cut(secrets.SopsKey(newRecoveryIdentity).Entry, "=")
+			if !slices.ContainsFunc(append(slices.Clone(s.Hidden), s.HiddenFiles...), func(h string) bool {
+				return strings.HasPrefix(h, set+"=") && strings.Contains(h, newRecoveryIdentity)
+			}) {
+				t.Errorf("check %v got %v %v", s.Args, s.Hidden, s.HiddenFiles)
+			}
+			// Every other variable sops reads an identity from is unset.
+			for _, v := range []string{"SOPS_AGE_KEY", "SOPS_AGE_KEY_FILE", "SOPS_AGE_KEY_CMD"} {
+				if slices.Contains(s.Args, v) == (v == set) {
+					t.Errorf("check %v, with the identity in %s", s.Args, set)
+				}
 			}
 		}
 	}
