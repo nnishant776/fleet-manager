@@ -41,7 +41,7 @@ func TestAdmittingAHostPutsBackWhenTheCommitFails(t *testing.T) {
 		}
 		return engine.Result{}, nil
 	})
-	err := engine.RunWith(x, SecretsHostEnroll, map[string]string{"repo": repo, "recovery": "", "host": "pi", "from": from})
+	err := engine.RunWith(x, SecretsHostEnroll, map[string]string{"repo": repo, "recovery": "", "host": "pi", "from": from, "enroll-sha256": sumOf(enrollDoc)})
 	if err == nil || !strings.Contains(err.Error(), "Commit") {
 		t.Fatalf("got %v\n%s", err, out)
 	}
@@ -180,5 +180,22 @@ func TestAnInterruptedEnrollmentStillStopsTheAgent(t *testing.T) {
 	}
 	if strings.Contains(out.String(), "new identity") {
 		t.Errorf("an identity that was never made is reported kept:\n%s", &out)
+	}
+}
+
+func TestSecretsHostEnrollRefusesAFileThatIsNotTheInstallers(t *testing.T) {
+	cacheRecovery(t)
+	from := filepath.Join(t.TempDir(), "pi.enroll")
+	_ = os.WriteFile(from, []byte(enrollDoc), 0o644)
+	x, fake, out := newFakeCtx(func(engine.Spec) (engine.Result, error) { return engine.Result{}, nil })
+	other := sumOf(enrollDoc + "# changed\n")
+	err := engine.RunWith(x, SecretsHostEnroll, map[string]string{"repo": t.TempDir(), "recovery": "", "host": "pi", "from": from, "enroll-sha256": other})
+	if err == nil || !strings.Contains(err.Error()+out.String(), "not the file the host made") {
+		t.Fatalf("got %v\n%s", err, out)
+	}
+	for _, c := range fake.Commands() {
+		if strings.HasPrefix(c, "git worktree") || strings.HasPrefix(c, "sops") {
+			t.Errorf("ran %s after the refusal", c)
+		}
 	}
 }

@@ -1,9 +1,12 @@
 package flows
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -174,6 +177,11 @@ func enrollmentDoc(host, configKey string) string {
 	return doc
 }
 
+func sumOf(doc string) string {
+	s := sha256.Sum256([]byte(doc))
+	return hex.EncodeToString(s[:])
+}
+
 func enrollmentCtx(t *testing.T, doc, address string) (*engine.Ctx, string) {
 	t.Helper()
 	dir := t.TempDir()
@@ -185,6 +193,9 @@ func enrollmentCtx(t *testing.T, doc, address string) (*engine.Ctx, string) {
 	}
 	x, _, _ := newFakeCtx(func(engine.Spec) (engine.Result, error) { return engine.Result{}, nil })
 	x.Values["host"], x.Values["repo"], x.Values["imp_address"] = "desk1", dir, address
+	if doc != "" {
+		x.Values["enroll-sha256"] = sumOf(doc)
+	}
 	return x, file
 }
 
@@ -248,5 +259,31 @@ func TestStoreNewHostPasswordsSkipsWhatIsDone(t *testing.T) {
 		if !strings.Contains(out.String(), want) {
 			t.Errorf("output lacks %q:\n%s", want, out)
 		}
+	}
+}
+
+func TestTakeNewHostEnrollmentChecksTheInstallersHash(t *testing.T) {
+	doc := enrollmentDoc("desk1", enrollConfig)
+	address := "git@github.com:example-org/inventory.git"
+	x, file := enrollmentCtx(t, doc, address)
+	x.Values["from"] = file
+	x.Values["enroll-sha256"] = "0000" + sumOf(doc)[4:]
+	if err := takeNewHostEnrollment(x); err == nil || !strings.Contains(err.Error(), "not the file the host made") {
+		t.Errorf("a wrong hash: %v", err)
+	}
+	// Spaced in fours, in capitals, and at the first 32 digits.
+	x, file = enrollmentCtx(t, doc, address)
+	x.Values["from"] = file
+	grouped := regexp.MustCompile(`.{4}`).ReplaceAllString(strings.ToUpper(sumOf(doc)[:32]), "$0 ")
+	x.Values["enroll-sha256"] = "sha256: " + grouped
+	if err := takeNewHostEnrollment(x); err != nil {
+		t.Errorf("a spaced, upper-case prefix: %v", err)
+	}
+	// Needed without a terminal.
+	x, file = enrollmentCtx(t, doc, address)
+	x.Values["from"] = file
+	delete(x.Values, "enroll-sha256")
+	if err := takeNewHostEnrollment(x); err == nil || !strings.Contains(err.Error(), "--enroll-sha256") {
+		t.Errorf("no hash: %v", err)
 	}
 }

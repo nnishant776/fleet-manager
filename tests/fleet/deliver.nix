@@ -127,7 +127,7 @@ pkgs.runCommand "fleet-deliver"
     git init -q --bare secrets-origin.git
     git clone -q "file://$PWD/secrets-origin.git" secrets 2> /dev/null
     (cd secrets && echo "# Secrets" > README.md && git add -A && git commit -q -m init && git push -q origin main)
-    fleetmgr secrets host-enroll desk1 --from desk1.enroll --repo secrets --yes > enroll.out 2>&1 || { cat enroll.out; exit 1; }
+    fleetmgr secrets host-enroll desk1 --from desk1.enroll --enroll-sha256 "$(sha256sum desk1.enroll | cut -d" " -f1)" --repo secrets --yes > enroll.out 2>&1 || { cat enroll.out; exit 1; }
     git -C secrets push -q origin host/desk1
     fleetmgr secrets user-enroll alice --from alice.uenroll --host desk1 --repo secrets --yes > uenroll.out 2>&1 || { cat uenroll.out; exit 1; }
     grep -q "no inventory is known to tell whether desk1 fetches from a store" uenroll.out \

@@ -271,8 +271,14 @@ pkgs.runCommand "fleet-host-new"
     # The installer's side: desk1's identity and enrollment file.
     fleetmgr-secrets-sync init --state idstate --host desk1
     [ -f idstate/desk1.enroll ]
+    sum="$(sha256sum idstate/desk1.enroll | cut -d' ' -f1)"
 
-    new_typed --from idstate/desk1.enroll --support-keys support-keys.pub > out2 2>&1 || { cat out2; exit 1; }
+    # A hash that is not the file's stops part 2 before anything is enrolled.
+    if new --from idstate/desk1.enroll --enroll-sha256 "$(echo "$sum" | tr 0-9a-f a-f0-9)" --support-keys support-keys.pub > out1b 2>&1; then echo "a wrong hash was taken"; cat out1b; exit 1; fi
+    grep -qF "not the file the host made" out1b || { echo "no word on the wrong hash"; cat out1b; exit 1; }
+    if git -C secrets-origin.git rev-parse -q --verify host/desk1 > /dev/null; then echo "a wrong hash enrolled the host"; exit 1; fi
+
+    new_typed --from idstate/desk1.enroll --enroll-sha256 "$sum" --support-keys support-keys.pub > out2 2>&1 || { cat out2; exit 1; }
     # Typed in hidden: what is on the screen does not show it.
     if grep -qF pw-bob out2; then echo "the password was shown as it was typed"; cat out2; exit 1; fi
     git -C secrets-origin.git rev-parse -q --verify host/desk1 > /dev/null || { echo "host/desk1 of the secrets is not pushed"; cat out2; exit 1; }
@@ -330,13 +336,13 @@ pkgs.runCommand "fleet-host-new"
       [ -z "$(git -C secrets status --porcelain)" ] || { echo "a later run left the secrets dirty"; cat $1; exit 1; }
       [ "$(posts)" = 2 ] || { echo "a later run posted a key"; cat $1; exit 1; }
     }
-    new --from idstate/desk1.enroll --support-keys support-keys.pub > out3 2>&1 || { cat out3; exit 1; }
+    new --from idstate/desk1.enroll --enroll-sha256 "$sum" --support-keys support-keys.pub > out3 2>&1 || { cat out3; exit 1; }
     for want in "it is enrolled already, with this identity" "stay as they are: the same keys" "nothing to push" "an earlier run added it" "alice gets no password" "bob has a password stored already"; do
       grep -qF -e "$want" out3 || { echo "the third run does not say: $want"; cat out3; exit 1; }
     done
     [ "$(grep -cF "registered already, read-only, as desk1" out3)" = 2 ] || { echo "the third run does not find both keys registered"; cat out3; exit 1; }
     unchanged out3
-    new --from idstate/desk1.enroll > out4 2>&1 || { cat out4; exit 1; }
+    new --from idstate/desk1.enroll --enroll-sha256 "$sum" > out4 2>&1 || { cat out4; exit 1; }
     grep -qF "holds them already" out4 || { echo "the fourth run does not say support's keys are there"; cat out4; exit 1; }
     grep -qF "bob has a password stored already" out4 || { echo "the fourth run asks for bob's password again"; cat out4; exit 1; }
     [ "$(grep -cF "registered already, read-only, as desk1" out4)" = 2 ] || { echo "the fourth run does not find both keys registered"; cat out4; exit 1; }

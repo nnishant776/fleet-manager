@@ -330,13 +330,13 @@ func runOSInstall(x *engine.Ctx) error {
 	}
 	if x.Value("state_path") != "" && x.Value("identity") == "" && x.Value("no-enroll") != "true" {
 		if x.Value("delivery") != "" {
-			x.UI.Text("When it shows the enrollment file and its QR code, on the maintainer's machine:")
-			x.Say("  fleetmgr host new {{.host}} --from <the file>, with the flags it was set up with; or")
-			x.Say("  fleetmgr secrets host-enroll {{.host}} --from <the file>, push host/{{.host}}, and fleetmgr deliver {{.host}}")
+			x.UI.Text("When it shows the enrollment file's sha256, copy the file (--enroll-out to a USB stick, or over SSH) and, on the maintainer's machine:")
+			x.Say("  fleetmgr host new {{.host}} --from <the file> --enroll-sha256 <the hash shown>, with the flags it was set up with; or")
+			x.Say("  fleetmgr secrets host-enroll {{.host}} --from <the file> --enroll-sha256 <the hash shown>, push host/{{.host}}, and fleetmgr deliver {{.host}}")
 			x.UI.Text("  then press Enter here: it takes the host's file from its store once it is there")
 		} else {
-			x.UI.Text("When it shows the enrollment file and its QR code, on the maintainer's machine:")
-			x.Say("  fleetmgr secrets host-enroll {{.host}} --from <the file>")
+			x.UI.Text("When it shows the enrollment file's sha256, copy the file (--enroll-out to a USB stick, or over SSH) and, on the maintainer's machine:")
+			x.Say("  fleetmgr secrets host-enroll {{.host}} --from <the file> --enroll-sha256 <the hash shown>")
 			x.UI.Text("  add the deploy key it prints to the secrets repository, read-only")
 			if private(x) {
 				x.UI.Text("  and the configuration key to the configuration repository, read-only")

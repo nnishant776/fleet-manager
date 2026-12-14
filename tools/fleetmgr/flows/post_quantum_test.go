@@ -22,7 +22,7 @@ func TestSecretsHostEnrollRefusesAClassicKeyForANewHost(t *testing.T) {
 		}
 		return engine.Result{}, nil
 	})
-	err := engine.RunWith(x, SecretsHostEnroll, map[string]string{"repo": t.TempDir(), "recovery": "", "host": "pi", "from": from})
+	err := engine.RunWith(x, SecretsHostEnroll, map[string]string{"repo": t.TempDir(), "recovery": "", "host": "pi", "from": from, "enroll-sha256": sumOf(strings.Replace(enrollDoc, "age1pq1testrecipient", classicAge, 1))})
 	if err == nil || !strings.Contains(out.String(), "names a classic age key") || !strings.Contains(out.String(), "fleetmgr host rekey") {
 		t.Fatalf("got %v\n%s", err, out)
 	}

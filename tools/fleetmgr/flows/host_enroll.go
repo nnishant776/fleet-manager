@@ -592,6 +592,7 @@ func copyEnrollment(x *engine.Ctx) error {
 	// Next to the secrets checkout, whose .gitignore keeps *.enroll out.
 	path := filepath.Join(x.Value("repo"), x.Value("host")+".enroll")
 	x.Values["from"] = path
+	x.Values["enroll-sha256"] = remote
 	x.Values["enroll_doc"] = doc
 	e, err := secrets.ParseEnrollment(doc)
 	if err != nil {
@@ -651,7 +652,7 @@ func runHostEnroll(x *engine.Ctx) error {
 		return fmt.Errorf("%s is enrolled with another identity (%s…); if it was reinstalled, run fleetmgr secrets host-rekey %s --from %s",
 			x.Value("host"), other[:12], x.Value("host"), x.Value("from"))
 	}
-	args := []string{"secrets", "host-enroll", "{{.host}}", "--from", "{{.from}}", "--repo", "{{.repo}}", "--recovery", "{{.recovery}}"}
+	args := []string{"secrets", "host-enroll", "{{.host}}", "--from", "{{.from}}", "--enroll-sha256", "{{.enroll-sha256}}", "--repo", "{{.repo}}", "--recovery", "{{.recovery}}"}
 	if x.Options.Yes {
 		args = append(args, "--yes")
 	}

@@ -86,6 +86,8 @@ var HostNew = &engine.Flow{
 		secrets.RepoInput, secrets.RecoveryInput,
 		{Name: "from", Prompt: "Its enrollment file", Optional: true,
 			Help: "The enrollment file the installer shows, copied here; without it, a run on a terminal waits for it"},
+		{Name: "enroll-sha256", Prompt: secrets.EnrollSumInput.Prompt, Optional: true,
+			Help: secrets.EnrollSumInput.Help + "; asked for on a terminal when not given, and needed with --yes"},
 		{Name: "user", Prompt: "Support account", Help: "The account the maintainer logs in to the host as; support by default",
 			Default: func(*engine.Ctx) (string, error) { return "support", nil }},
 		{Name: "support-keys", Prompt: "File with support's login keys", Optional: true,
@@ -493,7 +495,7 @@ func takeNewHostEnrollment(x *engine.Ctx) error {
 				return fmt.Errorf("the installer shows %s's enrollment file once it has made the host's identity: copy it here and run this again with --from <file>", x.Value("host"))
 			}
 			x.Say("On the installer, once it shows {{.host}}'s enrollment file, copy the file to " + from +
-				" (it holds public keys only; the secrets checkout's .gitignore keeps *.enroll out), or type it in from its QR code.")
+				" (it holds public keys only; the secrets checkout's .gitignore keeps *.enroll out), and have its sha256 at hand: the installer shows it.")
 			if err := engine.WaitFor(x, "Is the file at "+from+"?"); err != nil {
 				return err
 			}
@@ -504,6 +506,9 @@ func takeNewHostEnrollment(x *engine.Ctx) error {
 	}
 	doc, err := os.ReadFile(from)
 	if err != nil {
+		return err
+	}
+	if err := takeEnrollSum(x, string(doc)); err != nil {
 		return err
 	}
 	e, err := secrets.ParseEnrollment(string(doc))
@@ -614,5 +619,29 @@ func showNewHostNext(x *engine.Ctx) error {
 	}
 	x.Say("{{.host}} is enrolled and its keys are registered. Press Enter on the installer: it clones the inventory with the host's own key, " +
 		"fetches its secrets, and installs. After its first boot, check it with:\n  fleetmgr host check {{.host}} --flake " + x.Value("flake"))
+	return nil
+}
+
+// takeEnrollSum checks the file against the hash the installer showed, asked
+// for on a terminal when not given, and keeps it for host-enroll.
+func takeEnrollSum(x *engine.Ctx, doc string) error {
+	given := x.Value("enroll-sha256")
+	if given == "" {
+		if !x.UI.Interactive() || x.Options.Yes {
+			return errors.New("enroll-sha256 is needed: give --enroll-sha256 with the hash the installer shows for the enrollment file")
+		}
+		var err error
+		given, err = x.UI.Input(secrets.EnrollSumInput.Prompt, secrets.EnrollSumInput.Help, "", func(v string) error {
+			return secrets.CheckEnrollmentSum(doc, v)
+		})
+		if err != nil {
+			return err
+		}
+	}
+	if err := secrets.CheckEnrollmentSum(doc, given); err != nil {
+		return err
+	}
+	x.Values["enroll-sha256"] = given
+	x.UI.OK("the sha256 matches the installer's")
 	return nil
 }

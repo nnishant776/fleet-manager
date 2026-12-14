@@ -13,8 +13,8 @@ To enroll a running host, use fleetmgr host enroll, which does this and the step
 ```
 fleetmgr secrets host-enroll [HOST] [flags]
 
-fleetmgr secrets host-enroll laptop1 --from laptop1.enroll
-ssh support@laptop1 sudo cat /var/lib/fleet/laptop1.enroll | fleetmgr secrets host-enroll laptop1 --from -
+fleetmgr secrets host-enroll laptop1 --from laptop1.enroll --enroll-sha256 1a2b3c4d5e6f708192a3b4c5d6e7f801
+ssh support@laptop1 sudo cat /var/lib/fleet/laptop1.enroll | fleetmgr secrets host-enroll laptop1 --from - --enroll-sha256 1a2b3c4d5e6f708192a3b4c5d6e7f801
 ```
 
 ## Flags
@@ -25,6 +25,7 @@ ssh support@laptop1 sudo cat /var/lib/fleet/laptop1.enroll | fleetmgr secrets ho
 | `--recovery` | Your passphrase-encrypted age identity (age -p). Empty: sops uses SOPS_AGE_KEY_FILE or SOPS_AGE_KEY |
 | `--host` | The host's name: lowercase letters, digits and '-' |
 | `--from` | The host's enrollment file, as written by fleetmgr-secrets-sync init, or - for standard input |
+| `--enroll-sha256` | The sha256 the installer's screen shows for the enrollment file; spaces are ignored, and at least its first 32 hex digits are needed |
 
 Every command also takes `--dry-run` (show every step and command; look, but
 change nothing), `-y`/`--yes` (run changes without asking) and `--verbose`.
@@ -48,29 +49,31 @@ if [ "$(git -C "$(dirname "$f")" rev-parse --is-inside-work-tree 2>/dev/null)" =
 
 3. **Read the enrollment file.** It holds the host's two public keys: the age recipient its secrets are encrypted to, and the deploy key it fetches them with.
 
-4. **Look up host/HOST.** A host's branch is host/\<name>; a host that has one is enrolled. A branch of another identity is re-keyed, not enrolled over.
+4. **Check the enrollment file against the installer's hash.** The file may travel by a stick or a copy. The sha256 the installer shows on its own screen proves it is the file the host made.
 
-5. **Unlock your recovery identity.** Decrypted into this run's memory only, for the sops commands below. age asks for its passphrase.
+5. **Look up host/HOST.** A host's branch is host/\<name>; a host that has one is enrolled. A branch of another identity is re-keyed, not enrolled over.
+
+6. **Unlock your recovery identity.** Decrypted into this run's memory only, for the sops commands below. age asks for its passphrase.
 
    ```
    $ age -d RECOVERY
    ```
 
-6. **Open a worktree of BRANCH.** The change is made in a temporary worktree of the branch, so that your checkout stays on main and the commit holds this change and nothing else. It goes away at the end, or when the run stops.
+7. **Open a worktree of BRANCH.** The change is made in a temporary worktree of the branch, so that your checkout stays on main and the commit holds this change and nothing else. It goes away at the end, or when the run stops.
 
-7. **Create hosts/HOST.yaml.** sops encrypts an empty document to the host and to your recovery recipient.
+8. **Create hosts/HOST.yaml.** sops encrypts an empty document to the host and to your recovery recipient.
 
-8. **Write the enrollment record.** enroll holds the host's public identity as the host wrote it. Hosts do not read it; it is a record of what the branch was made for.
+9. **Write the enrollment record.** enroll holds the host's public identity as the host wrote it. Hosts do not read it; it is a record of what the branch was made for.
 
-9. **Commit.** Signed with your key, if this checkout signs; hosts accept only signed commits. Push the branch afterwards.
+10. **Commit.** Signed with your key, if this checkout signs; hosts accept only signed commits. Push the branch afterwards.
 
-10. **Remove the worktree.** It was only for this change; the commit is on BRANCH in your clone.
+11. **Remove the worktree.** It was only for this change; the commit is on BRANCH in your clone.
 
    ```
    $ cd REPO && git worktree remove --force WORK
    ```
 
-11. **Register HOST's deploy key.** The host fetches this repository with it; it must be read-only.
+12. **Register HOST's deploy key.** The host fetches this repository with it; it must be read-only.
 
    > Secrets deploy key of HOST:
    > DEPLOY_KEY

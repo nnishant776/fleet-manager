@@ -61,6 +61,7 @@ fleetmgr host new desk1 --flake inventory --repo secrets --platform x86_64-linux
 | `--repo` | Your clone of the secrets repository, left on main, or the name of a repository (fleetmgr repo list), which means the tool's own clone of it; defaults to FLEETMGR_SECRETS_REPO, then this directory |
 | `--recovery` | Your passphrase-encrypted age identity (age -p). Empty: sops uses SOPS_AGE_KEY_FILE or SOPS_AGE_KEY |
 | `--from` | The enrollment file the installer shows, copied here; without it, a run on a terminal waits for it |
+| `--enroll-sha256` | The sha256 the installer's screen shows for the enrollment file; spaces are ignored, and at least its first 32 hex digits are needed; asked for on a terminal when not given, and needed with --yes |
 | `--user` | The account the maintainer logs in to the host as; support by default |
 | `--support-keys` | The SSH public keys, one per line, that log in to the support account; needed unless host/\<host> of the secrets repository holds them already |
 | `--no-password` | An account that logs in by key only, and gets no password; given once per account; may be given more than once |

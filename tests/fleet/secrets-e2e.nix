@@ -236,7 +236,7 @@ pkgs.runCommand "fleetmgr-secrets-e2e"
 
     # --- host-enroll, user-password, user-key ---
     verify "the start"
-    tool host-enroll alpha --from alpha.enroll
+    tool host-enroll alpha --from alpha.enroll --enroll-sha256 "$(sha256sum alpha.enroll | cut -d" " -f1)"
     branch host/alpha alpha.enroll "host-enroll: alpha"
     file host/alpha hosts/alpha.yaml alpha
     verify "host-enroll alpha"
@@ -251,7 +251,7 @@ pkgs.runCommand "fleetmgr-secrets-e2e"
     file host/alpha users/alice/alpha.yaml alpha "password ssh_key ssh_key_pub"
     verify "user-key alice alpha"
 
-    tool host-enroll beta --from beta.enroll
+    tool host-enroll beta --from beta.enroll --enroll-sha256 "$(sha256sum beta.enroll | cut -d" " -f1)"
     branch host/beta beta.enroll "host-enroll: beta"
     file host/beta hosts/beta.yaml beta
     printf 'pw-bob' | tool user-password bob beta --password-stdin
@@ -279,11 +279,11 @@ pkgs.runCommand "fleetmgr-secrets-e2e"
     # option is left out for it, as it decrypts nothing.
     # The recovery file reaches the tool: one that is not there is named, and
     # nothing is changed.
-    if ${oldName}/bin/fleetmgr-secrets --recovery no-such.age --repo=repo host-enroll gamma --from gamma.enroll --yes \
+    if ${oldName}/bin/fleetmgr-secrets --recovery no-such.age --repo=repo host-enroll gamma --from gamma.enroll --enroll-sha256 "$(sha256sum gamma.enroll | cut -d" " -f1)" --yes \
       > old.out 2>&1; then fail "the recovery file was not passed on"; fi
     grep -q "no-such.age" old.out || { cat old.out; fail "the missing recovery file is not named"; }
     verify "fleetmgr-secrets --recovery no-such.age host-enroll gamma, which stopped"
-    ${oldName}/bin/fleetmgr-secrets --repo repo host-enroll gamma --from gamma.enroll --yes 2> old.err
+    ${oldName}/bin/fleetmgr-secrets --repo repo host-enroll gamma --from gamma.enroll --enroll-sha256 "$(sha256sum gamma.enroll | cut -d" " -f1)" --yes 2> old.err
     [ "$(grep -c "^fleetmgr-secrets is now 'fleetmgr secrets \.\.\.'" old.err)" = 1 ] || { cat old.err; fail "the old name does not say once what it is now"; }
     branch host/gamma gamma.enroll "host-enroll: gamma"
     file host/gamma hosts/gamma.yaml gamma
@@ -316,7 +316,7 @@ pkgs.runCommand "fleetmgr-secrets-e2e"
       grep -q "Put back what this run changed" tool.out || { echo "$1: nothing was put back"; cat tool.out; exit 1; }
       state | diff before.state - || fail "$1: the repository is not as it was"
     }
-    if tool host-enroll beta --from beta.enroll > tool.out 2>&1; then fail "committed unsigned"; fi
+    if tool host-enroll beta --from beta.enroll --enroll-sha256 "$(sha256sum beta.enroll | cut -d" " -f1)" > tool.out 2>&1; then fail "committed unsigned"; fi
     unfinished "host-enroll beta"
     if tool host-rekey alpha --from alpha.enroll > tool.out 2>&1; then fail "committed unsigned"; fi
     unfinished "host-rekey alpha"
@@ -361,13 +361,16 @@ pkgs.runCommand "fleetmgr-secrets-e2e"
     # It refuses the same mistakes always, and enrolling a host again with the
     # identity it holds changes nothing.
     git -C repo rev-parse host/alpha > alpha.tip
-    if tool host-enroll alpha --from alpha.enroll 2>&1 | tee tool.err; then fail "enrolled alpha twice"; fi
+    if tool host-enroll alpha --from alpha.enroll --enroll-sha256 "$(sha256sum alpha.enroll | cut -d" " -f1)" 2>&1 | tee tool.err; then fail "enrolled alpha twice"; fi
     grep -q "already enrolled with another identity; use host-rekey" tool.err
-    tool host-enroll alpha --from alpha2.enroll
+    tool host-enroll alpha --from alpha2.enroll --enroll-sha256 "$(sha256sum alpha2.enroll | cut -d" " -f1)"
     [ "$(git -C repo rev-parse host/alpha)" = "$(cat alpha.tip)" ] \
       || fail "enrolling alpha again with its identity changed its branch"
-    if tool host-enroll gamma --from alpha.enroll 2>&1 | tee tool.err; then fail "accepted another host's file"; fi
+    if tool host-enroll gamma --from alpha.enroll --enroll-sha256 "$(sha256sum alpha.enroll | cut -d" " -f1)" 2>&1 | tee tool.err; then fail "accepted another host's file"; fi
     grep -q "enrollment file is for host 'alpha', not 'gamma'" tool.err
+    # A file that is not the one the installer showed the hash of is refused.
+    if tool host-enroll alpha --from alpha.enroll --enroll-sha256 "$(sha256sum alpha2.enroll | cut -d" " -f1)" 2>&1 | tee tool.err; then fail "accepted a file with the wrong hash"; fi
+    grep -q "not the file the host made" tool.err
     if tool host-retire gamma 2>&1 | tee tool.err; then fail "retired a host that is not enrolled"; fi
     grep -q "host 'gamma' is not enrolled" tool.err
     verify "the refused commands"
