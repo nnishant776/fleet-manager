@@ -1281,7 +1281,7 @@ file is made once the host is enrolled.
 
 ```
 installer                      maintainer                                store
-   |  make the identity, in memory; show the enrollment file and its QR code
+   |  make the identity, in memory; show the enrollment file's sha256
    |---- enrollment file ------>|                                          |
    |                            | host new --from <file>, or               |
    |                            | secrets host-enroll, push host/<name>,   |

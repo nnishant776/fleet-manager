@@ -567,9 +567,9 @@ installs, and makes the host's identity:
   clones the configuration at the pinned commit with the configuration key,
   installs from that clone, and writes the identity onto the new disk.
 
-**Enrollment.** The install shows the host's enrollment file, its public keys,
-on screen and as a QR code, and can copy it to a USB stick. On the maintainer's
-machine, `fleetmgr secrets host-enroll` makes the host's branch, support's keys
+**Enrollment.** The install makes the host's enrollment file, its public keys, shows its sha256
+on screen, and can copy the file to a USB stick. On the maintainer's
+machine, `fleetmgr secrets host-enroll`, given that hash, checks the file and makes the host's branch; support's keys
 and each account's password are added, and the branch is pushed. The deploy
 keys are registered read-only on the forge. When the maintainer presses Enter,
 the installer fetches the host's secrets and checks that they decrypt, before

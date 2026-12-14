@@ -160,8 +160,8 @@ config_deploy_pubkey: ssh-ed25519 AAAA… fleet-config@laptop1
 
 The enrollment file is not secret, but its **integrity** matters: whoever
 substitutes their own `age_recipient` receives that host's secrets. Take it
-from the machine through a channel you trust: your own eyes on the QR code, a
-USB stick you hold, or SSH to the host as `support` with your own key.
+from the machine through a channel you trust: the hash the installer shows on its own screen, which you check the
+file against; a USB stick you hold; or SSH to the host as `support` with your own key.
 
 A user's enrollment file (`version`, `user`, `age_recipient`, `signing_key`) is
 public too, and its integrity matters in the same way: whoever substitutes their
@@ -349,7 +349,7 @@ without it. `fleetmgr setup` also installs, in the secrets
 clone, a copy of the repository's pre-commit hook, which refuses a file under
 `hosts/` or `users/` that is not ciphertext. `fleetmgr-secrets-sync` (`init`, `sync` and `check`, which the sync and the
 installer run, and `rekey`, which `fleetmgr host rekey` runs) and `fleetmgr-identity` are installed on opted-in hosts;
-`fleetmgr-identity` prints the host's enrollment file (`--qr` for a QR code); it needs `sudo`, since the state
+`fleetmgr-identity` prints the host's enrollment file (`--sum` for its sha256); it needs `sudo`, since the state
 directory is root's; `sudo fleetmgr-identity --export`
 writes the private identity document for a planned reinstall. For a local
 test without a hosting service, `nix run .#secrets-harness` stands in for the

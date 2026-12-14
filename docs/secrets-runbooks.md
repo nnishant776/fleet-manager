@@ -190,10 +190,10 @@ line is refused.
 
 After `nixos-install`, the install generates the host identity under
 `/mnt/var/lib/fleet` (its own volume, so a later reinstall of `/` keeps it),
-prints the enrollment file and a QR code of it, and **waits**. Leave it
-waiting. Get the file to the maintainer's machine through a trusted channel:
-scan the QR code, use the stick given to `--enroll-out`, or retype the two
-keys into a file shaped like the example under [Trust model](secrets.md#trust-model) in *Secrets*.
+prints the sha256 of the enrollment file, and **waits**. Leave it
+waiting. Note the hash, and get the file to the maintainer's machine any way you
+like: the stick given to `--enroll-out`, or a copy over SSH. The hash is what
+proves it is the file the host made.
 
 ### 3. Enroll the host (maintainer)
 
@@ -209,7 +209,7 @@ if you run them by hand, in the secrets checkout:
 
 ```bash
 git pull
-fleetmgr secrets host-enroll laptop1 --from laptop1.enroll
+fleetmgr secrets host-enroll laptop1 --from laptop1.enroll --enroll-sha256 <the hash the installer shows>
 ```
 
 This creates the branch `host/laptop1` with an empty encrypted
@@ -301,14 +301,14 @@ the TPM as `os-install` printed.
 
 - **Enroll later.** With `--no-enroll` at the end of the prep line, the install
   doesn't wait. The host boots with locked accounts and retries the fetch until
-  it is enrolled. It still shows the enrollment file and its QR code, and
-  copies it with `--enroll-out`: keep it. Nobody can log in to the host before
+  it is enrolled. It still shows the enrollment file's sha256, and
+  copies the file with `--enroll-out`: keep both. Nobody can log in to the host before
   it is enrolled, since support's keys come from the secrets it does not have
-  yet. Enroll it with `fleetmgr secrets host-enroll laptop1 --from laptop1.enroll`,
+  yet. Enroll it with `fleetmgr secrets host-enroll laptop1 --from laptop1.enroll --enroll-sha256 <the hash>`,
   then continue with step 4. If the file is lost, boot the installer, unlock
   the disk, mount the `fleetmgr` volume and read `laptop1.enroll` from it. Once
-  the host is enrolled and synced, `sudo fleetmgr-identity --qr` on it shows the
-  file again.
+  the host is enrolled and synced, `sudo fleetmgr-identity --sum` on it shows the
+  file's hash again.
 - **Reinstall, identity kept.** After a manual reinstall that kept the `fleetmgr`
   volume, nothing changes. `os-install` erases it, so to carry the identity
   over, run `sudo fleetmgr-identity --export > /media/usb/laptop1.identity` on the

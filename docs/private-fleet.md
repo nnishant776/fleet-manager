@@ -216,8 +216,8 @@ moves where.
 The host can't read the repository before it is enrolled, so the install does
 things in this order:
 
-1. It makes the host's identity, in memory, and shows the enrollment file and
-   a QR code of it.
+1. It makes the host's identity, in memory, and shows the enrollment file's
+   sha256.
 2. On your machine, in the secrets repository, set up what the host needs
    before it boots:
    - `fleetmgr secrets host-enroll <host> --from <the file>` (does not push);

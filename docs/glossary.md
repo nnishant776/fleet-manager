@@ -103,7 +103,7 @@ In this chapter: [A](#a) · [B](#b) · [C](#c) · [D](#d) · [E](#e) · [F](#f) 
 - **`fleetmgr-secrets`**: Another name for `fleetmgr secrets …`, the maintainer's
   tool for the secrets repository, kept for what still runs
   `nix run .#fleetmgr-secrets`. See [The tools](secrets.md#the-tools).
-- **`fleetmgr-identity`**: The host's command that prints its enrollment file, or
+- **`fleetmgr-identity`**: The host's command that prints its enrollment file or its sha256, or
   exports its identity for a reinstall. See [The tools](secrets.md#the-tools).
 - **`fleetmgr-secrets-sync`**: The host's program that fetches, verifies and
   snapshots its secrets. See [On the host](secrets.md#on-the-host).

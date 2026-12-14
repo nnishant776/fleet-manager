@@ -187,9 +187,10 @@ simply the only method; the TPM option falls through to it at boot.
 A host with `conf.secrets.repo.url` also needs to be enrolled, which happens
 during the install (the full flow is under [Onboarding a machine](secrets-runbooks.md#onboarding-a-machine) in *Secrets runbooks*).
 After `nixos-install`, `os-install` creates the host's identity under
-`/mnt/var/lib/fleet`, prints the enrollment file and a QR code of it, and
-waits. On the maintainer's machine, `fleetmgr secrets host-enroll <host> --from
-<file>` admits the host; back at the installer, pressing Enter fetches the
+`/mnt/var/lib/fleet`, prints the sha256 of the enrollment file, and
+waits. Copy the file to the maintainer's machine (`--enroll-out` to a USB stick, or over SSH). There,
+`fleetmgr secrets host-enroll <host> --from <file> --enroll-sha256 <the hash shown>`
+checks the file against the hash and admits the host; back at the installer, pressing Enter fetches the
 host's secrets and checks that they decrypt. These flags control the step:
 
 | Flag | Effect |
@@ -247,7 +248,7 @@ flowchart TB
 | 1 | The host's definition, in a signed commit | Pushed before the install |
 | 1a | The line that runs the install: the configuration commit and the fleet-manager commit the installer comes from, and `bootstrap`'s SHA-256 | `fleetmgr install prep HOST` checks both commits' signatures; the line is pasted on the installer |
 | 2 | Its age key, secrets deploy key and configuration deploy key | Made on the host; the private halves never leave it |
-| 3 | The enrollment file: the age recipient and both deploy public keys | Shown as a QR code, or copied to a USB stick with `--enroll-out` |
+| 3 | The enrollment file: the age recipient and both deploy public keys | Its sha256 is shown on the installer's screen; the file is copied to a USB stick with `--enroll-out`, or over SSH |
 | 4 | The enrollment file | `fleetmgr secrets host-enroll HOST --from FILE` |
 | 5 | Signed commits on the host's own branch, `host/HOST`, one per command: its enrollment record, support's keys, and the host's and its accounts' files, encrypted to the host and the recovery key | `host-enroll`, `user-keys support`, then `user-password` for each account, then `git push origin host/HOST` |
 | 6 | Deploy public keys, registered read-only | The secrets deploy key on the secrets repository; the configuration deploy key on the configuration repository, for a private one only |
@@ -286,9 +287,9 @@ checks with: the configuration commit, as for any host, and the SHA-256 of
 the signers file in that commit.
 
 1. `os-install` makes the host's identity, in memory, and shows the
-   enrollment file and a QR code of it, as for a private flake.
+   enrollment file's sha256, as for a private flake.
 2. On your machine, `fleetmgr host new <host> --delivery <store> --from <the
-   file>`, with the flags the host was set up with, enrolls the host,
+   file> --enroll-sha256 <the hash shown>`, with the flags the host was set up with, enrolls the host,
    registers its keys and runs `fleetmgr deliver` for it. By hand, that is
    `fleetmgr secrets host-enroll`, pushing `host/<host>`, and
    `fleetmgr deliver <host>`.
