@@ -58,7 +58,7 @@ With delivery:
 - A host needs no credential of its own on any forge to sync. It downloads
   one file over HTTPS.
 - A host can decrypt its own file and no other. Each file is encrypted to one
-  host's age identity.
+  host's bundle key, which is not the key to its secrets.
 - What a host takes is something the maintainer signed for that host,
   recently. Not only signed commits, but a signed statement of which commits
   are this host's now.
@@ -226,17 +226,19 @@ are named by their content, so one bundle carries both repositories.
 `fleetmgr deliver` makes it in a fresh bare repository, fetching with every
 object checked, then runs `git bundle verify` and compares the bundle's refs
 with the ones it expects. It refuses a bundle that needs a commit it does not
-carry. Then it encrypts the bundle with `age` to the host's recipient alone, as
-a binary file. The recipient is the host's `age_recipient` in its `enroll`
-record on its branch of the secrets, and `deliver` requires it to be one of the
-recipients its secrets file is encrypted to, so a stale record cannot send a
-file to the wrong key. The maintainer's recovery recipient is not added: the
+carry. Then it encrypts the bundle with `age` to the host's bundle recipient
+alone, as a binary file. The recipient is the host's `bundle_recipient` in its
+`enroll` record on its branch of the secrets. `deliver` also requires the
+host's `age_recipient` to be one of the recipients its secrets file is
+encrypted to, so a stale record cannot send a file to the wrong host. A host
+whose record has no `bundle_recipient` is skipped, with the words "run
+fleetmgr host enroll <host> to add one". The maintainer's recovery recipient is not added: the
 repositories can rebuild any bundle.
 
 Every bundle has a *content id*: the SHA-256 of its refs and their objects, as
-sorted lines `<ref> <object>`, then the line `recipient <age1…>`. It does not
+sorted lines `<ref> <object>`, then the line `recipient <age1…>`, the bundle recipient. It does not
 change when the same commits are encrypted again, which gives age new bytes
-each time. It does change when the host is re-keyed. The store keeps it, and
+each time. It does change when the host's bundle key changes. The store keeps it, and
 `deliver` asks the store once which hosts' newest versions have another
 content id, so a run where nothing changed costs one request and uploads
 nothing.
@@ -447,7 +449,7 @@ the ETag of the last file that **passed every check**, not the last one
 downloaded, so a file that failed for a passing reason is tried again. A 304
 while the recorded `not-after` is still ahead means unchanged, and the run
 ends there. A 404 is `delivery-missing`. It decrypts the file with the host's
-age identity, which it is given as a credential, and has git read the bundle
+bundle key, which it is given as a credential (it never gets `age.key`), and has git read the bundle
 once: the refs must be exactly a delivery's, and every object must pass git's
 checks. Then it hands root one file and exits.
 

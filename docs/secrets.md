@@ -141,6 +141,7 @@ push it.
 | User **age identity** | `~/.fleet/user.age`, passphrase-encrypted, on the user's machine; made by `fleetmgr user init` | decrypt that user's files, on their branch, for every host they have an account on |
 | User **signing key** (SSH) | `~/.ssh/fleet_user_signing_key`, on the user's machine | sign commits to the user's own branch; a host accepts them because its file lists the key |
 | Host **age key** | `/var/lib/fleet/age.key`, on the host only | decrypt that host's files |
+| Host **bundle key** | `/var/lib/fleet/bundle.key`, on the host only | decrypt the delivery bundles, in stage one; never a recipient of any secrets file |
 | Host **secrets deploy key** (SSH) | `/var/lib/fleet/secrets_deploy_key`, on the host only | *read* the secrets repository (registered read-only) |
 | Host **configuration deploy key** (SSH) | `/var/lib/fleet/config_deploy_key`, on the host only | *read* a private configuration repository (registered read-only there); unused for a public one |
 
@@ -153,15 +154,18 @@ its branch as `enroll`:
 version: 1
 host: laptop1
 created: 2026-10-11T09:00:00Z
-age_recipient: age1…
+age_recipient: age1pq1…
+bundle_recipient: age1pq1…
 secrets_deploy_pubkey: ssh-ed25519 AAAA… fleet-secrets@laptop1
 config_deploy_pubkey: ssh-ed25519 AAAA… fleet-config@laptop1
 ```
 
 The enrollment file is not secret, but its **integrity** matters: whoever
-substitutes their own `age_recipient` receives that host's secrets. Take it
-from the machine through a channel you trust: the hash the installer shows on its own screen, which you check the
-file against; a USB stick you hold; or SSH to the host as `support` with your own key.
+substitutes their own `age_recipient` receives that host's secrets, and whoever
+substitutes the `bundle_recipient` receives its deliveries, which the host then
+cannot open. Take it from the machine through a channel you trust: the hash the
+installer shows on its own screen, which you check the file against; a USB stick
+you hold; or SSH to the host as `support` with your own key.
 
 A user's enrollment file (`version`, `user`, `age_recipient`, `signing_key`) is
 public too, and its integrity matters in the same way: whoever substitutes their
@@ -192,13 +196,18 @@ key, the host's own or another. A recovery identity made before is classic.
 
 ## On the host
 
-Each host has an identity of three keys, all root-only files in
+Each host has an identity of four keys, all root-only files in
 `conf.secrets.statePath`, which is its own volume (`fleetmgr`), so a rebuild or a
-manual reinstall that keeps the volume leaves it alone: an age key (`age.key`) that decrypts, an SSH secrets
+manual reinstall that keeps the volume leaves it alone: an age key (`age.key`) that decrypts, a second age key (`bundle.key`) that
+decrypts only the delivery bundles, an SSH secrets
 deploy key (`secrets_deploy_key`) that only fetches ciphertext, and an SSH
 configuration deploy key (`config_deploy_key`) that fetches a private
 configuration, from an SSH `conf.fleet.repo.url`. Their public halves are
-`secrets_deploy_pubkey` and `config_deploy_pubkey` in its enrollment file. `os-install` erases the
+`age_recipient`, `bundle_recipient`, `secrets_deploy_pubkey` and `config_deploy_pubkey` in its enrollment file.
+The bundle key exists so that stage one, which handles what comes from the
+network, never holds `age.key`: a flaw there gives away the bundles and not the
+key to all of the host's secrets. No secrets file is encrypted to the bundle
+key. The two keys rotate apart. `os-install` erases the
 whole disk, so it generates new ones, or restores them with `--identity`. No
 copy exists anywhere else, so a reinstall either carries the identity over by hand or re-keys the host. Each
 sync fetches the host's branch of the secrets repository into a temporary repository, verifies the
@@ -351,7 +360,8 @@ clone, a copy of the repository's pre-commit hook, which refuses a file under
 installer run, and `rekey`, which `fleetmgr host rekey` runs) and `fleetmgr-identity` are installed on opted-in hosts;
 `fleetmgr-identity` prints the host's enrollment file (`--sum` for its sha256); it needs `sudo`, since the state
 directory is root's; `sudo fleetmgr-identity --export`
-writes the private identity document for a planned reinstall. For a local
+writes the private identity document for a planned reinstall; it carries the
+bundle key as `bundle_key`. For a local
 test without a hosting service, `nix run .#secrets-harness` stands in for the
 secrets repository and the configuration upstream; see
 [`tests/secrets/README.md`](../tests/secrets/README.md).

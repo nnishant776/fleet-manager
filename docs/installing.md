@@ -247,8 +247,8 @@ flowchart TB
 |---|---|---|
 | 1 | The host's definition, in a signed commit | Pushed before the install |
 | 1a | The line that runs the install: the configuration commit and the fleet-manager commit the installer comes from, and `bootstrap`'s SHA-256 | `fleetmgr install prep HOST` checks both commits' signatures; the line is pasted on the installer |
-| 2 | Its age key, secrets deploy key and configuration deploy key | Made on the host; the private halves never leave it |
-| 3 | The enrollment file: the age recipient and both deploy public keys | Its sha256 is shown on the installer's screen; the file is copied to a USB stick with `--enroll-out`, or over SSH |
+| 2 | Its age key, bundle key, secrets deploy key and configuration deploy key | Made on the host; the private halves never leave it |
+| 3 | The enrollment file: the age recipient, the bundle recipient and both deploy public keys | Its sha256 is shown on the installer's screen; the file is copied to a USB stick with `--enroll-out`, or over SSH |
 | 4 | The enrollment file | `fleetmgr secrets host-enroll HOST --from FILE` |
 | 5 | Signed commits on the host's own branch, `host/HOST`, one per command: its enrollment record, support's keys, and the host's and its accounts' files, encrypted to the host and the recovery key | `host-enroll`, `user-keys support`, then `user-password` for each account, then `git push origin host/HOST` |
 | 6 | Deploy public keys, registered read-only | The secrets deploy key on the secrets repository; the configuration deploy key on the configuration repository, for a private one only |

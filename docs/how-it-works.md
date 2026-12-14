@@ -115,8 +115,8 @@ flowchart TB
   against them ([The maintainer's machine](#the-maintainers-machine)).
 - **A user's machine**, for a user who keeps their own secrets, holds that
   user's own age identity and signing key, and runs `fleetmgr user`.
-- **A host** has an identity of three keys: an age key that decrypts its
-  secrets, and two read-only deploy keys, one for the secrets and one for a
+- **A host** has an identity of four keys: an age key that decrypts its
+  secrets, a bundle key that decrypts only its delivery bundles, and two read-only deploy keys, one for the secrets and one for a
   private configuration. It makes them itself, at install, at its first boot,
   or when `fleetmgr host enroll` brings it in. They leave it only through
   `fleetmgr-identity --export`, for a planned reinstall.

@@ -41,8 +41,13 @@ In this chapter: [A](#a) · [B](#b) · [C](#c) · [D](#d) · [E](#e) · [F](#f) 
   See [First run](../README.md#first-run).
 - **bundle**: One git bundle that holds a delivery host's whole slice: its
   branches of the inventory and the secrets, its users' branches, and the tag of
-  its manifest. Encrypted to the host, it is the host's file at the store. See
+  its manifest. Encrypted to the host's bundle key, it is the host's file at the store. See
   [The bundle](delivery.md#the-bundle).
+- **bundle key**: A host's second age key, `bundle.key`, beside `age.key`. Its
+  recipient is `bundle_recipient` in the enrollment file. Bundles are sealed to
+  it, and stage one decrypts with it, so stage one never holds the key to the
+  host's secrets. No secrets file is encrypted to it. See
+  [On the host](secrets.md#on-the-host).
 
 ## C
 
@@ -63,7 +68,7 @@ In this chapter: [A](#a) · [B](#b) · [C](#c) · [D](#d) · [E](#e) · [F](#f) 
   timer. See
   [What a NixOS host does at each sync](how-it-works.md#what-a-nixos-host-does-at-each-sync).
 - **content id**: The SHA-256 of what a bundle holds, its refs and their commits,
-  and of the host's age recipient. The same commits encrypted again have the same
+  and of the host's bundle recipient. The same commits encrypted again have the same
   content id, so `fleetmgr deliver` uploads only what changed. See
   [The bundle](delivery.md#the-bundle).
 
@@ -87,7 +92,7 @@ In this chapter: [A](#a) · [B](#b) · [C](#c) · [D](#d) · [E](#e) · [F](#f) 
 - **enrollment**: Admitting a host or a user to the secrets, from their
   enrollment file. See [Onboarding a machine](secrets-runbooks.md#onboarding-a-machine).
 - **enrollment file**: The public half of a host's or a user's identity: its
-  age recipient and its public keys. Its integrity matters, not its secrecy.
+  age recipient, its bundle recipient (for a host) and its public keys. Its integrity matters, not its secrecy.
   See [Trust model](secrets.md#trust-model).
 
 ## F
@@ -138,8 +143,8 @@ In this chapter: [A](#a) · [B](#b) · [C](#c) · [D](#d) · [E](#e) · [F](#f) 
 - **host branch**: `host/<name>`, the branch a host fetches, in the secrets
   repository and in an inventory with host branches. See
   [Each host gets only its own files](private-fleet.md#each-host-gets-only-its-own-files).
-- **host identity**: A host's three keys, made on the host and never sent
-  anywhere: its age key and two deploy keys. See
+- **host identity**: A host's four keys, made on the host and never sent
+  anywhere: its age key, its bundle key and two deploy keys. See
   [On the host](secrets.md#on-the-host).
 - **host secret**: A secret in `hosts/<host>.yaml` that a module of the host
   declares. See [Host secrets](secrets.md#host-secrets).
