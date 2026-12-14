@@ -287,3 +287,24 @@ func TestTakeNewHostEnrollmentChecksTheInstallersHash(t *testing.T) {
 		t.Errorf("no hash: %v", err)
 	}
 }
+
+// A new host's file may name a bundle key, kept as a value for the record; a
+// classic one, or the host's age key, is refused.
+func TestTakeNewHostEnrollmentBundleKey(t *testing.T) {
+	doc := strings.Replace(enrollmentDoc("desk1", enrollConfig), "age_recipient: age1deskrecipient\n", "age_recipient: age1pq1deskrecipient\nbundle_recipient: age1pq1deskbundle\n", 1)
+	x, file := enrollmentCtx(t, doc, "git@github.com:example-org/inventory.git")
+	x.Values["from"] = file
+	x.Values["enroll-sha256"] = sumOf(doc)
+	if err := takeNewHostEnrollment(x); err != nil || x.Value("bundle_recipient") != "age1pq1deskbundle" {
+		t.Fatalf("got %v, bundle_recipient %q", err, x.Value("bundle_recipient"))
+	}
+	for name, bundle := range map[string]string{"classic": classicAge, "the age key": "age1pq1deskrecipient"} {
+		bad := strings.Replace(doc, "age1pq1deskbundle", bundle, 1)
+		x, file := enrollmentCtx(t, bad, "git@github.com:example-org/inventory.git")
+		x.Values["from"] = file
+		x.Values["enroll-sha256"] = sumOf(bad)
+		if err := takeNewHostEnrollment(x); err == nil || !strings.Contains(err.Error(), "bundle") {
+			t.Errorf("%s: got %v", name, err)
+		}
+	}
+}

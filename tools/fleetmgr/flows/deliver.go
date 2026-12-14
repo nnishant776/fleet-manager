@@ -3,7 +3,7 @@ package flows
 // fleetmgr deliver, part 3 of delivery through a store: for each host whose
 // conf.fleet.delivery.url is set, the manifest (deliver_manifest.go), then
 // the bundle of its two branches, its users' branches and the manifest,
-// encrypted to the host alone, and the upload to its store, signed by the
+// encrypted to the host's bundle key alone, and the upload to its store, signed by the
 // maintainer or carrying CI's OIDC token. A batch check first asks each
 // store which hosts changed, so a run where nothing did costs one request.
 
@@ -35,7 +35,7 @@ var Deliver = &engine.Flow{
 		"secrets and its users' branches, checks the manifest, the tag delivery/<host>, and signs\n" +
 		"and pushes a new one when a tip moved or it runs out within half its window. It asks\n" +
 		"each store which hosts changed, and for those builds a bundle with exactly the four\n" +
-		"kinds of ref, encrypts it to the host's age recipient alone, and uploads it, each\n" +
+		"kinds of ref, encrypts it to the host's bundle key alone, and uploads it, each\n" +
 		"request signed with your signing key. One line per host says what became of it:\n" +
 		"delivered <seq> <size>, unchanged, or skipped: <reason>. It exits 0 when every host\n" +
 		"was delivered or unchanged, 2 when any was skipped, and 1 on an error.\n\n" +
@@ -81,7 +81,7 @@ var Deliver = &engine.Flow{
 		{
 			Title: "Fetch the hosts' branches and their manifests",
 			Why: "From both repositories, every object checked: each host's branch of the inventory and of the secrets, its users' branches, and the tags delivery/<host>. " +
-				"The host's recipient comes from its enrollment record and must be one its secrets file is encrypted to.",
+				"The host's bundle key comes from its enrollment record, as bundle_recipient; a host whose record has none is skipped. The record's age_recipient must be one its secrets file is encrypted to.",
 			When: deliverHasHosts,
 			Do:   engine.Func(func(x *engine.Ctx) error { return runOf(x).fetchAll() }),
 		},
@@ -94,14 +94,14 @@ var Deliver = &engine.Flow{
 		},
 		{
 			Title: "Ask each store which hosts changed",
-			Why: "One request per store, with each host's content id, which names the commits and the recipient its bundle would hold. " +
+			Why: "One request per store, with each host's content id, which names the commits and the bundle key its bundle would be sealed to. " +
 				"Only the hosts whose newest version holds something else are built and uploaded.",
 			When: deliverHasHosts,
 			Do:   engine.Func(func(x *engine.Ctx) error { return runOf(x).checkStores() }),
 		},
 		{
 			Title: "Build, encrypt and upload the changed hosts' bundles",
-			Why: "In a fresh bare repository: exactly the host's refs, with their full history, bundled and checked, then encrypted with age to the host's recipient alone. " +
+			Why: "In a fresh bare repository: exactly the host's refs, with their full history, bundled and checked, then encrypted with age to the host's bundle key alone. " +
 				"Each upload names the bundle's hash and content id, and the manifest's signing time.",
 			When: deliverHasHosts,
 			Do:   engine.Func(func(x *engine.Ctx) error { return runOf(x).uploadAll() }),
@@ -530,7 +530,7 @@ func (r *deliveryRun) build(h *deliveryHost) ([]byte, error) {
 	}
 	sealed := file + ".age"
 	if _, err := engine.Cmd("age", "-r", h.recipient, "-o", sealed, file).ReadOnly().Quiet().
-		OK("encrypted to " + h.name + " alone").Run(x); err != nil {
+		OK("encrypted to " + h.name + "'s bundle key alone").Run(x); err != nil {
 		return nil, err
 	}
 	body, err := os.ReadFile(sealed)

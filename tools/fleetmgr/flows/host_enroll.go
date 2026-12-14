@@ -111,12 +111,12 @@ var enrollIdentitySteps = []engine.Step{
 		Do:   engine.Func(chooseSwitch),
 	},
 	{
-		Title: "Create {{.host}}'s identity",
-		Why: "Its age key decrypts its secrets, its deploy key fetches them, and its configuration key fetches a private configuration. All are made on the host and never leave it; init makes only what is missing. " +
+		Title: "Create or complete {{.host}}'s identity",
+		Why: "Its age key decrypts its secrets, its deploy key fetches them, its configuration key fetches a private configuration, and its bundle key opens the bundles delivered to it. All are made on the host and never leave it; init makes only what is missing, so a host that lacks one of them, such as the bundle key, gets that one and keeps the rest. " +
 			"A host without fleetmgr's tools yet runs init from the fleet-manager commit checked above, before its switch, which for a private configuration needs the key.",
 		When: func(x *engine.Ctx) (bool, string) {
-			if x.Value("has_identity") == "true" && x.Value("has_config_key") == "true" {
-				return false, "it has one"
+			if x.Value("has_identity") == "true" && x.Value("has_config_key") == "true" && x.Value("has_bundle_key") == "true" {
+				return false, "it has all its keys"
 			}
 			return true, ""
 		},
@@ -231,7 +231,7 @@ func unless(fact, reason string) func(*engine.Ctx) (bool, string) {
 // to set the address, the flake or the command that registers its key.
 var enrollFacts = map[string]bool{
 	"login": true, "sudo": true, "has_tooling": true, "has_identity": true,
-	"has_config_key": true, "has_checkout": true, "origin": true, "has_support": true,
+	"has_config_key": true, "has_bundle_key": true, "has_checkout": true, "origin": true, "has_support": true,
 	"etc_nixos": true, "dirty": true,
 }
 
@@ -246,6 +246,7 @@ sudo -n true 2>/dev/null && echo sudo=true || echo sudo=false
 command -v fleetmgr-secrets-sync >/dev/null && echo has_tooling=true || echo has_tooling=false
 sudo -n test -f /var/lib/fleet/age.key && echo has_identity=true || echo has_identity=false
 sudo -n test -f /var/lib/fleet/config_deploy_key && echo has_config_key=true || echo has_config_key=false
+sudo -n test -f /var/lib/fleet/bundle.key && echo has_bundle_key=true || echo has_bundle_key=false
 sudo -n test -d /etc/nixos/.git && echo has_checkout=true || echo has_checkout=false
 g() { sudo -n git -c safe.directory=/etc/nixos -C /etc/nixos "$@"; }
 echo "origin=$(g remote get-url origin 2>/dev/null)"
@@ -598,7 +599,11 @@ func copyEnrollment(x *engine.Ctx) error {
 	if err != nil {
 		return fmt.Errorf("from the host: %w", err)
 	}
+	if err := secrets.CheckBundleRecipient(e.BundleRecipient, e.AgeRecipient); err != nil {
+		return fmt.Errorf("from the host: %w", err)
+	}
 	x.Values["recipient"], x.Values["deploy_key"], x.Values["config_key"] = e.AgeRecipient, e.DeployKey, e.ConfigKey
+	x.Values["bundle_recipient"] = e.BundleRecipient
 	if x.Options.DryRun {
 		x.UI.Skip("dry run: checksums match (" + remote[:16] + "…), not copied to " + path)
 		return nil
@@ -634,6 +639,11 @@ func enrolledWithThisIdentity(x *engine.Ctx) (bool, string) {
 		return true, ""
 	}
 	if slices.Contains(recipients, x.Value("recipient")) {
+		// The record may only lack the host's bundle key; secrets host-enroll
+		// then updates it, or refuses when the deploy keys differ.
+		if update, err := secrets.RecordUpdate(x, ref); err != nil || update {
+			return true, ""
+		}
 		return false, "it is enrolled already, with this identity"
 	}
 	recovery, _ := secrets.ReadRecoveryRecipient()

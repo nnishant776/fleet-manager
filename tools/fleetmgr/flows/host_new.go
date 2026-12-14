@@ -525,6 +525,9 @@ func takeNewHostEnrollment(x *engine.Ctx) error {
 	case !strings.HasPrefix(e.DeployKey, "ssh-ed25519 "):
 		return errors.New("secrets_deploy_pubkey in the enrollment file is not an ssh-ed25519 key")
 	}
+	if err := secrets.CheckBundleRecipient(e.BundleRecipient, e.AgeRecipient); err != nil {
+		return err
+	}
 	address := x.Value("imp_address")
 	if address == "" {
 		if address, err = inventoryAddressOf(x); err != nil {
@@ -532,6 +535,7 @@ func takeNewHostEnrollment(x *engine.Ctx) error {
 		}
 	}
 	x.Values["from"], x.Values["recipient"], x.Values["deploy_key"], x.Values["config_key"] = from, e.AgeRecipient, e.DeployKey, e.ConfigKey
+	x.Values["bundle_recipient"] = e.BundleRecipient
 	x.Values["config_url"] = address
 	if sshURL(address) && e.ConfigKey == "" {
 		return errors.New("the enrollment file lists no configuration key, which a host of a private inventory fetches it with: the installer's fleetmgr-secrets-sync predates them")

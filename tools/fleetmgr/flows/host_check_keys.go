@@ -11,12 +11,14 @@ import (
 )
 
 // classicKeysScript prints the host's own recipient, from its enrollment
-// file, as "own <recipient>", then "<file> <recipient>" for every classic
+// file, as "own <recipient>", its bundle recipient as "bundle <recipient>" when
+// it has one, then "<file> <recipient>" for every classic
 // recipient a file of its secrets snapshot is encrypted to. A classic
 // recipient is age1 and bech32, which holds no second 1; a post-quantum one
 // is age1pq1…. It prints nothing on a host without secrets.
 const classicKeysScript = `sudo -n sh -c 'cd /var/lib/fleet/secrets 2>/dev/null || exit 0
 sed -n "s/^age_recipient: /own /p" /var/lib/fleet/*.enroll 2>/dev/null | head -n 1
+sed -n "s/^bundle_recipient: /bundle /p" /var/lib/fleet/*.enroll 2>/dev/null | head -n 1
 for f in hosts/*.yaml users/*/*.yaml; do
   [ -f "$f" ] || continue
   grep -oE "recipient: age1[02-9ac-hj-np-z]+$" "$f" | sed "s|^recipient: |$f |"
@@ -44,7 +46,7 @@ func reportClassicKeys(x *engine.Ctx) error {
 	}
 	recovery, _ := secrets.ReadRecoveryRecipient()
 	previous, _ := secrets.ReadPreviousRecoveryRecipient()
-	own := ""
+	own, bundle := "", ""
 	files := map[string][]string{} // classic recipient -> the files that name it
 	for _, line := range strings.Split(out, "\n") {
 		a, b, ok := strings.Cut(strings.TrimSpace(line), " ")
@@ -52,9 +54,14 @@ func reportClassicKeys(x *engine.Ctx) error {
 		case !ok:
 		case a == "own":
 			own = b
+		case a == "bundle":
+			bundle = b
 		default:
 			files[b] = append(files[b], a)
 		}
+	}
+	if bundle != "" && !secrets.IsPostQuantum(bundle) {
+		x.UI.Note("the host's bundle key is classic (" + secrets.ShortRecipient(bundle) + "); fleetmgr-secrets-sync init makes post-quantum ones, so look at the host")
 	}
 	if len(files) == 0 {
 		x.UI.OK("every file is encrypted to post-quantum keys only")

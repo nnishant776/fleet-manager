@@ -543,6 +543,9 @@ func copyRekeyEnrollment(x *engine.Ctx) error {
 	case !secrets.IsPostQuantum(e.AgeRecipient):
 		return fmt.Errorf("the enrollment file names %s, which is not a post-quantum key", short(e.AgeRecipient))
 	}
+	if err := secrets.CheckBundleRecipient(e.BundleRecipient, e.AgeRecipient); err != nil {
+		return err
+	}
 	// The record the branch holds now, for the deploy keys: rekey keeps them.
 	if old, err := repoGit("show", x.Value("ref")+":enroll").RunQuiet(x); err == nil {
 		was, err := secrets.ParseEnrollment(old.Stdout)
@@ -553,12 +556,19 @@ func copyRekeyEnrollment(x *engine.Ctx) error {
 			return fmt.Errorf("the enrollment file names other deploy keys than the record on %s: a move keeps them, so %s's keys were replaced some other way. "+
 				"Look at it before going on; for a host reinstalled with a new identity, use fleetmgr secrets host-rekey", x.Value("branch"), host)
 		}
+		// A rekey moves age.key only: the bundle key is the record's, or new
+		// where the record had none.
+		if was.BundleRecipient != "" && was.BundleRecipient != e.BundleRecipient {
+			return fmt.Errorf("the enrollment file names another bundle key than the record on %s: a rekey moves the host's age key only, so %s's bundle key was replaced some other way. "+
+				"Look at it before going on", x.Value("branch"), host)
+		}
 		x.UI.OK("the deploy keys are the ones the record on " + x.Value("branch") + " names")
 	} else {
 		x.UI.Note(x.Value("branch") + " has no enrollment record to compare the deploy keys with; rekey keeps them as they are")
 	}
 	x.Values["enrollment"], x.Values["recipient"] = doc, e.AgeRecipient
 	x.Values["deploy_key"], x.Values["config_key"] = e.DeployKey, e.ConfigKey
+	x.Values["bundle_recipient"] = e.BundleRecipient
 	x.UI.OK(fmt.Sprintf("copied; sha256 %s… on both sides, for %s, recipient %s", x.Value("enroll_sum")[:16], host, short(e.AgeRecipient)))
 	return nil
 }

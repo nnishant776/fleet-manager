@@ -76,6 +76,10 @@ func text(n *yaml.Node, what string) (value string, present bool, err error) {
 // writes. A field the file does not have is empty.
 type Enrollment struct {
 	Version, Host, User, AgeRecipient string
+	// BundleRecipient is bundle_recipient, the public half of the host's
+	// bundle key, which delivery bundles are sealed to; files written before
+	// hosts had one lack it.
+	BundleRecipient string
 	// DeployKey is secrets_deploy_pubkey, or deploy_pubkey in a file
 	// written before the keys were renamed.
 	DeployKey string
@@ -98,6 +102,7 @@ func ParseEnrollment(doc string) (Enrollment, error) {
 		to  *string
 	}{
 		{"version", &e.Version}, {"host", &e.Host}, {"user", &e.User}, {"age_recipient", &e.AgeRecipient},
+		{"bundle_recipient", &e.BundleRecipient},
 		{"config_deploy_pubkey", &e.ConfigKey}, {"signing_key", &e.SigningKey},
 	} {
 		if *f.to, _, err = text(get(m, f.key), f.key); err != nil {

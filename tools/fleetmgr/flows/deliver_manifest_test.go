@@ -17,8 +17,9 @@ import (
 )
 
 const (
-	dlID        = "0123456789abcdef0123456789abcdef"
-	dlRecipient = "age1qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq"
+	dlID              = "0123456789abcdef0123456789abcdef"
+	dlRecipient       = "age1qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq"
+	dlBundleRecipient = "age1pq1qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq"
 )
 
 // dlFixture is an inventory and a secrets repository, each a bare origin and
@@ -37,6 +38,8 @@ type dlFixture struct {
 	lastRun           *deliveryRun
 	recipient         string // desk1's age recipient
 	hostKey           string // and its identity, when age-keygen made it
+	bundleRecipient   string // desk1's bundle recipient, which bundles are sealed to
+	bundleKey         string // and its identity, when age-keygen made it
 	userWork, hostDir string
 }
 
@@ -92,6 +95,7 @@ func newDLFixture(t *testing.T) *dlFixture {
 	f.signers = copyPath
 
 	f.recipient = dlRecipient
+	f.bundleRecipient = dlBundleRecipient
 	if _, err := exec.LookPath("age-keygen"); err == nil {
 		f.hostKey = filepath.Join(f.root, "desk1.age")
 		if out, err := exec.Command("age-keygen", "-o", f.hostKey).CombinedOutput(); err != nil {
@@ -102,6 +106,15 @@ func newDLFixture(t *testing.T) *dlFixture {
 			t.Fatal(err)
 		}
 		f.recipient = strings.TrimSpace(string(out))
+		f.bundleKey = filepath.Join(f.root, "desk1-bundle.age")
+		if out, err := exec.Command("age-keygen", "-pq", "-o", f.bundleKey).CombinedOutput(); err != nil {
+			t.Fatalf("age-keygen -pq: %v\n%s", err, out)
+		}
+		out, err = exec.Command("age-keygen", "-y", f.bundleKey).Output()
+		if err != nil {
+			t.Fatal(err)
+		}
+		f.bundleRecipient = strings.TrimSpace(string(out))
 	}
 	f.write(f.sec, "README.md", "secrets\n")
 	f.git(f.sec, "add", "-A")
@@ -109,7 +122,7 @@ func newDLFixture(t *testing.T) *dlFixture {
 	f.git(f.sec, "push", "-q", "origin", "main")
 	f.git(f.sec, "checkout", "-q", "--orphan", "host/desk1")
 	f.git(f.sec, "rm", "-q", "-r", "-f", ".")
-	f.write(f.sec, "enroll", "version: 1\nhost: desk1\nage_recipient: "+f.recipient+"\nsecrets_deploy_pubkey: ssh-ed25519 AAAA desk1\n")
+	f.write(f.sec, "enroll", "version: 1\nhost: desk1\nage_recipient: "+f.recipient+"\nbundle_recipient: "+f.bundleRecipient+"\nsecrets_deploy_pubkey: ssh-ed25519 AAAA desk1\n")
 	f.write(f.sec, "hosts/desk1.yaml", "users:\n    bob: ENC[x]\n    alice: ENC[y]\nsops:\n    age:\n        - recipient: "+f.recipient+"\n          enc: x\n")
 	f.git(f.sec, "add", "-A")
 	f.git(f.sec, "commit", "-q", "-m", "host-enroll: desk1")
@@ -355,5 +368,36 @@ func TestDeliverySettingsLeaveOutHostsWithoutAStore(t *testing.T) {
 	bad := deliverySettings{URL: "http://s.example.org", ID: dlID, WindowDays: 14}
 	if bad.check() == nil {
 		t.Error("took an http:// store")
+	}
+}
+
+// setEnroll replaces the enrollment record of desk1 on origin.
+func (f *dlFixture) setEnroll(doc string) {
+	f.t.Helper()
+	f.git(f.sec, "checkout", "-q", "host/desk1")
+	f.write(f.sec, "enroll", doc)
+	f.git(f.sec, "commit", "-q", "-am", "record")
+	f.git(f.sec, "push", "-q", "origin", "host/desk1")
+	f.git(f.sec, "checkout", "-q", "-f", "main")
+}
+
+// A host whose enrollment record names no bundle key is skipped, with the
+// way to add one.
+func TestAHostWithoutABundleKeyIsSkipped(t *testing.T) {
+	f := newDLFixture(t)
+	f.setEnroll("version: 1\nhost: desk1\nage_recipient: " + f.recipient + "\nsecrets_deploy_pubkey: ssh-ed25519 AAAA desk1\n")
+	h := f.run(false, false)
+	if h.outcome != "skipped" || h.reason != "its enrollment record names no bundle key: run fleetmgr host enroll desk1 to add one" {
+		t.Fatalf("outcome %s %s\n%s", h.outcome, h.reason, f.out)
+	}
+}
+
+// A bundle key that is classic is an error, not a skip.
+func TestAClassicBundleKeyIsAnError(t *testing.T) {
+	f := newDLFixture(t)
+	f.setEnroll("version: 1\nhost: desk1\nage_recipient: " + f.recipient + "\nbundle_recipient: " + dlRecipient + "\nsecrets_deploy_pubkey: ssh-ed25519 AAAA desk1\n")
+	h := f.run(false, false)
+	if h.outcome != "failed" || !strings.Contains(h.reason, "classic bundle key") {
+		t.Fatalf("outcome %s %s\n%s", h.outcome, h.reason, f.out)
 	}
 }

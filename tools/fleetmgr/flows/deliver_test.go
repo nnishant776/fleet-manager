@@ -272,8 +272,8 @@ func (f *dlFixture) open(v standInVersion) map[string]string {
 	dir := f.t.TempDir()
 	sealed, plain := filepath.Join(dir, "b.age"), filepath.Join(dir, "b.bundle")
 	os.WriteFile(sealed, v.body, 0o600)
-	if out, err := exec.Command("age", "-d", "-i", f.hostKey, "-o", plain, sealed).CombinedOutput(); err != nil {
-		f.t.Fatalf("desk1 cannot decrypt it: %v\n%s", err, out)
+	if out, err := exec.Command("age", "-d", "-i", f.bundleKey, "-o", plain, sealed).CombinedOutput(); err != nil {
+		f.t.Fatalf("desk1's bundle key cannot decrypt it: %v\n%s", err, out)
 	}
 	f.git("", "init", "-q", "--bare", filepath.Join(dir, "r.git"))
 	refs := map[string]string{}
@@ -315,19 +315,23 @@ func TestDeliverSignsBuildsEncryptsAndUploads(t *testing.T) {
 	if err := sameRefs(refs, want); err != nil {
 		t.Errorf("the bundle: %v", err)
 	}
-	if v.contentID != delivery.ContentID(want, f.recipient) {
+	if v.contentID != delivery.ContentID(want, f.bundleRecipient) {
 		t.Errorf("content id %s", v.contentID)
 	}
 	if v.mtime != delivery.FormatTime(f.now) {
 		t.Errorf("manifest time %s", v.mtime)
 	}
-	// Encrypted to desk1 alone: another identity cannot open it.
+	// Encrypted to desk1's bundle key alone: another identity cannot open it.
 	other := filepath.Join(f.root, "other.age")
 	exec.Command("age-keygen", "-o", other).Run()
 	sealed := filepath.Join(f.root, "v.age")
 	os.WriteFile(sealed, v.body, 0o600)
 	if err := exec.Command("age", "-d", "-i", other, "-o", os.DevNull, sealed).Run(); err == nil {
 		t.Error("another identity decrypts it")
+	}
+	// The host's age key is not the bundle key: it cannot open the bundle.
+	if err := exec.Command("age", "-d", "-i", f.hostKey, "-o", os.DevNull, sealed).Run(); err == nil {
+		t.Error("desk1's age key decrypts it")
 	}
 	for _, text := range s.strings {
 		if !strings.HasPrefix(text, "fleet-store-v1\n") || !strings.Contains(text, "\n127.0.0.1\n") {

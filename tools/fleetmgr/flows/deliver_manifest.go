@@ -136,7 +136,7 @@ type deliveryHost struct {
 	config    string           // the inventory's host/<name> tip
 	secrets   string           // the secrets repository's host/<name> tip
 	users     []delivery.Floor // the listed users' tips, in the order hosts/<name>.yaml lists them
-	recipient string           // the host's age recipient
+	recipient string           // the host's bundle recipient, which its bundle is sealed to
 	old       *delivery.Tag    // the manifest on origin, checked, or nil
 	oldObj    string           // its tag object
 	tag       *delivery.Tag    // the manifest this run delivers with
@@ -302,8 +302,8 @@ func orUnset(s string) string {
 
 // readSecrets fetches each host's branch of the secrets repository and its
 // users' branches, and reads what the manifest needs from them: the tips, the
-// users the host's file lists, and the host's recipient, which must be one
-// the host's file is encrypted to.
+// users the host's file lists, and the host's bundle recipient. The age
+// recipient in the same record must be one the host's file is encrypted to.
 func (r *deliveryRun) readSecrets() {
 	byRepo := map[string][]*deliveryHost{}
 	var repos []string
@@ -332,12 +332,20 @@ func (r *deliveryRun) readSecrets() {
 				continue
 			}
 			h.repoAddr = addr
-			if err := r.readHostSecrets(h); err != nil {
+			if err := r.readHostSecrets(h); errors.Is(err, errNoBundleKey) {
+				r.skip(h, fmt.Sprintf(noBundleKeyReason, h.name))
+			} else if err != nil {
 				r.fail(h, err)
 			}
 		}
 	}
 }
+
+// noBundleKeyReason, with the host's name, is why a host whose enrollment record has no
+// bundle_recipient is skipped; errNoBundleKey is how readHostSecrets says so.
+const noBundleKeyReason = "its enrollment record names no bundle key: run fleetmgr host enroll %s to add one"
+
+var errNoBundleKey = errors.New("its enrollment record names no bundle key")
 
 func (r *deliveryRun) readHostSecrets(h *deliveryHost) error {
 	c, err := fleetmgr.CommitOf(r.x, h.repo, "refs/remotes/origin/host/"+h.name)
@@ -388,7 +396,13 @@ func (r *deliveryRun) readHostSecrets(h *deliveryHost) error {
 		return fmt.Errorf("the recipient of enroll on host/%s, %s, is not one hosts/%s.yaml is encrypted to: re-key or re-enroll the host first",
 			h.name, secrets.ShortRecipient(e.AgeRecipient), h.name)
 	}
-	h.recipient = e.AgeRecipient
+	if err := secrets.CheckBundleRecipient(e.BundleRecipient, e.AgeRecipient); err != nil {
+		return fmt.Errorf("enroll on host/%s of the secrets: %w", h.name, err)
+	}
+	if e.BundleRecipient == "" {
+		return errNoBundleKey
+	}
+	h.recipient = e.BundleRecipient
 	users, err := secrets.ListedUsers(file)
 	if err != nil {
 		return fmt.Errorf("hosts/%s.yaml: %w", h.name, err)
@@ -684,7 +698,7 @@ var deliverPublishedStep = engine.Step{
 	Why: "A host whose conf.fleet.delivery.url is set takes only what a manifest you signed for it names, the tag delivery/<host>: " +
 		"its branch, its branch of the secrets, and its users' branches as they are now or later. " +
 		"As fleetmgr deliver does: a manifest that no longer names the tips, or runs out within half its window, is signed anew and pushed, " +
-		"and each host whose store holds something else gets its bundle, encrypted to it alone. " +
+		"and each host whose store holds something else gets its bundle, encrypted to its bundle key alone. " +
 		"A user's branch that was rewritten keeps the manifest as it is, and says so.",
 	Hide: func(x *engine.Ctx) bool {
 		if x.Value("flake_name") != "" {

@@ -50,8 +50,9 @@ func BundleRefs(host, config, secrets, tag string, users []Floor) map[string]str
 
 // ContentID names what a bundle holds, whatever its ciphertext: the
 // lowercase hex SHA-256 of the lines "<refname> <object id>\n" of its refs,
-// sorted bytewise, followed by "recipient <age1…>\n". The same commits
-// encrypted again have the same id; a new recipient makes a new one.
+// sorted bytewise, followed by "recipient <age1…>\n", the host's bundle
+// recipient. The same commits encrypted again have the same id; a new
+// bundle key makes a new one.
 func ContentID(refs map[string]string, recipient string) string {
 	lines := make([]string, 0, len(refs))
 	for ref, obj := range refs {

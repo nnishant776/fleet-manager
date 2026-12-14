@@ -135,6 +135,26 @@ func RequirePostQuantum(recipient, how string) error {
 		ShortRecipient(recipient), how)
 }
 
+// CheckBundleRecipient checks the bundle_recipient of an enrollment file
+// against its age_recipient: when there is one, it is an age recipient, a
+// post-quantum one, and not the host's own. A file without one passes, as
+// files written before hosts had a bundle key do.
+func CheckBundleRecipient(bundle, age string) error {
+	if bundle == "" {
+		return nil
+	}
+	if !agePattern.MatchString(bundle) {
+		return errors.New("malformed bundle_recipient in the enrollment file")
+	}
+	if !IsPostQuantum(bundle) {
+		return fmt.Errorf("the enrollment file names a classic bundle key, %s; a bundle key is post-quantum, age1pq1…", ShortRecipient(bundle))
+	}
+	if bundle == age {
+		return errors.New("bundle_recipient in the enrollment file is the same as age_recipient; the bundle key is a key of its own")
+	}
+	return nil
+}
+
 // ShortRecipient is a recipient as messages show it. A post-quantum one is
 // 1959 characters long, so only its start is shown, enough to tell keys
 // apart; a classic one, 62 characters, is shown whole.
@@ -351,11 +371,82 @@ func EnrollTarget() engine.Step {
 			if old != x.Value("recipient") {
 				return fmt.Errorf("host '%s' is already enrolled with another identity; use host-rekey", host)
 			}
+			update, err := RecordUpdate(x, ref)
+			if err != nil {
+				return err
+			}
+			if update {
+				if err := VerifyTip(x, ref); err != nil {
+					return err
+				}
+				x.Values["update"] = "true"
+				x.UI.OK("host/" + host + " holds this identity already; its record gets the host's bundle key")
+				return nil
+			}
 			x.Values["done"] = "true"
 			x.UI.OK("host/" + host + " holds this identity already; nothing to do")
 			return nil
 		}),
 	}
+}
+
+// RecordUpdate says whether the enrollment file taken in (the values
+// bundle_recipient, deploy_key and config_key) updates the record on ref, a
+// branch that holds this identity already: when the deploy keys are the
+// record's and the file's bundle_recipient is new or different (a record
+// from before configuration keys may lack one). Different
+// deploy keys are refused, as they need a re-enroll. A branch without a record
+// takes the file's as it is.
+func RecordUpdate(x *engine.Ctx, ref string) (bool, error) {
+	bundle := x.Value("bundle_recipient")
+	if bundle == "" {
+		return false, nil
+	}
+	doc, err := repoCmd("git", "show", ref+":enroll").RunQuiet(x)
+	if err != nil {
+		x.UI.Note(ref + " has no enrollment record; the file's becomes its record")
+		return true, nil
+	}
+	was, err := ParseEnrollment(doc.Stdout)
+	if err != nil {
+		return false, fmt.Errorf("enroll on %s: %w", ref, err)
+	}
+	if was.BundleRecipient == bundle {
+		return false, nil
+	}
+	// A record from before hosts had a configuration key names none.
+	if was.DeployKey != x.Value("deploy_key") || (was.ConfigKey != "" && was.ConfigKey != x.Value("config_key")) {
+		return false, fmt.Errorf("the deploy keys in the enrollment file are not the ones the record on %s names; "+
+			"this identity is enrolled already, so changing its deploy keys needs the host enrolled again, not its record updated", ref)
+	}
+	return true, nil
+}
+
+// Creating makes a step run only for a host being enrolled, not for one whose
+// record is only updated.
+func Creating(s engine.Step) engine.Step {
+	s = Unless(s)
+	own := s.When
+	s.When = func(x *engine.Ctx) (bool, string) {
+		if x.Value("update") == "true" {
+			return false, "only the record is updated"
+		}
+		return own(x)
+	}
+	return s
+}
+
+// Updating makes a step run only when the record is updated.
+func Updating(s engine.Step) engine.Step {
+	s = Unless(s)
+	own := s.When
+	s.When = func(x *engine.Ctx) (bool, string) {
+		if x.Value("update") != "true" {
+			return false, "the record is not updated"
+		}
+		return own(x)
+	}
+	return s
 }
 
 // Pending is the When of the steps that follow EnrollTarget.
@@ -527,7 +618,11 @@ func ReadEnrollment() engine.Step {
 			if e.ConfigKey != "" && !strings.HasPrefix(e.ConfigKey, "ssh-ed25519 ") {
 				return errors.New("config_deploy_pubkey in the enrollment file is not an ssh-ed25519 key")
 			}
+			if err := CheckBundleRecipient(e.BundleRecipient, r); err != nil {
+				return err
+			}
 			x.Values["recipient"], x.Values["deploy_key"], x.Values["config_key"] = r, e.DeployKey, e.ConfigKey
+			x.Values["bundle_recipient"] = e.BundleRecipient
 			x.UI.OK("for " + e.Host + ", recipient " + ShortRecipient(r))
 			return nil
 		}),

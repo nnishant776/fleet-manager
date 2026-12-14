@@ -28,15 +28,17 @@ var rekeyNew = "age1pq1" + strings.Repeat("n", 120)
 // snapshot it replaced, a, until it runs again after it started with b.
 type rekeyWorld struct {
 	phase         string
-	branchNew     bool // the files on host/pi1 are encrypted to the new key
-	pushed        bool // origin has host/pi1 as the clone has it
-	badHash       bool // the host prints another hash than its file's
-	notSynced     bool // the sync does not take the re-encrypted files
-	deployChanged bool // the record on the branch names other deploy keys
-	brokenFile    bool // a file of the host does not open even now
-	keptOld       bool // the host keeps snapshot a, which only the old key opens
-	holdsOld      bool // its sync keeps snapshot a however often it runs
-	unapplied     bool // its sync does not record that it started with snapshot b
+	branchNew     bool   // the files on host/pi1 are encrypted to the new key
+	pushed        bool   // origin has host/pi1 as the clone has it
+	badHash       bool   // the host prints another hash than its file's
+	notSynced     bool   // the sync does not take the re-encrypted files
+	deployChanged bool   // the record on the branch names other deploy keys
+	brokenFile    bool   // a file of the host does not open even now
+	keptOld       bool   // the host keeps snapshot a, which only the old key opens
+	holdsOld      bool   // its sync keeps snapshot a however often it runs
+	unapplied     bool   // its sync does not record that it started with snapshot b
+	hostBundle    string // the bundle_recipient the host's enrollment file names, if any
+	branchBundle  string // the one the record on the branch names, if any
 }
 
 // applied is what the host's sync records it last started with.
@@ -47,8 +49,17 @@ func (w *rekeyWorld) applied() string {
 	return "snapshots/a\n"
 }
 
+// bundleLine is the line of an enrollment file that names the bundle key.
+func bundleLine(b string) string {
+	if b == "" {
+		return ""
+	}
+	return "\nbundle_recipient: " + b
+}
+
 func (w *rekeyWorld) enroll() string {
 	return "version: 1\nhost: pi1\ncreated: 2026-12-12T00:00:00Z\nage_recipient: " + rekeyNew +
+		bundleLine(w.hostBundle) +
 		"\nsecrets_deploy_pubkey: " + rekeyDeploy + "\nconfig_deploy_pubkey: " + rekeyConfig + "\n"
 }
 
@@ -127,7 +138,7 @@ func (w *rekeyWorld) respond(s engine.Spec) (engine.Result, error) {
 			if w.deployChanged {
 				deploy = strings.Replace(rekeyDeploy, "AAAAIAaJ", "AAAAIAzz", 1)
 			}
-			return engine.Result{Stdout: "version: 1\nhost: pi1\nage_recipient: " + rekeyOld + "\nsecrets_deploy_pubkey: " + deploy + "\nconfig_deploy_pubkey: " + rekeyConfig + "\n"}, nil
+			return engine.Result{Stdout: "version: 1\nhost: pi1\nage_recipient: " + rekeyOld + bundleLine(w.branchBundle) + "\nsecrets_deploy_pubkey: " + deploy + "\nconfig_deploy_pubkey: " + rekeyConfig + "\n"}, nil
 		case s.Args[0] == "show" && strings.HasSuffix(args, ".yaml"):
 			return engine.Result{Stdout: sopsFile("pi1", []string{"wifi"}, w.recipients()...)}, nil
 		case strings.HasPrefix(args, "ls-tree -r --name-only"):
@@ -394,5 +405,46 @@ func TestParseRekeyStatus(t *testing.T) {
 	}
 	if _, err := parseRekeyStatus("move sideways\nrecipient age1x\n"); err == nil {
 		t.Error("an unknown move was taken")
+	}
+}
+
+var rekeyBundle = "age1pq1" + strings.Repeat("b", 120)
+
+// A rekey moves age.key only: the host's bundle key goes on as the record names it.
+func TestHostRekeyKeepsTheBundleKeyOfTheRecord(t *testing.T) {
+	w := &rekeyWorld{phase: "classic", hostBundle: rekeyBundle, branchBundle: rekeyBundle}
+	if err, _, out := runHostRekey(t, w); err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+}
+
+// A record that had no bundle key may gain one at a rekey.
+func TestHostRekeyAcceptsABundleKeyTheRecordLacked(t *testing.T) {
+	w := &rekeyWorld{phase: "classic", hostBundle: rekeyBundle}
+	if err, _, out := runHostRekey(t, w); err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+}
+
+// A bundle key that changed during a rekey was replaced some other way.
+func TestHostRekeyRefusesAChangedBundleKey(t *testing.T) {
+	for name, host := range map[string]string{"another": "age1pq1" + strings.Repeat("c", 120), "none": ""} {
+		w := &rekeyWorld{phase: "classic", hostBundle: host, branchBundle: rekeyBundle}
+		err, fake, out := runHostRekey(t, w)
+		if err == nil || !strings.Contains(out, "another bundle key") {
+			t.Fatalf("%s: a changed bundle key was taken (%v):\n%s", name, err, out)
+		}
+		if ranAny(fake, "git commit") {
+			t.Errorf("%s: it committed", name)
+		}
+	}
+}
+
+// A classic bundle key is refused in a rekey's file.
+func TestHostRekeyRefusesAClassicBundleKey(t *testing.T) {
+	w := &rekeyWorld{phase: "classic", hostBundle: classicAge}
+	err, _, out := runHostRekey(t, w)
+	if err == nil || !strings.Contains(out, "classic bundle key") {
+		t.Fatalf("got %v\n%s", err, out)
 	}
 }

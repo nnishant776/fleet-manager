@@ -18,11 +18,20 @@ import (
 
 const enrollDoc = "version: 1\nhost: pi\ncreated: 2026-10-18T12:14:02Z\n" +
 	"age_recipient: age1pq1testrecipient\n" +
+	"bundle_recipient: age1pq1testbundle\n" +
 	"deploy_pubkey: ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIDdBK90 fleet-deploy@pi\n"
 
 // enrollHost answers like a host with fleetmgr's tooling. identity and enrolled
 // say how far its enrollment got; tamper corrupts the enrollment checksum.
+// enrollHost answers like a host that has its bundle key once it has its identity,
+// and whose branch holds the record it has.
 func enrollHost(identity, enrolled, tamper bool) func(engine.Spec) (engine.Result, error) {
+	return enrollHostWith(identity, enrolled, tamper, identity, enrollDoc)
+}
+
+// enrollHostWith also says whether the host has bundle.key, and the record
+// its branch holds, when it is enrolled.
+func enrollHostWith(identity, enrolled, tamper, bundleKey bool, record string) func(engine.Spec) (engine.Result, error) {
 	sum := sha256.Sum256([]byte(enrollDoc))
 	sumLine := hex.EncodeToString(sum[:]) + "  /var/lib/fleet/pi.enroll\n"
 	if tamper {
@@ -47,6 +56,7 @@ func enrollHost(identity, enrolled, tamper bool) func(engine.Spec) (engine.Resul
 			return engine.Result{Stdout: "login=admin\nsudo=true\nhas_tooling=true\n" +
 				"has_identity=" + map[bool]string{true: "true", false: "false"}[identity] + "\n" +
 				"has_config_key=" + map[bool]string{true: "true", false: "false"}[identity] + "\n" +
+				"has_bundle_key=" + map[bool]string{true: "true", false: "false"}[bundleKey] + "\n" +
 				"has_checkout=true\norigin=https://github.com/nnishant776/fleet-manager.git\nhas_support=true\n"}, nil
 		case s.Name == "nix" && strings.Contains(strings.Join(s.Args, " "), "conf.secrets.statePath"):
 			return engine.Result{Stdout: "/var/lib/fleet"}, nil
@@ -61,6 +71,11 @@ func enrollHost(identity, enrolled, tamper bool) func(engine.Spec) (engine.Resul
 				return engine.Result{}, nil // host/pi exists
 			}
 			return engine.Result{Code: 1}, errors.New("exited with code 1")
+		case s.Name == "git" && strings.Contains(strings.Join(s.Args, " "), "show refs/heads/host/pi:enroll"):
+			if enrolled {
+				return engine.Result{Stdout: record}, nil
+			}
+			return engine.Result{Code: 128}, errors.New("exited with code 128")
 		case s.Name == "git" && strings.Contains(strings.Join(s.Args, " "), "show refs/heads/host/pi:hosts/pi.yaml"):
 			if enrolled {
 				return engine.Result{Stdout: sopsFile("pi", nil, "age1pq1testrecipient")}, nil
@@ -497,7 +512,7 @@ func TestEnrollSkipsWhatIsDone(t *testing.T) {
 			t.Errorf("ran %q on a host that is enrolled already", unwanted)
 		}
 	}
-	for _, want := range []string{"skipped: it has one", "skipped: it is enrolled already, with this identity", "skipped: nothing to push"} {
+	for _, want := range []string{"skipped: it has all its keys", "skipped: it is enrolled already, with this identity", "skipped: nothing to push"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("output lacks %q:\n%s", want, out)
 		}
@@ -825,5 +840,32 @@ func TestEnrollMovesTheRecordToTheCommitItSwitchesTo(t *testing.T) {
 	}
 	if r := trustedOf(t, fleetmgr.UpstreamURL, "main"); r != enrollMain {
 		t.Errorf("the record is %s, want %s", r, enrollMain)
+	}
+}
+
+// An enrolled host with no bundle key gets one, from init, and its record
+// is updated by host-enroll; the host's identity stays as it was.
+func TestEnrollGivesAnEnrolledHostItsBundleKey(t *testing.T) {
+	record := strings.Replace(enrollDoc, "bundle_recipient: age1pq1testbundle\n", "", 1)
+	err, fake, out := runEnroll(t, enrollHostWith(true, true, false, false, record))
+	if err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	if got := ranMatching(fake, "fleetmgr-secrets-sync init"); len(got) != 1 {
+		t.Errorf("init ran %d times on a host that lacks its bundle key", len(got))
+	}
+	if got := ranMatching(fake, "secrets host-enroll"); len(got) != 1 {
+		t.Errorf("host-enroll ran %d times for a record that lacks the bundle key", len(got))
+	}
+}
+
+// A host that has its bundle key, and a record that names it, has nothing to do.
+func TestEnrollLeavesARecordThatNamesTheBundleKey(t *testing.T) {
+	err, fake, out := runEnroll(t, enrollHostWith(true, true, false, true, enrollDoc))
+	if err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	if got := ranMatching(fake, "secrets host-enroll"); len(got) != 0 {
+		t.Errorf("host-enroll ran for a record that is current")
 	}
 }

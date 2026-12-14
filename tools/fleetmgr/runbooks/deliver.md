@@ -9,7 +9,7 @@ the forge. For each, fleetmgr fetches its branch of the inventory, its branch of
 secrets and its users' branches, checks the manifest, the tag delivery/\<host>, and signs
 and pushes a new one when a tip moved or it runs out within half its window. It asks
 each store which hosts changed, and for those builds a bundle with exactly the four
-kinds of ref, encrypts it to the host's age recipient alone, and uploads it, each
+kinds of ref, encrypts it to the host's bundle key alone, and uploads it, each
 request signed with your signing key. One line per host says what became of it:
 delivered \<seq> \<size>, unchanged, or skipped: \<reason>. It exits 0 when every host
 was delivered or unchanged, 2 when any was skipped, and 1 on an error.
@@ -59,13 +59,13 @@ A value that is neither given nor has a default is asked for on a terminal.
 
 4. **Check the inventory checkout.** The hosts' settings are read from it, so it must hold no uncommitted change, and its newest commit must be signed by a key you trust. Manifests and commits are checked against your own copy of its keys; CI, which has none, takes the file of the main it checked out.
 
-5. **Fetch the hosts' branches and their manifests.** From both repositories, every object checked: each host's branch of the inventory and of the secrets, its users' branches, and the tags delivery/\<host>. The host's recipient comes from its enrollment record and must be one its secrets file is encrypted to.
+5. **Fetch the hosts' branches and their manifests.** From both repositories, every object checked: each host's branch of the inventory and of the secrets, its users' branches, and the tags delivery/\<host>. The host's bundle key comes from its enrollment record, as bundle_recipient; a host whose record has none is skipped. The record's age_recipient must be one its secrets file is encrypted to.
 
 6. **Check or sign each host's manifest.** A manifest names the host's two branches and its users' branches as floors, and runs out after its window. You sign a new one when a tip moved, --renew asks, or it runs out within half its window; CI never signs, and skips a host whose manifest is behind.
 
-7. **Ask each store which hosts changed.** One request per store, with each host's content id, which names the commits and the recipient its bundle would hold. Only the hosts whose newest version holds something else are built and uploaded.
+7. **Ask each store which hosts changed.** One request per store, with each host's content id, which names the commits and the bundle key its bundle would be sealed to. Only the hosts whose newest version holds something else are built and uploaded.
 
-8. **Build, encrypt and upload the changed hosts' bundles.** In a fresh bare repository: exactly the host's refs, with their full history, bundled and checked, then encrypted with age to the host's recipient alone. Each upload names the bundle's hash and content id, and the manifest's signing time.
+8. **Build, encrypt and upload the changed hosts' bundles.** In a fresh bare repository: exactly the host's refs, with their full history, bundled and checked, then encrypted with age to the host's bundle key alone. Each upload names the bundle's hash and content id, and the manifest's signing time.
 
 9. **Report.** One line per host: delivered \<seq> \<size>, unchanged, or skipped: \<reason>.
 

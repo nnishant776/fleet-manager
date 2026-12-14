@@ -6,7 +6,9 @@ Only the secrets repository's half of fleetmgr host enroll: admit a host from an
 
 Creates the host's branch, host/\<host>, with its empty encrypted file, encrypted to the host and
 your recovery recipient, and the enrollment file as a record; commits, and shows the deploy key to
-register. A host that has its branch with this identity already is left as it is. Push the branch after.
+register. A host that has its branch with this identity already is left as it is, except that its
+record is updated, in a commit of its own, when the file names a bundle key the record lacks or has
+another (the deploy keys must be the record's). Push the branch after.
 A new host's age recipient must be post-quantum (age1pq1…), as fleetmgr-secrets-sync init makes.
 To enroll a running host, use fleetmgr host enroll, which does this and the steps on the host.
 
@@ -67,13 +69,15 @@ if [ "$(git -C "$(dirname "$f")" rev-parse --is-inside-work-tree 2>/dev/null)" =
 
 10. **Commit.** Signed with your key, if this checkout signs; hosts accept only signed commits. Push the branch afterwards.
 
-11. **Remove the worktree.** It was only for this change; the commit is on BRANCH in your clone.
+11. **Commit.** Signed with your key, if this checkout signs; hosts accept only signed commits. Push the branch afterwards.
+
+12. **Remove the worktree.** It was only for this change; the commit is on BRANCH in your clone.
 
    ```
    $ cd REPO && git worktree remove --force WORK
    ```
 
-12. **Register HOST's deploy key.** The host fetches this repository with it; it must be read-only.
+13. **Register HOST's deploy key.** The host fetches this repository with it; it must be read-only.
 
    > Secrets deploy key of HOST:
    > DEPLOY_KEY

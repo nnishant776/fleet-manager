@@ -42,6 +42,10 @@ func TestParseEnrollment(t *testing.T) {
 				"secrets_deploy_pubkey: ssh-ed25519 AAAA fleet-secrets@pi\nconfig_deploy_pubkey: ssh-ed25519 BBBB fleet-config@pi\n",
 			Enrollment{Version: "1", Host: "pi", AgeRecipient: "age1abc", DeployKey: "ssh-ed25519 AAAA fleet-secrets@pi", ConfigKey: "ssh-ed25519 BBBB fleet-config@pi"},
 		},
+		"a host's with a bundle key": {
+			"version: 1\nhost: pi\nage_recipient: age1pq1abc\nbundle_recipient: age1pq1def\nsecrets_deploy_pubkey: ssh-ed25519 AAAA fleet-secrets@pi\n",
+			Enrollment{Version: "1", Host: "pi", AgeRecipient: "age1pq1abc", BundleRecipient: "age1pq1def", DeployKey: "ssh-ed25519 AAAA fleet-secrets@pi"},
+		},
 		"a host's from before the keys were renamed": {
 			"version: 1\nhost: pi\nage_recipient: age1abc\ndeploy_pubkey: ssh-ed25519 AAAA fleet-deploy@pi\n",
 			Enrollment{Version: "1", Host: "pi", AgeRecipient: "age1abc", DeployKey: "ssh-ed25519 AAAA fleet-deploy@pi"},

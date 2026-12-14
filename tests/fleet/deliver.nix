@@ -10,7 +10,7 @@
 #   secrets, listing alice; inventory publish then publishes host/desk1,
 #   signs its manifest, delivery/desk1, and uploads its bundle as the
 #   maintainer. The tag verifies against the trusted keys and holds exactly
-#   the manifest's lines; desk1's identity opens the file, and no other; the
+#   the manifest's lines; desk1's bundle key opens the file, and no other (not its age.key); the
 #   bundle holds exactly desk1's four kinds of ref, at the tips, and its
 #   content id is the one the upload named;
 # - alice pushes to her branch; deliver --all --ci, with a fresh state and a
@@ -22,7 +22,9 @@
 #   a manifest signed anew that names the new commit;
 # - desk1 moves back to the forge: main stops giving it a store, and publish
 #   makes it one last delivery, with its manifest's id and store, naming the
-#   commit that moves it; CI leaves it alone.
+#   commit that moves it; CI leaves it alone;
+# - a host whose enrollment file names no bundle key (desk2, enrolled as
+#   before the key existed) is skipped with a line saying so.
 # Run it with `nix build .#checks.x86_64-linux.fleet-deliver`.
 { pkgs, fleetmgr }:
 pkgs.runCommand "fleet-deliver"
@@ -61,10 +63,18 @@ pkgs.runCommand "fleet-deliver"
     age-keygen -o maint.key 2> /dev/null
     age-keygen -y maint.key > state/fleet/recovery.pub
     export SOPS_AGE_KEY_FILE=$PWD/maint.key
+    # desk1's age.key, and its bundle key: a delivery is sealed to the bundle
+    # key alone, which is not the key the secrets are.
     age-keygen -pq -o desk1.key 2> /dev/null
+    age-keygen -pq -o desk1.bundle.key 2> /dev/null
     ssh-keygen -q -t ed25519 -N "" -f desk1.deploy
-    printf 'version: 1\nhost: desk1\nage_recipient: %s\nsecrets_deploy_pubkey: %s fleet-deploy@desk1\n' \
-      "$(age-keygen -y desk1.key)" "$(cut -d' ' -f1,2 desk1.deploy.pub)" > desk1.enroll
+    printf 'version: 1\nhost: desk1\nage_recipient: %s\nbundle_recipient: %s\nsecrets_deploy_pubkey: %s fleet-deploy@desk1\n' \
+      "$(age-keygen -y desk1.key)" "$(age-keygen -y desk1.bundle.key)" "$(cut -d' ' -f1,2 desk1.deploy.pub)" > desk1.enroll
+    # desk2: enrolled as before the bundle key, with no bundle_recipient.
+    age-keygen -pq -o desk2.key 2> /dev/null
+    ssh-keygen -q -t ed25519 -N "" -f desk2.deploy
+    printf 'version: 1\nhost: desk2\nage_recipient: %s\nsecrets_deploy_pubkey: %s fleet-deploy@desk2\n' \
+      "$(age-keygen -y desk2.key)" "$(cut -d' ' -f1,2 desk2.deploy.pub)" > desk2.enroll
     age-keygen -pq -o alice.key 2> /dev/null
     ssh-keygen -q -t ed25519 -N "" -f alice.sign
     printf 'version: 1\nuser: alice\nage_recipient: %s\nsigning_key: %s alice@laptop3\n' \
@@ -94,9 +104,11 @@ pkgs.runCommand "fleet-deliver"
         echo '[{"exists":true,"rest":["wifi/home"],"type":"attrsOf","entry":true,"prio":100,"defined":true,"files":["/nix/store/11111111111111111111111111111111-source/modules/secrets.nix"]}]' ;;
       *"#fleetLayout"*) echo '{"hostBranches":true,"hosts":"config/hosts","users":null,"shared":[]}' ;;
       # Once desk1 moves back to the forge, its definition sets no store.
-      *"conf.fleet.delivery"*) if [ -n "''${DESK1_LEFT:-}" ]; then echo '{"desk1":null}'; else
+      *"conf.fleet.delivery"*) if [ -n "''${DESK2:-}" ]; then
+        printf '{"desk1":null,"desk2":{"url":"%s","id":"fedcba9876543210fedcba9876543210","windowDays":14,"secretsUrl":null}}\n' "$STORE_URL"
+      elif [ -n "''${DESK1_LEFT:-}" ]; then echo '{"desk1":null}'; else
         printf '{"desk1":{"url":"%s","id":"0123456789abcdef0123456789abcdef","windowDays":14,"secretsUrl":null}}\n' "$STORE_URL"; fi ;;
-      *"#nixosConfigurations --apply"*) echo '{"desk1":["alice"]}' ;;
+      *"#nixosConfigurations --apply"*) if [ -n "''${DESK2:-}" ]; then echo '{"desk1":["alice"],"desk2":[]}'; else echo '{"desk1":["alice"]}'; fi ;;
       *"#darwinConfigurations --apply"*) echo '{}' ;;
       *) echo "stub nix: not expected: $*" >&2; exit 1 ;;
     esac
@@ -112,11 +124,12 @@ pkgs.runCommand "fleet-deliver"
     git clone -q "file://$PWD/origin.git" inv 2> /dev/null
     (
       cd inv
-      mkdir -p fleet config/hosts/desk1
+      mkdir -p fleet config/hosts/desk1 config/hosts/desk2
       cp ../signers fleet/allowed_signers
       echo '{ }' > flake.nix
       echo '{ }' > flake.lock
       echo '{ }' > config/hosts/desk1/default.nix
+      echo '{ }' > config/hosts/desk2/default.nix
       git add -A
       git commit -q -m inventory
       git push -q origin main
@@ -129,6 +142,8 @@ pkgs.runCommand "fleet-deliver"
     (cd secrets && echo "# Secrets" > README.md && git add -A && git commit -q -m init && git push -q origin main)
     fleetmgr secrets host-enroll desk1 --from desk1.enroll --enroll-sha256 "$(sha256sum desk1.enroll | cut -d" " -f1)" --repo secrets --yes > enroll.out 2>&1 || { cat enroll.out; exit 1; }
     git -C secrets push -q origin host/desk1
+    fleetmgr secrets host-enroll desk2 --from desk2.enroll --enroll-sha256 "$(sha256sum desk2.enroll | cut -d" " -f1)" --repo secrets --yes > enroll2.out 2>&1 || { cat enroll2.out; exit 1; }
+    git -C secrets push -q origin host/desk2
     fleetmgr secrets user-enroll alice --from alice.uenroll --host desk1 --repo secrets --yes > uenroll.out 2>&1 || { cat uenroll.out; exit 1; }
     grep -q "no inventory is known to tell whether desk1 fetches from a store" uenroll.out \
       || { echo "user-enroll does not say why it delivers nothing"; cat uenroll.out; exit 1; }
@@ -149,7 +164,8 @@ pkgs.runCommand "fleet-deliver"
       # desk1's key is post-quantum: its stanza is mlkem768x25519, a classic one's X25519.
       [ "$(grep -acE '^-> (X25519|mlkem768x25519) ' got/file.age)" = 1 ] || { echo "the file is not for exactly one recipient"; exit 1; }
       if age -d -i maint.key -o /dev/null got/file.age 2> /dev/null; then echo "the recovery identity opens the file"; exit 1; fi
-      age -d -i desk1.key -o got/bundle got/file.age || { echo "desk1's identity does not open the file"; exit 1; }
+      if age -d -i desk1.key -o /dev/null got/file.age 2> /dev/null; then echo "desk1's age.key opens the file"; exit 1; fi
+      age -d -i desk1.bundle.key -o got/bundle got/file.age || { echo "desk1's bundle key does not open the file"; exit 1; }
       git init -q --bare got/r.git
       git -C got/r.git bundle list-heads ../bundle | awk '{print $2 " " $1}' | sort > got/refs
       {
@@ -159,7 +175,7 @@ pkgs.runCommand "fleet-deliver"
         echo "refs/users/alice $(rev secrets-origin.git user/alice)"
       } | sort > got/want
       diff got/want got/refs || { echo "the bundle does not hold exactly desk1's refs at the tips"; exit 1; }
-      cid=$({ cat got/want; echo "recipient $(age-keygen -y desk1.key)"; } | sha256sum | cut -d' ' -f1)
+      cid=$({ cat got/want; echo "recipient $(age-keygen -y desk1.bundle.key)"; } | sha256sum | cut -d' ' -f1)
       [ "$(newest content_id)" = "$cid" ] || { echo "the upload's content id is not the bundle's"; exit 1; }
       # As a host will: fetched with every object checked, the tag verified.
       git -C got/r.git -c fetch.fsckObjects=true fetch -q ../bundle 'refs/*:refs/*'
@@ -247,6 +263,21 @@ pkgs.runCommand "fleet-deliver"
     check_newest
     ci > out8 2>&1 || { cat out8; exit 1; }
     if grep -q "desk1:" out8 || [ "$(versions)" != 4 ]; then echo "CI delivered to a host leaving its store"; cat out8; exit 1; fi
+
+    # A host with no bundle_recipient in its enrollment file is skipped, saying
+    # to run host enroll for one; nothing is uploaded for it.
+    # Publishing gives desk2 its branch of the inventory, and skips its
+    # delivery for the same reason, which stops the run: a host that takes
+    # deliveries needs its bundle key.
+    export DESK2=1
+    fleetmgr inventory publish --flake inv --repo secrets --yes --no-check > out9p 2>&1 \
+      && { echo "publish went on past desk2, which names no bundle key"; cat out9p; exit 1; }
+    git -C origin.git rev-parse -q --verify host/desk2 > /dev/null || { echo "publish did not push host/desk2"; cat out9p; exit 1; }
+    grep -q "desk2:.*names no bundle key" out9p || { echo "publish does not say desk2 names no bundle key"; cat out9p; exit 1; }
+    rc=0; ci > out9 2>&1 || rc=$?
+    [ $rc != 1 ] || { echo "CI failed on a host with no bundle key"; cat out9; exit 1; }
+    grep -q "desk2:.*names no bundle key" out9 || { echo "CI does not say desk2 names no bundle key"; cat out9; exit 1; }
+    [ "$(versions)" = 4 ] || { echo "CI uploaded a bundle for a host with no bundle key"; exit 1; }
 
     echo "deliver: desk1's bundle is what its manifest names, for desk1 alone, from the maintainer and from CI"
     touch $out

@@ -8,6 +8,9 @@
 #   commit, pushes, and registers the deploy key;
 # - the host can then fetch, verify and decrypt its secrets with that key;
 # - a second run finds everything done and changes nothing;
+# - a host enrolled before the bundle key existed (no bundle.key, no
+#   bundle_recipient) gets one from the next run, which updates the record on
+#   its branch in a commit that changes only the enrollment file;
 # - the script enroll runs after a host's first switch makes /etc/nixos the
 #   configuration's checkout, whether it held a checkout of something else or
 #   plain files, with a stub in place of the first-boot clone, fails clearly
@@ -271,11 +274,35 @@ pkgs.testers.runNixOSTest {
     with subtest("a second run finds everything done"):
         before = forge.succeed("su git -c 'git -C /var/lib/forge/secrets.git rev-parse host/newhost'")
         out = enroll()
-        for want in ["skipped: it has one", "skipped: it is enrolled already, with this identity",
+        for want in ["skipped: it has all its keys", "skipped: it is enrolled already, with this identity",
                      "skipped: nothing to push"]:
             assert want in out, f"output lacks {want!r}:\n{out}"
         after = forge.succeed("su git -c 'git -C /var/lib/forge/secrets.git rev-parse host/newhost'")
         assert before == after, "a second run changed the secrets repository"
+
+    with subtest("a host from before the bundle key gets one, and its record is updated alone"):
+        git = "su git -c 'git -C /var/lib/forge/secrets.git "
+        newhost.succeed("test -f /var/lib/fleet/bundle.key")
+        newhost.succeed("rm /var/lib/fleet/bundle.key && sed -i '/^bundle_recipient:/d' /var/lib/fleet/newhost.enroll")
+        age_before = newhost.succeed("sha256sum /var/lib/fleet/age.key /var/lib/fleet/secrets_deploy_key /var/lib/fleet/config_deploy_key")
+        before = forge.succeed(git + "rev-parse host/newhost'").strip()
+        out = enroll()
+        newhost.succeed("test -f /var/lib/fleet/bundle.key")
+        assert newhost.succeed("sha256sum /var/lib/fleet/age.key /var/lib/fleet/secrets_deploy_key /var/lib/fleet/config_deploy_key") == age_before
+        # init writes it from bundle.key; the secrets-sync test checks that it does.
+        mine = newhost.succeed("sed -n 's/^bundle_recipient: //p' /var/lib/fleet/newhost.enroll").strip()
+        assert mine.startswith("age1pq1"), mine
+        record = forge.succeed(git + "show host/newhost:enroll'")
+        assert f"bundle_recipient: {mine}" in record, record
+        after = forge.succeed(git + "rev-parse host/newhost'").strip()
+        assert after != before, "the record was not updated"
+        assert forge.succeed(git + "rev-parse host/newhost~1'").strip() == before, "more than one commit"
+        changed = forge.succeed(git + "diff-tree --no-commit-id --name-only -r host/newhost'").split()
+        assert changed == ["enroll"], changed
+        forge.succeed(
+            "su git -c 'git -C /var/lib/forge/secrets.git -c gpg.ssh.allowedSignersFile=${fixtures}/allowed_signers"
+            " verify-commit host/newhost'"
+        )
 
     with subtest("/etc/nixos is replaced by the configuration's checkout, whatever it held"):
         # What enroll runs on a host after its first switch, on scratch
