@@ -300,7 +300,7 @@ flowchart TB
 | A newer fleet-manager | `fleetmgr inventory pin --publish` | the pin in the inventory's `flake.lock`, then each host's branch | every commit since the last pin signed and trusted; then publish's own checks | [A newer fleet-manager, CI and releases](#a-newer-fleet-manager-ci-and-releases) |
 | The weekly flake update | CI, every Monday | a pull request that updates fleet-manager's `flake.lock` | `check-purity`; the commit is not signed | [A newer fleet-manager, CI and releases](#a-newer-fleet-manager-ci-and-releases) |
 | The tool's releases | CI, on a push to main that changes the tool | static `fleetmgr` binaries | `SHA256SUMS` and attestations | [A newer fleet-manager, CI and releases](#a-newer-fleet-manager-ci-and-releases) |
-| The tests | `nix flake check`, by hand; CI for the tool only | nothing leaves the machine | the checks themselves | [A newer fleet-manager, CI and releases](#a-newer-fleet-manager-ci-and-releases) |
+| The tests | CI, every check side by side on each pull request; `nix flake check` by hand | nothing leaves the machine | the checks themselves | [A newer fleet-manager, CI and releases](#a-newer-fleet-manager-ci-and-releases) |
 | Homes | a system switch; `home-switch` for a self-managed home | a home generation | none; a notice when a home falls behind | [Homes](#homes) |
 | Logs and audit | journald, auditd and Grafana Alloy, on the host | the journal and audit records, to the log server | none in the module | [Logs and audit](#logs-and-audit) |
 | Notices | the sync, when it stops | why, to everyone at the machine | none | [Things to know about the sync](#things-to-know-about-the-sync) |
@@ -816,10 +816,14 @@ attestation of where each came from (`gh attestation verify`). The installer
 takes these binaries when it has no pinned commit; see
 [A new machine](#a-new-machine).
 
-**The tests.** The other flake checks, the VM tests and the `docs` check of
-this book among them, run with `nix flake check` and are not run by CI. Run
-them before merging. `nix run .#secrets-harness` stands in for the secrets
-repository in a local test; see
+**The tests.** Every flake check, the VM tests and the `docs` check of this
+book among them, runs in CI on each pull request and push to `main`, each
+check in a job of its own on GitHub's runners, side by side. The runners give
+KVM; a job without it fails at once. Locally, `nix flake check` runs them all,
+or `nix build .#checks.x86_64-linux.<check>` one. The VM tests build their
+hosts from a constant revision, so a commit that changes nothing a test builds
+leaves its result cached. `nix run .#secrets-harness` stands in for the
+secrets repository in a local test; see
 [`tests/secrets/README.md`](../tests/secrets/README.md).
 
 ## Homes
