@@ -26,6 +26,10 @@ type Spec struct {
 	// Hidden is extra environment that is passed on but never shown, such as
 	// an unlocked identity.
 	Hidden []string
+	// HiddenFiles are KEY=content entries, each passed as a sealed file in
+	// memory that KEY names (/dev/fd/N), never in the environment; see
+	// HiddenEnv.File.
+	HiddenFiles []string
 	// Ready is, for a child (Start), a path whose appearance means it is
 	// ready, such as its socket.
 	Ready string
@@ -75,8 +79,14 @@ func (Exec) Run(ctx context.Context, s Spec) (Result, error) {
 	cmd.Cancel = func() error { return cmd.Process.Signal(syscall.SIGTERM) }
 	cmd.WaitDelay = 10 * time.Second
 	cmd.Dir = s.Dir
-	if len(s.Env) > 0 || len(s.Hidden) > 0 || self {
-		cmd.Env = append(append(os.Environ(), s.Env...), s.Hidden...)
+	fileEnv, files, err := hiddenFiles(s.HiddenFiles)
+	if err != nil {
+		return Result{Code: -1}, err
+	}
+	defer closeAll(files)
+	cmd.ExtraFiles = files
+	if len(s.Env) > 0 || len(s.Hidden) > 0 || len(fileEnv) > 0 || self {
+		cmd.Env = append(append(append(os.Environ(), s.Env...), s.Hidden...), fileEnv...)
 	}
 	if self {
 		// It is part of the flow that runs it, which alone keeps the answers
@@ -90,7 +100,7 @@ func (Exec) Run(ctx context.Context, s Spec) (Result, error) {
 		cmd.Stdin = strings.NewReader(s.Stdin)
 		cmd.Stdout, cmd.Stderr = &out, &errOut
 	}
-	err := cmd.Run()
+	err = cmd.Run()
 	// A command that exited well but left its output open, as one that starts
 	// a daemon may, succeeded.
 	if errors.Is(err, exec.ErrWaitDelay) && cmd.ProcessState != nil && cmd.ProcessState.Success() {

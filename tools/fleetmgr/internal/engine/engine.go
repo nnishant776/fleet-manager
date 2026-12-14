@@ -124,7 +124,7 @@ type Ctx struct {
 	// LookPath finds a tool on PATH; exec.LookPath unless a test replaces it.
 	LookPath func(string) (string, error)
 	// Hidden is environment some commands get but nobody sees; see
-	// Command.CaptureEnv.
+	// Command.CaptureHidden.
 	Hidden []HiddenEnv
 	// Resumable runs keep an unfinished run's answers and print the line that
 	// goes on (resume.go): a command run from the command line or the menu,
@@ -168,21 +168,32 @@ func (c *Ctx) AtEnd(key string, f func(*Ctx)) bool {
 }
 
 // HiddenEnv is one entry of hidden environment, KEY=value, and the names of
-// the commands it goes to.
+// the commands it goes to. With File, the command gets the value in a sealed
+// file in memory instead, and KEY names it (/dev/fd/N). A process's
+// environment is what ps eww shows and what tools that list processes,
+// crash reports and the command's own children read; the file is in none of
+// them. A program of the same account can still open it through
+// /proc/PID/fd while the command runs. Linux only.
 type HiddenEnv struct {
 	Entry string
 	To    []string
+	File  bool
 }
 
-// hiddenFor is the hidden environment the command name gets.
-func (c *Ctx) hiddenFor(name string) []string {
-	var env []string
+// hiddenFor is the hidden environment the command name gets, and the hidden
+// files, each KEY=content.
+func (c *Ctx) hiddenFor(name string) (env, files []string) {
 	for _, h := range c.Hidden {
-		if slices.Contains(h.To, filepath.Base(name)) {
+		if !slices.Contains(h.To, filepath.Base(name)) {
+			continue
+		}
+		if h.File {
+			files = append(files, h.Entry)
+		} else {
 			env = append(env, h.Entry)
 		}
 	}
-	return env
+	return env, files
 }
 
 // Value returns an input's value, or a value a step captured.

@@ -93,8 +93,15 @@ func (c *Ctx) Start(s Spec) (Child, error) {
 func (Exec) Start(s Spec) (Child, error) {
 	cmd := exec.Command(s.Name, s.Args...)
 	cmd.Dir = s.Dir
-	if len(s.Env) > 0 || len(s.Hidden) > 0 {
-		cmd.Env = append(append(os.Environ(), s.Env...), s.Hidden...)
+	fileEnv, files, err := hiddenFiles(s.HiddenFiles)
+	if err != nil {
+		return nil, err
+	}
+	// The child has its own copies once it has started.
+	defer closeAll(files)
+	cmd.ExtraFiles = files
+	if len(s.Env) > 0 || len(s.Hidden) > 0 || len(fileEnv) > 0 {
+		cmd.Env = append(append(append(os.Environ(), s.Env...), s.Hidden...), fileEnv...)
 	}
 	stderr := &capped{max: 4096}
 	cmd.Stderr = stderr

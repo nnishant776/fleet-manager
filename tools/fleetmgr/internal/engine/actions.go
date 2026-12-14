@@ -22,13 +22,12 @@ type Command struct {
 	quiet       bool
 	ok          string
 	expect      func(Result) error
-	prompts     bool     // asks on the terminal by itself; no spinner
-	secret      bool     // its output is never shown
-	captureEnv  string   // keep the output as hidden environment: NAME=output
-	captureTo   []string // the commands that get it
-	stdinNote   string   // what the shown command says about its stdin
-	stdinFirst  string   // a secret value whose line goes before the stdin, never shown
-	firstNote   string   // what the shown command says about that line
+	prompts     bool                   // asks on the terminal by itself; no spinner
+	secret      bool                   // its output is never shown
+	hidden      func(string) HiddenEnv // keep the output as hidden environment, as this makes it
+	stdinNote   string                 // what the shown command says about its stdin
+	stdinFirst  string                 // a secret value whose line goes before the stdin, never shown
+	firstNote   string                 // what the shown command says about that line
 	explain     func(Result) string
 	prepare     func(*Ctx) error // runs before the command is filled in, every time
 	before      func(*Ctx) error // runs just before the command does, and only if it does
@@ -135,13 +134,19 @@ func (c *Command) Prompts() *Command { c.prompts = true; return c }
 // it, not even with --verbose.
 func (c *Command) CaptureSecret(name string) *Command { c.capture, c.secret = name, true; return c }
 
-// CaptureEnv keeps the output as environment for the later commands named
-// in to, and for no other, passed on but never shown: an identity unlocked
-// for sops, for example, which so never reaches git, whose hooks come from
-// the repository, or ssh.
-func (c *Command) CaptureEnv(name string, to ...string) *Command {
-	c.captureEnv, c.captureTo, c.secret = name, to, true
+// CaptureHidden keeps the output as hidden environment, as entry makes it,
+// for the later commands that entry names and no other, passed on but
+// never shown: an identity unlocked for sops, for example, which so never
+// reaches git, whose hooks come from the repository, or ssh.
+func (c *Command) CaptureHidden(entry func(output string) HiddenEnv) *Command {
+	c.hidden, c.secret = entry, true
 	return c
+}
+
+// CaptureEnv keeps the output as environment NAME=output for the later
+// commands named in to (CaptureHidden).
+func (c *Command) CaptureEnv(name string, to ...string) *Command {
+	return c.CaptureHidden(func(out string) HiddenEnv { return HiddenEnv{Entry: name + "=" + out, To: to} })
 }
 
 // StdinNote says what goes to stdin, for the shown command.
@@ -163,7 +168,7 @@ func (c *Command) spec(x *Ctx) (Spec, error) {
 	if s.Name, err = x.Expand(c.name); err != nil {
 		return s, err
 	}
-	s.Hidden = x.hiddenFor(s.Name)
+	s.Hidden, s.HiddenFiles = x.hiddenFor(s.Name)
 	for _, a := range c.args {
 		e, err := x.Expand(a)
 		if err != nil {
@@ -319,8 +324,8 @@ func (c *Command) exec(x *Ctx, asQuietCheck bool) (Result, error) {
 	if c.capture != "" {
 		x.Values[c.capture] = strings.TrimSpace(res.Stdout)
 	}
-	if c.captureEnv != "" {
-		x.Hidden = append(x.Hidden, HiddenEnv{Entry: c.captureEnv + "=" + strings.TrimSpace(res.Stdout), To: c.captureTo})
+	if c.hidden != nil {
+		x.Hidden = append(x.Hidden, c.hidden(strings.TrimSpace(res.Stdout)))
 	}
 	if c.after != nil {
 		if err := c.after(x); err != nil {
@@ -481,7 +486,8 @@ func WaitFor(x *Ctx, question string) error { return wait(question).run(x) }
 // for facts a step decides on (whether it runs at all), not for the steps'
 // own work, which is always shown. It returns the trimmed output.
 func Silently(x *Ctx, env []string, name string, args ...string) (string, error) {
-	res, err := x.Runner.Run(x.Context, Spec{Name: name, Args: args, Env: env, Hidden: x.hiddenFor(name)})
+	hidden, files := x.hiddenFor(name)
+	res, err := x.Runner.Run(x.Context, Spec{Name: name, Args: args, Env: env, Hidden: hidden, HiddenFiles: files})
 	return strings.TrimSpace(res.Stdout), err
 }
 
