@@ -1,7 +1,7 @@
 # What the store serves in tests/fleet/delivery.nix, made the way the
 # maintainer's tools make it, to the plan's Interfaces: real git, a manifest
 # signed with a key in the host's allowed_signers, the bundle encrypted with
-# age to the host's identity. Good files and every kind of bad one.
+# age to the host's bundle key (not its age.key). Good files and every kind of bad one.
 #
 # The dates are fixed, from t0 on, and the test sets the host's clock to
 # match, so nothing depends on the day it runs. The certificate of the test's
@@ -74,7 +74,11 @@ in
         for key in host desk1 recovery dave-age; do
           age-keygen -o "$k/$key.key" 2>/dev/null
         done
+        age-keygen -pq -o "$k/bundle.key" 2>/dev/null
+        age-keygen -pq -o "$k/desk1-bundle.key" 2>/dev/null
         host="$(age-keygen -y "$k/host.key")"
+        bundle="$(age-keygen -y "$k/bundle.key")"
+        desk1_bundle="$(age-keygen -y "$k/desk1-bundle.key")"
         desk1="$(age-keygen -y "$k/desk1.key")"
         recovery="$(age-keygen -y "$k/recovery.key")"
         dave="$(age-keygen -y "$k/dave-age.key")"
@@ -87,6 +91,8 @@ in
           echo "host: ${hostName}"
           echo "age_key: |"
           sed 's/^/  /' "$k/host.key"
+          echo "bundle_key: |"
+          sed 's/^/  /' "$k/bundle.key"
           echo "secrets_deploy_key: |"
           sed 's/^/  /' "$k/secrets_deploy"
           echo "config_deploy_key: |"
@@ -182,7 +188,7 @@ in
 
         # deliver NAME [VAR=VALUE...]: a file as the maintainer's tools make it.
         # By default the host's C3, S3 and dave at U3 (floor U3), signed at
-        # t0 + 1 day for 14 days, by the maintainer, to the host. VARs change one
+        # t0 + 1 day for 14 days, by the maintainer, to the host's bundle key. VARs change one
         # thing: what the manifest says (mhost, mid, mstore, mconfig), the refs
         # (configref, extra, tagname), the users (users: name:tip:floor ...), the
         # times, the key and the recipient.
@@ -190,7 +196,7 @@ in
           local name="$1"
           shift
           local config="$C3" secrets="$S3" users="dave:$U3:$U3" at=$((${toString t0} + ${toString day}))
-          local window=14 key=maintainer recipient="$host" mhost=${hostName} mid=${id} mstore=${store}
+          local window=14 key=maintainer recipient="$bundle" mhost=${hostName} mid=${id} mstore=${store}
           local mconfig="" configref="" tagname="delivery/${hostName}" extra=""
           local "$@"
           local notafter=$((at + window * ${toString day}))
@@ -240,7 +246,8 @@ in
         deliver again at=$(($(t 1) + 3600))
         deliver renewed at="$(t 20)"
         # Refused.
-        deliver other-host recipient="$desk1"
+        deliver other-host recipient="$desk1_bundle"
+        deliver to-age-key recipient="$host"
         deliver stranger key=stranger
         deliver wrong-host mhost=desk1
         deliver wrong-id mid=ffffffffffffffffffffffffffffffff

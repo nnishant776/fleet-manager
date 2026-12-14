@@ -324,7 +324,9 @@ pkgs.testers.runNixOSTest {
             assert mirrors() == held, (name, mirrors())
             assert last("etag") == etag("ahead"), (name, last("etag"))
 
-    refused("other-host", "delivery-refused", "does not decrypt with this machine's identity")
+    refused("other-host", "delivery-refused", "does not decrypt with this machine's bundle key")
+    # Sealed to the host's age.key: stage one holds only the bundle key.
+    refused("to-age-key", "delivery-refused", "does not decrypt with this machine's bundle key")
     refused("stranger", "delivery-refused", "not signed by a trusted key")
     refused("wrong-host", "delivery-refused", "its manifest is for another host")
     refused("wrong-id", "delivery-refused", "its manifest is for another id")
@@ -334,7 +336,7 @@ pkgs.testers.runNixOSTest {
     refused("below-floor", "delivery-refused", "the branch of dave is older than the commit its manifest sets as its floor")
     refused("rewritten", "delivery-refused", "the branch of dave is older than the commit its manifest sets as its floor")
     refused("extra-ref", "delivery-refused", "does not hold exactly the branches of a delivery")
-    refused("truncated", "delivery-refused", "does not decrypt with this machine's identity, or it is damaged")
+    refused("truncated", "delivery-refused", "does not decrypt with this machine's bundle key, or it is damaged")
     refused("oversized", "delivery-refused", "larger than this machine takes")
     refused("not-age", "delivery-refused", "not encrypted with age")
     refused("no-author", "delivery-refused", "git's checks of the objects")

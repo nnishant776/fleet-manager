@@ -170,7 +170,7 @@ let
           case "$(first reason "$handoff/result")" in
             too-large) say "the file is larger than this machine takes" ;;
             not-age) say "the file is not encrypted with age" ;;
-            decrypt) say "the file does not decrypt with this machine's identity, or it is damaged" ;;
+            decrypt) say "the file does not decrypt with this machine's bundle key, or it is damaged" ;;
             refs) say "the file does not hold exactly the branches of a delivery" ;;
             bundle) say "the bundle in the file is damaged or not complete" ;;
             fsck) say "git's checks of the objects in the file failed" ;;

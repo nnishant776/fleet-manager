@@ -34,6 +34,9 @@ in
              fleetmgr-secrets-sync check --state DIR --host H --config FLAKEREF [--snapshot NAME]
              fleetmgr-secrets-sync rekey --state DIR --host H [--status | --finish]
 
+        init     make the host's keys: age.key, bundle.key (opens a delivery
+                 bundle before the secrets are in), the two deploy keys, and the
+                 enrollment file; whatever is missing is made, the rest is kept
         sync     fetch, check and make a snapshot, and make it the one in use;
                  with --stage, only make it, and print its name for use
         use      make a snapshot the one in use, once it opens with this host's key
@@ -211,18 +214,32 @@ in
         printf '%s\n' "''${all%%$'\n'*}"
       }
 
+      # The key that opens a delivery bundle before the secrets are in place
+      # (stage one). Its own key, so that stage one never holds age.key.
+      # Post-quantum like age.key; made when missing, so a host from before
+      # it existed gets one on the next init (or rekey).
+      ensure_bundle_key() {
+        if [ ! -e bundle.key ]; then
+          age-keygen -pq -o bundle.key >/dev/null 2>&1 || fail 14 "age-keygen failed"
+          chmod 600 bundle.key
+        fi
+      }
+
       # The enrollment file, $host.enroll, for the keys in the state directory
-      # (the current one): the first identity of age.key and the two deploy
-      # keys. Rewritten only when missing or out of step with the key files,
-      # so a second run changes nothing; a file from before the keys were
-      # renamed is rewritten once.
+      # (the current one): the first identity of age.key, the recipient of
+      # bundle.key and the two deploy keys. Rewritten only when missing or out
+      # of step with the key files, so a second run changes nothing; a file
+      # from before the keys were renamed is rewritten once.
       write_enroll() {
-        local recipient secrets_pubkey config_pubkey
+        local recipient bundle_recipient secrets_pubkey config_pubkey
+        ensure_bundle_key
         recipient="$(first_recipient age.key)" || fail 14 "cannot read the recipient of age.key"
+        bundle_recipient="$(first_recipient bundle.key)" || fail 14 "cannot read the recipient of bundle.key"
         secrets_pubkey="$(cat secrets_deploy_key.pub)"
         config_pubkey="$(cat config_deploy_key.pub)"
         if [ ! -f "$host.enroll" ] \
            || [ "$(yq '.age_recipient' "$host.enroll")" != "$recipient" ] \
+           || [ "$(yq '.bundle_recipient' "$host.enroll")" != "$bundle_recipient" ] \
            || [ "$(yq '.secrets_deploy_pubkey' "$host.enroll")" != "$secrets_pubkey" ] \
            || [ "$(yq '.config_deploy_pubkey' "$host.enroll")" != "$config_pubkey" ]; then
           {
@@ -230,6 +247,7 @@ in
             echo "host: $host"
             echo "created: $(date -u +%FT%TZ)"
             echo "age_recipient: $recipient"
+            echo "bundle_recipient: $bundle_recipient"
             echo "secrets_deploy_pubkey: $secrets_pubkey"
             echo "config_deploy_pubkey: $config_pubkey"
           } > "$host.enroll.tmp" || fail 14 "cannot write $host.enroll"
@@ -275,9 +293,20 @@ in
                 || fail 14 "configuration deploy key in $from_identity is not a valid private key"
               chmod 644 config_deploy_key.pub
             fi
+            # Documents exported before the bundle key existed have none; one is
+            # made below.
+            if yq -e '.bundle_key' "$from_identity" >/dev/null 2>&1; then
+              yq '.bundle_key' "$from_identity" > bundle.key \
+                || fail 14 "cannot write bundle.key"
+              chmod 600 bundle.key
+              age-keygen -y bundle.key >/dev/null 2>&1 \
+                || fail 14 "bundle key in $from_identity is not a valid age key"
+            else
+              rm -f bundle.key
+            fi
           else
             if [ "$force" -eq 1 ]; then
-              rm -f age.key secrets_deploy_key secrets_deploy_key.pub config_deploy_key config_deploy_key.pub
+              rm -f age.key bundle.key secrets_deploy_key secrets_deploy_key.pub config_deploy_key config_deploy_key.pub
             fi
             if [ ! -e age.key ]; then
               # Post-quantum: ML-KEM-768 with X25519, age1pq1… as recipient.
@@ -1005,6 +1034,11 @@ in
           echo "host: $(yq '.host' "$enroll")"
           echo "age_key: |"
           sed 's/^/  /' "$state/age.key"
+          # A host enrolled before the bundle key existed has none until init.
+          if [ -f "$state/bundle.key" ]; then
+            echo "bundle_key: |"
+            sed 's/^/  /' "$state/bundle.key"
+          fi
           # A key init or the sync has not renamed yet goes by an old name.
           for secrets_key in secrets_deploy_key secrets_deploy_ed25519 deploy_ed25519; do
             [ -f "$state/$secrets_key" ] && break

@@ -151,7 +151,7 @@
           [ -n "$url" ] && [ -n "$max" ] || usage
           [[ "$max" =~ ^[1-9][0-9]{0,11}$ ]] || fail "not a size: $max"
           out="''${out:-''${STATE_DIRECTORY:-}}"
-          identity="''${identity:-''${CREDENTIALS_DIRECTORY:-}/age-identity}"
+          identity="''${identity:-''${CREDENTIALS_DIRECTORY:-}/bundle-identity}"
           request="''${request:-''${CREDENTIALS_DIRECTORY:-}/request}"
           [ -n "$out" ] && [ -d "$out" ] || fail "no directory to hand the file over in"
           umask 077
@@ -237,7 +237,7 @@
 
           if ! age --decrypt -i "$identity" -o "$tmp/bundle" "$tmp/file" 2>"$tmp/err"; then
             cat "$tmp/err" >&2
-            drop decrypt "it does not decrypt with this machine's identity, or it is damaged"
+            drop decrypt "it does not decrypt with this machine's bundle key, or it is damaged"
           fi
 
           # A first filter, so that root never takes a bundle git has not

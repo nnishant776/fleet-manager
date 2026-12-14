@@ -33,7 +33,8 @@
       default = "/var/lib/fleet";
       description = ''
         Where the host's identity, enrollment file and secrets snapshot live:
-        its age key, `age.key`, and its two deploy keys,
+        its age key, `age.key`, its bundle key, `bundle.key` (which opens a
+        delivery before the secrets are in place), and its two deploy keys,
         `secrets_deploy_key` for the secrets repository and
         `config_deploy_key` for a private configuration. Expected to be its
         own volume. Unused when `repo.url` is `null`.

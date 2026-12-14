@@ -276,10 +276,10 @@ pkgs.writeShellApplication {
         rm -rf "$dwork"
         install -d -m 0700 "$dwork"
         # Stage one, as on the host: the download, the decryption and a first
-        # look, as a user of its own with nothing but the identity.
+        # look, as a user of its own with nothing but the bundle key.
         if ! systemd-run --quiet --wait --collect --pipe --unit=os-install-delivery \
             -p DynamicUser=yes -p StateDirectory=os-install-delivery -p StateDirectoryMode=0700 \
-            -p "LoadCredential=age-identity:$ramState/age.key" -p PrivateTmp=yes -p NoNewPrivileges=yes \
+            -p "LoadCredential=bundle-identity:$ramState/bundle.key" -p PrivateTmp=yes -p NoNewPrivileges=yes \
             -p ProtectSystem=strict -p ProtectHome=yes -p UMask=0077 -p MemoryMax=512M \
             -p "LimitFSIZE=$((deliveryMax + 1048576))" \
             ${delivery}/bin/fleetmgr-delivery fetch --url "$deliveryFile" --host "$host" \

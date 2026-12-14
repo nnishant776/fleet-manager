@@ -71,6 +71,7 @@ let
 
         age-keygen -o "$keys/recovery.key" 2>/dev/null
         age-keygen -o "$keys/host.key" 2>/dev/null
+        age-keygen -pq -o "$keys/bundle.key" 2>/dev/null
         recovery="$(age-keygen -y "$keys/recovery.key")"
         recipient="$(age-keygen -y "$keys/host.key")"
 
@@ -126,6 +127,8 @@ let
           echo "host: ${hostName}"
           echo "age_key: |"
           sed 's/^/  /' "$keys/host.key"
+          echo "bundle_key: |"
+          sed 's/^/  /' "$keys/bundle.key"
           echo "secrets_deploy_key: |"
           sed 's/^/  /' "$keys/deploy_ed25519"
           echo "config_deploy_key: |"
@@ -632,6 +635,7 @@ pkgs.testers.runNixOSTest {
       # fleetmgr-clone-flake, the clone os-install makes of a private flake.
       environment.systemPackages = [
         pkgs.sops
+        pkgs.age
         pkgs.openssh
         (import ../../lib/clone-flake.nix { inherit pkgs; })
       ];
@@ -1066,12 +1070,64 @@ pkgs.testers.runNixOSTest {
           enroll = fleet.succeed("cat /tmp/old/${hostName}.enroll")
           assert f"secrets_deploy_pubkey: {secrets_pub}" in enroll, enroll
           assert f"config_deploy_pubkey: {pub}" in enroll, enroll
+          # An identity from before the bundle key gets a new one, in the enrollment file.
+          assert fleet.succeed("age-keygen -y /tmp/old/bundle.key").strip().startswith("age1pq1")
+          assert "bundle_recipient: " + fleet.succeed("age-keygen -y /tmp/old/bundle.key").strip() in enroll, enroll
           before = fleet.succeed("sha256sum /tmp/old/* | sort")
           fleet.succeed("fleetmgr-secrets-sync init --state /tmp/old --host ${hostName}")
           assert fleet.succeed("sha256sum /tmp/old/* | sort") == before, "a second init changed the identity"
           # The host's own enrollment file lists the key the config account takes.
           real = fleet.succeed("cat /var/lib/fleet/${hostName}.enroll")
           assert "config_deploy_pubkey: " + fleet.succeed("cat /var/lib/fleet/config_deploy_key.pub").strip() in real, real
+
+      with subtest("14b: the bundle key is made by init, post-quantum, and enrolled beside age.key"):
+          # The fleet host was set up from the fixture identity, which carries one.
+          fleet.succeed("test \"$(stat -c %a /var/lib/fleet/bundle.key)\" = 600")
+          bundle = fleet.succeed("age-keygen -y /var/lib/fleet/bundle.key").strip()
+          age = fleet.succeed("age-keygen -y /var/lib/fleet/age.key").strip()
+          assert bundle.startswith("age1pq1"), bundle
+          assert bundle != age, "the bundle key is age.key"
+          # A fresh state directory gets a bundle key of its own.
+          fleet.succeed("fleetmgr-secrets-sync init --state /tmp/fresh --host ${hostName}")
+          fresh = fleet.succeed("age-keygen -y /tmp/fresh/bundle.key").strip()
+          fresh_age = fleet.succeed("age-keygen -y /tmp/fresh/age.key").strip()
+          enroll = fleet.succeed("cat /tmp/fresh/${hostName}.enroll")
+          assert fresh.startswith("age1pq1") and fresh != fresh_age, fresh
+          assert f"\nage_recipient: {fresh_age}\nbundle_recipient: {fresh}\n" in enroll, enroll
+          fleet.succeed("test \"$(stat -c %a /tmp/fresh/bundle.key)\" = 600")
+          before = fleet.succeed("sha256sum /tmp/fresh/* | sort")
+          fleet.succeed("fleetmgr-secrets-sync init --state /tmp/fresh --host ${hostName}")
+          assert fleet.succeed("sha256sum /tmp/fresh/* | sort") == before, "a second init changed the keys"
+          # --force replaces it.
+          fleet.succeed("fleetmgr-secrets-sync init --state /tmp/fresh --host ${hostName} --force")
+          assert fleet.succeed("age-keygen -y /tmp/fresh/bundle.key").strip() != fresh, "--force kept the bundle key"
+
+      with subtest("14c: a host enrolled before the bundle key gets one, and only that changes"):
+          fleet.succeed("fleetmgr-secrets-sync init --state /tmp/prior --host ${hostName}")
+          fleet.succeed(
+              "cd /tmp/prior && rm bundle.key && sed -i '/^bundle_recipient:/d' ${hostName}.enroll"
+          )
+          before = fleet.succeed("cd /tmp/prior && sha256sum age.key secrets_deploy_key* config_deploy_key*")
+          fleet.succeed("fleetmgr-secrets-sync init --state /tmp/prior --host ${hostName}")
+          assert fleet.succeed("cd /tmp/prior && sha256sum age.key secrets_deploy_key* config_deploy_key*") == before
+          made = fleet.succeed("age-keygen -y /tmp/prior/bundle.key").strip()
+          assert made.startswith("age1pq1"), made
+          enroll = fleet.succeed("cat /tmp/prior/${hostName}.enroll")
+          assert f"bundle_recipient: {made}\n" in enroll, enroll
+
+      with subtest("14d: the identity document carries the bundle key, and init restores the same one"):
+          doc = fleet.succeed("fleetmgr-identity --state /tmp/fresh --export")
+          fleet.succeed("fleetmgr-identity --state /tmp/fresh --export > /tmp/fresh.yaml")
+          assert "\nbundle_key: |\n  " in doc, doc
+          assert doc.index("age_key: |") < doc.index("bundle_key: |") < doc.index("secrets_deploy_key: |"), doc
+          fleet.succeed("fleetmgr-secrets-sync init --state /tmp/restored --host ${hostName} --from-identity /tmp/fresh.yaml")
+          want = fleet.succeed("age-keygen -y /tmp/fresh/bundle.key").strip()
+          assert fleet.succeed("age-keygen -y /tmp/restored/bundle.key").strip() == want
+          fleet.succeed("test \"$(stat -c %a /tmp/restored/bundle.key)\" = 600")
+          assert f"bundle_recipient: {want}\n" in fleet.succeed("cat /tmp/restored/${hostName}.enroll")
+          # A document without one (as exported before) gets a new one, not the old.
+          fleet.succeed("fleetmgr-secrets-sync init --state /tmp/nodoc --host ${hostName} --from-identity ${fixtures}/identity-without-config.yaml")
+          assert fleet.succeed("age-keygen -y /tmp/nodoc/bundle.key").strip().startswith("age1pq1")
 
       with subtest("15: a host from before the keys were renamed keeps its deploy key"):
           # Its state as it was: deploy_ed25519, and an enrollment file that says deploy_pubkey.

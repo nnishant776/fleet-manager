@@ -50,7 +50,7 @@ in
           assertion = config.conf.secrets.repo.url != null;
           message =
             "conf.fleet.delivery.url is set but conf.secrets.repo.url is null: the"
-            + " file at the store is encrypted to the host's identity, which only a"
+            + " file at the store is encrypted to the host's bundle key, which only a"
             + " host with secrets has.";
         }
         {
@@ -67,7 +67,7 @@ in
     (lib.mkIf (delivery.on && cfg.repo.url != null && config.conf.platform == "nixos") {
       # Stage one: the download, the decryption and a first look at the
       # bundle, as a user of its own that exists only while it runs, with
-      # nothing of the machine's but its age identity, given as a credential,
+      # nothing of the machine's but its bundle key (not age.key), given as a credential,
       # and the ETag the sync asks with. It leaves its result in its state
       # directory, /var/lib/private/fleetmgr-delivery, which only root can
       # reach once it has exited.
@@ -84,7 +84,7 @@ in
           StateDirectory = "fleetmgr-delivery";
           StateDirectoryMode = "0700";
           LoadCredential = [
-            "age-identity:${config.conf.secrets.statePath}/age.key"
+            "bundle-identity:${config.conf.secrets.statePath}/bundle.key"
             "request:${delivery.dir}/request"
           ];
           PrivateTmp = true;
