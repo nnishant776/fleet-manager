@@ -43,7 +43,6 @@ pkgs.writeShellApplication {
       sops
       git
       openssh
-      qrencode
     ])
     ++ [
       secretsSync.sync
@@ -241,20 +240,19 @@ pkgs.writeShellApplication {
       fleetmgr-secrets-sync init "''${initArgs[@]}"
       if [ -z "$identity" ]; then
         echo
-        echo "Enrollment file for $host:"
-        cat "$ramState/$host.enroll"
-        echo
-        fleetmgr-identity --state "$ramState" --qr
+        echo "Enrollment file for $host: $ramState/$host.enroll"
+        fleetmgr-identity --state "$ramState" --sum
+        echo "Copy the file with --enroll-out or over SSH. The maintainer types the hash above."
         if [ -n "$enrollOut" ]; then
           cp -- "$ramState/$host.enroll" "$enrollOut"
           echo "os-install: enrollment file copied to $enrollOut"
         fi
         if $delivery; then
-          echo "On the maintainer's machine: fleetmgr host new $host --from <that file>, with the flags it was set up with,"
-          echo "enrolls it and delivers it. Or: fleetmgr secrets host-enroll $host --from <that file>, push host/$host,"
+          echo "On the maintainer's machine: fleetmgr host new $host --from <that file> --enroll-sha256 <the hash>, with the flags it was set up with,"
+          echo "enrolls it and delivers it. Or: fleetmgr secrets host-enroll $host --from <that file> --enroll-sha256 <the hash>, push host/$host,"
           echo "and fleetmgr deliver $host. Its deploy key and configuration key are registered read-only as always."
         else
-          echo "On the maintainer's machine: fleetmgr secrets host-enroll $host --from <that file>,"
+          echo "On the maintainer's machine: fleetmgr secrets host-enroll $host --from <that file> --enroll-sha256 <the hash>,"
           echo "push host/$host, then register its deploy key read-only on the secrets"
           echo "repository and its configuration key read-only on the configuration repository."
         fi
@@ -618,10 +616,9 @@ pkgs.writeShellApplication {
 
       if [ -z "$identity" ]; then
         echo
-        echo "Enrollment file for $host:"
-        cat "$state/$host.enroll"
-        echo
-        fleetmgr-identity --state "$state" --qr
+        echo "Enrollment file for $host: $state/$host.enroll"
+        fleetmgr-identity --state "$state" --sum
+        echo "Copy the file with --enroll-out or over SSH. The maintainer types the hash above."
         if [ -n "$enrollOut" ]; then
           cp -- "$state/$host.enroll" "$enrollOut"
           echo "os-install: enrollment file copied to $enrollOut"
@@ -629,7 +626,7 @@ pkgs.writeShellApplication {
         if $noEnroll; then
           enrollSkipped=true
         elif $interactive; then
-          echo "On the maintainer's machine: fleetmgr secrets host-enroll $host --from <that file>"
+          echo "On the maintainer's machine: fleetmgr secrets host-enroll $host --from <that file> --enroll-sha256 <the hash>"
           if ! read -r -p "Enroll the host now on the maintainer's machine, then press Enter (Ctrl-D skips) " _; then
             echo
             enrollSkipped=true
@@ -714,7 +711,7 @@ pkgs.writeShellApplication {
     fi
     if $enrollSkipped; then
       echo "  - Enrollment was skipped. The enrollment file is $statePath/$host.enroll on the"
-      echo "    installed system; 'sudo fleetmgr-identity --qr' shows it after boot."
+      echo "    installed system; 'sudo fleetmgr-identity --sum' shows its hash after boot."
     fi
   '';
 }

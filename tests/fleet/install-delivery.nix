@@ -482,11 +482,17 @@ pkgs.testers.runNixOSTest {
         os_install_shows("press Enter to try again", 300)
         installer.succeed("grep -qF 'the store has no file for desk1 yet' /tmp/os-install.log")
         enrollment = installer.succeed("cat /tmp/desk1.enroll")
+        # The hash the installer's screen shows, as the maintainer reads it off.
+        shown = installer.succeed("grep -o '^sha256: .*' /tmp/os-install.log | head -n 1 | tr -d '\\r'").strip()
+        assert shown.startswith("sha256: ") and shown.count(" ") == 16, shown
+        shown = shown[len("sha256: "):]
+        shown_hex = shown.replace(" ", "")
+        assert shown.replace(" ", "") == hashlib.sha256(enrollment.encode()).hexdigest(), "the screen shows another hash than the file's: " + shown
 
     with subtest("host new enrolls desk1, and delivers it"):
         copied = base64.b64encode(enrollment.encode()).decode()
         forge.succeed(f"echo {copied} | base64 -d > /home/git/desk1.enroll")
-        status, out = host_new("--from /home/git/desk1.enroll --support-keys /home/git/support.pub")
+        status, out = host_new(f"--from /home/git/desk1.enroll --enroll-sha256 {shown_hex} --support-keys /home/git/support.pub")
         assert status == 0, "part 2 failed"
         assert re.search(r"desk1: delivered 1 \d+", out), "part 2 did not deliver desk1"
         etag, seq = stored()

@@ -958,17 +958,16 @@ in
     name = "fleetmgr-identity";
     runtimeInputs = with pkgs; [
       yq-go
-      qrencode
       coreutils
       openssh
     ];
     text = ''
       usage() {
         cat >&2 <<'EOF'
-      usage: fleetmgr-identity [--state DIR] [--qr | --export]
+      usage: fleetmgr-identity [--state DIR] [--sum | --export]
 
         (no flag)  print the enrollment file
-        --qr       print it as a terminal QR code
+        --sum      print the file's sha256 in groups of four hex digits
         --export   print the identity document, private keys included (root only)
       EOF
         exit "''${1:-1}"
@@ -980,7 +979,7 @@ in
       while [ $# -gt 0 ]; do
         case "$1" in
           --state)   state="''${2:?--state needs a value}"; shift 2 ;;
-          --qr)      mode=qr; shift ;;
+          --sum)     mode=sum; shift ;;
           --export)  mode="export"; shift ;;
           -h|--help) usage 0 ;;
           *) echo "fleetmgr-identity: unknown option '$1'" >&2; usage ;;
@@ -992,7 +991,11 @@ in
 
       case "$mode" in
         print) cat "$enroll" ;;
-        qr)    qrencode -t ANSIUTF8 < "$enroll" ;;
+        sum)
+          hash="$(sha256sum "$enroll")"
+          hash="''${hash%% *}"
+          echo "sha256: $(echo "$hash" | sed 's/..../& /g; s/ $//')"
+          ;;
         export)
           if [ "$(id -u)" -ne 0 ]; then
             echo "fleetmgr-identity: --export prints private keys and needs root" >&2

@@ -442,6 +442,7 @@ pkgs.testers.runNixOSTest {
 
   testScript = { nodes, ... }: ''
     import base64
+    import hashlib
     import re
 
     for name, want, got in [("desk1", "${addresses.desk1}", "${nodes.desk1.networking.primaryIPAddress}"),
@@ -486,11 +487,17 @@ pkgs.testers.runNixOSTest {
         installer.succeed(f"systemd-run --unit os-install --setenv=PATH=/run/current-system/sw/bin ${runOsInstall} '{flake}'")
         os_install_shows("press Enter to try again", 300)
         enrollment = installer.succeed("cat /tmp/desk1.enroll")
+        # The hash the installer's screen shows, as the maintainer reads it off.
+        shown = installer.succeed("grep -o '^sha256: .*' /tmp/os-install.log | head -n 1 | tr -d '\\r'").strip()
+        assert shown.startswith("sha256: ") and shown.count(" ") == 16, shown
+        shown = shown[len("sha256: "):]
+        shown_hex = shown.replace(" ", "")
+        assert shown.replace(" ", "") == hashlib.sha256(enrollment.encode()).hexdigest(), "the screen shows another hash than the file's: " + shown
 
     with subtest("host new enrolls desk1 from its enrollment file"):
         copied = base64.b64encode(enrollment.encode()).decode()
         forge.succeed(f"echo {copied} | base64 -d > /home/git/desk1.enroll")
-        status, out = host_new("--from /home/git/desk1.enroll --support-keys /home/git/support.pub")
+        status, out = host_new(f"--from /home/git/desk1.enroll --enroll-sha256 {shown_hex} --support-keys /home/git/support.pub")
         assert status == 0, "part 2 failed"
         files = forge.succeed("su git -c 'git -C /var/lib/forge/secrets.git ls-tree -r --name-only host/desk1'").split()
         for f in ["hosts/desk1.yaml", "users/support/desk1.yaml", "users/alice/desk1.yaml"]:
