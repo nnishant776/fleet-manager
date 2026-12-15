@@ -408,6 +408,24 @@ decrypts with `age.key`, so it can take the newer one only from a bundle
 encrypted to that key: see
 [Hosts from before the bundle key](delivery-runbook.md#hosts-from-before-the-bundle-key).
 
+**The padding is inside the encryption.** age refuses bytes after its last
+chunk, so the padding cannot be added to the file. What age encrypts is:
+
+1. the line `fleetmgr-delivery-v1 <bundle length>`, and a newline;
+2. the bundle;
+3. zero bytes, up to the padded size.
+
+The padded size is the Padmé rounding of the line and the bundle together: at
+most 12% over, and a size that says little more than its order of magnitude. It
+has a floor of 64 KiB, so a small bundle looks like any other small one. When
+the padded file would pass `maxBytes`, it is sealed without the zeros, and is
+refused as before if even that passes. Stage one reads the line, takes exactly
+that many bytes as the bundle, and refuses the file unless everything after
+them is zero (`reason=padding`). The content id is over the refs and the
+recipient, so padding does not change it. This is the form of every file, for a
+store as well as for a registry. Sizes no longer tell hosts apart, which
+matters most in a public package, where anyone can list the files.
+
 ### The store's disk
 
 ```
@@ -514,6 +532,12 @@ adds to the first:
 
 
 ## The store's protocol
+
+This section describes the `https://` store, which still works in this release
+and is removed in the next one. The protocol of an `oci://` registry is the
+standard one, and what a host and `deliver` do with it is in
+[Stage one for an oci:// address](#stage-one-for-an-oci-address) and
+[The upload to a registry](#the-upload-to-a-registry).
 
 ### The routes
 
@@ -1040,7 +1064,98 @@ The `result` file says one of:
 | `unchanged` | | The store answered 304 |
 | `missing` | | The store answered 404: no file for the id, or it is retired |
 | `unreachable` | | The store could not be reached, or answered something else |
-| `refused` | `reason=<word>` | The file failed a filter. The words are `too-large`, `not-age`, `decrypt`, `refs`, `bundle` and `fsck` |
+| `refused` | `reason=<word>` | The file failed a filter. The words are `too-large`, `not-age`, `decrypt`, `padding`, `refs`, `bundle` and `fsck`, and, for an `oci://` address, `manifest`, `token`, `redirect` and `blob` |
+
+### Stage one for an oci:// address
+
+With `conf.fleet.delivery.url = "oci://<registry>/<repository>"`, the same
+program, `fleetmgr-delivery fetch`, does not call `curl` once for a file. It
+reads the registry's API with `curl` and `jq`, with the same limits and
+retries as above (`--proto =https --tlsv1.2`, 30 seconds to connect, 240 for
+each transfer, three tries), and the same results. The steps:
+
+1. **The manifest.** `GET /v2/<repository>/manifests/<id>` with
+   `Accept: application/vnd.oci.image.manifest.v1+json`, at most 64 KiB, and
+   no redirect followed. A `401` with a `Bearer` challenge gets an anonymous
+   token from the challenge's `realm`, which must be `https://` on the
+   registry's own host, with the `service` and the scope the challenge named.
+   The scope must be `repository:<repository>:pull` and nothing more. A
+   challenge that cannot be read, a realm elsewhere, a wider scope or a token
+   over 64 KiB is `refused` with `reason=token`. Then the request is made
+   again with the token. A 404 is `missing`, and anything else but a 200 is
+   `unreachable`. A manifest that is empty or over 64 KiB is `refused` with
+   `reason=manifest`.
+2. **The manifest's shape.** It must parse as an OCI image manifest with the
+   artifact type `application/vnd.fleetmgr.delivery.v1`, and exactly one
+   layer, of the type `application/vnd.fleetmgr.delivery.v1.age`, with a
+   digest of `sha256:` and 64 hexadecimal digits, and a size from 1 to
+   `maxBytes`. A size over `maxBytes` is `refused` with `reason=too-large`, and
+   anything else with `reason=manifest`.
+3. **Unchanged.** The layer's digest is the ETag, the same value as the
+   SHA-256 of the age file. If it equals the ETag the request carries, the
+   result is `unchanged` and the file is not fetched.
+4. **The file.** `GET /v2/<repository>/blobs/<digest>` with the token and no
+   redirect followed by `curl`. A 200 is the file. A 307, 302 or 303 is
+   followed once, by hand: its `Location` must be `https://` on a host in
+   `conf.fleet.delivery.blobHosts`, and is fetched without an
+   `Authorization` header. A second redirect, a `http://` address and a host
+   not on the list are `refused` with `reason=redirect`. A file larger than
+   the manifest says is `refused` with `reason=blob`.
+5. **Size and digest.** The file's size must equal the layer's, and its
+   SHA-256 the digest, or it is `refused` with `reason=blob`. Then everything goes on as for any file: the age
+   header, the decryption, the padding, and the first filter.
+
+The version number, `seq`, is the manifest's annotation `dev.fleetmgr.seq`
+where the store gave `X-Fleet-Seq`, and is empty unless it is 1 to 18 digits.
+
+**The artifact.** A delivery is an image manifest with the empty config
+(`application/vnd.oci.empty.v1+json`, which is `{}`) and the one layer. It
+carries three annotations and no other: `dev.fleetmgr.content-id`,
+`dev.fleetmgr.manifest-time`, which is the tag's tagger time, and
+`dev.fleetmgr.seq`, which is the previous version's plus one. It has no
+`org.opencontainers.image.source` and no label that could link the package to
+the private inventory.
+
+**The address.** The registry is a lower-case host name with an optional port,
+and the repository has path components as OCI defines them. The address is
+accepted wherever an `https://` store is: the manifest's `store:` line, the
+`delivery.nix` assertion, `--delivery` and the installer's `--delivery`. A host
+moves between the two kinds with a new address and a new manifest, inside
+`format: 1`.
+
+### The upload to a registry
+
+`fleetmgr deliver` uploads with the client in
+`tools/fleetmgr/internal/delivery/oci.go`, which uses Go's `net/http` and no
+other library. In CI it runs as `deliver --ci` in the inventory's workflow.
+
+- **Credentials** come from the environment alone, never from Docker's files
+  or a credential helper. In CI, for `ghcr.io`, they are `GITHUB_ACTOR` and
+  `GITHUB_TOKEN`, which the workflow passes. Otherwise they are
+  `FLEETMGR_REGISTRY_USERNAME` and `FLEETMGR_REGISTRY_PASSWORD`. The client
+  answers the registry's challenge: `Bearer`, with a token from the realm
+  (and the credentials, when there are some), or `Basic`.
+- **For each host** it reads the current manifest by tag. The same content id
+  means nothing to do. A manifest time older than the current one means the
+  host is skipped as behind, and `--ci` exits 2, as with a store. Otherwise it
+  uploads the empty config and the layer, each after a `HEAD` for the blob,
+  else with a `POST` to `/v2/<repository>/blobs/uploads/` and a `PUT` to the
+  `Location` it gave, with `?digest=`, which must stay on the registry's host.
+  Last it `PUT`s the manifest by the tag, which is the host's id.
+- **Redirects are refused** on every call. The registry API does not need one
+  for these.
+- **Without credentials,** the maintainer's `deliver` signs the manifests,
+  pushes the tags to the inventory's origin, and starts the workflow with
+  `gh workflow run deliver.yml`, and says so. It never needs a registry
+  token. With `FLEETMGR_REGISTRY_*` set it uploads itself. That is for a
+  registry of your own, and for the tests.
+- **A job's token cannot delete.** The workflow has the Write role on the
+  package, so it can create and retag a version, never remove one. A retag
+  to an older version is caught by the host's records
+  (`delivery-behind`, then `rollback`).
+- **`host check`** reads the current manifest anonymously and shows its
+  digest, size, version and manifest time, with the warning over 8 MiB, as it
+  does with the store's `HEAD`.
 
 ### The hand-off
 
@@ -1429,6 +1544,13 @@ order:
    and publish, so that no `deliver` asks for it again.
 
 A host with no manifest took no deliveries, and none of this is done.
+
+For a host on an `oci://` address, step 3 cannot delete the host's tag: the
+workflow has Write on the package, not Admin, by design. The step says so.
+The host's last encrypted version stays in the package until you delete it
+in the package's settings, and nothing new is delivered to it.
+`fleetmgr store revive` works only for an `https://` store, until the next
+release removes it.
 `fleetmgr store revive <host>` undoes the retire for a host retired by mistake,
 since the store is its only source and until then it learns nothing new. The
 store and id are the host's `conf.fleet.delivery` in the inventory, or

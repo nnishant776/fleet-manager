@@ -1,6 +1,6 @@
 # The inventory's delivery job: copy this file to .github/workflows/deliver.yml
 # on main of your inventory, and change the secrets repository's name below.
-# How to set up everything around it (the deploy key, the store) is in
+# How to set up everything around it (the GHCR package, the deploy key) is in
 # docs/delivery-runbook.md of fleet-manager.
 #
 # This is the form for GitHub's free plan, where a private repository has no
@@ -11,15 +11,17 @@
 #
 # Every 3 hours it fetches the users' branches of the secrets repository,
 # builds the bundle of each delivery host that lists a user whose branch
-# moved, and uploads it to the host's store with a short-lived OIDC token. It
+# moved, and uploads it to the registry (oci://) with the job's own
+# GITHUB_TOKEN, which dies with the job. It
 # signs nothing: only your own `fleetmgr deliver` signs manifests, so a host
 # whose manifest is behind is skipped, which is routine (exit status 2). A host
 # whose enrollment record names no bundle key is skipped too, which is not.
 #
 # Never add another trigger to it, such as pull_request, pull_request_target,
 # issue_comment or workflow_run, and never run it from another branch: the
-# store accepts a token only from this workflow on main, run by the schedule or
-# by hand.
+# registry package gives the Write role to this repository's workflows only, and
+# an https:// store accepts a token only from this workflow on main, run by the
+# schedule or by hand.
 name: deliver
 
 on:
@@ -57,16 +59,19 @@ jobs:
     #   2. make the environment `delivery` with a deployment-branch policy for
     #      main only, and set the key there (gh secret set SECRETS_DEPLOY_KEY
     #      --env delivery) instead of as a repository secret;
-    #   3. set the store's oidc.environment = "delivery", so that it takes a
+    #   3. for an https:// store, set its oidc.environment = "delivery", so that it takes a
     #      token from that environment and no other.
     # The runbook has the commands.
     #
     # A job's permissions replace the top level's, so contents is named again.
     permissions:
       contents: read
-      id-token: write # the OIDC token the store takes, asked for by fleetmgr
+      packages: write # the job's GITHUB_TOKEN may push the package (oci://)
+      id-token: write # only for an https:// store, which takes the OIDC token; drop it with the store
     env:
       SECRETS_REPO: example-org/secrets
+      # The registry login for `fleetmgr deliver`; GITHUB_ACTOR is set by Actions.
+      GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
     steps:
       # The whole history, which a bundle needs, and the credential `git fetch
       # origin` uses; the token is read-only.
@@ -110,7 +115,7 @@ jobs:
       # anew; not when its record names no bundle key, which needs
       # `fleetmgr host enroll`. The log says which. Any other status fails the
       # job.
-      - name: Deliver the hosts that fetch from a store
+      - name: Deliver the hosts that fetch from a store or a registry
         run: |
           status=0
           nix run .#fleetmgr -- deliver --all --ci --flake . --repo "$RUNNER_TEMP/secrets" || status=$?

@@ -5,8 +5,8 @@
 <!-- /book:top -->
 
 A host can take its configuration and secrets from a store instead of the
-forge. The store is a small service of the maintainer's, on a machine of their
-own. It keeps one file for each host: the host's branches and a statement the
+forge. The store is an OCI registry, such as GitHub's `ghcr.io`, or, until the
+next release, a small service of the maintainer's on a machine of their own. It keeps one file for each host: the host's branches and a statement the
 maintainer signed for it, encrypted so that only that host can read it. The
 host downloads it over HTTPS, decrypts it, checks all of it, and syncs from
 what it holds. It needs no credential for any forge to do that. A new host is
@@ -31,6 +31,7 @@ In this chapter:
 - [The whole path](#the-whole-path)
 - [The manifest](#the-manifest)
 - [The bundle](#the-bundle)
+- [Delivery through an OCI registry](#delivery-through-an-oci-registry)
 - [The store](#the-store)
 - [Who may upload](#who-may-upload)
 - [At Cloudflare](#at-cloudflare)
@@ -245,6 +246,72 @@ bundle key changes. The store keeps it, and `deliver` asks the store once
 which hosts' newest versions have another content id, so a run where nothing
 changed costs one request and uploads nothing.
 
+## Delivery through an OCI registry
+
+The way to deliver is an OCI registry, with `ghcr.io` as the usual one. The
+address is one line in the host's definition:
+
+```nix
+conf.fleet.delivery.url = "oci://ghcr.io/example-org/fleet-delivery";
+```
+
+That names one package for every host, and a host's delivery id is the tag of
+its version in it. Nothing runs on a machine of yours: there is no store to
+build, no tunnel and no DMZ. The package is public, so a host needs no
+credential to read it. It asks the registry for an anonymous token, reads the
+manifest of its tag, and downloads the one file the manifest names. The
+manifest and the bundle inside are the same as with a store, and so is every
+check and record on the host.
+
+**What changed for every delivery.** The file is padded, inside the
+encryption, so that its size does not tell one host from another. The
+encrypted text is a header line, the bundle, then zeros up to a size rounded
+by the Padmé rule: at most 12% over, and never under 64 KiB. The host checks
+the line, takes exactly the bundle's length, and refuses the file unless
+every byte after it is zero. This goes for a store as well as a registry. The
+details are in
+[The encrypted file](delivery-internals.md#the-encrypted-file).
+
+**The fetch.** A host reads the manifest by tag and then the file by its
+digest. The manifest is read with no redirect and a small size limit. The
+file's address may answer with one redirect, and the host follows it only to
+an `https://` host listed in `conf.fleet.delivery.blobHosts`, and sends no
+token there. For `ghcr.io` the list is `pkg-containers.githubusercontent.com`;
+for any other registry it is empty, so a registry that redirects needs its
+hosts listed. The file's size and digest must match the manifest, or the host
+refuses it. A digest that has not changed means nothing new, and the file is
+not downloaded. The steps are in
+[Stage one for an oci:// address](delivery-internals.md#stage-one-for-an-oci-address).
+
+**Who pushes.** The inventory's workflow does, with the job's own
+`GITHUB_TOKEN` and the permission `packages: write`, which dies with the job.
+No registry credential is stored anywhere, and none is on a host. The
+maintainer pushes nothing to `ghcr.io`. `fleetmgr deliver` signs the
+manifests and pushes their tags to the inventory. When the registry asks for
+credentials that the run does not have, as `ghcr.io` does, it then starts the
+workflow (`gh workflow run deliver.yml`), which uploads. To an open registry,
+or with a user name and password in `FLEETMGR_REGISTRY_USERNAME` and
+`FLEETMGR_REGISTRY_PASSWORD`, `deliver` uploads itself. The credentials
+come from the environment alone, never from Docker's files.
+
+**What it cannot do.** The workflow has the Write role on the package, never
+Admin, so it can create and update a version but cannot delete one. Retiring a
+host stops anything new going to it, and its last encrypted version stays in
+the package until you delete it by hand in the package's settings.
+
+**What is public.** Anyone can list a public package's tags, which are the
+hosts' delivery ids, and download every encrypted file. So the ids are no
+secret, and the bundle's confidentiality rests on age, with its post-quantum
+keys. The package page also shows the owner, the times of publishing and the
+download counts, so the package has a neutral name and no link to the private
+inventory. [The GHCR package](delivery-runbook.md#the-ghcr-package) says how
+to set it up.
+
+**The store goes.** The `https://` store described next still works in this
+release. It is removed in the next one, and then a host must use an `oci://`
+address. The sections about the store, Cloudflare and who may upload describe
+that store, and go with it.
+
 ## The store
 
 The *delivery store* is `fleetmgr-store`, a Go program of its own beside
@@ -450,7 +517,9 @@ size. It downloads the file with `curl`, over HTTPS only, with a size limit and
 the ETag of the last file that **passed every check**, not the last one
 downloaded, so a file that failed for a passing reason is tried again. A 304
 while the recorded `not-after` is still ahead means unchanged, and the run
-ends there. A 404 is `delivery-missing`. It decrypts the file with the host's
+ends there. A 404 is `delivery-missing`. With an `oci://` address the same
+holds, with the manifest's digest in the ETag's place, and the file's padding
+is checked after it is decrypted. It decrypts the file with the host's
 bundle key, which it is given as a credential; it never gets `age.key`. git
 reads the bundle once: the refs must be exactly a delivery's, and every object
 must pass git's checks. Then it hands root one file and exits.

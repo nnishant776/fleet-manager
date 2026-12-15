@@ -18,6 +18,12 @@ Everything here runs on free plans: Cloudflare's free plan, and GitHub Free
 with a private inventory. Where a paid plan or a public repository does it
 differently, the text says so.
 
+**Use a registry.** Deliver through GitHub's `ghcr.io`, as in
+[The GHCR package](#the-ghcr-package). Then there is no store machine, no
+Cloudflare and no OIDC pin to set up, and you can skip those three parts. They
+are for the `https://` store, which works in this release and is removed in the
+next.
+
 Delivery is optional, and a host without it is not touched. Do the parts in
 this order. The store machine, Cloudflare, GitHub and the workflow need no host
 at all, and nothing changes for a host until you move it in
@@ -27,6 +33,7 @@ at all, and nothing changes for a host until you move it in
 In this chapter:
 
 - [Before you start](#before-you-start)
+- [The GHCR package](#the-ghcr-package)
 - [The store machine](#the-store-machine)
 - [The store machine in a DMZ](#the-store-machine-in-a-dmz)
 - [cloudflared and Cloudflare](#cloudflared-and-cloudflare)
@@ -43,13 +50,16 @@ In this chapter:
 
 ## Before you start
 
-- **The store machine.** A NixOS machine that is yours alone. It is never a
+- **A registry,** which is the way to deliver: a public package on `ghcr.io`,
+  set up in [The GHCR package](#the-ghcr-package). With one, the next two
+  items (the store machine and the Cloudflare zone) are not needed.
+- **The store machine.** For the `https://` store only. A NixOS machine that is yours alone. It is never a
   delivery host of its own store: it syncs from the forge as hosts do today,
   or you manage it by hand. A store that is down must not stop you repairing
   the machine it runs on. Best of all it is a standalone host in a DMZ, with
   no secrets but its tunnel's credential, as in
   [The store machine in a DMZ](#the-store-machine-in-a-dmz).
-- **A Cloudflare zone** for the store's hostname, and `cloudflared` on the
+- **A Cloudflare zone** for the store's hostname, for the `https://` store only, and `cloudflared` on the
   store machine, which only makes outgoing connections.
 - **An inventory with host branches.** A host's file holds its own branch,
   `host/<name>`, so `hostBranches = true` in `lib.mkFleet`, as in
@@ -72,7 +82,64 @@ In this chapter:
   needs `conf.secrets.repo.url` and `conf.fleet.repo.url`, which a private
   fleet host has.
 
+## The GHCR package
+
+The hosts read a public package on `ghcr.io`, and the inventory's workflow
+writes to it. Set it up in this order. The order matters, because a public
+package cannot be made private again.
+
+1. **Choose the owner and the name.** An organization that holds both the
+   private inventory and the package is best: the workflow's own token can
+   write only to a package of the same owner. Give the package a neutral
+   name, such as `example-org/fleet-delivery`, with no word from your
+   private repositories in it.
+2. **The first push, by hand, with a short-lived token.** A package is made
+   by its first push. GHCR takes only classic personal access tokens, so
+   create one with the scope `write:packages` and no other (not
+   `delete:packages`), with the shortest expiry, and **delete it the same
+   hour**. Push any small file as the first version, with
+   [`oras`](https://oras.land) or `docker`, to `ghcr.io/example-org/fleet-delivery`.
+   Do not set `org.opencontainers.image.source` or any label that names a
+   repository: that would link the package page to the private inventory.
+3. **Give the inventory's workflows the Write role.** On the package's page,
+   Package settings, Manage Actions access, add the inventory repository and
+   give it **Write**. Never Admin: Write cannot delete a version, which is
+   what you want.
+4. **Check the package page logged out.** Open it in a private window. It
+   must show no link to the private inventory, no repository name and no
+   README that names one. Anyone can see the owner, the times a version was
+   published, and the download counts.
+5. **Only then make it public**, in Package settings, Danger Zone. This is
+   irreversible, and a version with more than 5,000 downloads can be deleted
+   only by GitHub's support.
+6. **Delete the personal access token,** if the hour is not up.
+
+The secrets repository's read-only deploy key for CI is as it is today, under
+[GitHub settings for the inventory](#github-settings-for-the-inventory). The
+workflow needs no other secret, and a host needs no registry credential at
+all.
+
+Then point a host at it, with `conf.fleet.delivery.url =
+"oci://ghcr.io/example-org/fleet-delivery"`, as in
+[Moving a host to delivery](#moving-a-host-to-delivery). The default
+`conf.fleet.delivery.blobHosts` for `ghcr.io` already lists the host GitHub
+redirects downloads to.
+
+**What you cannot do from CI.** Delete a version. Retiring a host leaves its
+last encrypted version in the package. When a host is gone for good, delete
+that version by hand in the package's settings. Until then it is public, and
+only its host's key opens it.
+
+**A registry of your own.** Set `FLEETMGR_REGISTRY_USERNAME` and
+`FLEETMGR_REGISTRY_PASSWORD` where `fleetmgr deliver` runs, and `deliver`
+uploads to it directly. A registry that redirects downloads to another host
+needs `conf.fleet.delivery.blobHosts` set to that host. The credentials are
+read from the environment only.
+
 ## The store machine
+
+This part, with Cloudflare and the OIDC pins below, is for the `https://`
+store, which is removed in the next release.
 
 Import the flake's module in the store machine's configuration, and turn the
 service on:
@@ -322,6 +389,10 @@ curl -i -X DELETE https://store.example.org/v1/bundles/0000000000000000000000000
 
 ## GitHub settings for the inventory
 
+**For an `oci://` registry,** only the deploy key below, and the Actions
+minutes, apply. The numeric ids, the environment and the OIDC pins are for the
+`https://` store.
+
 **The numeric ids.** The store pins them, not the names:
 
 ```bash
@@ -393,14 +464,18 @@ are no limit.
 Copy [`examples/deliver.yml`](examples/deliver.yml) to
 `.github/workflows/deliver.yml` in the inventory, change `SECRETS_REPO` to
 your secrets repository, and commit and push it to `main` as any signed
-commit. The name of the file is part of what the store pins
-(`oidc.workflowRef`), and so is `main`. What it does:
+commit. For an `https://` store the name of the file is part of what the store
+pins (`oidc.workflowRef`), and so is `main`. What it does:
 
 - Its triggers are `schedule`, every 3 hours, and `workflow_dispatch`.
   Nothing else may start it, and a copy on another branch gets no token the
   store takes. A scheduled run can be late when GitHub is busy.
-- It has `permissions: contents: read` at the top and `id-token: write` on the
-  one job, which runs on a GitHub-hosted runner, in no environment. For a paid
+- It has `permissions: contents: read` at the top and, on the one job,
+  `packages: write`, which lets the job's own `GITHUB_TOKEN` push to the
+  package, and `id-token: write`, which goes with an `https://` store and is
+  dropped once every host uses a registry. The job passes `GITHUB_TOKEN` to
+  `fleetmgr deliver`, and Actions sets `GITHUB_ACTOR`. The job runs on a
+  GitHub-hosted runner, in no environment. For a paid
   plan or a public repository, its comments tell how to run the job in the
   environment `delivery`.
   Its only actions are GitHub's `actions/checkout` and
@@ -420,9 +495,18 @@ commit. The name of the file is part of what the store pins
   job's log has a line for each host skipped, with the reason. Status 1, an
   error, fails the job.
 
+With an `oci://` address, you do not wait for the schedule: `fleetmgr deliver`
+signs the manifests and pushes their tags. If the registry asks for
+credentials it does not have, as `ghcr.io` does, it starts the workflow itself
+with `gh workflow run deliver.yml`, and the workflow does the upload. At an
+open registry, or with `FLEETMGR_REGISTRY_USERNAME` and
+`FLEETMGR_REGISTRY_PASSWORD` set, `deliver` uploads itself.
+
 Run it once by hand: Actions, deliver, Run workflow, on `main`. With no
-delivery host yet it says so and succeeds. If the store refuses it, the
-journal on the store machine says which pin differed.
+delivery host yet it says so and succeeds. If an `https://` store refuses it,
+the journal on the store machine says which pin differed. If the registry
+refuses it, check that the inventory has the Write role under Manage Actions
+access ([The GHCR package](#the-ghcr-package)).
 
 ## Moving a host to delivery
 
@@ -586,7 +670,10 @@ In this order, and asking before it deletes:
 2. it deletes the host's branch of the secrets in your clone, as for any host;
 3. it retires the host's id at the store, with a request signed with your key.
    The store then answers 404 to the host and refuses uploads for it. The files
-   stay in the store's history;
+   stay in the store's history. For a host on an `oci://` address it cannot
+   delete the tag, because the workflow has Write and not Admin: the step says
+   so, and the host's last encrypted version stays in the package until you
+   delete it in the package's settings;
 4. it lists what to rotate, with one more: the host's last file stays on its
    disk, its bundle key opens it for good, and it holds the host's
    configuration and its users' branches as they were. Remove the host's
@@ -682,7 +769,17 @@ inventory pins: pin one with bundle keys before `fleetmgr host new
 
 ## When something is wrong
 
-- **CI fails with 401 or 403.** The store's journal has the reason in its
+- **CI fails to push to the registry (401, 403 or 404).** The job lacks
+  `packages: write`, or the inventory does not have the Write role under the
+  package's Manage Actions access, or the package belongs to another owner
+  than the inventory. Fix the role or the workflow's permissions. Never grant
+  Admin.
+- **A host says `delivery-refused` with `reason=manifest` or `padding`.** The
+  registry's manifest is not a delivery's, or the file's padding is wrong.
+  `fleetmgr deliver` makes a new one. `reason=redirect` from a registry that
+  redirects downloads usually means the redirect's host is not in
+  `conf.fleet.delivery.blobHosts`.
+- **CI fails with 401 or 403 at an `https://` store.** The store's journal has the reason in its
   `result` field: a repository or owner id, the workflow's name, the branch,
   the environment or the audience that is not the pinned one. A job in an
   environment against a store with none pinned is refused, and so is a job in
