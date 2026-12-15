@@ -302,8 +302,8 @@
           pkgs = nixpkgs.legacyPackages.x86_64-linux;
         };
         # The same, for a host that takes its configuration from a store: the
-        # installer takes its file from fleetmgr-store, checked against the
-        # install line, and its first boot takes it as a sync does.
+        # installer takes its file from a registry (Distribution), checked
+        # against the install line, and its first boot takes it as a sync does.
         fleet-install-delivery = import ./tests/fleet/install-delivery.nix {
           inherit self inputs;
           pkgs = nixpkgs.legacyPackages.x86_64-linux;

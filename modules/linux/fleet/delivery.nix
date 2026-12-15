@@ -22,12 +22,16 @@ let
   # As in fleet/sync.nix: the units exist wherever the sync does.
   enabled = if au.enable != null then au.enable else cfg.repo.url != null;
   delivery = import ./delivery-step.nix { inherit config lib pkgs; };
+  oci = import ../../../lib/delivery-oci.nix;
+  isOci = d.url != null && builtins.match oci.urlPattern d.url != null;
 
+  # A registry may send the file on to the hosts of blobHosts, and to no
+  # other; an https:// store does not send it on.
   fetch = pkgs.writeShellScript "fleetmgr-delivery-fetch" ''
     exec ${delivery.tool}/bin/fleetmgr-delivery fetch \
-      --url ${lib.escapeShellArg "${lib.removeSuffix "/" d.url}/v1/bundles/${d.id}"} \
+      --url ${lib.escapeShellArg d.url} --id ${lib.escapeShellArg d.id} \
       --host ${lib.escapeShellArg config.conf.host.name} \
-      --max-bytes ${toString d.maxBytes}
+      --max-bytes ${toString d.maxBytes}${lib.optionalString isOci " --blob-hosts ${lib.escapeShellArg (lib.concatStringsSep " " d.blobHosts)}"}
   '';
 in
 {
@@ -41,10 +45,11 @@ in
             + " lowercase hexadecimal digits: the host asks the store for its file by its id.";
         }
         {
-          assertion = builtins.match "https://[^[:space:]]+" d.url != null;
+          assertion = isOci || builtins.match "https://[^[:space:]]+" d.url != null;
           message =
-            "conf.fleet.delivery.url must be an https:// address with no spaces: the"
-            + " host downloads its file over HTTPS only.";
+            "conf.fleet.delivery.url must be oci://<registry>/<repository>, a lower-case"
+            + " registry host with an optional port and a repository path as OCI defines it,"
+            + " or an https:// address with no spaces: the host downloads its file over HTTPS only.";
         }
         {
           assertion = config.conf.secrets.repo.url != null;

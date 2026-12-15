@@ -1,15 +1,18 @@
 # Test of delivery on the host (modules/linux/fleet/delivery.nix): a host
-# that takes its configuration and secrets from the store, as files the
+# that takes its configuration and secrets from an OCI registry, as files the
 # maintainer's tools make (tests/fleet/delivery-fixtures.nix), served by a
-# static HTTPS server with a certificate of the test's CA. The host, laptop3,
-# is built from tests/fleet/delivery-host. The checks:
+# stand-in for a registry, with a certificate of the test's CA: a Bearer
+# challenge and a token service, manifests by tag, and blobs sent on with a
+# 307 to another host, which notes whether a token came with them. The host,
+# laptop3, is built from tests/fleet/delivery-host. The checks:
 # - without delivery it syncs from a forge (file:// repositories on its own
 #   disk) as before: nothing of delivery on it;
 # - turned on, its first delivery moves it on from what it took from the
 #   forge, and its records stay those of conf.fleet.repo.url, so it is not a
-#   move; the secrets sync takes dave's branch from the mirror;
-# - a second run gets 304 and goes on with what it has; a delivery with a user
-#   ahead of the floor is taken;
+#   move; the secrets sync takes dave's branch from the mirror; its token
+#   reads the repository and nothing else, and the blob host never gets it;
+# - a second run finds the digest it has and fetches nothing; a delivery with
+#   a user ahead of the floor is taken, straight from the registry;
 # - refused, each with the records and the mirrors left as they were:
 #   another host's file; a file signed by a stranger and encrypted to the
 #   host; a manifest for another host, id or store; a manifest whose commits
@@ -17,16 +20,23 @@
 #   this host's; a user branch below its floor, and one rewritten; a bundle
 #   with an extra ref; a truncated, an oversized and a non-age file; a commit
 #   with no author line; a window longer than twice the fleet's; an old file
-#   whose window has ended; a manifest signed after the host's time;
-# - after those, the host still asks with the ETag of the last file that
-#   passed, and gets 304;
+#   whose window has ended; a manifest signed after the host's time; the
+#   registry's manifest over 64 KiB (with and without a length), with two
+#   layers, a layer of another type, of another artifact type; a file longer
+#   or shorter than the manifest says, or another file; a redirect to
+#   http://, to a host not listed, a second one; a token service elsewhere,
+#   or over http://; a bundle not padded, with another line, a length past
+#   the end, padding that is not zeros;
+# - after those, the host still finds the digest of the last file that
+#   passed, and fetches nothing;
 # - root takes no symlink from the download's directory, and a git
 #   configuration the download leaves there (gpg.ssh.program, core.fsmonitor)
 #   runs nothing;
-# - the store a version behind: delivery-behind for three runs, then
-#   rollback; the store down: the run fails and records nothing; the id
-#   retired at the store: delivery-missing;
-# - past its window, after a 304, the host is stale; a renewed file clears it;
+# - the registry a version behind: delivery-behind for three runs, then
+#   rollback; the registry down: the run fails and records nothing; the tag
+#   gone: delivery-missing;
+# - past its window, with nothing newer, the host is stale; a renewed file
+#   clears it;
 # - a clock before the signing time of what the host has, and a clock never
 #   synchronized: time.
 # Run it with `nix build .#checks.x86_64-linux.fleet-delivery`.
@@ -42,62 +52,108 @@ let
   fx = fixtures.files;
   inherit (fixtures)
     id
+    registry
+    blobs
+    repository
     store
     t0
     day
     ;
   git = lib.getExe pkgs.git;
 
-  # The store: GET /v1/bundles/<id> answers with /srv/store/<id>/file, its
-  # ETag the SHA-256 of the file and X-Fleet-Seq from /srv/store/<id>/seq,
-  # 304 to a matching If-None-Match, 404 for anything else. Each request is
-  # noted in /srv/store/requests with the If-None-Match it came with.
-  server = pkgs.writeText "store.py" ''
-    import hashlib, http.server, os, ssl, sys
+  # The registry, on both its names. On its own name: a token at /token for
+  # anyone; every other request without that token gets a 401 with a Bearer
+  # challenge, whose realm is /srv/registry/realm when it is there.
+  # Manifests by tag from /srv/registry/manifests/<tag>, sent without a
+  # length when /srv/registry/manifest-length says no; blobs by digest from
+  # /srv/registry/blobs/<hex>, sent on as /srv/registry/blobs-mode says:
+  # redirect (to the blob host, the default), http (to it over http://),
+  # elsewhere (to another host), twice (to the blob host, which sends it on
+  # again), direct (no redirect). On the blob host's name: the blobs. Every
+  # request is noted in /srv/registry/requests: the name it came to, its
+  # path, its query, and whether it had an Authorization header.
+  server = pkgs.writeText "registry.py" ''
+    import http.server, json, os, re, secrets, ssl, sys, urllib.parse
 
-    ROOT = "/srv/store"
+    ROOT = "/srv/registry"
+    REGISTRY = "${registry}"
+    BLOBS = "${blobs}"
+    REPO = "${repository}"
+    TOKEN = secrets.token_urlsafe(32)
 
-    class Store(http.server.BaseHTTPRequestHandler):
+    def setting(name, default):
+        try:
+            with open(os.path.join(ROOT, name)) as f:
+                return f.read().strip() or default
+        except FileNotFoundError:
+            return default
+
+    class Registry(http.server.BaseHTTPRequestHandler):
         def do_GET(self):
-            parts = self.path.split("/")
-            if len(parts) != 4 or parts[:3] != ["", "v1", "bundles"]:
-                return self.refuse()
-            asked = self.headers.get("If-None-Match")
+            host = (self.headers.get("Host") or "").split(":")[0]
+            url = urllib.parse.urlsplit(self.path)
+            auth = self.headers.get("Authorization")
             with open(os.path.join(ROOT, "requests"), "a") as log:
-                log.write("%s %s\n" % (parts[3], asked or "-"))
-            path = os.path.join(ROOT, parts[3], "file")
-            if not os.path.isfile(path):
-                return self.refuse()
-            with open(path, "rb") as f:
-                data = f.read()
-            etag = '"%s"' % hashlib.sha256(data).hexdigest()
-            if asked == etag:
-                self.send_response(304)
-                self.send_header("ETag", etag)
-                self.end_headers()
-                return
-            seq = "1"
-            if os.path.exists(os.path.join(ROOT, parts[3], "seq")):
-                seq = open(os.path.join(ROOT, parts[3], "seq")).read().strip()
-            self.send_response(200)
-            self.send_header("ETag", etag)
-            self.send_header("X-Fleet-Seq", seq)
-            self.send_header("Content-Type", "application/octet-stream")
-            self.send_header("Content-Length", str(len(data)))
-            self.send_header("Cache-Control", "no-store")
-            self.end_headers()
-            self.wfile.write(data)
+                log.write("%s %s %s %s\n" % (host, url.path, url.query or "-", "authorization" if auth else "-"))
+            if host == BLOBS:
+                return self.blobs(url.path)
+            if host != REGISTRY:
+                return self.answer(404)
+            if url.path == "/token":
+                return self.answer(200, json.dumps({"token": TOKEN, "expires_in": 300}).encode(), "application/json")
+            if auth != "Bearer " + TOKEN:
+                realm = setting("realm", "https://%s/token" % REGISTRY)
+                challenge = 'Bearer realm="%s",service="%s",scope="repository:%s:pull"' % (realm, REGISTRY, REPO)
+                return self.answer(401, b'{"errors":[{"code":"UNAUTHORIZED"}]}', "application/json",
+                                   {"WWW-Authenticate": challenge})
+            m = re.fullmatch("/v2/%s/(manifests|blobs)/([^/]+)" % re.escape(REPO), url.path)
+            if m and m.group(1) == "manifests" and re.fullmatch("[0-9a-f]{32}", m.group(2)):
+                path = os.path.join(ROOT, "manifests", m.group(2))
+                if os.path.isfile(path):
+                    with open(path, "rb") as f:
+                        data = f.read()
+                    return self.answer(200, data, "application/vnd.oci.image.manifest.v1+json",
+                                       length=setting("manifest-length", "yes") == "yes")
+            if m and m.group(1) == "blobs" and re.fullmatch("sha256:[0-9a-f]{64}", m.group(2)):
+                sha = m.group(2)[len("sha256:"):]
+                if os.path.isfile(os.path.join(ROOT, "blobs", sha)):
+                    to = {
+                        "redirect": "https://%s/blobs/%s?expires=1" % (BLOBS, sha),
+                        "http": "http://%s/blobs/%s" % (BLOBS, sha),
+                        "elsewhere": "https://elsewhere.example.org/blobs/%s" % sha,
+                        "twice": "https://%s/again/%s" % (BLOBS, sha),
+                    }.get(setting("blobs-mode", "redirect"))
+                    if to is None:
+                        return self.file(sha)
+                    return self.answer(307, headers={"Location": to})
+            return self.answer(404, b'{"errors":[{"code":"NOT_FOUND"}]}', "application/json")
 
-        def refuse(self):
-            body = b'{"error":"not found"}'
-            self.send_response(404)
-            self.send_header("Content-Length", str(len(body)))
+        def blobs(self, path):
+            m = re.fullmatch("/(blobs|again)/([0-9a-f]{64})", path)
+            if m and m.group(1) == "again":
+                return self.answer(307, headers={"Location": "https://%s/blobs/%s" % (BLOBS, m.group(2))})
+            if m and os.path.isfile(os.path.join(ROOT, "blobs", m.group(2))):
+                return self.file(m.group(2))
+            return self.answer(404)
+
+        def file(self, sha):
+            with open(os.path.join(ROOT, "blobs", sha), "rb") as f:
+                return self.answer(200, f.read(), "application/octet-stream")
+
+        def answer(self, code, body=b"", kind=None, headers={}, length=True):
+            self.send_response(code)
+            if kind:
+                self.send_header("Content-Type", kind)
+            for name, value in headers.items():
+                self.send_header(name, value)
+            if length:
+                self.send_header("Content-Length", str(len(body)))
             self.end_headers()
             self.wfile.write(body)
 
     context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
     context.load_cert_chain(sys.argv[1], sys.argv[2])
-    httpd = http.server.ThreadingHTTPServer(("", 443), Store)
+    httpd = http.server.ThreadingHTTPServer(("", 443), Registry)
     httpd.socket = context.wrap_socket(httpd.socket, server_side=True)
     httpd.serve_forever()
   '';
@@ -131,13 +187,13 @@ pkgs.testers.runNixOSTest {
   # fleet hosts run, would otherwise take the interface down after a while.
   defaults.networking.networkmanager.unmanaged = [ "eth1" ];
 
-  nodes.store = { pkgs, ... }: {
+  nodes.registry = { pkgs, ... }: {
     networking.firewall.allowedTCPPorts = [ 443 ];
-    systemd.tmpfiles.rules = [ "d /srv/store 0755 root root -" ];
-    systemd.services.store = {
-      description = "A static store for the delivery test";
+    systemd.tmpfiles.rules = [ "d /srv/registry 0755 root root -" ];
+    systemd.services.registry = {
+      description = "A stand-in for an OCI registry for the delivery test";
       wantedBy = [ "multi-user.target" ];
-      serviceConfig.ExecStart = "${pkgs.python3}/bin/python3 ${server} ${fx}/store.crt ${fx}/store.key";
+      serviceConfig.ExecStart = "${pkgs.python3}/bin/python3 ${server} ${fx}/registry.crt ${fx}/registry.key";
     };
   };
 
@@ -168,16 +224,21 @@ pkgs.testers.runNixOSTest {
         nix.optimise.automatic = lib.mkForce false;
 
         security.pki.certificateFiles = [ "${fx}/ca.crt" ];
-        networking.hosts.${nodes.store.networking.primaryIPAddress} = [ "store.example.org" ];
+        networking.hosts.${nodes.registry.networking.primaryIPAddress} = [
+          registry
+          blobs
+        ];
         environment.systemPackages = [ pkgs.git ];
 
-        # Delivery on: one file at most a MiB, and a short wait for the clock,
-        # so that a host whose clock never synchronizes says so quickly.
+        # Delivery on: one file at most a MiB, its blobs sent on to the blob
+        # host, and a short wait for the clock, so that a host whose clock
+        # never synchronizes says so quickly.
         specialisation.delivery.configuration = {
           conf.fleet.delivery = {
             url = store;
             inherit id;
             maxBytes = 1048576;
+            blobHosts = [ blobs ];
           };
           systemd.services.systemd-time-wait-sync.serviceConfig.TimeoutStartSec = lib.mkForce "5s";
         };
@@ -187,22 +248,67 @@ pkgs.testers.runNixOSTest {
 
   testScript = ''
     import hashlib
+    import json
+    import os
+    import tempfile
+    import urllib.parse
 
     ID = "${id}"
+    REPO = "${repository}"
     T0 = ${toString t0}
     DAY = ${toString day}
     commits = dict(line.split("=") for line in open("${fx}/commits").read().split())
     C1, C2, C3 = commits["C1"], commits["C2"], commits["C3"]
     S1, S2, S3 = commits["S1"], commits["S2"], commits["S3"]
     U1, U2, U3 = commits["U1"], commits["U2"], commits["U3"]
+    scratch = tempfile.mkdtemp()
+
+    def age(name):
+        with open(f"${fx}/files/{name}.age", "rb") as f:
+            return f.read()
 
     def etag(name):
-        return '"%s"' % hashlib.sha256(open(f"${fx}/files/{name}.age", "rb").read()).hexdigest()
+        return '"%s"' % hashlib.sha256(age(name)).hexdigest()
 
-    def serve(name, seq=1):
-        store.succeed(
-            f"install -D -m 0644 ${fx}/files/{name}.age /srv/store/{ID}/file",
-            f"echo {seq} > /srv/store/{ID}/seq",
+    # serve NAME: the registry's manifest for the host's id names the file
+    # NAME, which its blob holds, as fleetmgr deliver uploads it. Each other
+    # argument changes one thing: the blob's content (another file's), the
+    # size the layer gives (by so many bytes), the number of layers, the
+    # layer's type, the artifact type, an annotation of so many bytes, the
+    # manifest's length left out, how the blob is sent on, the token's realm.
+    def serve(name, seq=1, blob=None, size=0, layers=1, layer_type="application/vnd.fleetmgr.delivery.v1.age",
+              artifact="application/vnd.fleetmgr.delivery.v1", filler=0, length=True, mode="redirect", realm="default"):
+        data = age(name)
+        sha = hashlib.sha256(data).hexdigest()
+        layer = {"mediaType": layer_type, "digest": "sha256:" + sha, "size": len(data) + size}
+        manifest = {
+            "schemaVersion": 2,
+            "mediaType": "application/vnd.oci.image.manifest.v1+json",
+            "artifactType": artifact,
+            "config": {
+                "mediaType": "application/vnd.oci.empty.v1+json",
+                "digest": "sha256:44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+                "size": 2,
+                "data": "e30=",
+            },
+            "layers": [layer] * layers,
+            "annotations": {
+                "dev.fleetmgr.content-id": hashlib.sha256(name.encode()).hexdigest(),
+                "dev.fleetmgr.manifest-time": "2027-03-01T00:00:00Z",
+                "dev.fleetmgr.seq": str(seq),
+            },
+        }
+        if filler:
+            manifest["annotations"]["org.example.filler"] = "x" * filler
+        local = os.path.join(scratch, "manifest")
+        with open(local, "w") as f:
+            json.dump(manifest, f)
+        registry.copy_from_host(local, f"/srv/registry/manifests/{ID}")
+        registry.succeed(
+            f"install -D -m 0644 ${fx}/files/{blob or name}.age /srv/registry/blobs/{sha}",
+            f"echo {mode} > /srv/registry/blobs-mode",
+            f"echo {'yes' if length else 'no'} > /srv/registry/manifest-length",
+            f"echo {realm} > /srv/registry/realm" if realm != "default" else "rm -f /srv/registry/realm",
         )
 
     def clock(seconds):
@@ -234,8 +340,13 @@ pkgs.testers.runNixOSTest {
     def last(name):
         return laptop3.succeed(f"sed -n 's/^{name}=//p' /var/lib/fleet-sync/delivery/last").strip()
 
-    def asked():
-        return store.succeed("tail -n 1 /srv/store/requests").strip().split(" ", 1)[1]
+    # The requests the registry noted: [name, path, query, authorization].
+    def requests():
+        return [line.split(" ") for line in registry.succeed("cat /srv/registry/requests").splitlines()]
+
+    # How many times the host asked the registry for a blob.
+    def fetches():
+        return len([r for r in requests() if r[0] == "${registry}" and "/blobs/" in r[1]])
 
     def journal(unit):
         return laptop3.succeed(f"journalctl -u {unit} -o cat")
@@ -244,7 +355,7 @@ pkgs.testers.runNixOSTest {
         return journal("config-auto-update") + journal("fleetmgr-delivery-fetch")
 
     start_all()
-    store.wait_for_unit("store.service")
+    registry.wait_for_unit("registry.service")
     laptop3.wait_for_unit("multi-user.target")
     # The kernel sets the clock from the RTC when its driver comes up, which
     # can be after multi-user.target; only then is the test's clock kept.
@@ -293,36 +404,47 @@ pkgs.testers.runNixOSTest {
         laptop3.succeed(f"grep -qx 'user dave {U2}' /var/lib/fleet/secrets/manifest")
         laptop3.fail("test -e /var/lib/fleet-sync/user-problems")
         laptop3.succeed("test \"$(stat -c '%U %a' /var/lib/fleet-sync/delivery)\" = 'root 700'")
-        # The first request named no file.
-        assert asked() == "-", asked()
+        # The token came from the registry's own token service, for reading
+        # the repository; the blob came from the blob host, with no token.
+        tokens = [urllib.parse.parse_qs(r[2]) for r in requests() if r[1] == "/token"]
+        assert tokens == [{"scope": [f"repository:{REPO}:pull"], "service": ["${registry}"]}], tokens
+        sent = [r for r in requests() if r[0] == "${blobs}"]
+        assert len(sent) == 1 and sent[0][3] == "-", sent
 
-    with subtest("a second run gets 304 and goes on with what it has"):
+    with subtest("a second run finds the digest it has and fetches nothing"):
+        before = fetches()
         assert sync() == 0, logs()
-        assert asked() == etag("good"), asked()
+        assert fetches() == before, requests()
         assert "the store has nothing newer" in journal("config-auto-update")
         assert records() == (C2, S2, U2), records()
 
     clock(T0 + 2 * DAY)
 
-    with subtest("a delivery with dave ahead of his floor is taken"):
-        serve("ahead", seq=2)
+    with subtest("a delivery with dave ahead of his floor is taken, straight from the registry"):
+        before = len([r for r in requests() if r[0] == "${blobs}"])
+        serve("ahead", seq=2, mode="direct")
         assert sync() == 0, logs()
         assert records() == (C3, S3, U3), records()
         assert last("seq") == "2", last("seq")
+        assert len([r for r in requests() if r[0] == "${blobs}"]) == before
 
     taken = records()
     held = mirrors()
 
-    def refused(name, kind, why=""):
-        with subtest(f"refused: {name}"):
-            serve(name, seq=9)
+    # refused CASE KIND [WHY]: the file NAME (CASE when not given), served
+    # with serve's changes, is refused; the blob is fetched or not.
+    def refused(case, kind, why="", name=None, fetched=True, **change):
+        with subtest(f"refused: {case}"):
+            before = fetches()
+            serve(name or case, seq=9, **change)
             assert sync() != 0
-            assert field("kind") == kind, (name, field("kind"), field("message"))
-            assert why in field("message"), (name, field("message"))
+            assert field("kind") == kind, (case, field("kind"), field("message"))
+            assert why in field("message"), (case, field("message"))
             assert field("delivery_format") == "1", field("delivery_format")
-            assert records() == taken, (name, records())
-            assert mirrors() == held, (name, mirrors())
-            assert last("etag") == etag("ahead"), (name, last("etag"))
+            assert records() == taken, (case, records())
+            assert mirrors() == held, (case, mirrors())
+            assert last("etag") == etag("ahead"), (case, last("etag"))
+            assert (fetches() > before) == fetched, (case, fetched, requests()[-4:])
 
     refused("other-host", "delivery-refused", "does not decrypt with this machine's bundle key")
     # Sealed to the host's age.key: stage one holds only the bundle key.
@@ -337,17 +459,53 @@ pkgs.testers.runNixOSTest {
     refused("rewritten", "delivery-refused", "the branch of dave is older than the commit its manifest sets as its floor")
     refused("extra-ref", "delivery-refused", "does not hold exactly the branches of a delivery")
     refused("truncated", "delivery-refused", "does not decrypt with this machine's bundle key, or it is damaged")
-    refused("oversized", "delivery-refused", "larger than this machine takes")
+    refused("oversized", "delivery-refused", "larger than this machine takes", fetched=False)
     refused("not-age", "delivery-refused", "not encrypted with age")
     refused("no-author", "delivery-refused", "git's checks of the objects")
     refused("long-window", "delivery-refused", "longer than twice the fleet's")
     refused("expired", "delivery-refused", "window ended")
     refused("future", "time")
 
-    with subtest("the host still asks with the ETag of the last file that passed"):
+    # The registry's part: its manifest, the file it sends, where it sends it
+    # on to, and where it sends the host for a token. "again" is a good file
+    # the host has not taken.
+    manifest = "the registry's manifest for this machine is not that of a delivery"
+    refused("a manifest over 64 KiB", "delivery-refused", manifest, name="again", filler=70000, fetched=False)
+    refused("a manifest over 64 KiB, of no given length", "delivery-refused", manifest,
+            name="again", filler=70000, length=False, fetched=False)
+    refused("a manifest with two layers", "delivery-refused", manifest, name="again", layers=2, fetched=False)
+    refused("a layer of another type", "delivery-refused", manifest,
+            name="again", layer_type="application/octet-stream", fetched=False)
+    refused("another artifact type", "delivery-refused", manifest,
+            name="again", artifact="application/vnd.example.other", fetched=False)
+    blob = "the file the registry sent is not the one its manifest names"
+    refused("a file longer than its manifest says", "delivery-refused", blob, name="again", size=-1)
+    refused("a file shorter than its manifest says", "delivery-refused", blob, name="again", size=1)
+    refused("a file that is not the one its manifest names", "delivery-refused", blob, name="again", blob="renewed")
+    redirect = "the registry sent the file on to an address this machine does not take it from"
+    refused("a redirect to http://", "delivery-refused", redirect, name="again", mode="http")
+    refused("a redirect to a host not listed", "delivery-refused", redirect, name="again", mode="elsewhere")
+    refused("a second redirect", "delivery-refused", redirect, name="again", mode="twice")
+    token = "the registry asks for a token elsewhere than from itself"
+    refused("a token service on another host", "delivery-refused", token,
+            name="again", realm="https://elsewhere.example.org/token", fetched=False)
+    refused("a token service over http://", "delivery-refused", token,
+            name="again", realm="http://${registry}/token", fetched=False)
+    padding = "the file does not hold a bundle padded as a delivery's is"
+    refused("unpadded", "delivery-refused", padding)
+    refused("bad-line", "delivery-refused", padding)
+    refused("past-end", "delivery-refused", padding)
+    refused("nonzero", "delivery-refused", padding)
+
+    with subtest("the blob host never got a token"):
+        sent = [r for r in requests() if r[0] == "${blobs}"]
+        assert sent and all(r[3] == "-" for r in sent), sent
+
+    with subtest("the host still finds the digest of the last file that passed, and fetches nothing"):
         serve("ahead", seq=2)
+        before = fetches()
         assert sync() == 0, logs()
-        assert asked() == etag("ahead"), asked()
+        assert fetches() == before, requests()[-4:]
         laptop3.fail("test -e /var/lib/fleet-sync/status")
 
     dropin = "/run/systemd/system/fleetmgr-delivery-fetch.service.d"
@@ -379,7 +537,7 @@ pkgs.testers.runNixOSTest {
         assert last("etag") == etag("again"), last("etag")
         plain_download()
 
-    with subtest("the store a version behind: delivery-behind for three runs, then rollback"):
+    with subtest("the registry a version behind: delivery-behind for three runs, then rollback"):
         serve("good", seq=4)
         for run in range(3):
             assert sync() != 0
@@ -392,26 +550,27 @@ pkgs.testers.runNixOSTest {
         assert sync() == 0, logs()
         laptop3.fail("test -e /var/lib/fleet-sync/delivery/behind")
 
-    with subtest("the store down: the run fails and records nothing"):
-        store.succeed("systemctl stop store.service")
+    with subtest("the registry down: the run fails and records nothing"):
+        registry.succeed("systemctl stop registry.service")
         assert sync() != 0
         laptop3.fail("test -e /var/lib/fleet-sync/status")
         assert records() == taken
         assert "the store could not be reached" in journal("config-auto-update")
-        store.succeed("systemctl start store.service")
-        store.wait_for_open_port(443)
+        registry.succeed("systemctl start registry.service")
+        registry.wait_for_open_port(443)
 
-    with subtest("the id retired at the store: delivery-missing"):
-        store.succeed(f"rm /srv/store/{ID}/file")
+    with subtest("the tag gone from the registry: delivery-missing"):
+        registry.succeed(f"rm /srv/registry/manifests/{ID}")
         assert sync() != 0
         assert field("kind") == "delivery-missing", field("kind")
         assert records() == taken
 
-    with subtest("past its window, after a 304, the host is stale"):
+    with subtest("past its window, with nothing newer, the host is stale"):
         serve("again", seq=3)
         clock(T0 + 16 * DAY)
+        before = fetches()
         assert sync() != 0
-        assert asked() == etag("again"), asked()
+        assert fetches() == before, requests()[-4:]
         assert field("kind") == "stale", field("kind")
         assert records() == taken
 

@@ -1,8 +1,9 @@
 # Installing a host that takes its configuration from a store, end to end, as
 # tests/fleet/install.nix installs one from the forge, with the same keys,
-# fleet-manager and secrets repository. The forge also runs the real
-# fleetmgr-store (services.fleetmgr-store), behind a stand-in for cloudflared
-# that ends TLS for acme.test with nixpkgs' test certificate. The checks:
+# fleet-manager and secrets repository. The forge also runs a real OCI
+# registry, Distribution (services.dockerRegistry), open to all, with TLS for
+# acme.test from nixpkgs' test certificate; the store is a repository there,
+# and fleetmgr deliver uploads to it with no credential. The checks:
 # - host new --delivery, part 1, writes desk1's conf.nix, with its store and
 #   id, and default.nix, the files the Go tests keep in
 #   tools/fleetmgr/flows/testdata/install-delivery, publishes them, and prints
@@ -35,7 +36,7 @@ let
   # What of this flake the installer evaluates fleet-manager from.
   flakeSource = import ../lib/flake-source.nix { inherit lib; };
   snakeOil = import "${pkgs.path}/nixos/tests/ssh-keys.nix" pkgs;
-  # nixpkgs' test CA, and its certificate for acme.test, the store's name.
+  # nixpkgs' test CA, and its certificate for acme.test, the registry's name.
   acme = "${pkgs.path}/nixos/tests/common/acme/server";
 
   # The keys, fleet-manager's stand-in and the secrets repository are the
@@ -45,7 +46,10 @@ let
   inventoryUrl = "ssh://git@forge/var/lib/forge/inventory.git";
   secretsUrl = "ssh://git@forge/var/lib/forge/secrets.git";
   upstream = "https://github.com/nnishant776/fleet-manager";
-  store = "https://acme.test";
+  # The store: a repository at the registry, where desk1's file is tagged
+  # with its id.
+  repository = "example-org/fleet-delivery";
+  store = "oci://acme.test/${repository}";
   id = "0123456789abcdef0123456789abcdef";
   passphrase = "desk1 disk passphrase";
   commitTime = 1767225600;
@@ -253,7 +257,7 @@ let
   '';
 
   # The maintainer's machine, as in the install test; the signing key's
-  # public half beside it, for the store's signed requests.
+  # public half beside it.
   maintainer = pkgs.writeShellScript "maintainer-setup" ''
     set -eu
     cd /home/git
@@ -295,9 +299,11 @@ let
   '';
 
   # fleetmgr with the stub, the recovery identity, and the inventory, as the
-  # maintainer runs it.
+  # maintainer runs it. No registry credential: the registry is open, so
+  # deliver uploads to it with none, as to a LAN registry.
   asMaintainer = pkgs.writeShellScript "as-maintainer" ''
     cd /home/git
+    unset FLEETMGR_REGISTRY_USERNAME FLEETMGR_REGISTRY_PASSWORD GITHUB_ACTOR GITHUB_TOKEN
     export PATH=/home/git/bin:$PATH INV=/home/git/inv SOPS_AGE_KEY_FILE=/home/git/recovery.key
     exec timeout 600 "$@"
   '';
@@ -331,7 +337,6 @@ pkgs.testers.runNixOSTest {
   passthru = { inherit fixtures desk1; };
 
   nodes.forge = {
-    imports = [ ../../modules/linux/fleet/store.nix ];
     services.openssh.enable = true;
     services.openssh.settings = {
       PasswordAuthentication = false;
@@ -356,22 +361,16 @@ pkgs.testers.runNixOSTest {
       '';
     };
 
-    # The store, as on the maintainer's store machine, under the name the
-    # stand-in for cloudflared answers to.
-    services.fleetmgr-store = {
+    # The registry, as a LAN registry runs: Distribution, with its own
+    # storage, so it sends no blob on to another host; TLS for acme.test; no
+    # authentication, so anyone reads and anyone pushes.
+    services.dockerRegistry = {
       enable = true;
-      hostname = "acme.test";
-      allowedSignersFile = "${golden}/fleet/allowed_signers";
-      limits.minFreeBytes = 16777216;
-    };
-    systemd.services.cloudflared-standin = {
-      wantedBy = [ "multi-user.target" ];
-      after = [ "fleetmgr-store.socket" ];
-      serviceConfig = {
-        DynamicUser = true;
-        SupplementaryGroups = [ "cloudflared" ];
-        AmbientCapabilities = [ "CAP_NET_BIND_SERVICE" ];
-        ExecStart = "${pkgs.socat}/bin/socat OPENSSL-LISTEN:443,cert=${acme}/acme.test.cert.pem,key=${acme}/acme.test.key.pem,verify=0,fork,reuseaddr UNIX-CONNECT:/run/fleetmgr-store/store.sock";
+      listenAddress = "0.0.0.0";
+      port = 443;
+      extraConfig.http.tls = {
+        certificate = "${acme}/acme.test.cert.pem";
+        key = "${acme}/acme.test.key.pem";
       };
     };
     networking.firewall.allowedTCPPorts = [ 443 ];
@@ -419,6 +418,7 @@ pkgs.testers.runNixOSTest {
   testScript = { nodes, ... }: ''
     import base64
     import hashlib
+    import json
     import re
 
     for name, want, got in [("desk1", "${addresses.desk1}", "${nodes.desk1.networking.primaryIPAddress}"),
@@ -448,18 +448,28 @@ pkgs.testers.runNixOSTest {
         return forge.succeed(f"su git -c 'git -C {path} {' '.join(args)}'").strip()
 
     def stored():
-        # The store's newest version for desk1: its ETag and sequence number.
-        headers = forge.succeed("curl -sfI ${store}/v1/bundles/${id}")
-        etag = re.search(r'(?im)^etag: (\S+)', headers)
-        seq = re.search(r'(?im)^x-fleet-seq: (\d+)', headers)
-        assert etag and seq, headers
-        return etag.group(1), seq.group(1)
+        # The registry's newest version for desk1, from the manifest tagged
+        # with its id: the ETag a host records, the SHA-256 of the file (its
+        # layer's digest), and the sequence number.
+        manifest = json.loads(forge.succeed(
+            "curl -sf -H 'Accept: application/vnd.oci.image.manifest.v1+json'"
+            " https://acme.test/v2/${repository}/manifests/${id}"
+        ))
+        assert len(manifest["layers"]) == 1, manifest
+        assert manifest.get("artifactType") == "application/vnd.fleetmgr.delivery.v1", manifest
+        # Nothing but these: no label that links the package to the inventory.
+        assert set(manifest.get("annotations", {})) == {
+            "dev.fleetmgr.content-id", "dev.fleetmgr.manifest-time", "dev.fleetmgr.seq"}, manifest
+        digest = re.fullmatch(r"sha256:([0-9a-f]{64})", manifest["layers"][0]["digest"])
+        seq = manifest.get("annotations", {}).get("dev.fleetmgr.seq", "")
+        assert digest and re.fullmatch(r"\d+", seq), manifest
+        return '"%s"' % digest.group(1), seq
 
     forge.start()
     installer.start()
     forge.wait_for_unit("sshd.service")
-    forge.wait_for_unit("cloudflared-standin.service")
-    forge.wait_for_unit("fleetmgr-store.service")
+    forge.wait_for_unit("docker-registry.service")
+    forge.wait_for_open_port(443)
     forge.succeed("su git -c ${maintainer}")
 
     with subtest("host new --delivery writes desk1's folder with its store, and the line names the store"):

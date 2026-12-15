@@ -1,4 +1,13 @@
-{ lib, inputs, ... }: {
+{
+  config,
+  lib,
+  inputs,
+  ...
+}:
+let
+  oci = import ../../../lib/delivery-oci.nix;
+in
+{
   imports = [
     (lib.mkRemovedOptionModule [ "conf" "fleet" "repo" "deployKeySecret" ] ''
       A host now fetches an SSH conf.fleet.repo.url with its own configuration
@@ -41,12 +50,14 @@
       url = lib.mkOption {
         type = lib.types.nullOr lib.types.str;
         default = null;
-        example = "https://store.example.org";
+        example = "oci://ghcr.io/example-org/fleet-delivery";
         description = ''
-          The store this host takes its configuration and secrets from, an
-          `https://` base URL. `null`, the default, keeps the host on the
-          forge: it fetches `conf.fleet.repo.url` and `conf.secrets.repo.url`
-          with its deploy keys.
+          The store this host takes its configuration and secrets from: an
+          OCI registry's repository, `oci://<registry>/<repository>`, where
+          its file is tagged with its `id`, or an `https://` base URL of a
+          fleetmgr-store. `null`, the default, keeps the host on the forge: it
+          fetches `conf.fleet.repo.url` and `conf.secrets.repo.url` with its
+          deploy keys.
 
           Set, the host fetches only from the store: one file, encrypted to
           its age identity, holding its branches and a manifest the
@@ -64,7 +75,24 @@
         example = "0123456789abcdef0123456789abcdef";
         description = ''
           The host's id at the store, 32 hexadecimal digits, made when the
-          host is set up. Required when `url` is set.
+          host is set up: at a registry, its tag. Required when `url` is set.
+        '';
+      };
+      blobHosts = lib.mkOption {
+        type = lib.types.listOf (lib.types.strMatching oci.registry);
+        default = oci.blobHostsFor config.conf.fleet.delivery.url;
+        defaultText = lib.literalMD ''
+          `[ "pkg-containers.githubusercontent.com" ]` when `url`'s registry
+          is `ghcr.io`, `[ ]` otherwise (`lib/delivery-oci.nix`)
+        '';
+        example = [ "blobs.example.org" ];
+        description = ''
+          For an `oci://` `url`: the hosts, each with an optional port, the
+          registry may send the host's file on to with a redirect. The host
+          follows one redirect, to `https://` on one of these, and sends no
+          token there; any other it refuses. The default is the same list
+          the installer takes the first file with, which has no host
+          configuration yet.
         '';
       };
       windowDays = lib.mkOption {

@@ -1,16 +1,23 @@
-# What the store serves in tests/fleet/delivery.nix, made the way the
+# What the registry serves in tests/fleet/delivery.nix, made the way the
 # maintainer's tools make it, to the plan's Interfaces: real git, a manifest
-# signed with a key in the host's allowed_signers, the bundle encrypted with
-# age to the host's bundle key (not its age.key). Good files and every kind of bad one.
+# signed with a key in the host's allowed_signers, the bundle padded as
+# fleetmgr deliver pads it and encrypted with age to the host's bundle key
+# (not its age.key). Good files and every kind of bad one. The test makes the
+# registry's manifests for them.
 #
 # The dates are fixed, from t0 on, and the test sets the host's clock to
 # match, so nothing depends on the day it runs. The certificate of the test's
-# CA and of the store's name are good from 2020 to 2099 for the same reason.
+# CA and of the registry's names are good from 2020 to 2099 for the same
+# reason.
 { pkgs }:
 let
   hostName = "laptop3";
   id = "5e1f0c3a9b7d4e2f8a6c1b0d9e8f7a6b";
-  store = "https://store.example.org";
+  # The registry, and the host it sends its blobs on to.
+  registry = "registry.example.org";
+  blobs = "blobs.example.org";
+  repository = "example-org/fleet-delivery";
+  store = "oci://${registry}/${repository}";
   # 2027-03-01T00:00:00Z
   t0 = 1803859200;
   day = 86400;
@@ -41,6 +48,9 @@ in
   inherit
     hostName
     id
+    registry
+    blobs
+    repository
     store
     t0
     day
@@ -99,16 +109,17 @@ in
           sed 's/^/  /' "$k/config_deploy"
         } > "$out/identity.yaml"
 
-        # The test's CA, which the host trusts, and the store's certificate.
+        # The test's CA, which the host trusts, and the certificate of the
+        # registry's names: its own, and the one it sends blobs on to.
         openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes \
           -keyout "$k/ca.key" -out "$out/ca.crt" -subj /CN=fleet-delivery-test-ca \
           -not_before 20200101000000Z -not_after 20991231235959Z 2>/dev/null
         openssl req -new -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes \
-          -keyout "$out/store.key" -out "$k/store.csr" -subj /CN=store.example.org 2>/dev/null
-        printf 'subjectAltName=DNS:store.example.org\nbasicConstraints=CA:FALSE\n' > "$k/store.ext"
-        openssl x509 -req -in "$k/store.csr" -CA "$out/ca.crt" -CAkey "$k/ca.key" -CAcreateserial \
-          -out "$out/store.crt" -not_before 20200101000000Z -not_after 20991231235959Z \
-          -extfile "$k/store.ext" 2>/dev/null
+          -keyout "$out/registry.key" -out "$k/registry.csr" -subj /CN=${registry} 2>/dev/null
+        printf 'subjectAltName=DNS:${registry},DNS:${blobs}\nbasicConstraints=CA:FALSE\n' > "$k/registry.ext"
+        openssl x509 -req -in "$k/registry.csr" -CA "$out/ca.crt" -CAkey "$k/ca.key" -CAcreateserial \
+          -out "$out/registry.crt" -not_before 20200101000000Z -not_after 20991231235959Z \
+          -extfile "$k/registry.ext" 2>/dev/null
 
         signed() {  # signed KEY GIT-ARGS...: git as KEY's owner, signing
           git -c gpg.format=ssh -c "user.signingKey=$k/$1" -c commit.gpgSign=true \
@@ -186,18 +197,42 @@ in
           echo "$v=''${!v}"
         done > "$out/commits"
 
+        # seal NAME BUNDLE RECIPIENT PAD: the file, as fleetmgr deliver seals
+        # it: a line with the bundle's length, the bundle, and zeros up to
+        # the padded size, encrypted. deliver pads to Padmé's size with a
+        # floor of 64 KiB; these bundles are far below the floor. PAD makes
+        # it bad: none (the bundle alone, as before padding), v2 (another
+        # line), past-end (a length past the end), nonzero (padding that is
+        # not all zeros).
+        seal() {
+          local n line rest
+          n="$(stat -c %s "$2")"
+          line="fleetmgr-delivery-v1 $n"
+          rest=$((65536 - ''${#line} - 1 - n))
+          [ "$rest" -gt 0 ] || rest=0
+          {
+            case "$4" in
+              none) cat "$2" ;;
+              v2) printf 'fleetmgr-delivery-v2 %s\n' "$n"; cat "$2"; head -c "$rest" /dev/zero ;;
+              past-end) printf 'fleetmgr-delivery-v1 %s\n' "$((n + 1))"; cat "$2" ;;
+              nonzero) printf '%s\n' "$line"; cat "$2"; head -c 1024 /dev/zero; printf x; head -c 1024 /dev/zero ;;
+              *) printf '%s\n' "$line"; cat "$2"; head -c "$rest" /dev/zero ;;
+            esac
+          } | age -r "$3" -o "$out/files/$1.age"
+        }
+
         # deliver NAME [VAR=VALUE...]: a file as the maintainer's tools make it.
         # By default the host's C3, S3 and dave at U3 (floor U3), signed at
         # t0 + 1 day for 14 days, by the maintainer, to the host's bundle key. VARs change one
         # thing: what the manifest says (mhost, mid, mstore, mconfig), the refs
         # (configref, extra, tagname), the users (users: name:tip:floor ...), the
-        # times, the key and the recipient.
+        # times, the key, the recipient, and the padding (pad, as seal's).
         deliver() {
           local name="$1"
           shift
           local config="$C3" secrets="$S3" users="dave:$U3:$U3" at=$((${toString t0} + ${toString day}))
           local window=14 key=maintainer recipient="$bundle" mhost=${hostName} mid=${id} mstore=${store}
-          local mconfig="" configref="" tagname="delivery/${hostName}" extra=""
+          local mconfig="" configref="" tagname="delivery/${hostName}" extra="" pad=""
           local "$@"
           local notafter=$((at + window * ${toString day}))
           local s="$TMPDIR/scratch-$name" spec u tip floor
@@ -235,7 +270,7 @@ in
             refs+=(refs/heads/extra)
           fi
           git --git-dir="$s" bundle create -q "$s.bundle" "''${refs[@]}"
-          age -r "$recipient" -o "$out/files/$name.age" "$s.bundle"
+          seal "$name" "$s.bundle" "$recipient" "$pad"
         }
 
         t() { echo $((${toString t0} + $1 * ${toString day})); }
@@ -251,7 +286,7 @@ in
         deliver stranger key=stranger
         deliver wrong-host mhost=desk1
         deliver wrong-id mid=ffffffffffffffffffffffffffffffff
-        deliver wrong-store mstore=https://other.example.org
+        deliver wrong-store mstore=oci://${registry}/example-org/other-delivery
         deliver not-its-refs configref="$C4"
         deliver relabelled config="$D1" users="" mhost=desk1 mid=0123456789abcdef0123456789abcdef tagname=delivery/desk1
         deliver below-floor users="dave:$U2:$U3"
@@ -261,6 +296,10 @@ in
         deliver long-window window=29
         deliver expired config="$C2" secrets="$S2" users="dave:$U2:$U2" at="$(t -20)"
         deliver future at="$(t 30)"
+        deliver unpadded pad=none
+        deliver bad-line pad=v2
+        deliver past-end pad=past-end
+        deliver nonzero pad=nonzero
         head -c "$(($(stat -c %s "$out/files/ahead.age") / 2))" "$out/files/ahead.age" > "$out/files/truncated.age"
         { printf 'age-encryption.org/v1\n'; head -c 2097152 /dev/urandom; } > "$out/files/oversized.age"
         head -c 4096 /dev/urandom > "$out/files/not-age.age"

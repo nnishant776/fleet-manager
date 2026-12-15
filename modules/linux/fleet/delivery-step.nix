@@ -174,6 +174,11 @@ let
             refs) say "the file does not hold exactly the branches of a delivery" ;;
             bundle) say "the bundle in the file is damaged or not complete" ;;
             fsck) say "git's checks of the objects in the file failed" ;;
+            manifest) say "the registry's manifest for this machine is not that of a delivery" ;;
+            token) say "the registry asks for a token elsewhere than from itself, or for more than reading" ;;
+            redirect) say "the registry sent the file on to an address this machine does not take it from" ;;
+            blob) say "the file the registry sent is not the one its manifest names" ;;
+            padding) say "the file does not hold a bundle padded as a delivery's is" ;;
             *) say "the file failed a check" ;;
           esac
           log "the download refused the file: $(cat "$dir/reason")"
