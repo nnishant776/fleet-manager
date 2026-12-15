@@ -19,7 +19,7 @@
 - [Signing commits and trusting them](signing-and-trust.md)
 - [Secrets](secrets.md)
 - [A private fleet](private-fleet.md)
-- [Delivery: hosts that fetch from a store](delivery.md)
+- [Delivery: hosts that fetch from a registry](delivery.md)
 - [How delivery works inside](delivery-internals.md)
 - [The fleetmgr tool](fleetmgr.md)
 - [Secrets runbooks](secrets-runbooks.md)

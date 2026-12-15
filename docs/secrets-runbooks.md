@@ -347,7 +347,7 @@ the TPM as `os-install` printed.
   with Ctrl-D, boot the old install, give it its bundle key (see **Enrolled
   before the bundle key**), export again and install again. Any other host
   needs nothing now: `fleetmgr host enroll laptop1 --flake <configuration
-  checkout>` updates its record when it moves to a store.
+  checkout>` updates its record when it moves to a registry.
 - **Enrolled before the bundle key.** `fleetmgr deliver` skips the host, with
   "its enrollment record names no bundle key: run fleetmgr host enroll laptop1
   to add one". Once the host runs a fleet-manager that has bundle keys, run

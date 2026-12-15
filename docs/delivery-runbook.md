@@ -4,29 +4,21 @@
 [← 13. Secrets runbooks](secrets-runbooks.md) · [Contents](README.md) · [Appendix A. Configuration reference →](configuration.md)
 <!-- /book:top -->
 
-How to set up delivery from start to end, and to run it afterwards: the store
-machine, Cloudflare, the inventory's GitHub settings and workflow, giving a
-host its store, moving it back and retiring it, the weekly renewal, and what
-`host check` shows. The
-examples use the hosts `desk1` and `laptop3`, the store `store.example.org`,
-and the repositories `example-org/inventory` and `example-org/secrets`. Use
+How to set up delivery from start to end, and to run it afterwards: the
+registry's package, the inventory's GitHub settings and workflow, giving a
+host its registry address, moving it back and retiring it, the weekly renewal,
+and what `host check` shows. The examples use the hosts `desk1` and `laptop3`,
+the registry `ghcr.io`, and the repositories `example-org/inventory` and `example-org/secrets`. Use
 your own names. What delivery is, and how it keeps a host safe, is in
-[Delivery: hosts that fetch from a store](delivery.md), and the exact formats,
+[Delivery: hosts that fetch from a registry](delivery.md), and the exact formats,
 rules and failures are in [How delivery works inside](delivery-internals.md).
 
-Everything here runs on free plans: Cloudflare's free plan, and GitHub Free
-with a private inventory. Where a paid plan or a public repository does it
+Everything here runs on a free plan: GitHub Free with a private inventory. Where a paid plan or a public repository does it
 differently, the text says so.
 
-**Use a registry.** Deliver through GitHub's `ghcr.io`, as in
-[The GHCR package](#the-ghcr-package). Then there is no store machine, no
-Cloudflare and no OIDC pin to set up, and you can skip those three parts. They
-are for the `https://` store, which works in this release and is removed in the
-next.
-
 Delivery is optional, and a host without it is not touched. Do the parts in
-this order. The store machine, Cloudflare, GitHub and the workflow need no host
-at all, and nothing changes for a host until you move it in
+this order. The package, GitHub and the workflow need no host at all, and
+nothing changes for a host until you move it in
 [Moving a host to delivery](#moving-a-host-to-delivery).
 
 <!-- book:sections -->
@@ -34,9 +26,6 @@ In this chapter:
 
 - [Before you start](#before-you-start)
 - [The GHCR package](#the-ghcr-package)
-- [The store machine](#the-store-machine)
-- [The store machine in a DMZ](#the-store-machine-in-a-dmz)
-- [cloudflared and Cloudflare](#cloudflared-and-cloudflare)
 - [GitHub settings for the inventory](#github-settings-for-the-inventory)
 - [The workflow](#the-workflow)
 - [Moving a host to delivery](#moving-a-host-to-delivery)
@@ -50,29 +39,19 @@ In this chapter:
 
 ## Before you start
 
-- **A registry,** which is the way to deliver: a public package on `ghcr.io`,
-  set up in [The GHCR package](#the-ghcr-package). With one, the next two
-  items (the store machine and the Cloudflare zone) are not needed.
+- **A registry:** a public package on `ghcr.io`, set up in
+  [The GHCR package](#the-ghcr-package), or a registry of your own.
 - **`gh`, for a registry like `ghcr.io`.** Your run starts the inventory's
   workflow with it, so `gh` has to be installed and logged in with the right to
   run the inventory's workflows. Without it, the hosts at such a registry are
   skipped, and the run says the command to run by hand.
-- **The store machine.** For the `https://` store only. A NixOS machine that
-  is yours alone. It is never a delivery host of its own store: it syncs from
-  the forge as hosts do today, or you manage it by hand. A store that is down
-  must not stop you repairing the machine it runs on. Best of all it is a
-  standalone host in a DMZ, with no secrets but its tunnel's credential, as in
-  [The store machine in a DMZ](#the-store-machine-in-a-dmz).
-- **A Cloudflare zone** for the store's hostname, for the `https://` store
-  only, and `cloudflared` on the store machine, which only makes outgoing
-  connections.
 - **An inventory with host branches.** A host's file holds its own branch,
   `host/<name>`, so `hostBranches = true` in `lib.mkFleet`, as in
   [A private fleet](private-fleet.md). The runner of the workflow below
   needs the apps of your inventory on `x86_64-linux`, so list it in
   `extraSystems` if no host of yours is one.
 - **A fleet-manager new enough to know `conf.fleet.delivery`,** pinned in the
-  inventory. To install a host from its store, one whose `bootstrap` carries the
+  inventory. To install a host from its registry, one whose `bootstrap` carries the
   line `# delivery-installs: 1`, which install prep checks. If it is not new
   enough, run `fleetmgr inventory pin --publish` first.
 - **Your own machine set up as the maintainer's** with `fleetmgr setup`: a
@@ -182,281 +161,16 @@ FLEETMGR_REGISTRY_PASSWORD`. Such a registry needs, in this order:
   its runner can reach it. Otherwise leave such hosts out of CI, and run
   `fleetmgr deliver` yourself after each push of a user's branch.
 
-## The store machine
-
-This part, with Cloudflare and the OIDC pins below, is for the `https://`
-store, which is removed in the next release.
-
-Import the flake's module in the store machine's configuration, and turn the
-service on:
-
-```nix
-{ inputs, ... }: {
-  imports = [ inputs.fleet-manager.nixosModules.fleetmgr-store ];
-
-  services.fleetmgr-store = {
-    enable = true;
-    hostname = "store.example.org";
-    # The inventory's fleet/allowed_signers, by path.
-    allowedSignersFile = ./allowed_signers;
-    oidc = {
-      enable = true;
-      repositoryId = "123456789";        # from GitHub, below
-      repositoryOwnerId = "987654321";   # from GitHub, below
-      workflowRef = "example-org/inventory/.github/workflows/deliver.yml@refs/heads/main";
-      # environment = "delivery";        # only with an environment, below
-    };
-    backup.copyTo = "/var/backup/fleetmgr-store";
-  };
-}
-```
-
-Leave `oidc` out until you have the two ids; CI cannot upload without it, and
-you can. These are the options:
-
-| Option | Default | What it is |
-|---|---|---|
-| `hostname` | none | The store's public hostname. A signed request names it, and a token's audience is `fleet-store:<hostname>` |
-| `allowedSignersFile` | none | The inventory's `fleet/allowed_signers`. Each line is rewritten at build time to the namespace `fleet-store`, so a commit signature never passes as a request. A line with any other option stops the build |
-| `oidc.enable` | `false` | Take uploads from the inventory's workflow, with GitHub's OIDC token |
-| `oidc.repositoryId`, `oidc.repositoryOwnerId` | none | The inventory's numeric ids and its owner's, which survive a rename |
-| `oidc.workflowRef` | none | `<owner>/<inventory>/.github/workflows/deliver.yml@refs/heads/main`, which the token's `job_workflow_ref` and `workflow_ref` must both equal |
-| `oidc.ref` | `refs/heads/main` | The branch the workflow runs from |
-| `oidc.environment` | none | The Actions environment the job runs in. Leave it unset for a repository without environments, a private one on GitHub's free plan: the token must then carry none. Set it, to `delivery`, when the job runs in an environment, and a token from any other is refused |
-| `oidc.issuer`, `oidc.audience` | GitHub's, `fleet-store:<hostname>` | Change them for tests only |
-| `ciKeys` | none | For a forge whose Actions issue no token: a name and an SSH key for CI, which may upload to an id that exists. A stored secret, unlike the token |
-| `dataDir` | `/var/lib/fleetmgr-store` | The store, the one place the service may write |
-| `socketGroup` | `cloudflared` | The group that may open the socket |
-| `limits.maxBodyBytes` | 32 MiB | The largest upload |
-| `limits.minFreeBytes` | 2 GiB | An upload is refused when less than this would be free |
-| `limits.ciMaxVersions`, `limits.ciMaxBytes` | 50, 1 GiB | CI adds nothing to an id that holds this much, until it is pruned |
-| `limits.perMinute`, `limits.unverifiedPerMinute` | 60, 10 | Requests a minute for each identity, and for each client address whose identity fails |
-| `pruneKeep`, `pruneInterval` | 20, `hourly` | The newest versions each id keeps, and when the prune runs |
-| `backup.snapshotCommand`, `backup.copyTo`, `backup.interval` | none, none, `hourly` | A snapshot command, or a directory root copies the store to, so that what a taken-over service could delete is kept. For you: hosts never read it |
-| `memoryMax`, `tasksMax` | `512M`, 128 | The service's limits |
-
-The module makes the user `fleetmgr-store`, the store directory (mode 0750),
-the socket `/run/fleetmgr-store/store.sock` (owned by root, group
-`cloudflared`, mode 0660, so no port is open), the service, started with the
-machine and sandboxed so that it can write nothing but the store, and the
-prune timer. The service reaches the network for one thing: GitHub's token
-keys, from `token.actions.githubusercontent.com`.
-
-Rebuild the store machine whenever a key in the inventory's
-`fleet/allowed_signers` changes. The store's own copy is made at build time,
-so until then it still takes a key you removed. Check the unit:
-
-```bash
-systemctl status fleetmgr-store.socket fleetmgr-store.service
-ls -l /run/fleetmgr-store/store.sock
-journalctl -u fleetmgr-store
-```
-
-The journal has one line for each request, with who made it and the result,
-and the reason for a refusal. It never has a token or a signature.
-
-If the machine has `conf.secrets.repo.url` set, the build warns: such a machine
-holds an age identity and deploy keys, and a store open to the internet should
-hold no secrets. The next section is the way out.
-
-## The store machine in a DMZ
-
-The store is open to the internet, so it is the machine in this setup that
-anyone can reach. Give it as little as you can, and put it where its loss costs
-you nothing else: in a DMZ, a network of its own that your own network does not
-trust, and that cannot reach your own network.
-
-**A standalone host.** Set neither `conf.fleet.repo.url` nor
-`conf.secrets.repo.url` on it. It then has no sync, no deploy keys, no age
-identity and no support account: nothing on it reaches the forge, and nothing
-at the forge or in your secrets reaches it. You deploy it by push, from your
-own network:
-
-```bash
-nixos-rebuild switch --flake .#store --target-host root@store.example.org
-```
-
-or in whatever way you usually push a configuration to a machine. Keep that
-configuration with you, in a repository of your own and not in
-fleet-manager's public one, since it names the store's hostname and the
-inventory's numeric ids. Rebuild the machine when a key in
-`fleet/allowed_signers` changes, as above.
-
-**What is on it.**
-
-- the bundles, which are ciphertext, and their `.meta` files;
-- the store's signers file, which holds public keys;
-- the OIDC pins, which are numeric ids and names;
-- the logs, which name who made each request, never a token or a signature;
-- `cloudflared`'s tunnel credential, the one secret on the machine, which only
-  root reads.
-
-There is no signing key, no deploy key, no age identity and no token.
-
-**The network.** Set these in the DMZ's firewall, which is your router's, not
-only the machine's own:
-
-- *Inbound from the internet:* nothing. The tunnel dials out, so no port is
-  forwarded.
-- *Inbound from your own network:* SSH, with keys only, from your own machine
-  and nothing else.
-- *Outbound:* `cloudflared`'s connection to Cloudflare (port 7844, TCP and
-  UDP), NTP, name lookups through a resolver that is not on your own network,
-  and, only if CI uploads with an OIDC token, GitHub's token keys at
-  `token.actions.githubusercontent.com`. Nothing else, and every range of your
-  own network is blocked outbound, so that a taken-over store cannot look
-  around it.
-
-**History and logs.** A snapshot or a copy on the box does not survive whoever
-has root on it. So a machine on your own network pulls a copy, and the box
-never reaches into your network. Give the box a read-only account for it: a
-user in the groups `fleetmgr-store`, which may read the store (directories
-0750, files 0640) and write none of it, and `systemd-journal`, which may read
-the logs. Tie its key to the address it pulls from:
-
-```nix
-users.users.store-pull = {
-  isNormalUser = true;
-  extraGroups = [ "fleetmgr-store" "systemd-journal" ];
-  openssh.authorizedKeys.keys = [ "from=\"192.0.2.20\" ssh-ed25519 AAAA… store pull" ];
-};
-```
-
-Then, from the machine at `192.0.2.20`, once a day just after midnight, on a
-timer:
-
-```bash
-rsync -rlt --ignore-existing -e "ssh -i ~/.ssh/store_pull" \
-  store-pull@192.0.2.10:/var/lib/fleetmgr-store/ /srv/store-history/
-ssh -i ~/.ssh/store_pull store-pull@192.0.2.10 \
-  'journalctl -u fleetmgr-store -o short-iso --since yesterday --until today' \
-  > "/srv/store-logs/store-$(date -d yesterday +%F).log"
-```
-
-With no `--delete`, a box that is wiped does not empty the copy. Pull
-`cloudflared`'s log the same way if you want it. Nothing pushes from the box to
-your own network, so there is no log shipping from it, to Loki or anything like
-it: your log system reads what the pull brought.
-
-**If you suspect it.**
-
-1. Cut it off: block the DMZ at the router, or stop `cloudflared`.
-2. Rotate the tunnel. Make a new one, with a new credential, route the hostname
-   to it, and delete the old one, so that the old credential no longer
-   answers for the hostname.
-3. Rebuild the box from nothing, and push its configuration again with the new
-   credential. Put the store back from your pulled copy.
-4. Read the uploads in your copy of the log, not the box's, for an identity you
-   do not know: a `principal=` or `key=` that is not yours, or a
-   `repository_id=` that is not the inventory's. There is nothing else on the
-   box to rotate.
-
-**What a full takeover can and cannot do.** It can serve junk, which hosts
-refuse; hold updates back, or serve an older file, which hosts notice as
-`stale` or refuse by their records; and fill the disk. It can learn metadata:
-the hosts' public addresses, when each fetches, and the sizes and times of the
-files. It can never change what a host runs, read a file, or sign a manifest.
-The table of what each party can do is in
-[Trust and threats](delivery-internals.md#what-each-party-can-do).
-
-## cloudflared and Cloudflare
-
-Make a tunnel and give it the one hostname:
-
-```bash
-cloudflared tunnel create store
-cloudflared tunnel route dns store store.example.org
-```
-
-Then run it on the store machine, with the hostname sent to the service's
-socket, and its unit in the socket's group:
-
-```nix
-services.cloudflared = {
-  enable = true;
-  tunnels."<tunnel id>" = {
-    credentialsFile = "/var/lib/cloudflared/<tunnel id>.json";
-    default = "http_status:404";
-    ingress."store.example.org" = "unix:/run/fleetmgr-store/store.sock";
-  };
-};
-systemd.services."cloudflared-tunnel-<tunnel id>".serviceConfig.SupplementaryGroups = [ "cloudflared" ];
-```
-
-Keep cloudflared's log level at `info`, its default, or above. At `debug` it
-logs request headers, and with them the tokens CI sends.
-
-Everything used here is in Cloudflare's free plan: the Tunnel, one Cache Rule,
-one WAF custom rule and one rate-limiting rule. No paid feature is needed. The
-rules save the service some work and stop some junk early. **None of them is the
-boundary:** the service enforces every rule itself, and holds with Cloudflare out
-of the way. Cloudflare changes the free plan's limits now and then, and the
-dashboard shows the current ones.
-
-- **A Cache Rule** for paths that start with `/v1/`: bypass the cache. The
-  service already answers `Cache-Control: no-store`.
-- **A WAF custom rule** that blocks a wrong method for each path. The free plan
-  has only a few custom rules, so the four method rules are one expression: for
-  `/v1/bundles/`, any method but `GET` and `HEAD`; for `/v1/upload/`, any method
-  but `PUT`; for `/v1/retire/`, `/v1/revive/` and `/v1/check`, any method but
-  `POST`. The action is Block, and the expression is:
-
-  ```
-  (starts_with(http.request.uri.path, "/v1/bundles/") and not http.request.method in {"GET" "HEAD"})
-  or (starts_with(http.request.uri.path, "/v1/upload/") and http.request.method ne "PUT")
-  or (starts_with(http.request.uri.path, "/v1/retire/") and http.request.method ne "POST")
-  or (starts_with(http.request.uri.path, "/v1/revive/") and http.request.method ne "POST")
-  or (http.request.uri.path eq "/v1/check" and http.request.method ne "POST")
-  ```
-- **One rate-limiting rule** on the write paths, which is all the free plan
-  allows. It counts requests for each IP address over a short period, ten
-  seconds on the free plan, and blocks past a threshold. The expression is:
-
-  ```
-  (http.request.method in {"PUT" "POST"} and starts_with(http.request.uri.path, "/v1/"))
-  ```
-
-  A threshold of 50 requests in 10 seconds is above what one CI run sends,
-  since the service itself holds an identity to 60 a minute.
-- **No rule for the size of a body.** The free plan's cap on a request is 100 MB,
-  above the store's 32 MiB, and the service refuses a larger upload itself
-  (413), before it reads the body.
-
-There is no Cloudflare Access in front of the store, and no other paid feature.
-A token for Access would be a secret stored in CI, in front of an endpoint that
-checks every request itself.
-
-Check that it answers, from anywhere:
-
-```bash
-curl -i https://store.example.org/v1/bundles/00000000000000000000000000000000   # 404
-curl -i -X DELETE https://store.example.org/v1/bundles/00000000000000000000000000000000   # 405, or 403 from a WAF rule
-```
-
 ## GitHub settings for the inventory
 
-**For an `oci://` registry,** only the deploy key below, and the Actions
-minutes, apply. The numeric ids, the environment and the OIDC pins are for the
-`https://` store.
-
-**The numeric ids.** The store pins them, not the names:
-
-```bash
-gh api repos/example-org/inventory --jq .id            # repositoryId
-gh api repos/example-org/inventory --jq .owner.id      # repositoryOwnerId
-```
-
-Put them in the store's `oidc` options and rebuild the store machine.
+Only the deploy key below, and the Actions minutes, apply.
 
 **GitHub Free, with a private inventory.** A private repository on the free
-plan has no Actions environments, so the job runs in none, and the store's
-`oidc.environment` stays unset: it then takes a token that carries no
-environment, and refuses one that has. The deploy key is a repository secret,
+plan has no Actions environments, so the job runs in none. The deploy key is a repository secret,
 which any workflow on any branch of the inventory can read. That is a smaller
 guard than an environment's, but it is enough here: only you can push to the
 inventory, the key is read-only and opens a repository of ciphertext, and the
-store's pins still take an upload only from the workflow on `main`, run by the
-schedule or by hand.
+Write role on the package is given to the inventory's repository alone.
 
 **The deploy key of the secrets repository,** a new key for CI alone, read-only.
 GitHub takes a key on one repository only, so it is not one of any host's:
@@ -500,9 +214,7 @@ gh api --method POST repos/example-org/inventory/environments/delivery/deploymen
 Then set the key in the environment instead of the repository, with
 `gh secret set SECRETS_DEPLOY_KEY --env delivery --repo example-org/inventory < deliver_key`,
 which only the workflow's job in that environment, on `main`, reads. Add
-`environment: delivery` to the workflow's job, as its comments say, and set
-`oidc.environment = "delivery"` on the store, so that it refuses a token from
-any other environment. The schedule can be shorter there too, where the minutes
+`environment: delivery` to the workflow's job, as its comments say. The schedule can be shorter there too, where the minutes
 are no limit.
 
 ## The workflow
@@ -510,23 +222,20 @@ are no limit.
 Copy [`examples/deliver.yml`](examples/deliver.yml) to
 `.github/workflows/deliver.yml` in the inventory, change `SECRETS_REPO` to
 your secrets repository, and commit and push it to `main` as any signed
-commit. For an `https://` store the name of the file is part of what the store
-pins (`oidc.workflowRef`), and so is `main`. What it does:
+commit. What it does:
 
 - Its triggers are `schedule`, every 3 hours, and `workflow_dispatch`.
-  Nothing else may start it, and a copy on another branch gets no token the
-  store takes. A scheduled run can be late when GitHub is busy.
+  Nothing else may start it. A scheduled run can be late when GitHub is busy.
 - It has `permissions: contents: read` at the top and, on the one job,
   `packages: write`, which lets the job's own `GITHUB_TOKEN` push to the
-  package, and `id-token: write`, which goes with an `https://` store and is
-  dropped once every host uses a registry. The step that runs
-  `fleetmgr deliver` gets `GITHUB_TOKEN` in its environment, and Actions sets
-  `GITHUB_ACTOR`. The checkout also keeps that token in `.git/config` for
-  `git fetch origin`, so every later step can read it, and it can push to the
-  package: that is one reason every action is pinned to a commit. The job runs on
-  a GitHub-hosted runner, in no environment. For a paid plan or a public
-  repository, its comments tell how to run the job in the environment
-  `delivery`. Its only actions are GitHub's `actions/checkout` and
+  package. The step that runs `fleetmgr deliver` gets `GITHUB_TOKEN` in its
+  environment, and Actions sets `GITHUB_ACTOR`. The checkout also keeps that
+  token in `.git/config` for `git fetch origin`, so every later step can read
+  it, and it can push to the package: that is one reason every action is
+  pinned to a commit. The job runs on a GitHub-hosted runner, in no
+  environment. For a paid plan or a public repository, its comments tell how
+  to run the job in the environment `delivery`. Its only actions are GitHub's
+  `actions/checkout` and
   `cachix/install-nix-action`, pinned by commit as fleet-manager's own are.
 - It sets up ssh for the deploy key with `IdentitiesOnly=yes`,
   `BatchMode=yes` and GitHub's published host keys, those of
@@ -543,7 +252,7 @@ pins (`oidc.workflowRef`), and so is `main`. What it does:
   job's log has a line for each host skipped, with the reason. Status 1, an
   error, fails the job.
 
-With an `oci://` address, you do not wait for the schedule: `fleetmgr deliver`
+You do not wait for the schedule: `fleetmgr deliver`
 signs the manifests and pushes their tags. If the registry asks for
 credentials it does not have, as `ghcr.io` does, it starts the workflow itself
 with `gh workflow run deliver.yml`, and the workflow does the upload. So the
@@ -560,21 +269,19 @@ status 2, and it says the command to run by hand. At an open registry, or with
 uploads itself.
 
 Run it once by hand: Actions, deliver, Run workflow, on `main`. With no
-delivery host yet it says so and succeeds. If an `https://` store refuses it,
-the journal on the store machine says which pin differed. If the registry
-refuses it, check that the inventory has the Write role under Manage Actions
+delivery host yet it says so and succeeds. If the registry refuses it, check that the inventory has the Write role under Manage Actions
 access ([The GHCR package](#the-ghcr-package)).
 
 ## Moving a host to delivery
 
 The command that sets a host up makes its id and writes its definition, so
-nobody makes an id by hand. Give it `--delivery <store url>`:
+nobody makes an id by hand. Give it `--delivery <oci address>`:
 
 | The host is | Run |
 |---|---|
-| New | `fleetmgr host new desk1 --delivery https://store.example.org --flake inventory --repo secrets` and its other flags |
-| In the inventory, and running | `fleetmgr host enroll desk1 --delivery https://store.example.org --flake inventory --repo secrets` |
-| A running NixOS machine the inventory does not have | `fleetmgr host adopt desk1 --delivery https://store.example.org --flake inventory --repo secrets` and its other flags |
+| New | `fleetmgr host new desk1 --delivery oci://ghcr.io/example-org/fleet-delivery --flake inventory --repo secrets` and its other flags |
+| In the inventory, and running | `fleetmgr host enroll desk1 --delivery oci://ghcr.io/example-org/fleet-delivery --flake inventory --repo secrets` |
+| A running NixOS machine the inventory does not have | `fleetmgr host adopt desk1 --delivery oci://ghcr.io/example-org/fleet-delivery --flake inventory --repo secrets` and its other flags |
 
 **A host that already runs needs an order.** The file is encrypted to the
 host's bundle key, which only a release that has bundle keys makes. `host
@@ -597,7 +304,7 @@ has an order of its own:
 Each command in the table:
 
 1. makes the host's id, 32 random hexadecimal digits, and writes it with the
-   store's URL as `conf.fleet.delivery` into the host's definition.
+   registry address as `conf.fleet.delivery` into the host's definition.
    `--delivery-id` gives an id of your own. `host new` and `host adopt` write it
    into the `conf.nix` they write. `host enroll`, whose host the inventory has
    already, writes `delivery.nix` beside the definition, shows it, commits it,
@@ -605,22 +312,22 @@ Each command in the table:
 2. enrolls the host's secrets and registers its deploy keys, as without
    `--delivery`;
 3. then runs `fleetmgr deliver desk1`, which signs the manifest, the tag
-   `delivery/desk1`, pushes it, and uploads the host's file. You see
+   `delivery/desk1`, pushes it, and pushes the host's file to the registry. You see
    `desk1: delivered 1 48213`: version 1, and its size in bytes. Only you make
    the first upload of an id.
 
 Then:
 
 - **A new host** is installed from its file. The install line that `host new`
-  shows, and that `fleetmgr install prep desk1` prints again, has the store,
+  shows, and that `fleetmgr install prep desk1` prints again, has the registry address,
   the id and the SHA-256 of your signers file after the host's name. The
   installer shows the path and the SHA-256 of the host's enrollment file, which
-  `host new` asks for with the file, and takes the host's file from the store
-  once `host new` has enrolled the host and delivered it. See
+  `host new` asks for with the file, and takes the host's file from the
+  registry once `host new` has enrolled the host and delivered it. See
   [Installing a machine](installing.md).
 - **A running host** takes the change at its next sync, over the forge as
   before. `fleetmgr host sync desk1 --flake inventory` hurries it. From the sync
-  after that it asks the store only.
+  after that it asks the registry only.
 
 Check it: `fleetmgr host sync desk1`, then
 `fleetmgr host check desk1 --flake inventory`.
@@ -636,16 +343,16 @@ the forge first, as under [Moving a host back](#moving-a-host-back), then give
 it the new address with `fleetmgr host enroll desk1 --delivery <oci address>`.
 
 **By hand.** The tools write nothing you cannot write. Set
-`conf.fleet.delivery = { url = "https://store.example.org"; id = "<id>"; };` in
+`conf.fleet.delivery = { url = "oci://ghcr.io/example-org/fleet-delivery"; id = "<id>"; };` in
 the host's definition, with an id from `openssl rand -hex 16` that nothing else
 uses, commit it signed, push `main`, and run
 `fleetmgr inventory publish --flake inventory --repo secrets`. Publish pushes the
-host's branch, then does what `deliver` does for every host that has a store.
+host's branch, then does what `deliver` does for every host that has a registry address.
 
 ## Delivering and renewing
 
 `fleetmgr deliver --all --flake inventory --repo secrets` is what publish does
-for the hosts that have a store. Run it when you want a host's file brought
+for the hosts that have a registry address. Run it when you want a host's file brought
 up to date. The commands that push a host's branch of the secrets,
 `fleetmgr host secret`, `fleetmgr secrets user-keys`, `user-enroll` and
 `user-retire`, end by running it for that host, and so do `host new`,
@@ -705,17 +412,17 @@ systemctl --user enable --now fleetmgr-renew.timer
 ## Moving a host back
 
 Remove `conf.fleet.delivery` from the host's definition (for a host that was
-given its store by `host enroll --delivery`, delete its `delivery.nix`), commit
+given its address by `host enroll --delivery`, delete its `delivery.nix`), commit
 it signed, push `main`, and publish:
 
 ```bash
 fleetmgr inventory publish desk1 --flake inventory --repo secrets
 ```
 
-A delivery host fetches from the store only, so the commit that unsets the
-store reaches it only in a delivery. For a host that has a manifest and no
+A delivery host fetches from the registry only, so the commit that unsets the
+address reaches it only in a delivery. For a host that has a manifest and no
 `url` any more, publish, and `fleetmgr deliver desk1`, make it one last
-delivery, with the store and the id of its manifest, which the host still has
+delivery, with the address and the id of its manifest, which the host still has
 until it switches. The host's line in the run says that this is its last
 delivery, and that it moves back to the forge. At `ghcr.io` your run signs the
 last manifest and starts the inventory's workflow, which pushes the last
@@ -730,7 +437,7 @@ the meantime is delivered too. It is signed anew only when a tip moves, never
 for time alone. A later `deliver` or `publish`, once the window has run, asks
 and deletes the tag on origin, and says `moved back to the forge, and its
 manifest delivery/desk1 is removed`. After that the host is a host without a
-store. At a registry, your run removes the manifest only if the registry holds
+registry address. Your run removes the manifest only if the registry holds
 that last delivery. If it never got there, your run signs a new manifest
 instead, with a fresh window. `fleetmgr deliver --all` also looks for
 manifests left behind.
@@ -753,13 +460,11 @@ In this order, and asking before it deletes:
 1. it deletes `delivery/desk1` on origin, so that nothing more is delivered to
    the host. CI uploads only under a manifest;
 2. it deletes the host's branch of the secrets in your clone, as for any host;
-3. it retires the host's id at the store, with a request signed with your key.
-   The store then answers 404 to the host and refuses uploads for it. The files
-   stay in the store's history. For a host on an `oci://` address nothing of
-   the fleet can delete the host's tag: your run sends the registry nothing,
-   and the workflow has Write and not Admin. The step says so, and the host's
-   last encrypted version stays in the package until you delete it by hand in
-   the package's settings;
+3. it forgets your copy of the manifest. Nothing of the fleet can delete the
+   host's tag in the registry: your run sends the registry nothing, and the
+   workflow has Write and not Admin. The step says so, and the host's last
+   encrypted version stays in the package until you delete it by hand in the
+   package's settings;
 4. it lists what to rotate, with one more: the host's last file stays on its
    disk, its bundle key opens it for good, and it holds the host's
    configuration and its users' branches as they were. Remove the host's
@@ -767,12 +472,6 @@ In this order, and asking before it deletes:
    again.
 
 A host with no manifest took no deliveries, and none of this is done.
-
-**Reviving.** A host retired by mistake has no source, since the store is its
-only one, so it learns nothing new. `fleetmgr store revive desk1 --flake
-inventory` takes the store and the id from the host's `conf.fleet.delivery`, or
-from `--delivery` and `--delivery-id` if its folder is gone, and undoes the
-retire. The manifest went with the retire, so then run `fleetmgr deliver desk1`.
 
 ## What host check shows
 
@@ -783,9 +482,9 @@ host whose manifest your checkout has, which is so once `deliver` or
 
 - the manifest, `its manifest, signed <time>, good until <time>`, or a
   failure, `its manifest ran out at <time>: run fleetmgr deliver --renew`;
-- the store's newest version, `the store's newest version is 3, 48213
+- the registry's newest version, `the registry's newest version is 3, 48213
   bytes`, with a note when it is over 8 MiB, since a host takes up to 32 MiB
-  by default; or a failure when the store has none for the host's id, with
+  by default; or a failure when the registry has none for the host's id, with
   `fleetmgr deliver desk1` to run;
 - what the host last accepted: `desk1 accepted the newest version, good until
   <time>`, or the version it did accept and that its next sync takes the
@@ -800,20 +499,20 @@ gets when a sync stops, with what to do:
 |---|---|---|
 | `stale` | What the host has is past its window, and nothing newer passed | `fleetmgr deliver --renew` |
 | `time` | The host's clock is not synchronized, or reads earlier than its last delivery was signed | Look at `timedatectl` on the host |
-| `delivery-behind` | The store serves a file older than the one the host took, for three runs; then it is `rollback` | `fleetmgr deliver desk1` |
-| `delivery-missing` | The store has no file for the host's id | `fleetmgr deliver desk1`, or `fleetmgr store revive desk1` if it was retired |
+| `delivery-behind` | The registry serves a file older than the one the host took, for three runs; then it is `rollback` | `fleetmgr deliver desk1` |
+| `delivery-missing` | The registry has no tag for the host's id | `fleetmgr deliver desk1` |
 | `delivery-refused` | Its newest file failed the host's checks, and the notice says which | `journalctl -u config-auto-update -u fleetmgr-delivery-fetch` on the host, then deliver again |
 
-A store that cannot be reached shows nothing: the host tries again at its next
-sync. A package that is not public, or a registry that asks for a password, is
-`unreachable` to a host too, and records no notice. Only the journal of
-`fleetmgr-delivery-fetch` on the host says so, with "is it public?".
-`fleetmgr host check` reads the registry anonymously, as a host does, and shows
-it as a failure.
+A registry that cannot be reached shows nothing: the host tries again at its
+next sync. A package that is not public, or a registry that asks for a
+password, is `unreachable` to a host too, and records no notice. Only the
+journal of `fleetmgr-delivery-fetch` on the host says so, with "is it
+public?". `fleetmgr host check` reads the registry anonymously, as a host does,
+and shows it as a failure.
 
 ## Hosts from before the bundle key
 
-A host's file at the store is encrypted to its bundle key, which
+A host's file in the registry is encrypted to its bundle key, which
 `fleetmgr-secrets-sync init` makes and the host's enrollment record names as
 `bundle_recipient`. A host enrolled before fleet-manager had bundle keys has
 neither. `fleetmgr deliver` skips it, with `its enrollment record names no
@@ -840,8 +539,8 @@ the delivery hosts in this order:
    its syncs say `delivery-refused`, with `the download did not finish in its
    sandbox`, since it has no `bundle.key` yet.
 2. For each host, with your own fleetmgr, run
-   `fleetmgr host enroll desk1 --delivery https://store.example.org --flake
-   inventory --repo secrets`, with the store the host has already. If the host
+   `fleetmgr host enroll desk1 --delivery <its oci:// address> --flake
+   inventory --repo secrets`, with the registry address the host has already. If the host
    has not switched yet, it stops with the message above: run
    `fleetmgr host sync desk1 --flake inventory`, then this again. The host's
    `init` makes `bundle.key`, and the record on `host/desk1` is updated in a
@@ -852,7 +551,7 @@ the delivery hosts in this order:
    desk1` yourself.
 
 A host that syncs from the forge needs only step 2, without `--delivery`, once
-it has synced to the new pin, and only before it moves to a store. A new host
+it has synced to the new pin, and only before it moves to a registry. A new host
 gets its bundle key from the installer, which comes from the fleet-manager the
 inventory pins: pin one with bundle keys before `fleetmgr host new
 --delivery`.
@@ -876,20 +575,10 @@ inventory pins: pin one with bundle keys before `fleetmgr host new
 - **A host is `unreachable` for a registry, with no notice.** Is the package
   public? The journal of `fleetmgr-delivery-fetch` says "is it public?" when
   the registry lets no one read it without a credential.
-- **CI fails with 401 or 403 at an `https://` store.** The store's journal has
-  the reason in its `result` field: a repository or owner id, the workflow's
-  name, the branch, the environment or the audience that is not the pinned one.
-  A job in an environment against a store with none pinned is refused, and so
-  is a job in none against a store that pins `delivery`. Compare them with the
-  store machine's `oidc` options and the job's `environment:`.
-- **CI fails with 409, "a newer manifest is stored".** A run fetched just
-  before you delivered. The next run is right.
 - **CI skips a host,** and exits 2. If the manifest names older commits than
   the branches, run `fleetmgr deliver`. If the host's enrollment record names
   no bundle key, see
   [Hosts from before the bundle key](#hosts-from-before-the-bundle-key).
-- **A refusal with 507.** The store's disk has less than `minFreeBytes` free,
-  or CI's cap for an id was reached; the prune clears the second.
 - **A host says `delivery-refused`.** Its file failed a check. `deliver` makes
   a new one, which is right unless the cause is on the host. Two causes are
   the bundle key. `the download did not finish in its sandbox`, with a unit
@@ -905,14 +594,14 @@ inventory pins: pin one with bundle keys before `fleetmgr host new
   `fleet/allowed_signers` in the pinned commit is not your copy, take the change
   with `fleetmgr trust signers`.
 - **The installer says there is nothing to take yet.** It waits, and says why:
-  the store has no file for the host (enroll it and deliver it), the file was
+  the registry has no file for the host (enroll it and deliver it), the file was
   refused, or it holds a commit older than the line pins (deliver). Enter tries
   again. If the file holds a newer commit than the line pins, run install prep
   again. A file refused with `(decrypt)` after `--identity` means the document
   had no bundle key: see [Variants](secrets-runbooks.md#variants) in
   *Secrets runbooks*.
 
-The store's refusals, the host's notices and their reasons are each listed in
+The registry's refusals, the host's notices and their reasons are each listed in
 [Failure modes and debugging](delivery-internals.md#failure-modes-and-debugging).
 
 <!-- book:bottom -->

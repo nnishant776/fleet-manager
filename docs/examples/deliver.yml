@@ -22,8 +22,7 @@
 # issue_comment or workflow_run, and never run it from another branch. The
 # registry does not check the branch: any workflow of this repository with
 # `packages: write` can push to the package. What keeps hosts safe is the
-# manifest you sign, not the push. An https:// store accepts a token only from
-# this workflow on main, run by the schedule or by hand.
+# manifest you sign, not the push.
 name: deliver
 
 on:
@@ -51,25 +50,20 @@ jobs:
     # No `environment:` here. A private repository on GitHub's free plan has no
     # environments, so the deploy key is a repository secret, which any
     # workflow on any branch of the inventory could read: only you can push
-    # there, and the store still takes a token from this workflow on main alone.
-    # The store's oidc.environment is left unset, so it takes a token with no
-    # environment.
+    # there.
     #
     # On a paid plan, or in a public repository, keep the key in an environment
     # instead, which only main may use:
     #   1. add `environment: delivery` to this job;
     #   2. make the environment `delivery` with a deployment-branch policy for
     #      main only, and set the key there (gh secret set SECRETS_DEPLOY_KEY
-    #      --env delivery) instead of as a repository secret;
-    #   3. for an https:// store, set its oidc.environment = "delivery", so that it takes a
-    #      token from that environment and no other.
+    #      --env delivery) instead of as a repository secret.
     # The runbook has the commands.
     #
     # A job's permissions replace the top level's, so contents is named again.
     permissions:
       contents: read
       packages: write # the job's GITHUB_TOKEN may push the package (oci://)
-      id-token: write # only for an https:// store, which takes the OIDC token; drop it with the store
     env:
       SECRETS_REPO: example-org/secrets
     steps:
@@ -117,7 +111,7 @@ jobs:
       # anew; not when its record names no bundle key, which needs
       # `fleetmgr host enroll`. The log says which. Any other status fails the
       # job.
-      - name: Deliver the hosts that fetch from a store or a registry
+      - name: Deliver the hosts that fetch from a registry
         env:
           # The registry login for `fleetmgr deliver`; GITHUB_ACTOR is set by
           # Actions.

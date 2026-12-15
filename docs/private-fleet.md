@@ -1,14 +1,14 @@
 # 9. A private fleet
 
 <!-- book:top — written by `fleetmgr docs` from SUMMARY.md and the headings; do not edit -->
-[← 8. Secrets](secrets.md) · [Contents](README.md) · [10. Delivery: hosts that fetch from a store →](delivery.md)
+[← 8. Secrets](secrets.md) · [Contents](README.md) · [10. Delivery: hosts that fetch from a registry →](delivery.md)
 <!-- /book:top -->
 
 How a fleet keeps its hosts and users in a private repository, the inventory,
 and works with it from day to day: setting one up, the key a host reads it
 with, host branches, moving to a newer fleet-manager, installing hosts,
 bringing running machines in, and hosts that take their configuration from a
-store. It builds on
+registry. It builds on
 [Signing commits and trusting them](signing-and-trust.md) and
 [Secrets](secrets.md).
 
@@ -25,7 +25,7 @@ In this chapter:
 - [Bringing in a running NixOS machine](#bringing-in-a-running-nixos-machine)
 - [Moving a host fleet-manager defines](#moving-a-host-fleet-manager-defines)
 - [Moving a running host to it](#moving-a-running-host-to-it)
-- [Hosts that take their configuration from a store](#hosts-that-take-their-configuration-from-a-store)
+- [Hosts that take their configuration from a registry](#hosts-that-take-their-configuration-from-a-registry)
 <!-- /book:sections -->
 
 ## Setting one up
@@ -372,10 +372,10 @@ fleet-manager.
    configuration it switches to.
 3. Delete the host's folder from the repository it came from.
 
-## Hosts that take their configuration from a store
+## Hosts that take their configuration from a registry
 
-A host can take its configuration and secrets from a store instead of the
-forge: one file, encrypted to the host alone, which holds its branch of the
+A host can take its configuration and secrets from an OCI registry instead
+of the forge: one file, encrypted to the host alone, which holds its branch of the
 inventory, its branch of the secrets, its users' branches, and a manifest you
 signed for it. It checks all of it before it takes any (see
 [A host that takes deliveries](how-it-works.md#a-host-that-takes-deliveries)
@@ -384,30 +384,22 @@ host without it fetches from the forge as before. Every host keeps its deploy
 keys either way: they are made, listed and registered as always, and a
 delivery host simply does not use them to sync.
 
-**The store machine.** The store is `fleetmgr-store`, a small program of
-fleet-manager's, on a machine of yours alone, behind a Cloudflare tunnel that
-sends its one hostname to the program's socket. Import it from fleet-manager's
-flake as `nixosModules.fleetmgr-store` and set `services.fleetmgr-store`:
-`enable`, `hostname`, and `allowedSignersFile`, the inventory's
-`fleet/allowed_signers`, whose keys may upload, retire and revive. The module's
-own comments show the tunnel. That machine is never a delivery host of its
-own store: it syncs from the forge, or you manage it by hand, so that a store
-that is down does not stop its own repair. Its configuration refuses
-`conf.fleet.delivery.url` together with the store. Since the store is open to
-the internet, it is best a standalone host in a DMZ, with no secrets but the
-tunnel's credential, as in
-[The store machine in a DMZ](delivery-runbook.md#the-store-machine-in-a-dmz).
+**The registry.** It is a public package on GitHub's `ghcr.io`, with
+the address `oci://ghcr.io/example-org/fleet-delivery`, or a registry of
+yours. Nothing runs on a machine of yours. The inventory's workflow pushes to
+it with its own `GITHUB_TOKEN`, and the hosts read it without a credential.
+[The GHCR package](delivery-runbook.md#the-ghcr-package) says how to set it up.
 
 **A new host, or one you bring in.** `fleetmgr host new`, `host adopt` and
-`host enroll` take `--delivery <store url>`. `host new` and `host adopt` write
+`host enroll` take `--delivery <oci address>`. `host new` and `host adopt` write
 `conf.fleet.delivery` into the `conf.nix` they write, with a new random id
 (`--delivery-id` gives one); `host enroll`, whose host the inventory has
 already, adds `delivery.nix` beside its definition, commits, pushes and
 publishes it. Each then enrolls the host as without, registers its keys, and
 runs `fleetmgr deliver` for it once its secrets are pushed, so that its file
-is at the store before the host looks there. For `host new` the install line
-names the store too, and the installer takes the host's file from it; see
-[From a store](installing.md#from-a-store) in *Installing a machine*. Without
+is in the registry before the host looks there. For `host new` the install line
+names the address too, and the installer takes the host's file from it; see
+[From a registry](installing.md#from-a-registry) in *Installing a machine*. Without
 `--delivery` the three commands do exactly what they did.
 
 **A host needs a bundle key.** `fleetmgr deliver` skips a host whose enrollment
@@ -423,10 +415,10 @@ before the bundle key existed, see
 uploads its file. A manifest is good for `conf.fleet.delivery.windowDays`, 14
 days by default: run `fleetmgr deliver --all --renew` weekly.
 
-**A running host moves to its store** with
-`fleetmgr host enroll <host> --delivery <store url>`. Its sync takes the
+**A running host moves to the registry** with
+`fleetmgr host enroll <host> --delivery <oci address>`. Its sync takes the
 change from the forge, switches, and from then on fetches only from the
-store. Its records stay those of `conf.fleet.repo.url`, so this is not a move
+registry. Its records stay those of `conf.fleet.repo.url`, so this is not a move
 of repository. A host on a release from before bundle keys needs an order:
 pin a fleet-manager that has them and sync the host first, or `host enroll`
 stops and says so. The run then makes the host's bundle key too. The steps
@@ -435,8 +427,8 @@ are under
 
 **Moving back to the forge.** Remove `conf.fleet.delivery` from the host's
 definition (for `host enroll`'s, its `delivery.nix`) and publish. The host
-fetches only from its store, so publish makes it one last delivery, with the
-store and id of its manifest and the commit that moves it back; it takes it
+fetches only from its registry, so publish makes it one last delivery, with the
+address and id of its manifest and the commit that moves it back; it takes it
 at its next sync and fetches from the forge from then on. At `ghcr.io` your
 run signs the last manifest and starts the inventory's workflow, which pushes
 the last delivery under it, as for any host. CI never signs or deletes a
@@ -449,15 +441,14 @@ that window does not take it: it shows as stale in `fleetmgr host check`.
 **Retiring a delivery host.** `fleetmgr secrets host-retire <host>`, with the
 inventory known (`--inventory`, or the tool's clone of it), first deletes the
 host's manifest, `delivery/<host>`, on origin, so that nothing more is
-delivered to it; then deletes its branch, as for any host; then retires its
-id at the store, with a request signed with your key, so that the store
-answers 404 to it. Its last file stays on its disk, and its bundle key opens
-it for good: the list of what to rotate says so. A host retired by mistake
-can learn nothing new until `fleetmgr store revive <host>` undoes that, and
-`fleetmgr deliver <host>` signs it a new manifest.
+delivered to it; then deletes its branch, as for any host; then says that its
+tag stays in the registry, since the workflow has the Write role and cannot
+delete: delete it by hand in the package's settings. Its last file stays on
+its disk, and its bundle key opens it for good: the list of what to rotate
+says so.
 
 <!-- book:bottom -->
 ---
 
-[← 8. Secrets](secrets.md) · [Contents](README.md) · [10. Delivery: hosts that fetch from a store →](delivery.md)
+[← 8. Secrets](secrets.md) · [Contents](README.md) · [10. Delivery: hosts that fetch from a registry →](delivery.md)
 <!-- /book:bottom -->

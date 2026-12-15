@@ -414,12 +414,12 @@ shows nothing; see [Things to know about the sync](#things-to-know-about-the-syn
 ### A host that takes deliveries
 
 A host with `conf.fleet.delivery.url` takes its configuration and secrets from
-the store instead of the forge: one file, encrypted to the host's age
+the registry instead of the forge: one file, encrypted to the host's age
 identity, holding a git bundle of its branches and a manifest the maintainer
 signed for it. Its runs start with one more step, and steps 1 and 3 above
 fetch from two mirrors on the host, with no key. The rest is the same. What
-delivery is, the manifest and the store are in
-[Delivery: hosts that fetch from a store](delivery.md).
+delivery is, the manifest and the registry are in
+[Delivery: hosts that fetch from a registry](delivery.md).
 
 1. **The clock.** The sync waits, five minutes at most, until the host's clock
    has been synchronized. A clock that never was, or that reads earlier than
@@ -427,12 +427,12 @@ delivery is, the manifest and the store are in
    with a `time` notice.
 2. **The freshness record**, `/var/lib/fleet-sync/delivery/last`, says what the
    last delivery that passed every check said: until when it is good, when it
-   was signed, and the ETag of its file. Past that end, the run stops `stale`,
-   unless a newer delivery passes this time. It still asks the store.
+   was signed, and the digest of its file. Past that end, the run stops `stale`,
+   unless a newer delivery passes this time. It still asks the registry.
 3. **Download, unprivileged.** A unit of its own, `fleetmgr-delivery-fetch`,
-   asks the store for the host's file over HTTPS, with the ETag of the last
-   file that passed. Nothing newer is answered with 304, and the run goes on
-   with the mirrors as they are. A new file is decrypted with the host's age
+   reads the registry's manifest for the host's tag over HTTPS, and downloads
+   the file only if its digest is not that of the last file that passed.
+   Nothing newer, and the run goes on with the mirrors as they are. A new file is decrypted with the host's age
    identity, and git reads the bundle once: exactly the refs of a delivery,
    and every object through git's checks. The unit runs as a user that exists
    only while it runs, in a sandbox, with limits on memory, processes, time
@@ -453,7 +453,7 @@ delivery is, the manifest and the store are in
    host's.
 
 A delivery whose commits are older than what the host took, though signed
-and inside its window, is a store a little behind. That is a
+and inside its window, is a registry a little behind. That is a
 `delivery-behind` notice for three runs, then `rollback`. The deploy keys
 stay, unused by the sync, so unsetting `delivery.url` moves the host back to
 the forge, once it has taken one last delivery that carries that change. At
@@ -985,11 +985,11 @@ After a new fleet-manager pin, a sync rebuilds much of the system, which takes
 many minutes on a small machine. When the timer's sync has already done that,
 a `fleetmgr host sync` finds nothing left to do and ends in seconds.
 
-**A delivery host has notices of its own.** A store that cannot be reached
+**A delivery host has notices of its own.** A registry that cannot be reached
 shows none, as a forge does. `stale`: what it has is past the end of its
 window, and nothing newer passed. `time`: its clock is not synchronized, or
-is wrong. `delivery-behind`: the store serves older commits than the host
-took. `delivery-missing`: the store has no file for its id.
+is wrong. `delivery-behind`: the registry serves older commits than the host
+took. `delivery-missing`: the registry has no file for its id.
 `delivery-refused`: its file failed a check, and the notice says which. Each
 of its notices also says `delivery_format=1`, the newest manifest format it
 reads, and `fleetmgr host check` shows what its freshness record holds.

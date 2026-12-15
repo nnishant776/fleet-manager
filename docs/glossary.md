@@ -41,8 +41,8 @@ In this chapter: [A](#a) · [B](#b) · [C](#c) · [D](#d) · [E](#e) · [F](#f) 
   See [First run](../README.md#first-run).
 - **bundle**: One git bundle that holds a delivery host's whole slice: its
   branches of the inventory and the secrets, its users' branches, and the tag
-  of its manifest. Encrypted to the host's bundle key, it is the host's file at
-  the store. See [The bundle](delivery.md#the-bundle).
+  of its manifest. Encrypted to the host's bundle key, it is the host's file in
+  the registry. See [The bundle](delivery.md#the-bundle).
 - **bundle key**: A host's second age key, `bundle.key`, beside `age.key`. Its
   recipient is `bundle_recipient` in the enrollment file. Bundles are encrypted
   to it, and stage one decrypts with it, so stage one never holds the key to
@@ -74,12 +74,12 @@ In this chapter: [A](#a) · [B](#b) · [C](#c) · [D](#d) · [E](#e) · [F](#f) 
 
 ## D
 
-- **delivery id**: The 32 random hexadecimal digits that name a host's file at
-  the store, `conf.fleet.delivery.id`. See [Opting in](delivery.md#opting-in).
-- **delivery store**: The `fleetmgr-store` service that a delivery host downloads
-  its file from, on a machine of the maintainer's alone. Anyone may read from it;
-  only the maintainer and the inventory's CI may add to it; it never overwrites or
-  deletes. See [The store](delivery.md#the-store).
+- **delivery id**: The 32 random hexadecimal digits that name a host's file in
+  the registry, its tag, `conf.fleet.delivery.id`. See [Opting in](delivery.md#opting-in).
+- **delivery registry**: The OCI registry, such as `ghcr.io`, that a delivery host
+  downloads its file from, one package for every host. Anyone may read from it;
+  only the maintainer and the inventory's CI may add to it, and CI cannot delete.
+  See [Delivery through an OCI registry](delivery.md#delivery-through-an-oci-registry).
 - **deploy key**: An SSH key registered on one repository, read-only here. Each
   host has one for the secrets and one for a private configuration. See
   [Trust model](secrets.md#trust-model).
@@ -115,8 +115,6 @@ In this chapter: [A](#a) · [B](#b) · [C](#c) · [D](#d) · [E](#e) · [F](#f) 
   See [The tools](secrets.md#the-tools).
 - **`fleetmgr-secrets-sync`**: The host's program that fetches, verifies and
   snapshots its secrets. See [On the host](secrets.md#on-the-host).
-- **`fleetmgr-store`**: The program of the delivery store, with its NixOS module
-  `services.fleetmgr-store`. See [Who does what](delivery-internals.md#who-does-what).
 - **`fleetmgr-sync-now`**: Starts the sync at once, for a privileged account at the
   machine. See [Things to know about the sync](how-it-works.md#things-to-know-about-the-sync).
 - **`fleetmgr-sync-status`**: Prints why the last sync stopped, if it did. See
@@ -157,7 +155,7 @@ In this chapter: [A](#a) · [B](#b) · [C](#c) · [D](#d) · [E](#e) · [F](#f) 
 ## I
 
 - **install line**: The line `fleetmgr install prep` prints, to run on the installer. It
-  pins the commits to install, and for a delivery host names its store, its id
+  pins the commits to install, and for a delivery host names its registry address, its id
   there, and the SHA-256 of the signers file. See
   [The install line](delivery-internals.md#the-install-line).
 - **inventory**: A private repository that holds a fleet's hosts and users,
@@ -187,10 +185,6 @@ In this chapter: [A](#a) · [B](#b) · [C](#c) · [D](#d) · [E](#e) · [F](#f) 
 
 ## O
 
-- **OIDC token**: The short-lived token GitHub Actions gives a job, which CI sends to
-  the store instead of a stored secret. The store takes it only from the
-  inventory's delivery workflow on `main`, and only once. See
-  [CI's token](delivery-internals.md#cis-token).
 - **`os-install`**: The installer: it partitions, installs and makes the host's
   identity. See [With os-install](installing.md#with-os-install).
 
@@ -215,9 +209,6 @@ In this chapter: [A](#a) · [B](#b) · [C](#c) · [D](#d) · [E](#e) · [F](#f) 
 - **release**: A build of the `fleetmgr` tool that CI publishes on the forge: static
   binaries, with their `SHA256SUMS` and attestations. See
   [A newer fleet-manager, CI and releases](how-it-works.md#a-newer-fleet-manager-ci-and-releases).
-- **retired id**: A host's id that the maintainer has taken out of service at the
-  store: reads answer 404 and uploads are refused, and the files stay in the
-  store's history. See [Retire and revive](delivery-internals.md#retire-and-revive).
 - **role**: What a machine is for, `conf.role`, which sets its defaults. See
   [Roles](roles.md#roles).
 - **rollback on failure**: Going back to the previous generation when a new
@@ -234,12 +225,9 @@ In this chapter: [A](#a) · [B](#b) · [C](#c) · [D](#d) · [E](#e) · [F](#f) 
   repository, which activation decrypts. See [On the host](secrets.md#on-the-host).
 - **self-managed home**: A home its user activates, with `selfManagedHome`,
   instead of the system. See [Things to know](accounts.md#things-to-know).
-- **sequence number**: The number the store gives each version of a host's file,
-  eight digits, never given twice. The newest version has the highest. See
-  [The store's disk](delivery-internals.md#the-stores-disk).
-- **signed request**: A request to the store that the maintainer signs with their
-  key, in the namespace `fleet-store`, so that it can never pass for a commit
-  signature. See [The signed request](delivery-internals.md#the-signed-request).
+- **sequence number**: The number in a version's manifest, `dev.fleetmgr.seq`: the
+  previous version's plus one. The newest version has the highest. See
+  [Stage one](delivery-internals.md#stage-one).
 - **signing key**: The SSH key that signs commits. See
   [Signing your commits](signing-and-trust.md#signing-your-commits).
 - **sops**: The tool that encrypts the values of a YAML file. See
@@ -252,9 +240,6 @@ In this chapter: [A](#a) · [B](#b) · [C](#c) · [D](#d) · [E](#e) · [F](#f) 
 - **stage two**: The part of a delivery that root does: it checks the bundle and its
   manifest, and only then fills the mirrors. See
   [Stage two](delivery-internals.md#stage-two).
-- **`store_signers`**: The store's own copy of `fleet/allowed_signers`, with each
-  line moved to the namespace `fleet-store`, made when the store machine is
-  built. See [The signed request](delivery-internals.md#the-signed-request).
 - **support account**: `support`, the maintainer's account on a fleet host,
   logged in to with keys only. See
   [Reaching a host](how-it-works.md#reaching-a-host).

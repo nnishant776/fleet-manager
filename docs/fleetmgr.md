@@ -140,7 +140,7 @@ out differently first gets a commit of its own that only lays it out.
 of a plain type (bool, number, string, enum, or an item of a list of those).
 `--action set|unset|add|remove` says what to do, and `--override` answers a
 conflict. It also pushes, publishes the host's branch, and delivers the host if
-it fetches from a store. Its runbook is
+it fetches from a registry. Its runbook is
 [host set](../tools/fleetmgr/runbooks/host-set.md). `fleetmgr host new` has a
 step "Set anything else" that sets other `conf.*` options from
 `--set option=value` (repeatable) or, on a terminal, picked one at a time from
@@ -192,8 +192,7 @@ nothing.
   that test something, such as a new key, or whether a host lets support in
   after a change, open a connection of their own, and ask for a touch of
   their own.
-- Each signed commit or tag asks for a touch, and so does each request signed
-  for a store.
+- Each signed commit or tag asks for a touch.
 - Before each of these fleetmgr says "Touch your security key when it blinks".
   When one fails, it says to try again, and how to load the key. A signing key
   that is on a security key but not in your agent is pointed out before it
