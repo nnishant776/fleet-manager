@@ -28,18 +28,17 @@ let
     inherit version;
     src = lib.fileset.toSource {
       root = ./.;
-      # runbooks for the test that they are current. internal/store is
-      # fleetmgr-store's (cmd/fleetmgr-store), which the CLI does not use.
+      # runbooks for the test that they are current.
       fileset = lib.fileset.unions [
         ./go.mod
         ./go.sum
         ./main.go
         ./flows
         ./runbooks
-        (lib.fileset.difference ./internal ./internal/store)
+        ./internal
       ];
     };
-    vendorHash = "sha256-r31Xqg/ER75nAFH1uVXya/ukuHOzZtP+Cd+KqG9GpgE=";
+    vendorHash = "sha256-OcL/2Vpppi6GOdtd3YqlSnzXadgJZDTsF9u6laQcQgM=";
     # The setup test runs git against a temporary repository, the delivery
     # tests sign with ssh-keygen and encrypt with age, and the Nix editing
     # tests check every file with Nix's own parser and nixfmt.

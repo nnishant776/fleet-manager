@@ -101,10 +101,6 @@
         {
           inherit fleetmgr;
           fleetmgr-static = fleetmgr.static;
-          # The delivery hosts' store (modules/linux/fleet/store.nix runs it).
-          fleetmgr-store =
-            nixpkgs.legacyPackages.${system}.callPackage ./tools/fleetmgr/store-package.nix
-              { };
           default = fleetmgr;
           # For fleetmgr host enroll to make a host's identity before the host runs a
           # fleet configuration, from a commit checked on the maintainer's machine.
@@ -136,8 +132,6 @@
         lib-raw-host = import ./tests/lib/raw-host.nix { pkgs = nixpkgs.legacyPackages.x86_64-linux; };
         # Builds fleetmgr, which runs its unit tests.
         fleetmgr = self.packages.x86_64-linux.fleetmgr;
-        # Builds fleetmgr-store, which runs its unit tests.
-        fleetmgr-store = self.packages.x86_64-linux.fleetmgr-store;
         # The runbooks and the book in docs/ are what fleetmgr docs writes, and every link leads somewhere.
         docs =
           nixpkgs.legacyPackages.x86_64-linux.runCommand "docs"
@@ -213,11 +207,6 @@
         };
         fleet-logout = import ./tests/fleet/logout.nix {
           inherit inputs;
-          pkgs = nixpkgs.legacyPackages.x86_64-linux;
-        };
-        # fleetmgr-store behind a stand-in for cloudflared, with a stand-in for
-        # GitHub's OIDC issuer: the plan's cases for the store, and its sandbox.
-        fleet-store = import ./tests/fleet/store.nix {
           pkgs = nixpkgs.legacyPackages.x86_64-linux;
         };
         boot-uboot = import ./tests/boot/uboot.nix {
@@ -393,48 +382,6 @@
           assert noctaliaOn stable == [ stable.pkgs.noctalia.outPath ];
           assert noctaliaOn unstable == [ unstable.pkgs.noctalia.outPath ];
           nixpkgs.legacyPackages.x86_64-linux.emptyFile;
-        # The store machine is never a delivery host: services.fleetmgr-store
-        # refuses a host with conf.fleet.delivery.url, and takes one without.
-        store-not-a-delivery-host =
-          let
-            lib = nixpkgs.lib;
-            host = (import ./lib/mkHost.nix { inherit inputs; }) {
-              hostName = "checkout";
-              hostDir = ./tests/fleet/host;
-            };
-            store = host.extendModules {
-              modules = [
-                ./modules/linux/fleet/store.nix
-                {
-                  services.fleetmgr-store = {
-                    enable = true;
-                    hostname = "store.example.org";
-                    allowedSignersFile = ./tools/fleetmgr/flows/testdata/install/fleet/allowed_signers;
-                  };
-                }
-              ];
-            };
-            delivering = store.extendModules {
-              modules = [
-                {
-                  conf.fleet.delivery = {
-                    url = "https://store.example.org";
-                    id = "0123456789abcdef0123456789abcdef";
-                  };
-                }
-              ];
-            };
-            refused =
-              c:
-              builtins.any (
-                a:
-                !a.assertion
-                && lib.hasInfix "services.fleetmgr-store is on a host that takes its configuration from a store" a.message
-              ) c.config.assertions;
-          in
-          assert !refused store;
-          assert refused delivering;
-          nixpkgs.legacyPackages.x86_64-linux.emptyFile;
       }
       # One `<host>-hotspot-ready` per host that has declared a hotspot but not
       # turned it on, so turning it on stays a one-line change.
@@ -466,9 +413,6 @@
         ;
       # nix fmt: the nixfmt the nixfmt check and fleetmgr use.
       formatter = lib.genAttrs systems (system: nixpkgs.legacyPackages.${system}.nixfmt);
-      # The store delivery hosts fetch their bundles from, for the machine that
-      # runs it to import; no host gets it otherwise.
-      nixosModules.fleetmgr-store = ./modules/linux/fleet/store.nix;
       lib = {
         inherit mkFleet;
         # GitHub's pinned SSH host keys (lib/forge-host-keys.nix), as text.
