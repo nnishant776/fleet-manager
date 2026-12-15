@@ -100,10 +100,10 @@ func readDeliverySettings(x *engine.Ctx, flake string) (map[string]deliverySetti
 func (s deliverySettings) check() error {
 	_, ociErr := delivery.ParseOCI(s.URL)
 	switch {
-	case delivery.IsOCI(s.URL) && ociErr != nil:
+	case !delivery.IsOCI(s.URL):
+		return fmt.Errorf("conf.fleet.delivery.url %q is not an oci:// address", s.URL)
+	case ociErr != nil:
 		return fmt.Errorf("conf.fleet.delivery.url: %w", ociErr)
-	case !delivery.IsOCI(s.URL) && (!strings.HasPrefix(s.URL, "https://") || strings.ContainsAny(s.URL, " \t\r\n")):
-		return fmt.Errorf("conf.fleet.delivery.url %q is not an https:// or oci:// address", s.URL)
 	case !delivery.ValidID(s.ID):
 		return errors.New("conf.fleet.delivery.id is not 32 hex digits")
 	case s.WindowDays < 1:
@@ -133,8 +133,6 @@ type deliveryRun struct {
 	now        time.Time
 	hosts      []*deliveryHost
 
-	authz      delivery.Auth                 // how it proves who it is to the stores
-	stores     map[string]*delivery.Client   // by base address
 	registries map[string]*delivery.Registry // by oci:// address
 	// workflowRepo is the GitHub repository whose deliver workflow this run
 	// started, owner/name.

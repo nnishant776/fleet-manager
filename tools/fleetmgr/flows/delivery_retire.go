@@ -1,21 +1,17 @@
 package flows
 
 // fleetmgr secrets host-retire, for a host that took its configuration from a
-// store: in this order, its manifest, delivery/<host>, goes from the
+// registry: in this order, its manifest, delivery/<host>, goes from the
 // inventory, so that nothing more is delivered to it; its branch goes, as for
-// any host; its id is retired at the store, which then answers 404 to it and
-// refuses uploads; and what to rotate includes its last file, which stays on
-// its disk and which its key opens for good. A host that took no deliveries,
-// or a run with no inventory known, gets none of this. A host on an oci://
-// registry keeps its tag there: deleting it needs the package's Admin role,
-// which nothing of the fleet holds; the step says so, and changes nothing
-// there.
+// any host; its tag stays at the registry, since deleting it needs the
+// package's Admin role, which nothing of the fleet holds (the step says so,
+// and changes nothing there); and what to rotate includes its last file, which
+// stays on its disk and which its key opens for good. A host that took no
+// deliveries, or a run with no inventory known, gets none of this.
 
 import (
 	"errors"
-	"strings"
 
-	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/delivery"
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/engine"
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/fleetmgr"
 )
@@ -37,11 +33,10 @@ var retireDeliveryTagStep = engine.Step{
 }
 
 var retireDeliveryIDStep = engine.Step{
-	Title: "Retire {{.host}}'s id at its store, or leave its tag at the registry",
-	Why: "At an https:// store: a request signed with your key, as deliver's are. The store then answers 404 to the host and refuses uploads for it; " +
-		"its files stay in the store's history, and fleetmgr store revive undoes it, for a host retired by mistake. " +
-		"At an oci:// registry: nothing is sent. Its tag cannot be deleted with the workflow's Write role, by design, so its old, encrypted version " +
-		"stays until you delete it in the package's settings; nothing new is delivered to it, its manifest being gone.",
+	Title: "Leave {{.host}}'s tag at its registry",
+	Why: "Nothing is sent. Nothing of the fleet can delete the tag: this run holds no registry credential, and the inventory's workflow " +
+		"has the package's Write role, not Admin. Its old, encrypted version stays until you delete it in the package's settings; " +
+		"nothing new is delivered to the host, its manifest being gone.",
 	Hide: noRetireInventory,
 	When: func(x *engine.Ctx) (bool, string) {
 		if x.Value("retire_id") == "" {
@@ -49,12 +44,12 @@ var retireDeliveryIDStep = engine.Step{
 		}
 		return true, ""
 	},
-	Do: engine.Func(func(x *engine.Ctx) error { return markDeliveryID(x, "retire") }),
+	Do: engine.Func(forgetRegistryTag),
 }
 
 var retireDeliveryRotateStep = engine.Step{
 	Title: "Also to rotate, as it took deliveries",
-	Why:   "What the host could decrypt includes the files the store gave it.",
+	Why:   "What the host could decrypt includes the files its registry gave it.",
 	Hide:  noRetireInventory,
 	When: func(x *engine.Ctx) (bool, string) {
 		if x.Value("retire_id") == "" {
@@ -125,131 +120,18 @@ func removeDeliveryTag(x *engine.Ctx) error {
 	return err
 }
 
-// markDeliveryID retires or revives the id retire_id at the store
-// retire_store, with a request signed with your key in the inventory
-// retire_inventory; a retire then forgets the copy of the manifest kept
-// there.
-func markDeliveryID(x *engine.Ctx, what string) error {
-	inv, store, id := x.Value("retire_inventory"), x.Value("retire_store"), x.Value("retire_id")
-	if delivery.IsOCI(store) {
-		return markRegistryID(x, what, inv, store, id)
-	}
-	origin, err := fleetmgr.OriginOf(x, inv)
-	if err != nil {
-		return err
-	}
-	signers, err := trustedSignersFor(x, origin, inv)
-	if err != nil {
-		return err
-	}
-	x.UI.Command("POST " + strings.TrimRight(store, "/") + "/v1/" + what + "/" + id)
-	if x.Options.DryRun {
-		x.UI.Skip("dry run: not sent")
-		return nil
-	}
-	r := &deliveryRun{x: x, flake: inv, signers: signers}
-	defer r.cleanup()
-	c, err := r.storeOf(store)
-	if err != nil {
-		return err
-	}
-	if what == "revive" {
-		err = c.Revive(x.Context, id)
-	} else {
-		err = c.Retire(x.Context, id)
-	}
-	if err != nil {
-		return err
-	}
-	if what == "revive" {
-		x.UI.OK("revived: the store serves its newest file again")
-		return nil
-	}
-	x.UI.OK("retired: the store answers 404 for it now")
-	_, err = gitRead(inv, "update-ref", "-d", "refs/fleet/delivery/"+x.Value("host")).OK("forgot its manifest").Run(x)
-	return err
-}
-
-// markRegistryID is the retire of a host on an oci:// registry, which can
+// forgetRegistryTag is the retire of a host on an oci:// registry, which can
 // delete nothing there: the workflow pushes with Write, never Admin, so its
 // tag, and the versions under it, stay until deleted in the package's
 // settings. Nothing new reaches it, since its manifest is gone; the copy
-// kept here is forgotten, as for a store. A revive has nothing to undo.
-func markRegistryID(x *engine.Ctx, what, inv, store, id string) error {
-	if what == "revive" {
-		return errors.New(store + " is an oci:// registry, where a retire deletes nothing: there is nothing to revive. " +
-			"Deliver the host again, which signs a new manifest: fleetmgr deliver " + x.Value("host"))
-	}
-	x.UI.Note("The tag " + id + " stays at " + store + ": deleting it needs the package's Admin role, which the inventory's workflow is never given. " +
+// kept here is forgotten.
+func forgetRegistryTag(x *engine.Ctx) error {
+	x.UI.Note("The tag " + x.Value("retire_id") + " stays at " + x.Value("retire_store") + ": deleting it needs the package's Admin role, which the inventory's workflow is never given. " +
 		"Its old, encrypted version stays until you delete it in the package's settings; nothing new is delivered to " + x.Value("host") +
 		", whose manifest is gone.")
 	if x.Options.DryRun {
 		return nil
 	}
-	_, err := gitRead(inv, "update-ref", "-d", "refs/fleet/delivery/"+x.Value("host")).OK("forgot its manifest").Run(x)
+	_, err := gitRead(x.Value("retire_inventory"), "update-ref", "-d", "refs/fleet/delivery/"+x.Value("host")).OK("forgot its manifest").Run(x)
 	return err
-}
-
-// StoreRevive undoes the retire of a host's id at its store, for a host
-// retired by mistake: the store is its only source, so until then it learns
-// nothing new.
-var StoreRevive = &engine.Flow{
-	Path:  []string{"store", "revive"},
-	Title: "Revive a host's id at its store",
-	Short: "Undo the retire of a host's id at its store, for a host retired by mistake",
-	Long: "fleetmgr secrets host-retire retires the id of a host that took its configuration from a store: the store\n" +
-		"answers 404 to it from then on and refuses uploads for it, and keeps its files. A host retired by mistake\n" +
-		"can then learn nothing new, since the store is its only source. This undoes it, with a request signed with\n" +
-		"your key, as deliver's are. The store and the id are the host's conf.fleet.delivery in the inventory, or\n" +
-		"--delivery and --delivery-id when its folder is gone. Then deliver the host again: its manifest went with\n" +
-		"the retire. It is for https:// stores only: a retire deletes nothing at an oci:// registry.",
-	Example: "  fleetmgr store revive desk1 --flake inventory\n" +
-		"  fleetmgr store revive desk1 --flake inventory --delivery https://store.example.org --delivery-id 0123456789abcdef0123456789abcdef",
-	Args: []string{"host"},
-	Inputs: []engine.Input{
-		fleetmgr.FlakeInput,
-		{Name: "host", Prompt: "Which host?", Pattern: `^[a-z0-9][a-z0-9-]{0,62}$`, Help: "The host whose id to revive"},
-		deliveryStoreInput, deliveryIDInput,
-	},
-	Needs: []string{"git", "nix", "ssh-keygen"},
-	Steps: []engine.Step{
-		{
-			Title: "Find {{.host}}'s store and id",
-			Why:   "--delivery and --delivery-id when given, otherwise the host's conf.fleet.delivery in the inventory.",
-			Do:    engine.Func(findReviveID),
-		},
-		{
-			Title: "Revive its id at the store",
-			Why:   "A request signed with your key, which the store takes from the maintainer only. It is idempotent.",
-			Do:    engine.Func(func(x *engine.Ctx) error { return markDeliveryID(x, "revive") }),
-		},
-		{
-			Title: "Next",
-			Why:   "Its manifest went with the retire, so the store's newest file for it is one it may refuse.",
-			Do:    engine.Show("Deliver it again, which signs a new manifest:\n  fleetmgr deliver {{.host}} --flake {{.flake}}"),
-		},
-	},
-}
-
-func findReviveID(x *engine.Ctx) error {
-	x.Values["retire_inventory"] = x.Value("flake")
-	store, id := x.Value("delivery"), x.Value("delivery-id")
-	switch {
-	case store != "" && id != "":
-	case store != "" || id != "":
-		return errors.New("give both --delivery and --delivery-id, or neither to read them from the inventory")
-	default:
-		settings, err := readDeliverySettings(x, x.Value("flake"))
-		if err != nil {
-			return err
-		}
-		s, ok := settings[x.Value("host")]
-		if !ok {
-			return errors.New(x.Value("host") + " has no store in the inventory (conf.fleet.delivery.url): give --delivery and --delivery-id")
-		}
-		store, id = s.URL, s.ID
-	}
-	x.Values["retire_store"], x.Values["retire_id"] = store, id
-	x.UI.OK(x.Value("host") + "'s id at " + store + " is " + id)
-	return nil
 }

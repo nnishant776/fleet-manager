@@ -224,27 +224,9 @@ func checkHostDelivery(x *engine.Ctx) error {
 	} else {
 		x.UI.OK("its manifest, signed " + delivery.FormatTime(h.tag.Tagger) + ", " + when)
 	}
-	var v delivery.Version
-	var err error
-	if delivery.IsOCI(m.Store) {
-		if v, err = registryNewest(x, host, m); err != nil {
-			return err
-		}
-	} else {
-		c, err := delivery.NewClient(deliveryHTTP(), m.Store, nil)
-		if err != nil {
-			return err
-		}
-		x.UI.Command("HEAD " + c.Base + "/v1/bundles/" + m.ID)
-		var found bool
-		v, found, err = c.Newest(x.Context, m.ID)
-		switch {
-		case err != nil:
-			return fmt.Errorf("asking %s: %w", c.Base, err)
-		case !found:
-			return fmt.Errorf("%s has no version for %s's id: run fleetmgr deliver %s", c.Base, host, host)
-		}
-		x.UI.OK(fmt.Sprintf("the store's newest version is %d, %d bytes", v.Seq, v.Size))
+	v, err := registryNewest(x, host, m)
+	if err != nil {
+		return err
 	}
 	if v.Size > eightMiB {
 		x.UI.Note(fmt.Sprintf("%s's newest version is %d bytes, over 8 MiB: hosts take up to 32 MiB by default, so watch its growth.", host, v.Size))

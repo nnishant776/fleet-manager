@@ -4,8 +4,7 @@
 # delivery runs exactly these checks.
 #
 # The store is an OCI registry, oci://<registry>/<repository>, where the
-# file is the one layer of the manifest tagged with the host's id; or an
-# https:// store, which serves it at <url>/v1/bundles/<id>.
+# file is the one layer of the manifest tagged with the host's id.
 #
 # The file is encrypted with age to the host. What it holds is a line
 # "fleetmgr-delivery-v1 <length>", a git bundle of exactly that length, then
@@ -92,8 +91,7 @@ in
       for root to take. It runs unprivileged; DIR, the identity and the
       request default to the unit's state and credentials directories.
       STORE is oci://REGISTRY/REPOSITORY, where the file is the layer of the
-      manifest tagged ID, or an https:// store, which serves it at
-      STORE/v1/bundles/ID. --blob-hosts lists the hosts, with an optional
+      manifest tagged ID. --blob-hosts lists the hosts, with an optional
       port, the registry may send the file on to; without it, those
       conf.fleet.delivery.blobHosts defaults to for the registry.
 
@@ -204,29 +202,26 @@ in
           [[ "$id" =~ ^[0-9a-f]{32}$ ]] || fail "not an id: $id"
 
           # Where the file comes from: a registry, with the hosts it may send
-          # the file on to, or an https:// store.
+          # the file on to.
           oci_url=${lib.escapeShellArg "^${oci.urlPattern}$"}
           host_port=${lib.escapeShellArg "^${oci.registry}$"}
           https_url='^https://([^/?#@[:space:]]+)([/?][^[:space:]]*)?$'
-          registry="" repository=""
-          listed=()
-          if [[ "$url" =~ $oci_url ]]; then
-            where="''${url#oci://}"
-            registry="''${where%%/*}"
-            repository="''${where#*/}"
-            if [ "$blob_hosts_given" -eq 0 ]; then
-              case "$registry" in
-                ${blobHostsCases}
-                *) blob_hosts="" ;;
-              esac
-            fi
-            read -r -a listed <<< "$blob_hosts"
-            for h in "''${listed[@]}"; do
-              [[ "$h" =~ $host_port ]] || fail "not a host with an optional port: $h"
-            done
-          elif ! [[ "$url" =~ ^https://[^[:space:]]+$ ]]; then
-            fail "not the address of a store, oci:// or https://: $url"
+          [[ "$url" =~ $oci_url ]] \
+            || fail "not the address of a registry, oci://<registry>/<repository>: $url"
+          where="''${url#oci://}"
+          registry="''${where%%/*}"
+          repository="''${where#*/}"
+          if [ "$blob_hosts_given" -eq 0 ]; then
+            case "$registry" in
+              ${blobHostsCases}
+              *) blob_hosts="" ;;
+            esac
           fi
+          listed=()
+          read -r -a listed <<< "$blob_hosts"
+          for h in "''${listed[@]}"; do
+            [[ "$h" =~ $host_port ]] || fail "not a host with an optional port: $h"
+          done
 
           out="''${out:-''${STATE_DIRECTORY:-}}"
           identity="''${identity:-''${CREDENTIALS_DIRECTORY:-}/bundle-identity}"
@@ -298,166 +293,137 @@ in
           }
 
           # The ETag of the last file that passed every check, the SHA-256 of
-          # the file: an https:// store answers 304 when it has nothing
-          # newer, and a registry's manifest names the same digest.
+          # the file; a registry's manifest names the same digest, which says
+          # there is nothing newer.
           etag=""
           if [ -r "$request" ]; then
             etag="$(sed -n '/^etag=/{s///p;q}' "$request")"
           fi
           [[ "$etag" =~ ^\"[0-9a-f]{64}\"$ ]] || etag=""
 
-          if [ -z "$registry" ]; then
-            ask=(-H "Accept: application/octet-stream")
-            if [ -n "$etag" ]; then
-              ask+=(-H "If-None-Match: $etag")
+          api="https://$registry/v2/$repository"
+          auth=()
+
+          # token: from the registry's challenge to the manifest's
+          # request, an anonymous token, in $tmp/authorization as a
+          # header. Its service must be https:// on the registry's own
+          # host, and the token read this repository and nothing else.
+          bearer='^[Bb][Ee][Aa][Rr][Ee][Rr][[:space:]]+(.*)$'
+          param='^([A-Za-z_]+)=("([^"]*)"|([^",[:space:]]*))[[:space:]]*(,[[:space:]]*(.*))?$'
+          token() {
+            local challenge rest key value realm="" service="" scope="" t
+            local -a query=()
+            challenge="$(header www-authenticate "$tmp/manifest.headers")"
+            if ! [[ "$challenge" =~ $bearer ]]; then
+              echo "fleetmgr-delivery: the registry asks for a credential, not an anonymous token: ''${challenge%% *}" >&2
+              result unreachable
             fi
-            get file "$max" "''${url%/}/v1/bundles/$id" "''${ask[@]}" \
-              || drop too-large "it is larger than $max bytes"
-            case "$code" in
-              200) ;;
-              304)
-                if [ -n "$etag" ]; then
-                  result unchanged
-                fi
-                echo "fleetmgr-delivery: the store answered 304 to a request that named no file" >&2
-                result unreachable
-                ;;
-              404) result missing ;;
-              *)
-                echo "fleetmgr-delivery: the store answered $code" >&2
-                result unreachable
-                ;;
-            esac
-            [ -f "$tmp/file" ] || drop not-age "it is empty"
-            [ "$(stat -c %s "$tmp/file")" -le "$max" ] || drop too-large "it is larger than $max bytes"
-            sum="$(sha256sum "$tmp/file" | cut -d' ' -f1)"
-            seq="$(header x-fleet-seq "$tmp/file.headers")"
-            [[ "$seq" =~ ^[0-9]{1,18}$ ]] || seq=""
-          else
-            api="https://$registry/v2/$repository"
-            auth=()
+            rest="''${BASH_REMATCH[1]}"
+            while [ -n "$rest" ]; do
+              [[ "$rest" =~ $param ]] || drop token "its registry's challenge cannot be read"
+              key="''${BASH_REMATCH[1],,}" value="''${BASH_REMATCH[3]}''${BASH_REMATCH[4]}" rest="''${BASH_REMATCH[6]}"
+              case "$key" in
+                realm) realm="$value" ;;
+                service) service="$value" ;;
+                scope) scope="$value" ;;
+              esac
+            done
+            if ! [[ "$realm" =~ $https_url ]] || [ "$(port "''${BASH_REMATCH[1],,}")" != "$(port "$registry")" ]; then
+              drop token "its registry sends it for a token elsewhere than to itself over https://: ''${realm:-nowhere}"
+            fi
+            [ -z "$scope" ] || [ "$scope" = "repository:$repository:pull" ] \
+              || drop token "its registry asks for a token for more than reading $repository: $scope"
+            query=(--get --data-urlencode "scope=repository:$repository:pull")
+            if [ -n "$service" ]; then
+              [[ "$service" =~ ^[A-Za-z0-9._:-]{1,255}$ ]] || drop token "its registry names a token service that cannot be one"
+              query+=(--data-urlencode "service=$service")
+            fi
+            get token 65536 "$realm" "''${query[@]}" || drop token "its registry's token is larger than 64 KiB"
+            if [ "$code" != 200 ]; then
+              echo "fleetmgr-delivery: the registry's token service answered $code" >&2
+              result unreachable
+            fi
+            t="$(jq -r 'if type == "object" then (.token // .access_token) else null end | strings' "$tmp/token" 2>/dev/null)" || t=""
+            [[ "$t" =~ ^[A-Za-z0-9._~+/=-]+$ ]] && [ "''${#t}" -le 16384 ] \
+              || drop token "its registry's token cannot be used"
+            printf 'Authorization: Bearer %s\n' "$t" > "$tmp/authorization"
+          }
 
-            # token: from the registry's challenge to the manifest's
-            # request, an anonymous token, in $tmp/authorization as a
-            # header. Its service must be https:// on the registry's own
-            # host, and the token read this repository and nothing else.
-            bearer='^[Bb][Ee][Aa][Rr][Ee][Rr][[:space:]]+(.*)$'
-            param='^([A-Za-z_]+)=("([^"]*)"|([^",[:space:]]*))[[:space:]]*(,[[:space:]]*(.*))?$'
-            token() {
-              local challenge rest key value realm="" service="" scope="" t
-              local -a query=()
-              challenge="$(header www-authenticate "$tmp/manifest.headers")"
-              if ! [[ "$challenge" =~ $bearer ]]; then
-                echo "fleetmgr-delivery: the registry asks for a credential, not an anonymous token: ''${challenge%% *}" >&2
-                result unreachable
-              fi
-              rest="''${BASH_REMATCH[1]}"
-              while [ -n "$rest" ]; do
-                [[ "$rest" =~ $param ]] || drop token "its registry's challenge cannot be read"
-                key="''${BASH_REMATCH[1],,}" value="''${BASH_REMATCH[3]}''${BASH_REMATCH[4]}" rest="''${BASH_REMATCH[6]}"
-                case "$key" in
-                  realm) realm="$value" ;;
-                  service) service="$value" ;;
-                  scope) scope="$value" ;;
-                esac
-              done
-              if ! [[ "$realm" =~ $https_url ]] || [ "$(port "''${BASH_REMATCH[1],,}")" != "$(port "$registry")" ]; then
-                drop token "its registry sends it for a token elsewhere than to itself over https://: ''${realm:-nowhere}"
-              fi
-              [ -z "$scope" ] || [ "$scope" = "repository:$repository:pull" ] \
-                || drop token "its registry asks for a token for more than reading $repository: $scope"
-              query=(--get --data-urlencode "scope=repository:$repository:pull")
-              if [ -n "$service" ]; then
-                [[ "$service" =~ ^[A-Za-z0-9._:-]{1,255}$ ]] || drop token "its registry names a token service that cannot be one"
-                query+=(--data-urlencode "service=$service")
-              fi
-              get token 65536 "$realm" "''${query[@]}" || drop token "its registry's token is larger than 64 KiB"
-              if [ "$code" != 200 ]; then
-                echo "fleetmgr-delivery: the registry's token service answered $code" >&2
-                result unreachable
-              fi
-              t="$(jq -r 'if type == "object" then (.token // .access_token) else null end | strings' "$tmp/token" 2>/dev/null)" || t=""
-              [[ "$t" =~ ^[A-Za-z0-9._~+/=-]+$ ]] && [ "''${#t}" -le 16384 ] \
-                || drop token "its registry's token cannot be used"
-              printf 'Authorization: Bearer %s\n' "$t" > "$tmp/authorization"
-            }
-
-            # The manifest tagged with the id, at most 64 KiB. A registry
-            # that wants a token for it says so with a 401 and a challenge.
-            ask_manifest() {
-              get manifest 65536 "$api/manifests/$id" -H "Accept: application/vnd.oci.image.manifest.v1+json" "''${auth[@]}" \
-                || drop manifest "its manifest is larger than 64 KiB"
-            }
+          # The manifest tagged with the id, at most 64 KiB. A registry
+          # that wants a token for it says so with a 401 and a challenge.
+          ask_manifest() {
+            get manifest 65536 "$api/manifests/$id" -H "Accept: application/vnd.oci.image.manifest.v1+json" "''${auth[@]}" \
+              || drop manifest "its manifest is larger than 64 KiB"
+          }
+          ask_manifest
+          if [ "$code" = 401 ]; then
+            token
+            auth=(-H "@$tmp/authorization")
             ask_manifest
-            if [ "$code" = 401 ]; then
-              token
-              auth=(-H "@$tmp/authorization")
-              ask_manifest
-            fi
-            case "$code" in
-              200) ;;
-              404) result missing ;;
-              401 | 403)
-                echo "fleetmgr-delivery: the registry lets no one read $repository without a credential; is it public?" >&2
-                result unreachable
-                ;;
-              *)
-                echo "fleetmgr-delivery: the registry answered $code for the manifest" >&2
-                result unreachable
-                ;;
-            esac
-            [ -s "$tmp/manifest" ] && [ "$(stat -c %s "$tmp/manifest")" -le 65536 ] \
-              || drop manifest "its manifest is empty or larger than 64 KiB"
-            layer="$(jq -r --from-file ${manifestFilter} "$tmp/manifest" 2>/dev/null)" || layer=""
-            [[ "$layer" =~ ^sha256:([0-9a-f]{64})\ ([1-9][0-9]{0,11})\ ([0-9]{0,18})$ ]] \
-              || drop manifest "its manifest is not that of a delivery"
-            sum="''${BASH_REMATCH[1]}" size="''${BASH_REMATCH[2]}" seq="''${BASH_REMATCH[3]}"
-            [ "$size" -le "$max" ] || drop too-large "its manifest gives it $size bytes, more than $max"
-
-            # The file's digest is the ETag: the same, and nothing is fetched.
-            if [ "\"$sum\"" = "$etag" ]; then
-              result unchanged
-            fi
-
-            # The file, with the token; a redirect's own body may be longer
-            # than a small file. A 302, 303 or 307 is followed once, by hand:
-            # to https:// on a host the registry may send it to, with no
-            # token.
-            limit=$((size > 65536 ? size : 65536))
-            get file "$limit" "$api/blobs/sha256:$sum" "''${auth[@]}" \
-              || drop blob "it is larger than its manifest says"
-            case "$code" in
-              200) ;;
-              302 | 303 | 307)
-                location="$(header location "$tmp/file.headers")"
-                [[ "$location" =~ $https_url ]] \
-                  || drop redirect "the registry sent it on to an address that is not https://"
-                to="''${BASH_REMATCH[1],,}"
-                ok=0
-                for h in "''${listed[@]}"; do
-                  if [ "$to" = "$h" ]; then ok=1; fi
-                done
-                [ "$ok" -eq 1 ] || drop redirect "the registry sent it on to $to, which is not a host it may send it to"
-                get file "$limit" "$location" || drop blob "it is larger than its manifest says"
-                case "$code" in
-                  200) ;;
-                  3[0-9][0-9]) drop redirect "$to sent it on again" ;;
-                  *)
-                    echo "fleetmgr-delivery: $to answered $code for the file" >&2
-                    result unreachable
-                    ;;
-                esac
-                ;;
-              *)
-                echo "fleetmgr-delivery: the registry answered $code for the file" >&2
-                result unreachable
-                ;;
-            esac
-            [ -f "$tmp/file" ] && [ "$(stat -c %s "$tmp/file")" = "$size" ] \
-              || drop blob "it is not of the size its manifest gives"
-            [ "$(sha256sum "$tmp/file" | cut -d' ' -f1)" = "$sum" ] \
-              || drop blob "it is not the file its manifest names"
           fi
+          case "$code" in
+            200) ;;
+            404) result missing ;;
+            401 | 403)
+              echo "fleetmgr-delivery: the registry lets no one read $repository without a credential; is it public?" >&2
+              result unreachable
+              ;;
+            *)
+              echo "fleetmgr-delivery: the registry answered $code for the manifest" >&2
+              result unreachable
+              ;;
+          esac
+          [ -s "$tmp/manifest" ] && [ "$(stat -c %s "$tmp/manifest")" -le 65536 ] \
+            || drop manifest "its manifest is empty or larger than 64 KiB"
+          layer="$(jq -r --from-file ${manifestFilter} "$tmp/manifest" 2>/dev/null)" || layer=""
+          [[ "$layer" =~ ^sha256:([0-9a-f]{64})\ ([1-9][0-9]{0,11})\ ([0-9]{0,18})$ ]] \
+            || drop manifest "its manifest is not that of a delivery"
+          sum="''${BASH_REMATCH[1]}" size="''${BASH_REMATCH[2]}" seq="''${BASH_REMATCH[3]}"
+          [ "$size" -le "$max" ] || drop too-large "its manifest gives it $size bytes, more than $max"
+
+          # The file's digest is the ETag: the same, and nothing is fetched.
+          if [ "\"$sum\"" = "$etag" ]; then
+            result unchanged
+          fi
+
+          # The file, with the token; a redirect's own body may be longer
+          # than a small file. A 302, 303 or 307 is followed once, by hand:
+          # to https:// on a host the registry may send it to, with no
+          # token.
+          limit=$((size > 65536 ? size : 65536))
+          get file "$limit" "$api/blobs/sha256:$sum" "''${auth[@]}" \
+            || drop blob "it is larger than its manifest says"
+          case "$code" in
+            200) ;;
+            302 | 303 | 307)
+              location="$(header location "$tmp/file.headers")"
+              [[ "$location" =~ $https_url ]] \
+                || drop redirect "the registry sent it on to an address that is not https://"
+              to="''${BASH_REMATCH[1],,}"
+              ok=0
+              for h in "''${listed[@]}"; do
+                if [ "$to" = "$h" ]; then ok=1; fi
+              done
+              [ "$ok" -eq 1 ] || drop redirect "the registry sent it on to $to, which is not a host it may send it to"
+              get file "$limit" "$location" || drop blob "it is larger than its manifest says"
+              case "$code" in
+                200) ;;
+                3[0-9][0-9]) drop redirect "$to sent it on again" ;;
+                *)
+                  echo "fleetmgr-delivery: $to answered $code for the file" >&2
+                  result unreachable
+                  ;;
+              esac
+              ;;
+            *)
+              echo "fleetmgr-delivery: the registry answered $code for the file" >&2
+              result unreachable
+              ;;
+          esac
+          [ -f "$tmp/file" ] && [ "$(stat -c %s "$tmp/file")" = "$size" ] \
+            || drop blob "it is not of the size its manifest gives"
+          [ "$(sha256sum "$tmp/file" | cut -d' ' -f1)" = "$sum" ] \
+            || drop blob "it is not the file its manifest names"
 
           printf 'age-encryption.org/v1\n' > "$tmp/magic"
           head -c 22 "$tmp/file" | cmp -s - "$tmp/magic" || drop not-age "it is not an age file"

@@ -54,10 +54,9 @@ in
         description = ''
           The store this host takes its configuration and secrets from: an
           OCI registry's repository, `oci://<registry>/<repository>`, where
-          its file is tagged with its `id`, or an `https://` base URL of a
-          fleetmgr-store. `null`, the default, keeps the host on the forge: it
-          fetches `conf.fleet.repo.url` and `conf.secrets.repo.url` with its
-          deploy keys.
+          its file is tagged with its `id`. `null`, the default, keeps the
+          host on the forge: it fetches `conf.fleet.repo.url` and
+          `conf.secrets.repo.url` with its deploy keys.
 
           Set, the host fetches only from the store: one file, encrypted to
           its age identity, holding its branches and a manifest the

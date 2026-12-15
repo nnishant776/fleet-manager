@@ -1,22 +1,21 @@
-# Runs fleetmgr's delivery through a store end to end, on a scratch inventory
-# and a scratch secrets repository with real git, signing, sops and age,
-# against a stand-in for the store (deliver-store.py) that answers the
-# Interfaces section's HTTP API over HTTPS and checks every request as the
-# real store does: the maintainer's signature with ssh-keygen against the
-# store's signers file, CI's token, the body's hash, the content id. A stub
-# `nix` answers what the commands ask of the inventory: its layout, desk1's
-# accounts, and desk1's store. The checks:
+# Runs fleetmgr's delivery end to end, on a scratch inventory and a scratch
+# secrets repository with real git, signing, sops and age, against a stand-in
+# for a registry, oci://ghcr.io/example-org/fleet-delivery, which
+# (deliver-registry.py) answers the Distribution API over HTTPS, and which
+# fleetmgr reaches through HTTPS_PROXY. A stub `nix` answers what the
+# commands ask of the inventory: its layout, desk1's accounts, and desk1's
+# store. The checks:
 # - fleetmgr secrets host-enroll and user-enroll give desk1 its branch of the
 #   secrets, listing alice; inventory publish then publishes host/desk1,
 #   signs its manifest, delivery/desk1, and uploads its bundle as the
-#   maintainer. The tag verifies against the trusted keys and holds exactly
-#   the manifest's lines; desk1's bundle key opens the file, and no other (not its age.key); the
-#   bundle holds exactly desk1's four kinds of ref, at the tips, and its
+#   maintainer, with FLEETMGR_REGISTRY_*. The tag verifies against the
+#   trusted keys and holds exactly the manifest's lines; desk1's bundle key
+#   opens the file, and no other (not its age.key); the bundle holds exactly desk1's four kinds of ref, at the tips, and its
 #   content id is the one the upload named;
-# - alice pushes to her branch; deliver --all --ci, with a fresh state and a
-#   stand-in for GitHub's OIDC token, uploads a bundle with her commit,
-#   signs nothing and leaves the manifest as it was; run again, it asks the
-#   store once and uploads nothing;
+# - alice pushes to her branch; deliver --all --ci, with a fresh state and
+#   GITHUB_ACTOR and GITHUB_TOKEN, pushes a bundle with her commit, signs
+#   nothing and leaves the manifest as it was; run again, it reads the tag
+#   once and pushes nothing;
 # - a secrets commit the manifest does not name: CI skips desk1 and exits 2;
 #   fleetmgr host secret, which pushes desk1's branch, then delivers it, with
 #   a manifest signed anew that names the new commit;
@@ -25,15 +24,11 @@
 #   commit that moves it; CI finds it already delivered;
 # - a host whose enrollment file names no bundle key (desk2, enrolled as
 #   before the key existed) is skipped with a line saying so;
-# - desk1 comes back through a registry, oci://ghcr.io/example-org/fleet-delivery,
-#   whose stand-in (deliver-registry.py) fleetmgr reaches through
-#   HTTPS_PROXY: the maintainer with FLEETMGR_REGISTRY_* pushes version 1;
-#   CI, with GITHUB_ACTOR and GITHUB_TOKEN and no OIDC, pushes alice's next
-#   commit as version 2, then nothing; the maintainer without credentials
-#   signs a manifest for a new secrets commit, finds the registry wants
-#   credentials, and starts the inventory's workflow (a stub gh), which CI
-#   then is, pushing version 3. Each version is exactly the artifact, its
-#   annotations content-id, manifest-time and seq.
+# - desk1 comes back: the maintainer without credentials signs a manifest for
+#   a new secrets commit, finds the registry wants credentials, and starts
+#   the inventory's workflow (a stub gh), which CI then is, pushing the next
+#   version. Each version is exactly the artifact, its annotations
+#   content-id, manifest-time and seq.
 # Every file is checked as a host takes it: the padding (deliver-unpad.py),
 # then the bundle.
 # Run it with `nix build .#checks.x86_64-linux.fleet-deliver`.
@@ -59,7 +54,7 @@ pkgs.runCommand "fleet-deliver"
     set -euo pipefail
     export HOME=$PWD/home XDG_STATE_HOME=$PWD/state XDG_DATA_HOME=$PWD/data
     export GIT_TERMINAL_PROMPT=0 LC_ALL=C
-    mkdir -p "$HOME" bin state/fleet store
+    mkdir -p "$HOME" bin state/fleet
     git config --global user.name test
     git config --global user.email test@example.com
     git config --global init.defaultBranch main
@@ -91,30 +86,24 @@ pkgs.runCommand "fleet-deliver"
     printf 'version: 1\nuser: alice\nage_recipient: %s\nsigning_key: %s alice@laptop3\n' \
       "$(age-keygen -y alice.key)" "$(cut -d' ' -f1,2 alice.sign.pub)" > alice.uenroll
 
-    # The store, and the address and id desk1 delivers through.
+    # The id desk1 delivers through, and the registry it delivers to, posing
+    # as ghcr.io: reached through HTTPS_PROXY, which it answers for ghcr.io
+    # and registry.example.org alone.
     ID=0123456789abcdef0123456789abcdef
-    openssl req -x509 -newkey rsa:2048 -nodes -keyout store.key -out store.crt -days 2 \
-      -subj /CN=localhost -addext "subjectAltName=DNS:localhost" 2> /dev/null
-    # As the store's module derives it: fleet/allowed_signers, in the
-    # namespace fleet-store.
-    sed 's/namespaces="git"/namespaces="fleet-store"/' signers > store_signers
-    python3 ${./deliver-store.py} store.crt store.key store.port store.log store store_signers localhost 2> store.err &
-    storepid=$!
-    # The registry, posing as ghcr.io: reached through HTTPS_PROXY, which it
-    # answers for ghcr.io and registry.example.org alone.
     openssl req -x509 -newkey rsa:2048 -nodes -keyout registry.key -out registry.crt -days 2 \
       -subj /CN=ghcr.io -addext "subjectAltName=DNS:ghcr.io,DNS:registry.example.org" 2> /dev/null
     mkdir registry
     python3 ${./deliver-registry.py} registry.crt registry.key registry.port registry.log registry example-org/fleet-delivery \
       maintainer:maintainer-password:maintainer ci-bot:ghs-test-job-token:ci 2> registry.err &
     registrypid=$!
-    trap 'rc=$?; [ $rc = 0 ] || { echo "== what the store saw:"; cat store.log store.err; echo "== what the registry saw:"; cat registry.log registry.err; }; kill $storepid $registrypid 2> /dev/null || true' EXIT
-    timeout 30 sh -c 'until [ -s store.port ]; do sleep 0.2; done' || { echo "the store did not start"; cat store.err; exit 1; }
+    trap 'rc=$?; [ $rc = 0 ] || { echo "== what the registry saw:"; cat registry.log registry.err; }; kill $registrypid 2> /dev/null || true' EXIT
     timeout 30 sh -c 'until [ -s registry.port ]; do sleep 0.2; done' || { echo "the registry did not start"; cat registry.err; exit 1; }
-    STORE=https://localhost:$(cat store.port)
     RPROXY=http://127.0.0.1:$(cat registry.port)
-    cat store.crt registry.crt > ca.crt
-    export SSL_CERT_FILE=$PWD/ca.crt STORE_URL=$STORE GH_LOG=$PWD/gh.log
+    REG=oci://ghcr.io/example-org/fleet-delivery
+    export SSL_CERT_FILE=$PWD/registry.crt STORE_URL=$REG GH_LOG=$PWD/gh.log
+    # Everything reaches the registry through its proxy, as the maintainer
+    # unless ci says otherwise.
+    export HTTPS_PROXY=$RPROXY FLEETMGR_REGISTRY_USERNAME=maintainer FLEETMGR_REGISTRY_PASSWORD=maintainer-password
 
     cat > bin/nix <<'EOF'
     #!/bin/sh
@@ -129,8 +118,6 @@ pkgs.runCommand "fleet-deliver"
       *"conf.fleet.delivery"*) if [ -n "''${DESK2:-}" ]; then
         printf '{"desk1":null,"desk2":{"url":"%s","id":"fedcba9876543210fedcba9876543210","windowDays":14,"secretsUrl":null}}\n' "$STORE_URL"
       elif [ -n "''${DESK1_LEFT:-}" ]; then echo '{"desk1":null}';
-      elif [ -n "''${DESK1_OCI:-}" ]; then
-        echo '{"desk1":{"url":"oci://ghcr.io/example-org/fleet-delivery","id":"0123456789abcdef0123456789abcdef","windowDays":14,"secretsUrl":null}}'
       else
         printf '{"desk1":{"url":"%s","id":"0123456789abcdef0123456789abcdef","windowDays":14,"secretsUrl":null}}\n' "$STORE_URL"; fi ;;
       *"#nixosConfigurations --apply"*) if [ -n "''${DESK2:-}" ]; then echo '{"desk1":["alice"],"desk2":[]}'; else echo '{"desk1":["alice"]}'; fi ;;
@@ -180,16 +167,21 @@ pkgs.runCommand "fleet-deliver"
       || { echo "user-enroll does not say why it delivers nothing"; cat uenroll.out; exit 1; }
 
     rev() { git -C "$1" rev-parse "$2"; }
-    versions() { jq -r --arg id $ID '.[$id] | length' store/versions.json; }
-    newest() { jq -r --arg id $ID ".[\$id][-1].$1" store/versions.json; }
+    versions() { if [ -e registry/versions.json ]; then jq -r --arg id $ID '.[$id] // [] | length' registry/versions.json; else echo 0; fi; }
+    newest() { jq -r --arg id $ID ".[\$id][-1].$1" registry/versions.json; }
     # manifest REF: the message of the tag in origin.git, without the signature.
     manifest() { git -C origin.git cat-file tag "$1" | sed '1,/^$/d' | sed '/^-----BEGIN SSH SIGNATURE-----$/,$d'; }
-    # check_newest: fetch the newest version as a host does, and check it.
+    # check_newest: the newest version's age file, checked as below; its
+    # annotations exactly the three, its manifest time the tag's.
     check_newest() {
       rm -rf got && mkdir got
-      curl -sf --cacert store.crt -o got/file.age -D got/headers "$STORE/v1/bundles/$ID" || { echo "the store serves no version"; exit 1; }
-      grep -qi "^etag: \"$(sha256sum < got/file.age | cut -d' ' -f1)\"" got/headers || { echo "the ETag is not the file's hash"; cat got/headers; exit 1; }
+      cp "registry/blobs/$(newest layer)" got/file.age
+      [ "$(sha256sum < got/file.age | cut -d' ' -f1)" = "$(newest layer)" ] || { echo "the layer is not its digest"; exit 1; }
       check_file "$(newest content_id)"
+      [ "$(jq -r --arg id $ID '.[$id][-1].annotations | keys | join(" ")' registry/versions.json)" = \
+        "dev.fleetmgr.content-id dev.fleetmgr.manifest-time dev.fleetmgr.seq" ] || { echo "the annotations are not the three"; exit 1; }
+      signed=$(git -C origin.git cat-file tag delivery/desk1 | sed -n 's/^tagger .*> \([0-9]*\) +0000$/\1/p')
+      [ "$(newest manifest_time)" = "$(date -u -d @"$signed" +%Y-%m-%dT%H:%M:%SZ)" ] || { echo "the manifest time is not the tag's"; exit 1; }
     }
     # check_file CONTENT_ID: open got/file.age with desk1's identity, take the
     # bundle out of its padding, and check it holds exactly the tips and the
@@ -228,13 +220,13 @@ pkgs.runCommand "fleet-deliver"
       || { echo "delivery/desk1 does not point at host/desk1"; exit 1; }
     signed=$(git -C origin.git cat-file tag delivery/desk1 | sed -n 's/^tagger .*> \([0-9]*\) +0000$/\1/p')
     printf 'format: 1\nhost: desk1\nid: %s\nstore: %s\nconfig: %s\nsecrets: %s\nuser: alice %s\nnot-after: %s\n' \
-      $ID "$STORE" "$(rev origin.git host/desk1)" "$(rev secrets-origin.git host/desk1)" "$(rev secrets-origin.git user/alice)" \
+      $ID "$REG" "$(rev origin.git host/desk1)" "$(rev secrets-origin.git host/desk1)" "$(rev secrets-origin.git user/alice)" \
       "$(date -u -d @$((signed + 14 * 86400)) +%Y-%m-%dT%H:%M:%SZ)" > want.manifest
     manifest delivery/desk1 | diff want.manifest - || { echo "the manifest is not the one expected"; exit 1; }
     grep -qE "^ *desk1: delivered 1 $(newest size)$" out1 || { echo "publish does not report the delivery"; cat out1; exit 1; }
     [ "$(versions)" = 1 ] && [ "$(newest identity)" = maintainer ] || { echo "not one version, by the maintainer"; exit 1; }
     check_newest
-    grep -q "^signed by test:" store.log || { echo "the store verified no signed request"; exit 1; }
+    [ "$(newest seq)" = 1 ] || { echo "the first version is not seq 1"; exit 1; }
 
     # Alice pushes to her branch, signed with her own key.
     git clone -q -b user/alice "file://$PWD/secrets-origin.git" alice 2> /dev/null
@@ -244,7 +236,7 @@ pkgs.runCommand "fleet-deliver"
 
     # CI: a fresh machine with no state, a token from the stand-in for GitHub.
     ci() {
-      XDG_STATE_HOME=$PWD/ci-state ACTIONS_ID_TOKEN_REQUEST_URL="$STORE/token?api-version=2.0" ACTIONS_ID_TOKEN_REQUEST_TOKEN=ask-github \
+      XDG_STATE_HOME=$PWD/ci-state FLEETMGR_REGISTRY_USERNAME= FLEETMGR_REGISTRY_PASSWORD= GITHUB_ACTOR=ci-bot GITHUB_TOKEN=ghs-test-job-token \
         fleetmgr deliver --all --ci --flake inv --repo secrets "$@"
     }
     ci > out2 2>&1 || { cat out2; exit 1; }
@@ -252,12 +244,13 @@ pkgs.runCommand "fleet-deliver"
     [ "$(newest identity)" = ci ] || { echo "the second version is not CI's"; exit 1; }
     [ "$(rev origin.git refs/tags/delivery/desk1)" = "$tag1" ] || { echo "CI changed the manifest"; exit 1; }
     check_newest
-    lines=$(wc -l < store.log)
+    lines=$(wc -l < registry.log)
     ci > out3 2>&1 || { cat out3; exit 1; }
     grep -qE "^ *desk1: unchanged$" out3 || { echo "a CI run with nothing new does not say so"; cat out3; exit 1; }
     [ "$(versions)" = 2 ] || { echo "a CI run with nothing new uploaded"; exit 1; }
-    [ "$(tail -n +$((lines + 1)) store.log | grep -c '^[A-Z]* /')" = 2 ] \
-      || { echo "a CI run with nothing new asked more than a token and one check"; tail -n +$((lines + 1)) store.log; exit 1; }
+    if tail -n +$((lines + 1)) registry.log | grep -qE '^(PUT|POST|PATCH|DELETE) '; then
+      echo "a CI run with nothing new wrote to the registry"; tail -n +$((lines + 1)) registry.log; exit 1
+    fi
 
     # A secrets commit the manifest does not name: CI skips desk1, exit 2.
     (cd secrets && git checkout -q host/desk1 && git commit -q --allow-empty -m "a change" && git push -q origin host/desk1 && git checkout -q main)
@@ -295,7 +288,7 @@ pkgs.runCommand "fleet-deliver"
       || { echo "publish does not make desk1 a last delivery"; cat out7; exit 1; }
     manifest delivery/desk1 | grep -qx "config: $(rev origin.git host/desk1)" \
       || { echo "the last manifest does not name the commit that moves desk1"; manifest delivery/desk1; exit 1; }
-    { manifest delivery/desk1 | grep -qx "store: $STORE" && manifest delivery/desk1 | grep -qx "id: $ID"; } \
+    { manifest delivery/desk1 | grep -qx "store: $REG" && manifest delivery/desk1 | grep -qx "id: $ID"; } \
       || { echo "the last manifest does not keep desk1's store and id"; exit 1; }
     check_newest
     ci > out8 2>&1 || { cat out8; exit 1; }
@@ -317,51 +310,7 @@ pkgs.runCommand "fleet-deliver"
     grep -q "desk2:.*names no bundle key" out8c || { echo "CI does not say desk2 names no bundle key"; cat out8c; exit 1; }
     [ "$(versions)" = 4 ] || { echo "CI uploaded a bundle for a host with no bundle key"; exit 1; }
 
-    echo "deliver: desk1's bundle is what its manifest names, for desk1 alone, from the maintainer and from CI"
-    unset DESK2
-    # desk1 comes back, through a registry.
-    unset DESK1_LEFT
-    export DESK1_OCI=1
-    REG=oci://ghcr.io/example-org/fleet-delivery
-    rversions() { if [ -e registry/versions.json ]; then jq -r --arg id $ID '.[$id] // [] | length' registry/versions.json; else echo 0; fi; }
-    rnewest() { jq -r --arg id $ID ".[\$id][-1].$1" registry/versions.json; }
-    # check_newest_oci: the newest version's age file, checked as above; its
-    # annotations exactly the three, its manifest time the tag's.
-    check_newest_oci() {
-      rm -rf got && mkdir got
-      cp "registry/blobs/$(rnewest layer)" got/file.age
-      [ "$(sha256sum < got/file.age | cut -d' ' -f1)" = "$(rnewest layer)" ] || { echo "the layer is not its digest"; exit 1; }
-      check_file "$(rnewest content_id)"
-      [ "$(jq -r --arg id $ID '.[$id][-1].annotations | keys | join(" ")' registry/versions.json)" = \
-        "dev.fleetmgr.content-id dev.fleetmgr.manifest-time dev.fleetmgr.seq" ] || { echo "the annotations are not the three"; exit 1; }
-      signed=$(git -C origin.git cat-file tag delivery/desk1 | sed -n 's/^tagger .*> \([0-9]*\) +0000$/\1/p')
-      [ "$(rnewest manifest_time)" = "$(date -u -d @"$signed" +%Y-%m-%dT%H:%M:%SZ)" ] || { echo "the manifest time is not the tag's"; exit 1; }
-    }
-    maint_oci() {
-      HTTPS_PROXY=$RPROXY FLEETMGR_REGISTRY_USERNAME=maintainer FLEETMGR_REGISTRY_PASSWORD=maintainer-password \
-        fleetmgr deliver desk1 --flake inv --repo secrets --yes
-    }
-    ci_oci() { HTTPS_PROXY=$RPROXY GITHUB_ACTOR=ci-bot GITHUB_TOKEN=ghs-test-job-token ci; }
-
-    # The maintainer, with registry credentials, signs a manifest naming the
-    # registry and pushes version 1.
-    maint_oci > out9 2>&1 || { cat out9; exit 1; }
-    grep -qE "^ *desk1: delivered 1 $(rnewest size)$" out9 || { echo "the maintainer's push is not reported"; cat out9; exit 1; }
-    manifest delivery/desk1 | grep -qx "store: $REG" || { echo "the manifest does not name the registry"; manifest delivery/desk1; exit 1; }
-    [ "$(rversions)" = 1 ] && [ "$(rnewest identity)" = maintainer ] && [ "$(rnewest seq)" = 1 ] \
-      || { echo "not one version, by the maintainer"; exit 1; }
-    check_newest_oci
-
-    # CI pushes alice's next commit, with the job's token, and no OIDC.
-    (cd alice && echo again >> note && git add note && git -c user.signingKey="$key" commit -q -m "alice again" && git push -q origin user/alice)
-    tag2=$(rev origin.git refs/tags/delivery/desk1)
-    ci_oci > out10 2>&1 || { cat out10; exit 1; }
-    grep -qE "^ *desk1: delivered 2 $(rnewest size)$" out10 || { echo "CI's push is not reported"; cat out10; exit 1; }
-    [ "$(rnewest identity)" = ci ] && [ "$(rnewest seq)" = 2 ] || { echo "the second version is not CI's"; exit 1; }
-    [ "$(rev origin.git refs/tags/delivery/desk1)" = "$tag2" ] || { echo "CI changed the manifest"; exit 1; }
-    check_newest_oci
-    ci_oci > out11 2>&1 || { cat out11; exit 1; }
-    grep -qE "^ *desk1: unchanged$" out11 && [ "$(rversions)" = 2 ] || { echo "a CI run with nothing new pushed"; cat out11; exit 1; }
+    unset DESK2 DESK1_LEFT
 
     # The maintainer without credentials: the manifest is signed and pushed,
     # the registry wants credentials to push, and the workflow is started.
@@ -371,22 +320,23 @@ pkgs.runCommand "fleet-deliver"
       && git push -q origin host/desk1 && git checkout -q main)
     # The package puts its own gh first on PATH; here the stub must answer, so
     # the unwrapped fleetmgr runs with the package's tools behind the stub.
-    HTTPS_PROXY=$RPROXY PATH=$PWD/bin:${pkgs.lib.makeBinPath fleetmgr.tools}:$PATH ${fleetmgr.static}/bin/fleetmgr deliver desk1 --flake inv --repo secrets --yes > out12 2>&1 || { cat out12; exit 1; }
+    FLEETMGR_REGISTRY_USERNAME= FLEETMGR_REGISTRY_PASSWORD= PATH=$PWD/bin:${pkgs.lib.makeBinPath fleetmgr.tools}:$PATH ${fleetmgr.static}/bin/fleetmgr deliver desk1 --flake inv --repo secrets --yes > out12 2>&1 || { cat out12; exit 1; }
     grep -qE "^ *desk1: left to the inventory's workflow, started on example-org/inventory$" out12 \
       || { echo "deliver does not say the workflow pushes"; cat out12; exit 1; }
     [ "$(cat gh.log)" = "workflow run deliver.yml --repo example-org/inventory --ref main" ] || { echo "gh was asked:"; cat gh.log; exit 1; }
-    [ "$(rversions)" = 2 ] || { echo "pushed without credentials"; exit 1; }
+    [ "$(versions)" = 4 ] || { echo "pushed without credentials"; exit 1; }
+    manifest delivery/desk1 | grep -qx "store: $REG" || { echo "the manifest does not name the registry"; manifest delivery/desk1; exit 1; }
     manifest delivery/desk1 | grep -qx "secrets: $(rev secrets-origin.git host/desk1)" \
       || { echo "the new manifest does not name the new secrets commit"; exit 1; }
     # The workflow's run.
-    ci_oci > out13 2>&1 || { cat out13; exit 1; }
-    grep -qE "^ *desk1: delivered 3 $(rnewest size)$" out13 && [ "$(rnewest identity)" = ci ] && [ "$(rnewest seq)" = 3 ] \
+    ci > out13 2>&1 || { cat out13; exit 1; }
+    grep -qE "^ *desk1: delivered 5 $(newest size)$" out13 && [ "$(newest identity)" = ci ] && [ "$(newest seq)" = 5 ] \
       || { echo "the workflow did not push the new manifest's bundle"; cat out13; exit 1; }
-    check_newest_oci
-    if grep -lE "maintainer-password|ghs-test-job-token|tok-[0-9a-f]" out9 out10 out11 out12 out13 registry.log; then
+    check_newest
+    if grep -lE "maintainer-password|ghs-test-job-token|tok-[0-9a-f]" out1 out2 out3 out4 out5 out6 out7 out12 out13 registry.log; then
       echo "a credential is shown"; exit 1
     fi
 
-    echo "deliver: desk1's bundle is what its manifest names, for desk1 alone, from the maintainer and from CI, to a store and to a registry"
+    echo "deliver: desk1's bundle is what its manifest names, for desk1 alone, from the maintainer and from CI, to a registry"
     touch $out
   ''

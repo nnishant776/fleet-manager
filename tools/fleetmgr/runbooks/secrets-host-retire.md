@@ -7,11 +7,11 @@ Remove a host and its files.
 Deletes the host's branch, host/\<host>, in your clone after showing what it held, and lists what
 is still to do: deleting it on the forge, and the host's deploy key. Makes no commit.
 
-For a host that took its configuration from a store, with the inventory known (--inventory, or the tool's clone
+For a host that took its configuration from a registry, with the inventory known (--inventory, or the tool's clone
 of it): first its manifest, the tag delivery/\<host>, is deleted on origin, so that nothing more is delivered to
-it; after the branch, its id is retired at the store, with a request signed with your key, so that the store
-answers 404 to it; and the list of what to rotate includes its last file from the store, which stays on its
-disk. fleetmgr store revive undoes the retire at the store.
+it; its tag stays at the registry, where deleting it needs a role nothing of the fleet holds, which the
+run says; and the list of what to rotate includes its last file from the registry, which stays on its
+disk.
 
 ```
 fleetmgr secrets host-retire [HOST] [flags]
@@ -65,7 +65,7 @@ if [ "$(git -C "$(dirname "$f")" rev-parse --is-inside-work-tree 2>/dev/null)" =
 
 7. **Forget the commit you trusted on host/HOST.** The branch is going away, so the record of its last trusted commit (a file in your fleet state folder) goes too; if the host is enrolled again, its branch is trusted afresh.
 
-8. **Retire HOST's id at its store, or leave its tag at the registry.** At an https:// store: a request signed with your key, as deliver's are. The store then answers 404 to the host and refuses uploads for it; its files stay in the store's history, and fleetmgr store revive undoes it, for a host retired by mistake. At an oci:// registry: nothing is sent. Its tag cannot be deleted with the workflow's Write role, by design, so its old, encrypted version stays until you delete it in the package's settings; nothing new is delivered to it, its manifest being gone.
+8. **Leave HOST's tag at its registry.** Nothing is sent. Nothing of the fleet can delete the tag: this run holds no registry credential, and the inventory's workflow has the package's Write role, not Admin. Its old, encrypted version stays until you delete it in the package's settings; nothing new is delivered to the host, its manifest being gone.
 
 9. **Still to do.** The branch is gone from your clone only; the host's access ends when its deploy key goes.
 
@@ -77,7 +77,7 @@ if [ "$(git -C "$(dirname "$f")" rev-parse --is-inside-work-tree 2>/dev/null)" =
    > its users' passwords and SSH keys on HOST (revoke their public keys
    > on the forge now) and whatever was in hosts/HOST.yaml.
 
-10. **Also to rotate, as it took deliveries.** What the host could decrypt includes the files the store gave it.
+10. **Also to rotate, as it took deliveries.** What the host could decrypt includes the files its registry gave it.
 
    > 4. Its last file from RETIRE_STORE stays on its disk, and its bundle key opens it for good: it holds host/HOST of the
    > inventory and of the secrets, and the branches of the users it lists, as they were then. Rotate what

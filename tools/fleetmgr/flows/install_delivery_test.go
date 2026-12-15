@@ -12,7 +12,7 @@ import (
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/engine"
 )
 
-const prepStore = "https://store.example.org"
+const prepStore = "oci://registry.example.org/fleet"
 
 // prepDelivery answers like prepRepo, for a host nas that takes its
 // configuration from prepStore, with a manifest on origin naming config,

@@ -1,15 +1,13 @@
 package flows
 
-// fleetmgr deliver, part 3 of delivery through a store: for each host whose
-// conf.fleet.delivery.url is set, the manifest (deliver_manifest.go), then
-// the bundle of its two branches, its users' branches and the manifest,
-// encrypted to the host's bundle key alone, and the upload to its store, signed by the
-// maintainer or carrying CI's OIDC token. A batch check first asks each
-// store which hosts changed, so a run where nothing did costs one request.
-// A host whose address is an oci:// registry goes there instead
-// (deliver_oci.go): pushed by CI with its own token, or by the maintainer's
-// run; when the registry asks it for credentials it does not have, it
-// starts the inventory's workflow, which pushes.
+// fleetmgr deliver, part 3 of delivery through a registry: for each host
+// whose conf.fleet.delivery.url is set, the manifest (deliver_manifest.go),
+// then the bundle of its two branches, its users' branches and the manifest,
+// encrypted to the host's bundle key alone, and the push to its registry
+// (deliver_oci.go): by CI with its own token, or by the maintainer's run;
+// when the registry asks it for credentials it does not have, it starts the
+// inventory's workflow, which pushes. A batch check first reads each host's
+// tag, so a run where nothing changed costs one request per host.
 
 import (
 	"bufio"
@@ -19,7 +17,6 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
-	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -34,25 +31,22 @@ import (
 // Deliver signs, builds and uploads the delivery hosts' bundles.
 var Deliver = &engine.Flow{
 	Path:  []string{"deliver"},
-	Title: "Deliver hosts through their store",
-	Short: "Sign each delivery host's manifest, and upload its bundle, encrypted to its bundle key, to its store",
-	Long: "For hosts whose conf.fleet.delivery.url is set, which fetch from a store instead of\n" +
+	Title: "Deliver hosts through their registry",
+	Short: "Sign each delivery host's manifest, and push its bundle, encrypted to its bundle key, to its registry",
+	Long: "For hosts whose conf.fleet.delivery.url is set, which fetch from an oci:// registry instead of\n" +
 		"the forge. For each, fleetmgr fetches its branch of the inventory, its branch of the\n" +
 		"secrets and its users' branches, checks the manifest, the tag delivery/<host>, and signs\n" +
-		"and pushes a new one when a tip moved or it runs out within half its window. It asks\n" +
-		"each store which hosts changed, and for those builds a bundle with exactly the four\n" +
-		"kinds of ref, encrypts it to the host's bundle key alone, and uploads it, each\n" +
-		"request signed with your signing key. One line per host says what became of it:\n" +
-		"delivered <seq> <size>, unchanged, left to the inventory's workflow, started on\n" +
+		"and pushes a new one when a tip moved or it runs out within half its window. It reads\n" +
+		"each host's tag at the registry, and for those that changed builds a bundle with exactly\n" +
+		"the four kinds of ref, pads it, encrypts it to the host's bundle key alone, and pushes it\n" +
+		"as a version of the tag named after the host's id. One line per host says what became of\n" +
+		"it: delivered <seq> <size>, unchanged, left to the inventory's workflow, started on\n" +
 		"<owner>/<name>, or skipped: <reason>. It exits 0 when every host was delivered,\n" +
 		"unchanged or left to the workflow, 2 when any was skipped, and 1 on an error.\n\n" +
 		"--renew signs every manifest anew, reading every tip; run it weekly. --ci is the\n" +
-		"inventory's CI job: it authenticates with GitHub Actions' OIDC token, never signs a\n" +
-		"manifest, skips a host whose manifest does not name the tips (the maintainer's next\n" +
-		"deliver does), and asks nothing.\n\n" +
-		"A host whose conf.fleet.delivery.url is an oci://<registry>/<repository> gets its bundle\n" +
-		"there instead, as a version of the tag named after its id, padded like every bundle. CI\n" +
-		"pushes it with GITHUB_ACTOR and GITHUB_TOKEN to ghcr.io (no OIDC), or with\n" +
+		"inventory's CI job: it never signs a manifest, skips a host whose manifest does not name\n" +
+		"the tips (the maintainer's next deliver does), and asks nothing.\n\n" +
+		"CI pushes with GITHUB_ACTOR and GITHUB_TOKEN to ghcr.io, or with\n" +
 		"FLEETMGR_REGISTRY_USERNAME and FLEETMGR_REGISTRY_PASSWORD elsewhere. Your deliver signs\n" +
 		"and pushes the manifests as always, then pushes the bundles itself, with FLEETMGR_REGISTRY_*\n" +
 		"when set; when the registry asks for credentials it does not have, as GitHub's does, it\n" +
@@ -60,11 +54,11 @@ var Deliver = &engine.Flow{
 		"token, and says so: you need no registry token.\n\n" +
 		"A host whose definition no longer sets conf.fleet.delivery.url, but which has a manifest, is\n" +
 		"moving back to the forge: the commit that unsets it reaches it only in a delivery. Your deliver\n" +
-		"(--all, or the host named) makes it a last one, with the store and the id of its manifest, which it\n" +
+		"(--all, or the host named) makes it a last one, with the registry and the id of its manifest, which it\n" +
 		"still has, and says so. Its manifest stays while that delivery is inside its window, signed anew\n" +
 		"only when a tip moves, never for time alone; a run that finds it past its window with nothing new\n" +
-		"deletes delivery/<host> on origin; at an oci:// registry, only once the registry holds the\n" +
-		"last delivery, and a new manifest is signed if it never got there. Later runs skip the host.\n" +
+		"deletes delivery/<host> on origin, but only once its registry holds the last delivery; if it\n" +
+		"never got there, a new manifest is signed. Later runs skip the host.\n" +
 		"CI pushes the last delivery under that manifest, as for any host, and never signs or deletes one.",
 	Example: "  fleetmgr deliver desk1 --flake inventory --repo secrets\n" +
 		"  fleetmgr deliver --all --renew --flake inventory\n" +
@@ -78,7 +72,7 @@ var Deliver = &engine.Flow{
 		{Name: "all", Prompt: "Deliver every host that has a store?", Help: "Every host whose conf.fleet.delivery.url is set", Bool: true},
 		{Name: "renew", Prompt: "Sign every manifest anew?", Help: "Sign each manifest anew, with every tip read now, though nothing moved; run it weekly", Bool: true},
 		{Name: "ci", Prompt: "Run as the inventory's CI job?",
-			Help: "Authenticate with GitHub Actions' OIDC token (GITHUB_TOKEN for an oci:// registry on ghcr.io), never sign a manifest, skip a host whose manifest is behind, and ask nothing", Bool: true},
+			Help: "Push with the job's GITHUB_TOKEN (for a registry on ghcr.io), never sign a manifest, skip a host whose manifest is behind, and ask nothing", Bool: true},
 		deliveryRepoInput,
 	},
 	Needs:   []string{"git", "nix", "age", "ssh-keygen"},
@@ -170,7 +164,7 @@ func deliverHasHosts(x *engine.Ctx) (bool, string) {
 	return true, ""
 }
 
-// deliveryHTTP is the client deliver talks to stores and GitHub with; tests
+// deliveryHTTP is the client deliver talks to registries with; tests
 // set it.
 var deliveryHTTP = func() *http.Client { return &http.Client{Timeout: 5 * time.Minute} }
 
@@ -247,120 +241,13 @@ func deliverCheckSource(x *engine.Ctx) error {
 	return err
 }
 
-// auth is how this run proves who it is to a store.
-func (r *deliveryRun) auth() (delivery.Auth, error) {
-	if r.ci {
-		return delivery.Token{Get: delivery.GitHubToken(deliveryHTTP())}, nil
-	}
-	key, cleanup, err := signingKeyFile(r.x, r.flake)
-	if err != nil {
-		return nil, err
-	}
-	r.cleanups = append(r.cleanups, cleanup)
-	principal, err := principalOf(r.x, r.flake, r.signers)
-	if err != nil {
-		return nil, err
-	}
-	x := r.x
-	return delivery.Signed{
-		Principal: principal,
-		Now:       deliveryNow,
-		Sign: func(text string) (string, error) {
-			x.Values["request_text"] = text
-			res, err := engine.Cmd("ssh-keygen", "-Y", "sign", "-n", "fleet-store", "-f", key).
-				StdinFrom("request_text").StdinNote("the request").ReadOnly().Quiet().
-				OK("signed the request").Run(x)
-			return res.Stdout, err
-		},
-	}, nil
-}
-
-// signingKeyFile is the key user.signingKey names in dir, as a file
-// ssh-keygen -f takes: the public key, whose private half the agent holds
-// (or the file beside it), as git signs with it.
-func signingKeyFile(x *engine.Ctx, dir string) (string, func(), error) {
-	v, err := engine.Silently(x, nil, "git", "-C", dir, "config", "user.signingKey")
-	if err != nil || v == "" {
-		return "", nil, fmt.Errorf("%s has no user.signingKey: run fleetmgr setup, which sets the key that signs commits and requests", dir)
-	}
-	if line, ok := strings.CutPrefix(v, "key::"); ok {
-		f, err := os.CreateTemp("", "fleetmgr-key-*.pub")
-		if err != nil {
-			return "", nil, err
-		}
-		_, err = f.WriteString(line + "\n")
-		f.Close()
-		if err != nil {
-			os.Remove(f.Name())
-			return "", nil, err
-		}
-		return f.Name(), func() { os.Remove(f.Name()) }, nil
-	}
-	if rest, ok := strings.CutPrefix(v, "~/"); ok {
-		home, _ := os.UserHomeDir()
-		v = filepath.Join(home, rest)
-	}
-	if !strings.HasSuffix(v, ".pub") && fileExists(v+".pub") {
-		v += ".pub"
-	}
-	if !fileExists(v) {
-		return "", nil, fmt.Errorf("user.signingKey in %s names %s, which does not exist", dir, v)
-	}
-	return v, func() {}, nil
-}
-
-// principalOf is the label your signing key has in the signers file, which
-// the store's signers file shares: the first of its principals.
-func principalOf(x *engine.Ctx, dir, signers string) (string, error) {
-	mine := yourSigningKey(x, dir)
-	data, err := os.ReadFile(signers)
-	if err != nil {
-		return "", err
-	}
-	keys, err := fleetmgr.ParseSigners(data)
-	if err != nil {
-		return "", fmt.Errorf("%s: %w", signers, err)
-	}
-	for _, k := range keys {
-		if mine != "" && k.Blob == mine {
-			p, _, _ := strings.Cut(k.Label, ",")
-			return p, nil
-		}
-	}
-	return "", fmt.Errorf("your signing key is not in %s, so the store would refuse what it signs", signers)
-}
-
-// storeOf is the client for a host's store.
-func (r *deliveryRun) storeOf(base string) (*delivery.Client, error) {
-	if c, ok := r.stores[base]; ok {
-		return c, nil
-	}
-	if r.authz == nil {
-		a, err := r.auth()
-		if err != nil {
-			return nil, err
-		}
-		r.authz = a
-	}
-	c, err := delivery.NewClient(deliveryHTTP(), base, r.authz)
-	if err != nil {
-		return nil, err
-	}
-	if r.stores == nil {
-		r.stores = map[string]*delivery.Client{}
-	}
-	r.stores[base] = c
-	return c, nil
-}
-
 // refsOf are the refs h's bundle holds, as this run would build it.
 func (r *deliveryRun) refsOf(h *deliveryHost) map[string]string {
 	return delivery.BundleRefs(h.name, h.config, h.secrets, h.tagObj, h.users)
 }
 
-// checkStores asks each store, once, which of its hosts' newest versions
-// hold other content than this run would upload. Ids a store does not know
-// yet are the maintainer's to make; CI skips them.
+// checkStores asks each registry, once, which of its hosts' newest versions
+// hold other content than this run would push.
 func (r *deliveryRun) checkStores() error {
 	x := r.x
 	byStore := map[string][]*deliveryHost{}
@@ -374,56 +261,20 @@ func (r *deliveryRun) checkStores() error {
 	}
 	if x.Options.DryRun {
 		for _, h := range r.live() {
-			h.outcome, h.reason = "dry", "dry run: the store is not asked, and nothing is uploaded"
+			h.outcome, h.reason = "dry", "dry run: the registry is not asked, and nothing is pushed"
 		}
-		x.UI.Skip("dry run: the stores are not asked")
+		x.UI.Skip("dry run: the registries are not asked")
 		return nil
 	}
 	for _, base := range stores {
-		hosts := byStore[base]
-		if delivery.IsOCI(base) {
-			if err := r.checkRegistry(base, hosts); err != nil {
-				return err
-			}
-			continue
+		if err := r.checkRegistry(base, byStore[base]); err != nil {
+			return err
 		}
-		var items []delivery.Item
-		for _, h := range hosts {
-			items = append(items, delivery.Item{ID: h.settings.ID, ContentID: h.contentID})
-		}
-		x.UI.Command(fmt.Sprintf("POST %s/v1/check   # %d host(s)", strings.TrimRight(base, "/"), len(items)))
-		c, err := r.storeOf(base)
-		var changed, unknown []string
-		if err == nil {
-			changed, unknown, err = c.Check(x.Context, items)
-		}
-		if err != nil {
-			if x.Context.Err() != nil || errors.Is(err, engine.ErrStopped) {
-				return err
-			}
-			for _, h := range hosts {
-				r.fail(h, fmt.Errorf("asking %s: %w", base, err))
-			}
-			continue
-		}
-		n := 0
-		for _, h := range hosts {
-			switch {
-			case slices.Contains(unknown, h.settings.ID) && r.ci:
-				r.skip(h, "its store has no version of its id yet; the maintainer's deliver uploads the first")
-			case slices.Contains(unknown, h.settings.ID), slices.Contains(changed, h.settings.ID):
-				h.upload = true
-				n++
-			default:
-				h.outcome = "unchanged"
-			}
-		}
-		x.UI.OK(fmt.Sprintf("%s: %d of %d changed", base, n, len(hosts)))
 	}
 	return nil
 }
 
-// uploadAll builds, encrypts and uploads the bundle of each host that
+// uploadAll builds, encrypts and pushes the bundle of each host that
 // changed.
 func (r *deliveryRun) uploadAll() error {
 	x := r.x
@@ -446,36 +297,9 @@ func (r *deliveryRun) uploadAll() error {
 			r.fail(h, err)
 			continue
 		}
-		if delivery.IsOCI(h.settings.URL) {
-			if err := r.pushOCI(h, body); err != nil {
-				return err
-			}
-			continue
-		}
-		c, err := r.storeOf(h.settings.URL)
-		if err != nil {
-			r.fail(h, err)
-			continue
-		}
-		x.UI.Command(fmt.Sprintf("PUT %s/v1/upload/%s   # %d bytes, content id %s", c.Base, h.settings.ID, len(body), h.contentID))
-		if ok, err := x.Approve("Upload " + h.name + "'s bundle?"); !ok || err != nil {
+		if err := r.pushOCI(h, body); err != nil {
 			return err
 		}
-		seq, err := c.Upload(x.Context, h.settings.ID, body, h.contentID, h.tag.Tagger)
-		if err != nil {
-			if x.Context.Err() != nil {
-				return err
-			}
-			r.fail(h, fmt.Errorf("uploading to %s: %w", c.Base, err))
-			continue
-		}
-		if seq == 0 {
-			h.outcome = "unchanged"
-			x.UI.OK(h.name + ": the store has this content already")
-			continue
-		}
-		h.outcome, h.seq, h.size = "delivered", seq, int64(len(body))
-		x.UI.OK(fmt.Sprintf("%s: version %d, %d bytes", h.name, seq, len(body)))
 	}
 	return nil
 }

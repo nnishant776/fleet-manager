@@ -176,11 +176,11 @@ var SecretsHostRetire = &engine.Flow{
 	Title: "Retire a host from the secrets repository",
 	Short: "Remove a host and its files",
 	Long: "Deletes the host's branch, host/<host>, in your clone after showing what it held, and lists what\nis still to do: deleting it on the forge, and the host's deploy key. Makes no commit.\n\n" +
-		"For a host that took its configuration from a store, with the inventory known (--inventory, or the tool's clone\n" +
+		"For a host that took its configuration from a registry, with the inventory known (--inventory, or the tool's clone\n" +
 		"of it): first its manifest, the tag delivery/<host>, is deleted on origin, so that nothing more is delivered to\n" +
-		"it; after the branch, its id is retired at the store, with a request signed with your key, so that the store\n" +
-		"answers 404 to it; and the list of what to rotate includes its last file from the store, which stays on its\n" +
-		"disk. fleetmgr store revive undoes the retire at the store.",
+		"it; its tag stays at the registry, where deleting it needs a role nothing of the fleet holds, which the\n" +
+		"run says; and the list of what to rotate includes its last file from the registry, which stays on its\n" +
+		"disk.",
 	Example: "  fleetmgr secrets host-retire laptop1",
 	Args:    []string{"host"},
 	Inputs:  []engine.Input{secrets.RepoInput, knownHost(), inventoryInput},

@@ -26,7 +26,7 @@ let
   isOci = d.url != null && builtins.match oci.urlPattern d.url != null;
 
   # A registry may send the file on to the hosts of blobHosts, and to no
-  # other; an https:// store does not send it on.
+  # other.
   fetch = pkgs.writeShellScript "fleetmgr-delivery-fetch" ''
     exec ${delivery.tool}/bin/fleetmgr-delivery fetch \
       --url ${lib.escapeShellArg d.url} --id ${lib.escapeShellArg d.id} \
@@ -45,11 +45,11 @@ in
             + " lowercase hexadecimal digits: the host asks the store for its file by its id.";
         }
         {
-          assertion = isOci || builtins.match "https://[^[:space:]]+" d.url != null;
+          assertion = isOci;
           message =
             "conf.fleet.delivery.url must be oci://<registry>/<repository>, a lower-case"
-            + " registry host with an optional port and a repository path as OCI defines it,"
-            + " or an https:// address with no spaces: the host downloads its file over HTTPS only.";
+            + " registry host with an optional port and a repository path as OCI defines it:"
+            + " the host downloads its file over HTTPS only.";
         }
         {
           assertion = config.conf.secrets.repo.url != null;

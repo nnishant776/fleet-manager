@@ -139,7 +139,7 @@ func newDLFixture(t *testing.T) *dlFixture {
 		f.git(f.sec, "checkout", "-q", "-f", "main")
 		f.git(f.sec, "clean", "-q", "-f", "-d")
 	}
-	f.settings = map[string]deliverySettings{"desk1": {URL: "https://store.example.org", ID: dlID, WindowDays: 14}}
+	f.settings = map[string]deliverySettings{"desk1": {URL: "oci://registry.example.org/fleet", ID: dlID, WindowDays: 14}}
 	return f
 }
 
@@ -224,7 +224,7 @@ func TestTheFirstManifestNamesTheTipsAndIsPushed(t *testing.T) {
 	}
 	_, tag := f.originTag()
 	m := tag.Manifest
-	want := delivery.Manifest{Host: "desk1", ID: dlID, Store: "https://store.example.org",
+	want := delivery.Manifest{Host: "desk1", ID: dlID, Store: "oci://registry.example.org/fleet",
 		Config: f.tip(f.invOrigin, "host/desk1"), Secrets: f.tip(f.secOrigin, "host/desk1"),
 		Users:    []delivery.Floor{{User: "bob", Commit: f.tip(f.secOrigin, "user/bob")}, {User: "alice", Commit: f.tip(f.secOrigin, "user/alice")}},
 		NotAfter: f.now.Add(14 * 24 * time.Hour)}
@@ -358,7 +358,7 @@ func TestAStaleEnrollmentRecordIsRefused(t *testing.T) {
 }
 
 func TestDeliverySettingsLeaveOutHostsWithoutAStore(t *testing.T) {
-	s, err := parseDeliverySettings(`{"desk1":{"url":"https://s.example.org","id":"` + dlID + `","windowDays":7,"secretsUrl":null},"laptop3":null}`)
+	s, err := parseDeliverySettings(`{"desk1":{"url":"oci://s.example.org/fleet","id":"` + dlID + `","windowDays":7,"secretsUrl":null},"laptop3":null}`)
 	if err != nil {
 		t.Fatal(err)
 	}

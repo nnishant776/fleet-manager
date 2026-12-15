@@ -4,7 +4,7 @@ package flows
 // registry (PR 3 of the OCI delivery plan): its bundle is a version of the
 // tag named after its id, in one repository for every host. Who pushes:
 // deliver --ci in the inventory's workflow, with GITHUB_ACTOR and
-// GITHUB_TOKEN for ghcr.io (packages: write, no OIDC); a run with
+// GITHUB_TOKEN for ghcr.io (packages: write); a run with
 // FLEETMGR_REGISTRY_USERNAME and FLEETMGR_REGISTRY_PASSWORD set (a LAN
 // registry); a run without credentials to a registry that asks for none.
 // When the registry asks for credentials the maintainer's run does not

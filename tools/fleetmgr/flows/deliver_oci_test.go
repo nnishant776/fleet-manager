@@ -50,6 +50,7 @@ type ociRun struct {
 	f        *dlFixture
 	reg      *ocitest.Registry
 	maxBytes int64
+	settings string // the settings nix answers, when not the registry's host
 	gh       [][]string
 	ghFails  bool
 	// leaving: the host's definition no longer sets conf.fleet.delivery.url.
@@ -87,6 +88,8 @@ func (o *ociRun) deliver(flags map[string]string) error {
 	settings, _ := json.Marshal(map[string]any{"desk1": s})
 	if o.leaving {
 		settings = []byte(`{"desk1":null}`)
+	} else if o.settings != "" {
+		settings = []byte(o.settings)
 	}
 	x := f.ctx()
 	x.Runner = ociStub{settings: string(settings), mu: &o.mu, gh: &o.gh, ghFails: o.ghFails}
@@ -99,6 +102,10 @@ func (o *ociRun) deliver(flags map[string]string) error {
 	all := map[string]string{"flake": f.inv, "repo": f.sec}
 	for k, v := range flags {
 		all[k] = v
+	}
+	if all["dry-run"] == "true" {
+		x.Options.DryRun = true
+		delete(all, "dry-run")
 	}
 	return engine.RunWith(x, Deliver, all)
 }
@@ -465,9 +472,8 @@ func TestHostCheckReadsTheRegistry(t *testing.T) {
 	}
 }
 
-// Retiring a host on a registry deletes nothing there, and says so; store
-// revive refuses a registry.
-func TestRetireAndReviveOnARegistry(t *testing.T) {
+// Retiring a host on a registry deletes nothing there, and says so.
+func TestRetireOnARegistry(t *testing.T) {
 	f, o := newOCIRun(t)
 	t.Setenv("FLEETMGR_REGISTRY_USERNAME", "maintainer")
 	t.Setenv("FLEETMGR_REGISTRY_PASSWORD", "registry-password-1")
@@ -478,7 +484,7 @@ func TestRetireAndReviveOnARegistry(t *testing.T) {
 	f.out.Reset()
 	x := f.ctx()
 	x.Values["host"], x.Values["retire_inventory"], x.Values["retire_store"], x.Values["retire_id"] = "desk1", f.inv, o.reg.Address(), dlID
-	if err := markDeliveryID(x, "retire"); err != nil {
+	if err := forgetRegistryTag(x); err != nil {
 		t.Fatalf("%v\n%s", err, f.out)
 	}
 	if got := o.reg.Log()[n:]; len(got) != 0 || !strings.Contains(flat(f.out.String()), "stays until you delete it in the package's settings") {
@@ -486,8 +492,5 @@ func TestRetireAndReviveOnARegistry(t *testing.T) {
 	}
 	if _, err := exec.Command("git", "-C", f.inv, "rev-parse", "-q", "--verify", "refs/fleet/delivery/desk1").Output(); err == nil {
 		t.Error("the manifest's copy is kept")
-	}
-	if err := markDeliveryID(x, "revive"); err == nil || !strings.Contains(err.Error(), "nothing to revive") {
-		t.Errorf("revive on a registry: %v", err)
 	}
 }

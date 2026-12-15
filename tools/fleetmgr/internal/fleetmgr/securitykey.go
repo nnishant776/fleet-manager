@@ -61,8 +61,6 @@ func securityKeyWatch(x *engine.Ctx, s engine.Spec, f keyFacts) func(engine.Resu
 		return watchLogin(x, s, f)
 	case "git":
 		return watchGitSigning(x, s, f)
-	case "ssh-keygen":
-		return watchRequestSigning(x, s, f)
 	}
 	return nil
 }
@@ -288,24 +286,6 @@ func watchGitSigning(x *engine.Ctx, s engine.Spec, f keyFacts) func(engine.Resul
 		return nil
 	}
 	return watchSigning(x, s, f, key, what)
-}
-
-// watchRequestSigning watches ssh-keygen -Y sign, which fleetmgr deliver
-// signs its requests to a store with.
-func watchRequestSigning(x *engine.Ctx, s engine.Spec, f keyFacts) func(engine.Result) string {
-	signs, key := false, ""
-	for i, a := range s.Args {
-		if a == "-Y" && i+1 < len(s.Args) && s.Args[i+1] == "sign" {
-			signs = true
-		}
-		if a == "-f" && i+1 < len(s.Args) {
-			key = s.Args[i+1]
-		}
-	}
-	if !signs || key == "" {
-		return nil
-	}
-	return watchSigning(x, s, f, key, "the request")
 }
 
 // watchSigning speaks for a signature by key, a public key line (key::…),

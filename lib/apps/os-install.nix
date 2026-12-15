@@ -23,7 +23,7 @@
 # waits until the store has a file its identity opens, checks it as the host
 # does, against the signers file of the commit the line pins, installs from
 # that commit, and seeds every record the host's first sync compares with.
-# The store is a registry (oci://) or an https:// store; a registry may send
+# The store is a registry (oci://); it may send
 # the file on only to the hosts lib/delivery-oci.nix lists for it, the
 # default of conf.fleet.delivery.blobHosts, since the host's configuration
 # is not known before its file is taken.
@@ -79,7 +79,7 @@ pkgs.writeShellApplication {
           --enroll-out PATH  also copy the enrollment file to PATH, for
                              example on a mounted USB stick
           --delivery URL     the store the host takes its configuration from,
-                             oci://REGISTRY/REPOSITORY or https://…:
+                             oci://REGISTRY/REPOSITORY:
                              it is installed from its file there, checked,
                              instead of from the forge; --flake must name the
                              commit (?rev=), as fleetmgr install prep's line does
@@ -201,8 +201,8 @@ pkgs.writeShellApplication {
     if [ -n "$deliveryUrl$deliveryId$signersSha256" ]; then
       delivery=true
       ociUrl=${pkgs.lib.escapeShellArg "^${oci.urlPattern}$"}
-      [[ "$deliveryUrl" =~ $ociUrl || "$deliveryUrl" =~ ^https://[^[:space:]]+$ ]] \
-        || { echo "os-install: --delivery must be oci://<registry>/<repository> or an https:// address: $deliveryUrl" >&2; exit 1; }
+      [[ "$deliveryUrl" =~ $ociUrl ]] \
+        || { echo "os-install: --delivery must be oci://<registry>/<repository>: $deliveryUrl" >&2; exit 1; }
       [[ "$deliveryId" =~ ^[0-9a-f]{32}$ ]] \
         || { echo "os-install: --delivery-id must be 32 hexadecimal digits" >&2; exit 1; }
       [[ "$signersSha256" =~ ^[0-9a-f]{64}$ ]] \

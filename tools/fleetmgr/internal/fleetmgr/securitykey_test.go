@@ -220,17 +220,6 @@ func TestASignedCommitWithASoftwareKeySaysNothing(t *testing.T) {
 	}
 }
 
-func TestASignedRequestWithASecurityKeySaysToTouchIt(t *testing.T) {
-	pub := keyFile(t, skLine, false) + ".pub"
-	f, _ := facts([]string{skLine}, nil, nil)
-	if out, _ := watch(t, f, "ssh-keygen", "-Y", "sign", "-n", "fleet-store", "-f", pub); !strings.Contains(out, TouchNotice+", to sign the request.") {
-		t.Errorf("said %q", out)
-	}
-	if out, _ := watch(t, f, "ssh-keygen", "-Y", "verify", "-f", pub); out != "" {
-		t.Errorf("a verification said %q", out)
-	}
-}
-
 func TestOnlyRealRunsAreWatched(t *testing.T) {
 	x, _, out := adminCtx(t, engine.Options{}, nil)
 	if hint := watchSecurityKeys(x, engine.Spec{Name: "ssh", Args: []string{"support@pi1", "id"}}); hint != nil || out.Len() != 0 {

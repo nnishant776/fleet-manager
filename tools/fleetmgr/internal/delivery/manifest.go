@@ -82,7 +82,7 @@ func (m Manifest) Check() error {
 	case !ValidID(m.ID):
 		return fmt.Errorf("id %q is not 32 hex digits", m.ID)
 	case !validStore(m.Store):
-		return fmt.Errorf("store %q is not an https:// or oci:// address on one line", m.Store)
+		return fmt.Errorf("store %q is not an oci:// address on one line", m.Store)
 	case !ValidCommit(m.Config):
 		return fmt.Errorf("config %q is not a commit", m.Config)
 	case !ValidCommit(m.Secrets):
@@ -106,15 +106,13 @@ func (m Manifest) Check() error {
 }
 
 // validStore is where a host fetches from, as a manifest may hold it: a
-// store's base address, https:// with a host and nothing that would break
-// the line, or a registry's oci://<registry>/<repository> (oci.go).
+// registry's oci://<registry>/<repository> (oci.go).
 func validStore(s string) bool {
-	if IsOCI(s) {
-		_, err := ParseOCI(s)
-		return err == nil
+	if !IsOCI(s) {
+		return false
 	}
-	host, ok := strings.CutPrefix(s, "https://")
-	return ok && host != "" && !strings.ContainsAny(s, " \t\r\n") && !strings.HasPrefix(host, "/")
+	_, err := ParseOCI(s)
+	return err == nil
 }
 
 // Text is the manifest as the tag's message: exactly the fields, one per

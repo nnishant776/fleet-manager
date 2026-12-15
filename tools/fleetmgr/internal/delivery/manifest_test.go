@@ -15,14 +15,14 @@ const (
 )
 
 func sample() Manifest {
-	return Manifest{Host: "desk1", ID: id, Store: "https://store.example.org", Config: cfg, Secrets: sec,
+	return Manifest{Host: "desk1", ID: id, Store: "oci://registry.example.org/fleet", Config: cfg, Secrets: sec,
 		Users: []Floor{{"bob", ub}, {"alice", ua}}, NotAfter: time.Date(2026, 12, 16, 8, 30, 0, 0, time.UTC)}
 }
 
 const sampleText = "format: 1\n" +
 	"host: desk1\n" +
 	"id: " + id + "\n" +
-	"store: https://store.example.org\n" +
+	"store: oci://registry.example.org/fleet\n" +
 	"config: " + cfg + "\n" +
 	"secrets: " + sec + "\n" +
 	"user: bob " + ub + "\n" +
@@ -77,11 +77,12 @@ func TestParseRefusesAnythingElse(t *testing.T) {
 		"a short commit":      swap("config: "+cfg, "config: 1111111"),
 		"an uppercase commit": swap("config: "+cfg, "config: "+strings.ToUpper(strings.Repeat("ab", 20))),
 		"a short id":          swap("id: "+id, "id: 0123"),
-		"an http store":       swap("https://", "http://"),
-		"an upper-case oci":   swap("https://store.example.org", "oci://Registry.example.org/fleet"),
-		"an oci query":        swap("https://store.example.org", "oci://registry.example.org/fleet?x=1"),
-		"an oci dot-dot":      swap("https://store.example.org", "oci://registry.example.org/fleet/../x"),
-		"an oci host alone":   swap("https://store.example.org", "oci://registry.example.org"),
+		"an http store":       swap("oci://", "http://"),
+		"an https store":      swap("oci://registry.example.org/fleet", "https://store.example.org"),
+		"an upper-case oci":   swap("oci://registry.example.org/fleet", "oci://Registry.example.org/fleet"),
+		"an oci query":        swap("oci://registry.example.org/fleet", "oci://registry.example.org/fleet?x=1"),
+		"an oci dot-dot":      swap("oci://registry.example.org/fleet", "oci://registry.example.org/fleet/../x"),
+		"an oci host alone":   swap("oci://registry.example.org/fleet", "oci://registry.example.org"),
 		"a host's bad name":   swap("host: desk1", "host: Desk_1"),
 		"a user with spaces":  swap("user: bob "+ub, "user: bob  "+ub),
 		"a user without one":  swap("user: bob "+ub, "user: "+ub),
@@ -109,7 +110,7 @@ func TestTextRefusesABadManifest(t *testing.T) {
 		t.Error("wrote a manifest that lists a user twice")
 	}
 	m = sample()
-	m.Store = "https://store.example.org\nhost: other"
+	m.Store = "oci://registry.example.org/fleet\nhost: other"
 	if _, err := m.Text(); err == nil {
 		t.Error("wrote a store with a newline in it")
 	}

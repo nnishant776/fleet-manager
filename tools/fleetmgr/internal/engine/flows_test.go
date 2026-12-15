@@ -68,7 +68,7 @@ var samples = []string{
 	"0123456789abcdef0123456789abcdef",
 	"0123456789abcdef0123456789abcdef01234567",
 	"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
-	"https://store.example.org", "Europe/Berlin", "en_US.UTF-8", "192.0.2.10",
+	"oci://registry.example.org/fleet", "Europe/Berlin", "en_US.UTF-8", "192.0.2.10",
 	"age1qyqszqgpqyqszqgpqyqszqgpqyqszqgpqyqszqgpqyqszqgpqyqs3290gq",
 	"conf.desktop.enable", "conf.desktop.enable=true",
 }

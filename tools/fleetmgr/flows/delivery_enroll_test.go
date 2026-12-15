@@ -6,7 +6,6 @@ import (
 	"regexp"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/engine"
 )
@@ -82,7 +81,7 @@ func TestWrittenDeliveryReadsWhatFleetmgrWrites(t *testing.T) {
 		t.Error("a host without a store has a delivery block")
 	}
 	s := goldenSettings
-	s.DeliveryURL, s.DeliveryID = "https://store.example.org:8443/fleet", dlID
+	s.DeliveryURL, s.DeliveryID = "oci://registry.example.org:8443/fleet", dlID
 	for name, files := range map[string]map[string][]byte{
 		"host new":   newHostFiles(f, d, s),
 		"host adopt": skeletonFiles(f, s),
@@ -97,17 +96,14 @@ func TestWrittenDeliveryReadsWhatFleetmgrWrites(t *testing.T) {
 	}
 }
 
-func TestDeliveryURLPatternTakesABaseAddressOnly(t *testing.T) {
+func TestDeliveryURLPatternTakesARegistryAddressOnly(t *testing.T) {
 	re := regexp.MustCompile(deliveryURLPattern)
-	for _, good := range []string{"https://store.example.org", "https://store.example.org:8443", "https://acme.test/fleet/",
-		"oci://ghcr.io/example-org/fleet-delivery", "oci://registry.example.org:5000/fleet", "oci://192.0.2.10/a/b_c"} {
+	for _, good := range []string{"oci://ghcr.io/example-org/fleet-delivery", "oci://registry.example.org:5000/fleet", "oci://192.0.2.10/a/b_c"} {
 		if !re.MatchString(good) {
 			t.Errorf("refused %s", good)
 		}
 	}
-	for _, bad := range []string{"http://store.example.org", "https://store.example.org/?x=1", "https://Store", "https://a\"b",
-		"https://store.example.org/${x}", "https://store.example.org /x", "https://",
-		"oci://GHCR.io/example-org/x", "oci://ghcr.io/Example-Org/x", "oci://ghcr.io/x/../y", "oci://ghcr.io/x?y=1", "oci://ghcr.io/x/",
+	for _, bad := range []string{"https://store.example.org", "http://store.example.org", "https://", "oci://GHCR.io/example-org/x", "oci://ghcr.io/Example-Org/x", "oci://ghcr.io/x/../y", "oci://ghcr.io/x?y=1", "oci://ghcr.io/x/",
 		"oci://ghcr.io", "oci://ghcr.io/", "oci://user@ghcr.io/x", "oci://ghcr.io/x#y", "oci://ghcr.io/x\"y", "http://ghcr.io/x", "oci:/ghcr.io/x"} {
 		if re.MatchString(bad) {
 			t.Errorf("took %s", bad)
@@ -133,7 +129,7 @@ func TestDeliveryChosenMakesOneIDARun(t *testing.T) {
 	if url, id, err := deliveryChosen(x); err != nil || url != "" || id != "" || x.Value("delivery_id") != "" {
 		t.Fatalf("without --delivery: %q %q %v", url, id, err)
 	}
-	x.Values["delivery"] = "https://store.example.org"
+	x.Values["delivery"] = "oci://registry.example.org/fleet"
 	_, id, err := deliveryChosen(x)
 	if err != nil || id == "" {
 		t.Fatal(err)
@@ -142,8 +138,8 @@ func TestDeliveryChosenMakesOneIDARun(t *testing.T) {
 		t.Errorf("a second id %s after %s", again, id)
 	}
 	x, _, _ = newFakeCtx(nil)
-	x.Values["delivery"], x.Values["delivery-id"] = "https://store.example.org", dlID
-	if _, id, _ := deliveryChosen(x); id != dlID || x.Value("delivery_url") != "https://store.example.org" {
+	x.Values["delivery"], x.Values["delivery-id"] = "oci://registry.example.org/fleet", dlID
+	if _, id, _ := deliveryChosen(x); id != dlID || x.Value("delivery_url") != "oci://registry.example.org/fleet" {
 		t.Errorf("--delivery-id gives %s", id)
 	}
 }
@@ -158,7 +154,7 @@ func TestSettleWrittenDelivery(t *testing.T) {
 		t.Fatal(err)
 	}
 	s := goldenSettings
-	s.DeliveryURL, s.DeliveryID = "https://store.example.org", dlID
+	s.DeliveryURL, s.DeliveryID = "oci://registry.example.org/fleet", dlID
 	stored := filepath.Join(dir, "stored")
 	if err := writeHostFolder(stored, newHostFiles(f, d, s)); err != nil {
 		t.Fatal(err)
@@ -168,14 +164,14 @@ func TestSettleWrittenDelivery(t *testing.T) {
 		file, delivery, id, want string
 	}{
 		"no store, none asked":  {plain, "", "", ""},
-		"a store, the same":     {stored, "https://store.example.org", "", ""},
-		"a store, its id":       {stored, "https://store.example.org", dlID, ""},
-		"no store, one asked":   {plain, "https://store.example.org", "", "asks for one"},
-		"a store, none asked":   {stored, "", "", "run this again with --delivery https://store.example.org"},
-		"a store, another":      {stored, "https://other.example.org", "", "not https://other.example.org"},
-		"a store, another id":   {stored, "https://store.example.org", strings.Repeat("f", 32), "the id " + dlID},
+		"a store, the same":     {stored, "oci://registry.example.org/fleet", "", ""},
+		"a store, its id":       {stored, "oci://registry.example.org/fleet", dlID, ""},
+		"no store, one asked":   {plain, "oci://registry.example.org/fleet", "", "asks for one"},
+		"a store, none asked":   {stored, "", "", "run this again with --delivery oci://registry.example.org/fleet"},
+		"a store, another":      {stored, "oci://other.example.org/fleet", "", "not oci://other.example.org/fleet"},
+		"a store, another id":   {stored, "oci://registry.example.org/fleet", strings.Repeat("f", 32), "the id " + dlID},
 		"no folder, none asked": {missing, "", "", ""},
-		"no folder, one asked":  {missing, "https://store.example.org", "", "no such folder"},
+		"no folder, one asked":  {missing, "oci://registry.example.org/fleet", "", "no such folder"},
 	} {
 		x, _, _ := newFakeCtx(nil)
 		x.Values["delivery"], x.Values["delivery-id"] = c.delivery, c.id
@@ -194,8 +190,8 @@ func TestSettleWrittenDelivery(t *testing.T) {
 }
 
 func TestDeliveryModuleSetsTheOptions(t *testing.T) {
-	doc := deliveryModule("laptop3", "https://store.example.org", dlID)
-	for _, want := range []string{"{ ... }:\n{\n  conf.fleet.delivery = {\n", "    url = \"https://store.example.org\";\n", "    id = \"" + dlID + "\";\n"} {
+	doc := deliveryModule("laptop3", "oci://registry.example.org/fleet", dlID)
+	for _, want := range []string{"{ ... }:\n{\n  conf.fleet.delivery = {\n", "    url = \"oci://registry.example.org/fleet\";\n", "    id = \"" + dlID + "\";\n"} {
 		if !strings.Contains(doc, want) {
 			t.Errorf("delivery.nix lacks %q:\n%s", want, doc)
 		}
@@ -210,7 +206,7 @@ func TestDeliveryStepsAreListedOnlyWithDelivery(t *testing.T) {
 			x, _, _ := newFakeCtx(nil)
 			x.Values["adopt_case"] = "machine"
 			if with {
-				x.Values["delivery"] = "https://store.example.org"
+				x.Values["delivery"] = "oci://registry.example.org/fleet"
 			}
 			var listed []string
 			for _, s := range f.Steps {
@@ -246,34 +242,32 @@ func TestDeliveryStepsAreListedOnlyWithDelivery(t *testing.T) {
 }
 
 // host-retire, for a host that took deliveries: the manifest goes from
-// origin, then the id is retired at the store, signed; store revive undoes
-// that.
-func TestRetireRemovesTheManifestAndRetiresTheID(t *testing.T) {
-	needTools(t, "age", "age-keygen")
-	f := newDLFixture(t)
-	s := newStandIn(t, filepath.Join(f.inv, "fleet", "allowed_signers"))
-	withStore(t, s.srv)
-	deliveryNow = func() time.Time { return time.Now().UTC().Truncate(time.Second) }
-	if err := f.deliver(s, map[string]string{"host": "desk1", "yes": "true"}); err != nil {
-		t.Fatalf("%v\n%s\n%v", err, f.out, s.log)
+// origin, and the registry's tag stays, which is said.
+func TestRetireRemovesTheManifestAndLeavesTheRegistryTag(t *testing.T) {
+	f, o := newOCIRun(t)
+	t.Setenv("FLEETMGR_REGISTRY_USERNAME", "maintainer")
+	t.Setenv("FLEETMGR_REGISTRY_PASSWORD", "registry-password-1")
+	if err := o.deliver(map[string]string{"host": "desk1", "yes": "true"}); err != nil {
+		t.Fatalf("%v\n%s\n%v", err, f.out, o.reg.Log())
 	}
 	f.git(f.invOrigin, "rev-parse", "refs/tags/delivery/desk1")
 	retire := &engine.Flow{Path: []string{"retire"}, Inputs: []engine.Input{{Name: "host"}, inventoryInput},
 		Steps: []engine.Step{retireDeliveryTagStep, retireDeliveryIDStep, retireDeliveryRotateStep}}
 	f.out.Reset()
+	n := len(o.reg.Log())
 	if err := engine.RunWith(f.ctx(), retire, map[string]string{"host": "desk1", "inventory": f.inv}); err != nil {
-		t.Fatalf("%v\n%s\n%v", err, f.out, s.log)
+		t.Fatalf("%v\n%s\n%v", err, f.out, o.reg.Log())
 	}
 	if out, err := runGit(f.invOrigin, "rev-parse", "-q", "--verify", "refs/tags/delivery/desk1"); err == nil {
 		t.Errorf("origin keeps delivery/desk1: %s", out)
 	}
-	if !s.retired[dlID] {
-		t.Errorf("the id is not retired: %v", s.log)
+	if got := o.reg.Log()[n:]; len(got) != 0 {
+		t.Errorf("the retire sent %v", got)
 	}
-	if n := len(s.strings); n == 0 || !strings.HasPrefix(s.strings[n-1], "fleet-store-v1\nPOST\n127.0.0.1\n/v1/retire/"+dlID+"\n-\n-\n-\n") {
-		t.Errorf("the retire was not signed as the Interfaces say: %q", s.strings)
+	if !strings.Contains(flat(f.out.String()), "stays until you delete it in the package's settings") {
+		t.Errorf("the registry's tag is not said to stay:\n%s", f.out)
 	}
-	if !strings.Contains(f.out.String(), "Its last file from "+s.srv.URL+" stays on its disk") {
+	if !strings.Contains(f.out.String(), "Its last file from "+o.reg.Address()+" stays on its disk") {
 		t.Errorf("the last file is not listed to rotate:\n%s", f.out)
 	}
 	if _, err := runGit(f.inv, "rev-parse", "-q", "--verify", "refs/fleet/delivery/desk1"); err == nil {
@@ -284,17 +278,6 @@ func TestRetireRemovesTheManifestAndRetiresTheID(t *testing.T) {
 	if err := engine.RunWith(f.ctx(), retire, map[string]string{"host": "desk1", "inventory": f.inv}); err != nil ||
 		!strings.Contains(f.out.String(), "it took no deliveries") {
 		t.Errorf("a second retire: %v\n%s", err, f.out)
-	}
-	// Revived, by the host's settings in the inventory.
-	f.out.Reset()
-	x := f.ctx()
-	x.Runner = nixStub{`{"desk1":{"url":"` + s.srv.URL + `","id":"` + dlID + `","windowDays":14,"secretsUrl":null}}`}
-	if err := engine.RunWith(x, &engine.Flow{Path: []string{"revive"}, Inputs: StoreRevive.Inputs, Steps: StoreRevive.Steps},
-		map[string]string{"host": "desk1", "flake": f.inv}); err != nil {
-		t.Fatalf("%v\n%s\n%v", err, f.out, s.log)
-	}
-	if s.retired[dlID] {
-		t.Error("the id is still retired")
 	}
 }
 
