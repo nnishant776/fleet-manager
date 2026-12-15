@@ -266,15 +266,27 @@ func (s *standIn) newest(t *testing.T) standInVersion {
 	return vs[len(vs)-1]
 }
 
-// open decrypts a version with desk1's identity and lists the bundle's refs.
+// open decrypts a version with desk1's identity, takes the bundle out of its
+// padding as hosts do, and lists the bundle's refs.
 func (f *dlFixture) open(v standInVersion) map[string]string {
 	f.t.Helper()
+	return f.openFile(v.body)
+}
+
+func (f *dlFixture) openFile(body []byte) map[string]string {
+	f.t.Helper()
 	dir := f.t.TempDir()
-	sealed, plain := filepath.Join(dir, "b.age"), filepath.Join(dir, "b.bundle")
-	os.WriteFile(sealed, v.body, 0o600)
-	if out, err := exec.Command("age", "-d", "-i", f.bundleKey, "-o", plain, sealed).CombinedOutput(); err != nil {
+	sealed, padded, plain := filepath.Join(dir, "b.age"), filepath.Join(dir, "b.padded"), filepath.Join(dir, "b.bundle")
+	os.WriteFile(sealed, body, 0o600)
+	if out, err := exec.Command("age", "-d", "-i", f.bundleKey, "-o", padded, sealed).CombinedOutput(); err != nil {
 		f.t.Fatalf("desk1's bundle key cannot decrypt it: %v\n%s", err, out)
 	}
+	data, _ := os.ReadFile(padded)
+	bundle, err := delivery.Unpad(data)
+	if err != nil {
+		f.t.Fatalf("the padding: %v", err)
+	}
+	os.WriteFile(plain, bundle, 0o600)
 	f.git("", "init", "-q", "--bare", filepath.Join(dir, "r.git"))
 	refs := map[string]string{}
 	for _, line := range strings.Split(f.git(filepath.Join(dir, "r.git"), "bundle", "list-heads", plain), "\n") {
@@ -308,6 +320,7 @@ func TestDeliverSignsBuildsEncryptsAndUploads(t *testing.T) {
 	if v.identity != "maintainer" || !strings.Contains(f.out.String(), fmt.Sprintf("desk1: delivered 1 %d", len(v.body))) {
 		t.Errorf("not delivered as the maintainer, or not reported:\n%s", f.out)
 	}
+	f.padded(v.body)
 	refs := f.open(v)
 	tagObj := f.git(f.invOrigin, "rev-parse", "refs/tags/delivery/desk1")
 	want := delivery.BundleRefs("desk1", f.tip(f.invOrigin, "host/desk1"), f.tip(f.secOrigin, "host/desk1"), tagObj,
@@ -513,5 +526,21 @@ func TestCIWithoutKeptKeysChecksAgainstTheCheckoutsFile(t *testing.T) {
 	if !strings.Contains(flat(f.out.String()), "manifests are checked against "+filepath.Join(f.root, "inv", "fleet", "allowed_signers")) ||
 		s.newest(t).identity != "ci" {
 		t.Errorf("CI on a fresh machine:\n%s", f.out)
+	}
+}
+
+// padded checks a file's plaintext is padded as deliver pads it: the line,
+// the bundle, then zeros to its Padmé size, at least 64 KiB.
+func (f *dlFixture) padded(body []byte) {
+	f.t.Helper()
+	sealed := filepath.Join(f.t.TempDir(), "b.age")
+	os.WriteFile(sealed, body, 0o600)
+	plain, err := exec.Command("age", "-d", "-i", f.bundleKey, sealed).Output()
+	if err != nil {
+		f.t.Fatalf("desk1's bundle key cannot decrypt it: %v", err)
+	}
+	b, err := delivery.Unpad(plain)
+	if err != nil || int64(len(plain)) != delivery.PaddedSize(int64(len(b))) || len(plain) < delivery.PadFloor {
+		f.t.Errorf("the plaintext is %d bytes for a bundle of %d: %v", len(plain), len(b), err)
 	}
 }

@@ -185,7 +185,7 @@ func pushedHostsCommitted(x *engine.Ctx) ([]string, string) {
 // nothing is evaluated.
 var hostDeliveryStep = engine.Step{
 	Title: "Delivery",
-	Why:   "{{.host}} fetches from a store: its manifest, the store's newest version for it, and what the host last accepted.",
+	Why:   "{{.host}} fetches from a store or a registry: its manifest, the newest version there for it, read as anyone may, and what the host last accepted.",
 	Hide: func(x *engine.Ctx) bool {
 		// A fact of this machine's checkout, read without the runner: a
 		// check of a host without a store runs only what it ran before,
@@ -224,19 +224,28 @@ func checkHostDelivery(x *engine.Ctx) error {
 	} else {
 		x.UI.OK("its manifest, signed " + delivery.FormatTime(h.tag.Tagger) + ", " + when)
 	}
-	c, err := delivery.NewClient(deliveryHTTP(), m.Store, nil)
-	if err != nil {
-		return err
+	var v delivery.Version
+	var err error
+	if delivery.IsOCI(m.Store) {
+		if v, err = registryNewest(x, host, m); err != nil {
+			return err
+		}
+	} else {
+		c, err := delivery.NewClient(deliveryHTTP(), m.Store, nil)
+		if err != nil {
+			return err
+		}
+		x.UI.Command("HEAD " + c.Base + "/v1/bundles/" + m.ID)
+		var found bool
+		v, found, err = c.Newest(x.Context, m.ID)
+		switch {
+		case err != nil:
+			return fmt.Errorf("asking %s: %w", c.Base, err)
+		case !found:
+			return fmt.Errorf("%s has no version for %s's id: run fleetmgr deliver %s", c.Base, host, host)
+		}
+		x.UI.OK(fmt.Sprintf("the store's newest version is %d, %d bytes", v.Seq, v.Size))
 	}
-	x.UI.Command("HEAD " + c.Base + "/v1/bundles/" + m.ID)
-	v, found, err := c.Newest(x.Context, m.ID)
-	switch {
-	case err != nil:
-		return fmt.Errorf("asking %s: %w", c.Base, err)
-	case !found:
-		return fmt.Errorf("%s has no version for %s's id: run fleetmgr deliver %s", c.Base, host, host)
-	}
-	x.UI.OK(fmt.Sprintf("the store's newest version is %d, %d bytes", v.Seq, v.Size))
 	if v.Size > eightMiB {
 		x.UI.Note(fmt.Sprintf("%s's newest version is %d bytes, over 8 MiB: hosts take up to 32 MiB by default, so watch its growth.", host, v.Size))
 	}
@@ -260,6 +269,29 @@ func checkHostDelivery(x *engine.Ctx) error {
 			host, orNotRecorded(last["seq"]), orNotRecorded(last["not_after"]), v.Seq))
 	}
 	return nil
+}
+
+// registryNewest reads the manifest under the host's tag at its registry,
+// anonymously, as the host does, and shows it: its digest, the age file's
+// size, its sequence number and its manifest time. The age file's sha256 is
+// the ETag the host records.
+func registryNewest(x *engine.Ctx, host string, m delivery.Manifest) (delivery.Version, error) {
+	var v delivery.Version
+	c, err := delivery.NewRegistry(deliveryHTTP(), m.Store, nil)
+	if err != nil {
+		return v, err
+	}
+	x.UI.Command("GET " + c.Address.ManifestURL(m.ID))
+	cur, err := c.Current(x.Context, m.ID)
+	switch {
+	case err != nil:
+		return v, fmt.Errorf("asking %s: %w", c.Address.Registry, err)
+	case cur == nil:
+		return v, fmt.Errorf("%s has no version for %s's id: run fleetmgr deliver %s", m.Store, host, host)
+	}
+	x.UI.OK(fmt.Sprintf("the store's newest version is %d, %d bytes, under a manifest signed at %s; its digest is %s",
+		cur.Seq, cur.Layer.Size, delivery.FormatTime(cur.ManifestTime), cur.Digest))
+	return delivery.Version{Seq: int(cur.Seq), ETag: strings.TrimPrefix(cur.Layer.Digest, "sha256:"), Size: cur.Layer.Size}, nil
 }
 
 // orNotRecorded is a field of a host's delivery record as host check shows

@@ -65,7 +65,7 @@ if [ "$(git -C "$(dirname "$f")" rev-parse --is-inside-work-tree 2>/dev/null)" =
 
 7. **Forget the commit you trusted on host/HOST.** The branch is going away, so the record of its last trusted commit (a file in your fleet state folder) goes too; if the host is enrolled again, its branch is trusted afresh.
 
-8. **Retire HOST's id at its store.** A request signed with your key, as deliver's are. The store then answers 404 to the host and refuses uploads for it; its files stay in the store's history. fleetmgr store revive undoes it, for a host retired by mistake.
+8. **Retire HOST's id at its store.** A request signed with your key, as deliver's are. The store then answers 404 to the host and refuses uploads for it; its files stay in the store's history. fleetmgr store revive undoes it, for a host retired by mistake. An oci:// registry's tag cannot be deleted with the workflow's Write role, by design: its old, encrypted version stays until you delete it in the package's settings, and nothing new is delivered to it, its manifest being gone. Nothing is sent.
 
 9. **Still to do.** The branch is gone from your clone only; the host's access ends when its deploy key goes.
 

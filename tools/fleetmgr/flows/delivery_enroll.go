@@ -21,20 +21,22 @@ import (
 	"regexp"
 	"strings"
 
+	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/delivery"
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/engine"
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/nixedit"
 )
 
-// deliveryURLPattern is a store's base address as --delivery takes it: https,
-// a hostname, perhaps a port and a path, nothing a Nix string would have to
-// escape.
-const deliveryURLPattern = `^https://[a-z0-9]([a-z0-9.-]*[a-z0-9])?(:[0-9]{1,5})?(/[A-Za-z0-9._~/-]*)?$`
+// deliveryURLPattern is where a host fetches from as --delivery takes it: a
+// store's base address, https, a hostname, perhaps a port and a path; or a
+// registry's oci://<registry>/<repository> in lower case (delivery.ParseOCI
+// says more). Nothing a Nix string would have to escape.
+const deliveryURLPattern = `^(https://[a-z0-9]([a-z0-9.-]*[a-z0-9])?(:[0-9]{1,5})?(/[A-Za-z0-9._~/-]*)?|` + delivery.OCIPattern + `)$`
 
 // deliveryStoreInput and deliveryIDInput are --delivery and --delivery-id, for
 // host new, host enroll and host adopt.
 var (
 	deliveryStoreInput = engine.Input{Name: "delivery", Prompt: "Store it takes its configuration from", Optional: true, Pattern: deliveryURLPattern,
-		Help: "The https:// address of a store (fleetmgr-store): the host takes its configuration and secrets from it, as one file " +
+		Help: "The https:// address of a store (fleetmgr-store), or the oci://<registry>/<repository> of a registry: the host takes its configuration and secrets from it, as one file " +
 			"encrypted to it, instead of from the forge (conf.fleet.delivery.url). Without it, the host fetches from the forge as before; " +
 			"its deploy keys are made and registered either way"}
 	deliveryIDInput = engine.Input{Name: "delivery-id", Prompt: "Its id at the store", Optional: true, Pattern: `^[0-9a-f]{32}$`,

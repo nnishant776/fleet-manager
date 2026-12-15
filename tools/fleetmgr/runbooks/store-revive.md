@@ -9,7 +9,7 @@ answers 404 to it from then on and refuses uploads for it, and keeps its files. 
 can then learn nothing new, since the store is its only source. This undoes it, with a request signed with
 your key, as deliver's are. The store and the id are the host's conf.fleet.delivery in the inventory, or
 --delivery and --delivery-id when its folder is gone. Then deliver the host again: its manifest went with
-the retire.
+the retire. It is for https:// stores only: a retire deletes nothing at an oci:// registry.
 
 ```
 fleetmgr store revive [HOST] [flags]
@@ -24,7 +24,7 @@ fleetmgr store revive desk1 --flake inventory --delivery https://store.example.o
 |---|---|
 | `--flake` | A checkout or a flake reference, or the name of a repository (fleetmgr repo list), which means the tool's own clone of it; defaults to this directory's flake, then /etc/nixos |
 | `--host` | The host whose id to revive |
-| `--delivery` | The https:// address of a store (fleetmgr-store): the host takes its configuration and secrets from it, as one file encrypted to it, instead of from the forge (conf.fleet.delivery.url). Without it, the host fetches from the forge as before; its deploy keys are made and registered either way |
+| `--delivery` | The https:// address of a store (fleetmgr-store), or the oci://\<registry>/\<repository> of a registry: the host takes its configuration and secrets from it, as one file encrypted to it, instead of from the forge (conf.fleet.delivery.url). Without it, the host fetches from the forge as before; its deploy keys are made and registered either way |
 | `--delivery-id` | With --delivery: the host's id at the store, 32 hexadecimal digits; by default a new random one |
 
 Every command also takes `--dry-run` (show every step and command; look, but

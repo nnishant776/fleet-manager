@@ -70,7 +70,7 @@ fleetmgr host adopt laptop1 --from ann.enroll --flake inventory --repo secrets
 | `--secrets-address` | conf.secrets.repo.url for the host; by default the one the inventory's hosts share |
 | `--state-version` | For a skeleton: the NixOS release it was installed with, such as 24.11; read from the configuration it was built from when not given |
 | `--keep-previous` | Keep its /etc/nixos in previous/ even when that is more than 50 files or 1 MiB |
-| `--delivery` | The https:// address of a store (fleetmgr-store): the host takes its configuration and secrets from it, as one file encrypted to it, instead of from the forge (conf.fleet.delivery.url). Without it, the host fetches from the forge as before; its deploy keys are made and registered either way |
+| `--delivery` | The https:// address of a store (fleetmgr-store), or the oci://\<registry>/\<repository> of a registry: the host takes its configuration and secrets from it, as one file encrypted to it, instead of from the forge (conf.fleet.delivery.url). Without it, the host fetches from the forge as before; its deploy keys are made and registered either way |
 | `--delivery-id` | With --delivery: the host's id at the store, 32 hexadecimal digits; by default a new random one |
 | `--support-keys` | SSH public keys, one per line, that log in to the support account on the host once it runs the fleet's configuration; needed unless host/\<host> of the secrets repository holds them already |
 | `--trial-minutes` | After the switch, fleetmgr must log in to the new system as support within this time, or the host goes back to the system it ran before; 5 by default. A fraction is fine: 0.5 is thirty seconds |

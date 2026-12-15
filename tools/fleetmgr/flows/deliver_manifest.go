@@ -34,6 +34,7 @@ type deliverySettings struct {
 	URL        string `json:"url"`
 	ID         string `json:"id"`
 	WindowDays int    `json:"windowDays"`
+	MaxBytes   int64  `json:"maxBytes"`
 	SecretsURL string `json:"secretsUrl"`
 }
 
@@ -41,12 +42,16 @@ type deliverySettings struct {
 // configuration does not say (conf.fleet.delivery.windowDays).
 const defaultWindowDays = 14
 
+// defaultMaxBytes is the largest file a host takes when its configuration
+// does not say (conf.fleet.delivery.maxBytes): 32 MiB.
+const defaultMaxBytes = 32 << 20
+
 // deliveryApply reads, for every NixOS host, its store settings, or null for
 // a host that has no store: conf.fleet.delivery.url unset, or an inventory
 // whose fleet-manager has no such option yet.
 const deliveryApply = `cs: builtins.mapAttrs (_: c: let d = c.config.conf.fleet.delivery or null; in ` +
 	`if d == null || (d.url or null) == null then null else ` +
-	`{ url = d.url; id = d.id or null; windowDays = d.windowDays or 14; ` +
+	`{ url = d.url; id = d.id or null; windowDays = d.windowDays or 14; maxBytes = d.maxBytes or 33554432; ` +
 	`secretsUrl = c.config.conf.secrets.repo.url or null; }) cs`
 
 // deliveryEvalArgs are nix's arguments to read them.
@@ -73,6 +78,9 @@ func parseDeliverySettings(out string) (map[string]deliverySettings, error) {
 		if s.WindowDays == 0 {
 			s.WindowDays = defaultWindowDays
 		}
+		if s.MaxBytes == 0 {
+			s.MaxBytes = defaultMaxBytes
+		}
 		hosts[h] = *s
 	}
 	return hosts, nil
@@ -90,9 +98,12 @@ func readDeliverySettings(x *engine.Ctx, flake string) (map[string]deliverySetti
 // check says what is wrong with a host's settings, if anything; the host's
 // own configuration refuses the same.
 func (s deliverySettings) check() error {
+	_, ociErr := delivery.ParseOCI(s.URL)
 	switch {
-	case !strings.HasPrefix(s.URL, "https://") || strings.ContainsAny(s.URL, " \t\r\n"):
-		return fmt.Errorf("conf.fleet.delivery.url %q is not an https:// address", s.URL)
+	case delivery.IsOCI(s.URL) && ociErr != nil:
+		return fmt.Errorf("conf.fleet.delivery.url: %w", ociErr)
+	case !delivery.IsOCI(s.URL) && (!strings.HasPrefix(s.URL, "https://") || strings.ContainsAny(s.URL, " \t\r\n")):
+		return fmt.Errorf("conf.fleet.delivery.url %q is not an https:// or oci:// address", s.URL)
 	case !delivery.ValidID(s.ID):
 		return errors.New("conf.fleet.delivery.id is not 32 hex digits")
 	case s.WindowDays < 1:
@@ -122,9 +133,13 @@ type deliveryRun struct {
 	now        time.Time
 	hosts      []*deliveryHost
 
-	authz    delivery.Auth               // how it proves who it is to the stores
-	stores   map[string]*delivery.Client // by base address
-	cleanups []func()
+	authz      delivery.Auth                 // how it proves who it is to the stores
+	stores     map[string]*delivery.Client   // by base address
+	registries map[string]*delivery.Registry // by oci:// address
+	// workflowRepo is the GitHub repository whose deliver workflow this run
+	// started, owner/name.
+	workflowRepo string
+	cleanups     []func()
 }
 
 // deliveryHost is one host of a run, and what became of it.
@@ -148,6 +163,9 @@ type deliveryHost struct {
 	size      int64
 	contentID string
 	upload    bool // its store holds other content: build and upload
+	// viaWorkflow: its registry holds other content, and this run has no
+	// credentials to push there: the inventory's workflow does it.
+	viaWorkflow bool
 	// noStore: named, without conf.fleet.delivery.url, until the fetch says
 	// whether it has a manifest; leaving: it has one, and gets a last
 	// delivery (deliver_leave.go).

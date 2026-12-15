@@ -112,24 +112,32 @@ func TestPrepPrintsTheSameLineForAHostWithoutAStore(t *testing.T) {
 // os-install, from the pinned commit, is given the store, the id and the
 // signers' SHA-256, and nothing of the host is read before it runs.
 func TestInstallPassesTheStoreOnToOSInstall(t *testing.T) {
-	x, fake, out := newFakeCtx(installer(t, true))
-	flake := "git+ssh://git@github.com/example-org/inventory?ref=host/nas&rev=" + pinnedINV
-	sum := strings.Repeat("a", 64)
-	err := engine.RunWith(x, Install, map[string]string{"flake": flake, "rev": pinnedFM, "host": "nas", "disk": "main=/dev/vda",
-		"delivery": prepStore, "delivery-id": dlID, "signers-sha256": sum})
-	if err != nil {
-		t.Fatalf("%v\n%s", err, out)
+	for _, store := range []string{prepStore, "oci://ghcr.io/example-org/fleet-delivery"} {
+		x, fake, out := newFakeCtx(installer(t, true))
+		flake := "git+ssh://git@github.com/example-org/inventory?ref=host/nas&rev=" + pinnedINV
+		sum := strings.Repeat("a", 64)
+		err := engine.RunWith(x, Install, map[string]string{"flake": flake, "rev": pinnedFM, "host": "nas", "disk": "main=/dev/vda",
+			"delivery": store, "delivery-id": dlID, "signers-sha256": sum})
+		if err != nil {
+			t.Fatalf("%s: %v\n%s", store, err, out)
+		}
+		cmds := strings.Join(fake.Commands(), "\n")
+		want := "run 'git+https://github.com/nnishant776/fleet-manager?rev=" + pinnedFM + "#os-install' --" +
+			" --flake '" + flake + "' -H nas -d main=/dev/vda --yes --delivery " + store + " --delivery-id " + dlID + " --signers-sha256 " + sum
+		if !strings.Contains(cmds, want) {
+			t.Errorf("os-install was not run as\n  %s\nbut:\n%s", want, cmds)
+		}
+		if strings.Contains(cmds, "nixosConfigurations") {
+			t.Errorf("read the host before it was installed:\n%s", cmds)
+		}
+		if !strings.Contains(out.String(), "fleetmgr deliver nas") {
+			t.Errorf("does not say to deliver it:\n%s", out)
+		}
 	}
-	cmds := strings.Join(fake.Commands(), "\n")
-	want := "run 'git+https://github.com/nnishant776/fleet-manager?rev=" + pinnedFM + "#os-install' --" +
-		" --flake '" + flake + "' -H nas -d main=/dev/vda --yes --delivery " + prepStore + " --delivery-id " + dlID + " --signers-sha256 " + sum
-	if !strings.Contains(cmds, want) {
-		t.Errorf("os-install was not run as\n  %s\nbut:\n%s", want, cmds)
-	}
-	if strings.Contains(cmds, "nixosConfigurations") {
-		t.Errorf("read the host before it was installed:\n%s", cmds)
-	}
-	if !strings.Contains(out.String(), "fleetmgr deliver nas") {
-		t.Errorf("does not say to deliver it:\n%s", out)
+	x, _, out := newFakeCtx(installer(t, true))
+	if err := engine.RunWith(x, Install, map[string]string{"flake": "git+ssh://git@github.com/example-org/inventory?ref=host/nas&rev=" + pinnedINV,
+		"rev": pinnedFM, "host": "nas", "disk": "main=/dev/vda", "delivery": "oci://ghcr.io/example-org/x/../y", "delivery-id": dlID,
+		"signers-sha256": strings.Repeat("a", 64)}); err == nil {
+		t.Errorf("took a registry's address with a dot-dot:\n%s", out)
 	}
 }

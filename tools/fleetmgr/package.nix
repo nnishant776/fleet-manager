@@ -90,6 +90,6 @@ symlinkJoin {
   postBuild = ''
     wrapProgram $out/bin/fleetmgr --prefix PATH : ${lib.makeBinPath tools}
   '';
-  passthru = { inherit static; };
+  passthru = { inherit static tools; };
   meta = static.meta;
 }

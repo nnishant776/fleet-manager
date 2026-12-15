@@ -24,7 +24,7 @@ func TestTheDeliveryInstallTestHostIsTheGoldenOne(t *testing.T) {
 		RepoURL:     "ssh://git@forge/var/lib/forge/inventory.git",
 		SecretsURL:  "ssh://git@forge/var/lib/forge/secrets.git",
 		SignersPath: signersFrom("config/hosts"),
-		DeliveryURL: "https://acme.test",
+		DeliveryURL: "oci://acme.test/example-org/fleet-delivery",
 		DeliveryID:  "0123456789abcdef0123456789abcdef",
 	}
 	files := laidOut(t, "desk1", newHostFiles(f, newHostDisk{Device: "/dev/nvme0n1", Encrypt: true}, s))
@@ -39,7 +39,7 @@ func TestTheDeliveryInstallTestHostIsTheGoldenOne(t *testing.T) {
 		"      # It takes its configuration and secrets from this store, as one file",
 		"      # encrypted to it, instead of from the forge; its deploy keys stay.",
 		"      delivery = {",
-		`        url = "https://acme.test";`,
+		`        url = "oci://acme.test/example-org/fleet-delivery";`,
 		`        id = "0123456789abcdef0123456789abcdef";`,
 		"      };",
 	}
@@ -99,13 +99,16 @@ func TestWrittenDeliveryReadsWhatFleetmgrWrites(t *testing.T) {
 
 func TestDeliveryURLPatternTakesABaseAddressOnly(t *testing.T) {
 	re := regexp.MustCompile(deliveryURLPattern)
-	for _, good := range []string{"https://store.example.org", "https://store.example.org:8443", "https://acme.test/fleet/"} {
+	for _, good := range []string{"https://store.example.org", "https://store.example.org:8443", "https://acme.test/fleet/",
+		"oci://ghcr.io/example-org/fleet-delivery", "oci://registry.example.org:5000/fleet", "oci://192.0.2.10/a/b_c"} {
 		if !re.MatchString(good) {
 			t.Errorf("refused %s", good)
 		}
 	}
 	for _, bad := range []string{"http://store.example.org", "https://store.example.org/?x=1", "https://Store", "https://a\"b",
-		"https://store.example.org/${x}", "https://store.example.org /x", "https://"} {
+		"https://store.example.org/${x}", "https://store.example.org /x", "https://",
+		"oci://GHCR.io/example-org/x", "oci://ghcr.io/Example-Org/x", "oci://ghcr.io/x/../y", "oci://ghcr.io/x?y=1", "oci://ghcr.io/x/",
+		"oci://ghcr.io", "oci://ghcr.io/", "oci://user@ghcr.io/x", "oci://ghcr.io/x#y", "oci://ghcr.io/x\"y", "http://ghcr.io/x", "oci:/ghcr.io/x"} {
 		if re.MatchString(bad) {
 			t.Errorf("took %s", bad)
 		}

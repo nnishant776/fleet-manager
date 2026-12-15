@@ -362,12 +362,19 @@ func TestDeliverySettingsLeaveOutHostsWithoutAStore(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(s) != 1 || s["desk1"].WindowDays != 7 || s["desk1"].check() != nil {
+	if len(s) != 1 || s["desk1"].WindowDays != 7 || s["desk1"].MaxBytes != 32<<20 || s["desk1"].check() != nil {
 		t.Errorf("settings %+v", s)
 	}
-	bad := deliverySettings{URL: "http://s.example.org", ID: dlID, WindowDays: 14}
-	if bad.check() == nil {
-		t.Error("took an http:// store")
+	s, _ = parseDeliverySettings(`{"desk1":{"url":"oci://ghcr.io/example-org/fleet-delivery","id":"` + dlID + `","windowDays":7,"maxBytes":1000,"secretsUrl":null}}`)
+	if s["desk1"].MaxBytes != 1000 || s["desk1"].check() != nil {
+		t.Errorf("a registry's settings %+v: %v", s, s["desk1"].check())
+	}
+	for _, url := range []string{"http://s.example.org", "oci://GHCR.io/example-org/x", "oci://ghcr.io/x/../y", "oci://ghcr.io/x?y=1",
+		"oci://ghcr.io", "oci://ghcr.io/x\n", "ftp://s.example.org"} {
+		bad := deliverySettings{URL: url, ID: dlID, WindowDays: 14}
+		if bad.check() == nil {
+			t.Errorf("took %q", url)
+		}
 	}
 }
 

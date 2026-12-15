@@ -6,12 +6,16 @@ package flows
 // any host; its id is retired at the store, which then answers 404 to it and
 // refuses uploads; and what to rotate includes its last file, which stays on
 // its disk and which its key opens for good. A host that took no deliveries,
-// or a run with no inventory known, gets none of this.
+// or a run with no inventory known, gets none of this. A host on an oci://
+// registry keeps its tag there: deleting it needs the package's Admin role,
+// which nothing of the fleet holds; the step says so, and changes nothing
+// there.
 
 import (
 	"errors"
 	"strings"
 
+	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/delivery"
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/engine"
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/fleetmgr"
 )
@@ -35,7 +39,9 @@ var retireDeliveryTagStep = engine.Step{
 var retireDeliveryIDStep = engine.Step{
 	Title: "Retire {{.host}}'s id at its store",
 	Why: "A request signed with your key, as deliver's are. The store then answers 404 to the host and refuses uploads for it; " +
-		"its files stay in the store's history. fleetmgr store revive undoes it, for a host retired by mistake.",
+		"its files stay in the store's history. fleetmgr store revive undoes it, for a host retired by mistake. " +
+		"An oci:// registry's tag cannot be deleted with the workflow's Write role, by design: its old, encrypted version stays until you delete it in the package's settings, " +
+		"and nothing new is delivered to it, its manifest being gone. Nothing is sent.",
 	Hide: noRetireInventory,
 	When: func(x *engine.Ctx) (bool, string) {
 		if x.Value("retire_id") == "" {
@@ -125,6 +131,9 @@ func removeDeliveryTag(x *engine.Ctx) error {
 // there.
 func markDeliveryID(x *engine.Ctx, what string) error {
 	inv, store, id := x.Value("retire_inventory"), x.Value("retire_store"), x.Value("retire_id")
+	if delivery.IsOCI(store) {
+		return markRegistryID(x, what, inv, store, id)
+	}
 	origin, err := fleetmgr.OriginOf(x, inv)
 	if err != nil {
 		return err
@@ -161,6 +170,26 @@ func markDeliveryID(x *engine.Ctx, what string) error {
 	return err
 }
 
+// markRegistryID is the retire of a host on an oci:// registry, which can
+// delete nothing there: the workflow pushes with Write, never Admin, so its
+// tag, and the versions under it, stay until deleted in the package's
+// settings. Nothing new reaches it, since its manifest is gone; the copy
+// kept here is forgotten, as for a store. A revive has nothing to undo.
+func markRegistryID(x *engine.Ctx, what, inv, store, id string) error {
+	if what == "revive" {
+		return errors.New(store + " is an oci:// registry, where a retire deletes nothing: there is nothing to revive. " +
+			"Deliver the host again, which signs a new manifest: fleetmgr deliver " + x.Value("host"))
+	}
+	x.UI.Note("The tag " + id + " stays at " + store + ": deleting it needs the package's Admin role, which the inventory's workflow is never given. " +
+		"Its old, encrypted version stays until you delete it in the package's settings; nothing new is delivered to " + x.Value("host") +
+		", whose manifest is gone.")
+	if x.Options.DryRun {
+		return nil
+	}
+	_, err := gitRead(inv, "update-ref", "-d", "refs/fleet/delivery/"+x.Value("host")).OK("forgot its manifest").Run(x)
+	return err
+}
+
 // StoreRevive undoes the retire of a host's id at its store, for a host
 // retired by mistake: the store is its only source, so until then it learns
 // nothing new.
@@ -173,7 +202,7 @@ var StoreRevive = &engine.Flow{
 		"can then learn nothing new, since the store is its only source. This undoes it, with a request signed with\n" +
 		"your key, as deliver's are. The store and the id are the host's conf.fleet.delivery in the inventory, or\n" +
 		"--delivery and --delivery-id when its folder is gone. Then deliver the host again: its manifest went with\n" +
-		"the retire.",
+		"the retire. It is for https:// stores only: a retire deletes nothing at an oci:// registry.",
 	Example: "  fleetmgr store revive desk1 --flake inventory\n" +
 		"  fleetmgr store revive desk1 --flake inventory --delivery https://store.example.org --delivery-id 0123456789abcdef0123456789abcdef",
 	Args: []string{"host"},

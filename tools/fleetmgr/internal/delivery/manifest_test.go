@@ -78,6 +78,10 @@ func TestParseRefusesAnythingElse(t *testing.T) {
 		"an uppercase commit": swap("config: "+cfg, "config: "+strings.ToUpper(strings.Repeat("ab", 20))),
 		"a short id":          swap("id: "+id, "id: 0123"),
 		"an http store":       swap("https://", "http://"),
+		"an upper-case oci":   swap("https://store.example.org", "oci://Registry.example.org/fleet"),
+		"an oci query":        swap("https://store.example.org", "oci://registry.example.org/fleet?x=1"),
+		"an oci dot-dot":      swap("https://store.example.org", "oci://registry.example.org/fleet/../x"),
+		"an oci host alone":   swap("https://store.example.org", "oci://registry.example.org"),
 		"a host's bad name":   swap("host: desk1", "host: Desk_1"),
 		"a user with spaces":  swap("user: bob "+ub, "user: bob  "+ub),
 		"a user without one":  swap("user: bob "+ub, "user: "+ub),
@@ -147,5 +151,19 @@ func TestTooLongIsTwiceTheWindow(t *testing.T) {
 	tag.Manifest.NotAfter = tag.Manifest.NotAfter.Add(time.Second)
 	if !tag.TooLong(Window(14)) {
 		t.Error("more than twice the window is too long")
+	}
+}
+
+// A manifest may name a registry's oci:// address as well as a store's.
+func TestAManifestNamesAnOCIRegistry(t *testing.T) {
+	m := sample()
+	m.Store = "oci://ghcr.io/example-org/fleet-delivery"
+	text, err := m.Text()
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := Parse(text)
+	if err != nil || got.Store != m.Store {
+		t.Errorf("read back %q, %v", got.Store, err)
 	}
 }

@@ -56,7 +56,7 @@ fleetmgr host new desk1 --flake inventory --repo secrets --platform x86_64-linux
 | `--account` | An account, as name:Full Name, or name:Full Name:admin for an administrator; given once per account; may be given more than once |
 | `--state-version` | The NixOS release it is installed with; by default the release the inventory's hosts build with |
 | `--secrets-address` | The secrets repository's address, conf.secrets.repo.url, for the host; by default the one the inventory's hosts share |
-| `--delivery` | The https:// address of a store (fleetmgr-store): the host takes its configuration and secrets from it, as one file encrypted to it, instead of from the forge (conf.fleet.delivery.url). Without it, the host fetches from the forge as before; its deploy keys are made and registered either way |
+| `--delivery` | The https:// address of a store (fleetmgr-store), or the oci://\<registry>/\<repository> of a registry: the host takes its configuration and secrets from it, as one file encrypted to it, instead of from the forge (conf.fleet.delivery.url). Without it, the host fetches from the forge as before; its deploy keys are made and registered either way |
 | `--delivery-id` | With --delivery: the host's id at the store, 32 hexadecimal digits; by default a new random one |
 | `--set` | Another setting of the fleet's options, as option=value, such as conf.desktop.enable=true; given once per setting; may be given more than once |
 | `--override` | Where a setting is also set outside the host's files, or in a way fleetmgr does not change in place, write a lib.mkForce that takes its place; --yes alone does not |

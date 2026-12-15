@@ -6,8 +6,14 @@ package flows
 // encrypted to the host's bundle key alone, and the upload to its store, signed by the
 // maintainer or carrying CI's OIDC token. A batch check first asks each
 // store which hosts changed, so a run where nothing did costs one request.
+// A host whose address is an oci:// registry goes there instead
+// (deliver_oci.go): pushed by CI with its own token, or by the maintainer's
+// run; when the registry asks it for credentials it does not have, it
+// starts the inventory's workflow, which pushes.
 
 import (
+	"bufio"
+	"bytes"
 	"errors"
 	"fmt"
 	"net/http"
@@ -43,6 +49,14 @@ var Deliver = &engine.Flow{
 		"inventory's CI job: it authenticates with GitHub Actions' OIDC token, never signs a\n" +
 		"manifest, skips a host whose manifest does not name the tips (the maintainer's next\n" +
 		"deliver does), and asks nothing.\n\n" +
+		"A host whose conf.fleet.delivery.url is an oci://<registry>/<repository> gets its bundle\n" +
+		"there instead, as a version of the tag named after its id, padded like every bundle. CI\n" +
+		"pushes it with GITHUB_ACTOR and GITHUB_TOKEN to ghcr.io (no OIDC), or with\n" +
+		"FLEETMGR_REGISTRY_USERNAME and FLEETMGR_REGISTRY_PASSWORD elsewhere. Your deliver signs\n" +
+		"and pushes the manifests as always, then pushes the bundles itself, with FLEETMGR_REGISTRY_*\n" +
+		"when set; when the registry asks for credentials it does not have, as GitHub's does, it\n" +
+		"starts the inventory's workflow (gh workflow run deliver.yml), which pushes them with its own\n" +
+		"token, and says so: you need no registry token.\n\n" +
 		"A host whose definition no longer sets conf.fleet.delivery.url, but which has a manifest, is\n" +
 		"moving back to the forge: the commit that unsets it reaches it only in a delivery. Your deliver\n" +
 		"(--all, or the host named) makes it a last one, with the store and the id of its manifest, which it\n" +
@@ -61,7 +75,7 @@ var Deliver = &engine.Flow{
 		{Name: "all", Prompt: "Deliver every host that has a store?", Help: "Every host whose conf.fleet.delivery.url is set", Bool: true},
 		{Name: "renew", Prompt: "Sign every manifest anew?", Help: "Sign each manifest anew, with every tip read now, though nothing moved; run it weekly", Bool: true},
 		{Name: "ci", Prompt: "Run as the inventory's CI job?",
-			Help: "Authenticate with GitHub Actions' OIDC token, never sign a manifest, skip a host whose manifest is behind, and ask nothing", Bool: true},
+			Help: "Authenticate with GitHub Actions' OIDC token (GITHUB_TOKEN for an oci:// registry on ghcr.io), never sign a manifest, skip a host whose manifest is behind, and ask nothing", Bool: true},
 		deliveryRepoInput,
 	},
 	Needs:   []string{"git", "nix", "age", "ssh-keygen"},
@@ -94,18 +108,22 @@ var Deliver = &engine.Flow{
 		},
 		{
 			Title: "Ask each store which hosts changed",
-			Why: "One request per store, with each host's content id, which names the commits and the bundle key its bundle would be encrypted to. " +
-				"Only the hosts whose newest version holds something else are built and uploaded.",
+			Why: "One request per store, with each host's content id, which names the commits and the bundle key its bundle would be encrypted to; " +
+				"for an oci:// registry, one read of each host's tag, whose manifest names its content id. " +
+				"Only the hosts whose newest version holds something else are built and uploaded. " +
+				"A registry's version under a newer manifest than this one is left alone, and the host skipped.",
 			When: deliverHasHosts,
 			Do:   engine.Func(func(x *engine.Ctx) error { return runOf(x).checkStores() }),
 		},
 		{
 			Title: "Build, encrypt and upload the changed hosts' bundles",
-			Why: "In a fresh bare repository: exactly the host's refs, with their full history, bundled and checked, then encrypted with age to the host's bundle key alone. " +
-				"Each upload names the bundle's hash and content id, and the manifest's signing time.",
+			Why: "In a fresh bare repository: exactly the host's refs, with their full history, bundled and checked, then padded and encrypted with age to the host's bundle key alone. " +
+				"Each upload names the bundle's hash and content id, and the manifest's signing time; to a registry, as the version's annotations, with the next sequence number. " +
+				"A host whose registry asks for credentials this run does not have is left to the inventory's workflow.",
 			When: deliverHasHosts,
 			Do:   engine.Func(func(x *engine.Ctx) error { return runOf(x).uploadAll() }),
 		},
+		deliverWorkflowStep,
 		{
 			Title: "Report",
 			Why:   "One line per host: delivered <seq> <size>, unchanged, or skipped: <reason>.",
@@ -360,6 +378,12 @@ func (r *deliveryRun) checkStores() error {
 	}
 	for _, base := range stores {
 		hosts := byStore[base]
+		if delivery.IsOCI(base) {
+			if err := r.checkRegistry(base, hosts); err != nil {
+				return err
+			}
+			continue
+		}
 		var items []delivery.Item
 		for _, h := range hosts {
 			items = append(items, delivery.Item{ID: h.settings.ID, ContentID: h.contentID})
@@ -417,6 +441,12 @@ func (r *deliveryRun) uploadAll() error {
 				return err
 			}
 			r.fail(h, err)
+			continue
+		}
+		if delivery.IsOCI(h.settings.URL) {
+			if err := r.pushOCI(h, body); err != nil {
+				return err
+			}
 			continue
 		}
 		c, err := r.storeOf(h.settings.URL)
@@ -528,19 +558,84 @@ func (r *deliveryRun) build(h *deliveryHost) ([]byte, error) {
 	if err := completeBundle(file); err != nil {
 		return nil, err
 	}
-	sealed := file + ".age"
-	if _, err := engine.Cmd("age", "-r", h.recipient, "-o", sealed, file).ReadOnly().Quiet().
-		OK("encrypted to " + h.name + "'s bundle key alone").Run(x); err != nil {
-		return nil, err
+	return r.seal(h, file)
+}
+
+// seal encrypts the bundle at file to h alone, padded (internal/delivery,
+// pad.go): the line fleetmgr-delivery-v1 <length>, the bundle, then zeros up
+// to its padded size. When that would make the file larger than the host
+// takes (conf.fleet.delivery.maxBytes), it is sealed without the zeros; when
+// even that is, the host would refuse it, and so does this.
+func (r *deliveryRun) seal(h *deliveryHost, file string) ([]byte, error) {
+	x := r.x
+	limit := h.settings.MaxBytes
+	if limit <= 0 {
+		limit = defaultMaxBytes
 	}
-	body, err := os.ReadFile(sealed)
+	info, err := os.Stat(file)
 	if err != nil {
 		return nil, err
 	}
-	if !strings.HasPrefix(string(body), "age-encryption.org/v1\n") {
-		return nil, errors.New("age wrote something that is not a binary age file")
+	plain, sealed := file+".plain", file+".age"
+	once := func(pad bool) ([]byte, error) {
+		size, err := writePlaintext(plain, file, info.Size(), pad)
+		if err != nil {
+			return nil, err
+		}
+		how := fmt.Sprintf("padded to %d bytes", size)
+		if !pad {
+			how = "not padded"
+		}
+		if _, err := engine.Cmd("age", "-r", h.recipient, "-o", sealed, plain).ReadOnly().Quiet().
+			OK("encrypted to " + h.name + "'s bundle key alone, " + how).Run(x); err != nil {
+			return nil, err
+		}
+		body, err := os.ReadFile(sealed)
+		if err != nil {
+			return nil, err
+		}
+		if !bytes.HasPrefix(body, []byte("age-encryption.org/v1\n")) {
+			return nil, errors.New("age wrote something that is not a binary age file")
+		}
+		return body, nil
+	}
+	body, err := once(true)
+	if err != nil || int64(len(body)) <= limit {
+		return body, err
+	}
+	x.UI.Note(fmt.Sprintf("%s: padded, its file is %d bytes, more than conf.fleet.delivery.maxBytes, %d: it goes without the padding.",
+		h.name, len(body), limit))
+	if body, err = once(false); err != nil {
+		return nil, err
+	}
+	if int64(len(body)) > limit {
+		return nil, fmt.Errorf("its file is %d bytes even without padding, more than conf.fleet.delivery.maxBytes, %d, which the host takes: "+
+			"raise maxBytes, or make the bundle smaller", len(body), limit)
 	}
 	return body, nil
+}
+
+// writePlaintext writes to plain what age encrypts: the bundle at file, of
+// size bytes, with its line, and with pad its zeros. It returns the size.
+func writePlaintext(plain, file string, size int64, pad bool) (int64, error) {
+	in, err := os.Open(file)
+	if err != nil {
+		return 0, err
+	}
+	defer in.Close()
+	out, err := os.OpenFile(plain, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o600)
+	if err != nil {
+		return 0, err
+	}
+	w := bufio.NewWriterSize(out, 1<<20)
+	n, err := delivery.WritePlaintext(w, in, size, pad)
+	if err == nil {
+		err = w.Flush()
+	}
+	if cerr := out.Close(); err == nil {
+		err = cerr
+	}
+	return n, err
 }
 
 // sameRefs says how two sets of refs differ, if they do.
@@ -611,6 +706,12 @@ func (r *deliveryRun) report() error {
 				line += ", its last delivery: it moves back to the forge"
 			}
 			lines = append(lines, line)
+		case "workflow":
+			line := h.name + ": left to the inventory's workflow, started on " + r.workflowRepo
+			if h.leaving {
+				line += ", for its last delivery: it moves back to the forge"
+			}
+			lines = append(lines, line)
 		case "none":
 		case "moved":
 			lines = append(lines, h.name+": moved back to the forge, and its manifest delivery/"+h.name+" is removed")
@@ -665,6 +766,9 @@ func (r *deliveryRun) deliverHosts() error {
 		return err
 	}
 	if err := r.uploadAll(); err != nil {
+		return err
+	}
+	if err := r.startWorkflow(); err != nil {
 		return err
 	}
 	return r.report()
