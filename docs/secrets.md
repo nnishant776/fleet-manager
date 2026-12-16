@@ -207,7 +207,10 @@ configuration, from an SSH `conf.fleet.repo.url`. Their public halves are
 The bundle key exists so that stage one, which handles what comes from the
 network, never holds `age.key`: a flaw there gives away the bundles and not the
 key to all of the host's secrets. No secrets file is encrypted to the bundle
-key. The two keys rotate apart. `os-install` erases the
+key. The two keys change apart. A new bundle key needs only the host's record
+updated, and nothing in the secrets re-encrypted. A new age key, from
+`fleetmgr host rekey`, leaves the bundle key alone. See
+[Variants](secrets-runbooks.md#variants). `os-install` erases the
 whole disk, so it generates new ones, or restores them with `--identity`. No
 copy exists anywhere else, so a reinstall either carries the identity over by hand or re-keys the host. Each
 sync fetches the host's branch of the secrets repository into a temporary repository, verifies the

@@ -406,6 +406,11 @@ names the store too, and the installer takes the host's file from it; see
 [From a store](installing.md#from-a-store) in *Installing a machine*. Without
 `--delivery` the three commands do exactly what they did.
 
+**A host needs a bundle key.** `fleetmgr deliver` skips a host whose enrollment
+record names no bundle key, with `run fleetmgr host enroll <host> to add one`.
+Run `fleetmgr host enroll <host>` for a host enrolled before the bundle key
+existed.
+
 **Keeping it current.** `fleetmgr inventory publish` and every
 `fleetmgr secrets` command that pushes a delivery host's branch end by running
 `fleetmgr deliver` for it, which signs a new manifest when a branch moved and

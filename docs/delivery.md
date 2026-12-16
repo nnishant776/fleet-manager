@@ -231,8 +231,8 @@ alone, as a binary file. The recipient is the host's `bundle_recipient` in its
 `enroll` record on its branch of the secrets. `deliver` also requires the
 host's `age_recipient` to be one of the recipients its secrets file is
 encrypted to, so a stale record cannot send a file to the wrong host. A host
-whose record has no `bundle_recipient` is skipped, with the words "run
-fleetmgr host enroll <host> to add one". The maintainer's recovery recipient is not added: the
+whose record has no `bundle_recipient` is skipped, with the words
+`run fleetmgr host enroll <host> to add one`. The maintainer's recovery recipient is not added: the
 repositories can rebuild any bundle.
 
 Every bundle has a *content id*: the SHA-256 of its refs and their objects, as

@@ -377,8 +377,8 @@ The recipient is the host's `bundle_recipient` in its `enroll` file on its
 branch of the secrets. `deliver` also requires the host's `age_recipient` to be
 one of the recipients that `hosts/<name>.yaml` is encrypted to, so a stale
 `enroll` file cannot send a bundle to the wrong host. A host whose file has no
-`bundle_recipient` is skipped, with "its enrollment record names no bundle key:
-run fleetmgr host enroll <host> to add one". The maintainer's recovery recipient is not added to
+`bundle_recipient` is skipped, with `its enrollment record names no bundle key:
+run fleetmgr host enroll <host> to add one`. The maintainer's recovery recipient is not added to
 the file, because the repositories can rebuild any bundle. The host decrypts
 with `age --decrypt -i <its bundle key>`. A file larger than `maxBytes` is
 refused, 32 MiB by default.
@@ -388,13 +388,13 @@ network. If a flaw in it were used, the attacker would hold whatever key it
 holds. With `age.key` that would be the key to all of the host's secrets. So
 stage one gets only `bundle.key`, which opens bundles and nothing else, and no
 secrets file is encrypted to it. Stage two and sops-nix keep `age.key`. The two
-keys rotate apart: a new bundle key changes the content id and nothing in the
+keys change apart: a new bundle key changes the content id and nothing in the
 secrets. `fleetmgr-secrets-sync init` makes `bundle.key` whenever it is missing,
 and `fleetmgr-identity --export` carries it as `bundle_key`. A host enrolled
 before the bundle key existed has no `bundle_recipient`, and `deliver` skips
 it. Run `fleetmgr host enroll <host>` again: it makes the missing key on the
-host and updates the record, in a commit of `enroll` alone, "host-enroll:
-<host>, its bundle key".
+host and updates the record, in a commit of `enroll` alone,
+`host-enroll: <host>, its bundle key`.
 
 ### The store's disk
 

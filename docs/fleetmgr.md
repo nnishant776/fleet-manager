@@ -243,8 +243,10 @@ configuration sets `fleet.support.keysFromSecrets`, `fleetmgr support-key add`,
 `remove` and `rotate` change support's keys there instead of in the configuration; and
 `fleetmgr host enroll` checks, before it switches the host, that its branch holds every
 secret the configuration declares, reading the sops files without decrypting them.
+Run on a host that is already enrolled, `fleetmgr host enroll` completes its
+identity: it makes a missing bundle key and updates the host's record.
 `fleetmgr host rekey` moves an enrolled host to a new, post-quantum age key, and
-`fleetmgr host check` notes the host's files that still name a classic one.
+keeps its bundle key. `fleetmgr host check` notes the host's files that still name a classic one.
 
 ## The old name
 

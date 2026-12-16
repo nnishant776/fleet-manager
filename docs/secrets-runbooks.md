@@ -313,8 +313,23 @@ the TPM as `os-install` printed.
   volume, nothing changes. `os-install` erases it, so to carry the identity
   over, run `sudo fleetmgr-identity --export > /media/usb/laptop1.identity` on the
   old install, then install with `--identity /media/usb/laptop1.identity` at
-  the end of the prep line. No enrollment and no change to a repository or the
-  forge is needed. Shred the file afterwards.
+  the end of the prep line, and shred the file afterwards. If the document
+  carries `bundle_key`, no enrollment and no change to a repository or the
+  forge is needed. A document exported before the host had a bundle key has
+  none, so the install makes a new one. If the host's record names a bundle
+  key, it names the old one, and stage one of the host's delivery fails with
+  "the file does not decrypt with this machine's bundle key, or it is
+  damaged". If the record names none, `fleetmgr deliver` skips the host.
+  Either way, run `fleetmgr host enroll laptop1 --flake <configuration checkout>`
+  after the install to update the record. To avoid it, export again once the
+  host has its bundle key.
+- **Enrolled before the bundle key.** `fleetmgr deliver` skips the host, with
+  "its enrollment record names no bundle key: run fleetmgr host enroll laptop1
+  to add one". Run `fleetmgr host enroll laptop1 --flake <configuration checkout>`.
+  It makes the missing `bundle.key` on the host and keeps its other keys. Then
+  it updates the host's record in a commit of its own, "host-enroll: laptop1,
+  its bundle key", and pushes `host/laptop1`. If the deploy keys are not the
+  record's, it refuses. Nothing in the secrets is re-encrypted.
 - **Reinstall, new identity.** An install from a new prep line writes a new
   enrollment file. Run `fleetmgr secrets host-rekey laptop1 --from laptop1.enroll` and
   `git push origin host/laptop1`, add the new deploy key on the forge and
