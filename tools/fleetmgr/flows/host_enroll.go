@@ -35,6 +35,12 @@ var HostEnroll = &engine.Flow{
 		"registers its deploy key read-only, then syncs the host and checks it. Steps that are\n" +
 		"done already are skipped, so it can be run again after a failure.\n" +
 		"\n" +
+		"On a host that is enrolled already, it completes the identity: init makes a key the host lacks,\n" +
+		"such as its bundle key, and when the enrollment file names a bundle key the record on host/<host>\n" +
+		"lacks, or another one, the record is updated in a commit of its own and pushed. That needs a host\n" +
+		"whose fleetmgr-secrets-sync makes bundle keys: when it makes none, the run stops, and enrolls\n" +
+		"nothing. For a host that takes deliveries, give --delivery, or run fleetmgr deliver <host> after it.\n" +
+		"\n" +
 		"The switch is a trial. The host fetches its secrets first, so that the new system has\n" +
 		"support's keys. The new system is activated with a timer armed that brings back the one\n" +
 		"before after --trial-minutes, and it stays, as the boot default, only once fleetmgr has\n" +
@@ -113,6 +119,7 @@ var enrollIdentitySteps = []engine.Step{
 	{
 		Title: "Create or complete {{.host}}'s identity",
 		Why: "Its age key decrypts its secrets, its deploy key fetches them, its configuration key fetches a private configuration, and its bundle key opens the bundles delivered to it. All are made on the host and never leave it; init makes only what is missing, so a host that lacks one of them, such as the bundle key, gets that one and keeps the rest. " +
+			"A host whose own fleetmgr-secrets-sync is from before bundle keys makes none, and the run stops at the next step. " +
 			"A host without fleetmgr's tools yet runs init from the fleet-manager commit checked above, before its switch, which for a private configuration needs the key.",
 		When: func(x *engine.Ctx) (bool, string) {
 			if x.Value("has_identity") == "true" && x.Value("has_config_key") == "true" && x.Value("has_bundle_key") == "true" {
@@ -124,12 +131,12 @@ var enrollIdentitySteps = []engine.Step{
 	},
 	{
 		Title: "Copy its enrollment file here",
-		Why:   "It holds the public halves only. Copied over SSH to a host whose key is known, so it cannot be swapped on the way; the checksums must match.",
+		Why:   "It holds the public halves only. Copied over SSH to a host whose key is known, so it cannot be swapped on the way; the checksums must match. A file that names no bundle key stops the run: the host's fleetmgr-secrets-sync is from before bundle keys.",
 		Do:    engine.Func(copyEnrollment),
 	},
 	{
 		Title: "Enroll {{.host}} in the secrets repository",
-		Why:   "fleetmgr secrets host-enroll creates its branch, host/{{.host}}, with its empty file encrypted to it and to your recovery recipient, each step shown.",
+		Why:   "fleetmgr secrets host-enroll creates its branch, host/{{.host}}, with its empty file encrypted to it and to your recovery recipient, each step shown. For a host enrolled with this identity whose record lacks its bundle key, or names another, it updates the record alone.",
 		When:  enrolledWithThisIdentity,
 		Do:    engine.Func(runHostEnroll),
 	},
@@ -276,6 +283,7 @@ id support >/dev/null 2>&1 && echo has_support=true || echo has_support=false`).
 	x.UI.OK("logged in as " + x.Value("login") + ", with sudo")
 	report("has_tooling", "runs a configuration with secrets", "does not run a configuration with secrets yet")
 	report("has_identity", "has its identity", "has no identity yet")
+	report("has_bundle_key", "has its bundle key", "has no bundle key yet")
 	report("has_checkout", "has a checkout in /etc/nixos, fetching "+x.Value("origin"), "has no checkout in /etc/nixos")
 	report("has_support", "has the support account", "has no support account yet")
 	// Where the configuration says the host syncs from, if the flake can tell.
@@ -602,6 +610,13 @@ func copyEnrollment(x *engine.Ctx) error {
 	if err := secrets.CheckBundleRecipient(e.BundleRecipient, e.AgeRecipient); err != nil {
 		return fmt.Errorf("from the host: %w", err)
 	}
+	if e.BundleRecipient == "" {
+		if x.Options.DryRun {
+			x.UI.Note("the file names no bundle key yet; init would make one if the host's tools have bundle keys")
+		} else {
+			return noBundleKey(x)
+		}
+	}
 	x.Values["recipient"], x.Values["deploy_key"], x.Values["config_key"] = e.AgeRecipient, e.DeployKey, e.ConfigKey
 	x.Values["bundle_recipient"] = e.BundleRecipient
 	if x.Options.DryRun {
@@ -613,6 +628,20 @@ func copyEnrollment(x *engine.Ctx) error {
 	}
 	x.UI.OK("copied to " + path + ", checksum " + remote[:16] + "… on both sides")
 	return nil
+}
+
+// noBundleKey is the error for an enrollment file that names no bundle key:
+// the fleetmgr-secrets-sync that made it is from before bundle keys.
+func noBundleKey(x *engine.Ctx) error {
+	host := x.Value("host")
+	if x.Value("has_tooling") == "true" {
+		return fmt.Errorf("%s's own fleetmgr-secrets-sync makes no bundle key: sync %s to a fleet-manager that has bundle keys, then run this again", host, host)
+	}
+	rev := x.Value("installer_rev")
+	if len(rev) > 12 {
+		rev = rev[:12]
+	}
+	return fmt.Errorf("the fleet-manager commit %s, whose fleetmgr-secrets-sync ran on %s, makes no bundle key: pin a fleet-manager that has bundle keys, then run this again", rev, host)
 }
 
 // cutLast splits off the last line.
@@ -659,8 +688,8 @@ func enrolledWithThisIdentity(x *engine.Ctx) (bool, string) {
 
 func runHostEnroll(x *engine.Ctx) error {
 	if other := x.Value("enrolled_with"); other != "" {
-		return fmt.Errorf("%s is enrolled with another identity (%s…); if it was reinstalled, run fleetmgr secrets host-rekey %s --from %s",
-			x.Value("host"), other[:12], x.Value("host"), x.Value("from"))
+		return fmt.Errorf("%s is enrolled with another identity (%s…); if it was reinstalled, run fleetmgr secrets host-rekey %s --from %s --enroll-sha256 '%s'",
+			x.Value("host"), other[:12], x.Value("host"), x.Value("from"), x.Value("enroll-sha256"))
 	}
 	args := []string{"secrets", "host-enroll", "{{.host}}", "--from", "{{.from}}", "--enroll-sha256", "{{.enroll-sha256}}", "--repo", "{{.repo}}", "--recovery", "{{.recovery}}"}
 	if x.Options.Yes {

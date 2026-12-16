@@ -136,7 +136,7 @@ type deliveryHost struct {
 	config    string           // the inventory's host/<name> tip
 	secrets   string           // the secrets repository's host/<name> tip
 	users     []delivery.Floor // the listed users' tips, in the order hosts/<name>.yaml lists them
-	recipient string           // the host's bundle recipient, which its bundle is sealed to
+	recipient string           // the host's bundle recipient, which its bundle is encrypted to
 	old       *delivery.Tag    // the manifest on origin, checked, or nil
 	oldObj    string           // its tag object
 	tag       *delivery.Tag    // the manifest this run delivers with

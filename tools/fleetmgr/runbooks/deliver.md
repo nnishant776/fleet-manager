@@ -2,7 +2,7 @@
 
 # fleetmgr deliver
 
-Sign each delivery host's manifest, and upload its bundle, encrypted to it, to its store.
+Sign each delivery host's manifest, and upload its bundle, encrypted to its bundle key, to its store.
 
 For hosts whose conf.fleet.delivery.url is set, which fetch from a store instead of
 the forge. For each, fleetmgr fetches its branch of the inventory, its branch of the
@@ -63,7 +63,7 @@ A value that is neither given nor has a default is asked for on a terminal.
 
 6. **Check or sign each host's manifest.** A manifest names the host's two branches and its users' branches as floors, and runs out after its window. You sign a new one when a tip moved, --renew asks, or it runs out within half its window; CI never signs, and skips a host whose manifest is behind.
 
-7. **Ask each store which hosts changed.** One request per store, with each host's content id, which names the commits and the bundle key its bundle would be sealed to. Only the hosts whose newest version holds something else are built and uploaded.
+7. **Ask each store which hosts changed.** One request per store, with each host's content id, which names the commits and the bundle key its bundle would be encrypted to. Only the hosts whose newest version holds something else are built and uploaded.
 
 8. **Build, encrypt and upload the changed hosts' bundles.** In a fresh bare repository: exactly the host's refs, with their full history, bundled and checked, then encrypted with age to the host's bundle key alone. Each upload names the bundle's hash and content id, and the manifest's signing time.
 

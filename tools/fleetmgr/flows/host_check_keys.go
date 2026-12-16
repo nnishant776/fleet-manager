@@ -30,7 +30,7 @@ done'`
 var hostKeysStep = engine.Step{
 	Title: "Post-quantum keys",
 	Why: "A file encrypted to a classic age key could be opened by a quantum computer later, from a copy taken today. " +
-		"The files of the host's secrets snapshot are read for the keys they are encrypted to; one that names a classic key is reported.",
+		"The files of the host's secrets snapshot are read for the keys they are encrypted to; one that names a classic key is reported, and so is a classic bundle key in the host's enrollment file.",
 	Do: engine.Func(reportClassicKeys),
 }
 

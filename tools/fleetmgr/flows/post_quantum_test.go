@@ -39,8 +39,9 @@ func runSecretsHostRekey(t *testing.T, r *userRepo, recipient, deployKey string)
 	forgetTrusted(t)
 	x, fake, out := newFakeCtx(r.respond)
 	from := filepath.Join(t.TempDir(), "nas.enroll")
-	_ = os.WriteFile(from, []byte("version: 1\nhost: nas\nage_recipient: "+recipient+"\nsecrets_deploy_pubkey: "+deployKey+"\n"), 0o644)
-	err := engine.RunWith(x, SecretsHostRekey, map[string]string{"repo": t.TempDir(), "recovery": "", "host": "nas", "from": from})
+	doc := "version: 1\nhost: nas\nage_recipient: " + recipient + "\nsecrets_deploy_pubkey: " + deployKey + "\n"
+	_ = os.WriteFile(from, []byte(doc), 0o644)
+	err := engine.RunWith(x, SecretsHostRekey, map[string]string{"repo": t.TempDir(), "recovery": "", "host": "nas", "from": from, "enroll-sha256": sumOf(doc)})
 	return err, fake, out.String()
 }
 

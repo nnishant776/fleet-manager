@@ -13,8 +13,8 @@ import (
 // EnrollSumInput is the hash the installer shows for the enrollment file.
 var EnrollSumInput = engine.Input{
 	Name:   "enroll-sha256",
-	Prompt: "The enrollment file's sha256",
-	Help:   "The sha256 the installer's screen shows for the enrollment file; spaces are ignored, and at least its first 32 hex digits are needed",
+	Prompt: "The enrollment file's SHA-256",
+	Help:   "The enrollment file's SHA-256, as the installer shows it or sudo fleetmgr-identity --sum prints it on the host; the sha256: in front, spaces and capitals are ignored (quote it when it has spaces), and at least its first 32 hex digits are needed",
 }
 
 // minSumDigits is the fewest hex digits of the hash that are compared.
@@ -48,7 +48,7 @@ func CheckEnrollmentSum(doc, given string) error {
 func CheckEnrollmentSumStep() engine.Step {
 	return engine.Step{
 		Title: "Check the enrollment file against the installer's hash",
-		Why:   "The file may travel by a stick or a copy. The sha256 the installer shows on its own screen proves it is the file the host made.",
+		Why:   "The file may come on a USB stick or as a copy over SSH. The SHA-256 the installer shows on its own screen proves it is the file the host made; if they differ, nothing is changed.",
 		Do: engine.Func(func(x *engine.Ctx) error {
 			if err := CheckEnrollmentSum(x.Value("enrollment"), x.Value("enroll-sha256")); err != nil {
 				return err

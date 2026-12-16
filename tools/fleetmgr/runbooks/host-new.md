@@ -2,7 +2,7 @@
 
 # fleetmgr host new
 
-Write a new host's folder, publish it, print the install line, and set up its secrets from the enrollment file the installer shows.
+Write a new host's folder, publish it, print the install line, and set up its secrets from the enrollment file the installer makes.
 
 fleetmgr host new sets up a machine that is to be installed from a private inventory, in one guided run.
 
@@ -15,8 +15,9 @@ checked by evaluating the host. It checks the host evaluates, commits, pushes an
 checks the commits the install takes and prints the line to run on the machine booted from the NixOS
 installer, as fleetmgr install prep does.
 
-Part 2, when the installer shows the host's enrollment file: on a terminal it waits for you to copy the file
-to the path it names; a later run takes it with --from. It enrolls the host in the secrets repository,
+Part 2, when the installer shows the SHA-256 of the host's enrollment file: on a terminal it waits for you to copy
+the file to the path it names, and asks for the SHA-256, which the file must match; a later run takes both with
+--from and --enroll-sha256. It enrolls the host in the secrets repository,
 stores support's keys (--support-keys), each account's password (asked twice and hashed here; --no-password
 for an account that logs in by key only) and login keys (--keys name=file), pushes the host's branch, and
 registers the host's deploy key on the secrets repository and its configuration key on the inventory, both
@@ -33,7 +34,8 @@ fleetmgr host new [HOST] [flags]
 fleetmgr host new desk1 --flake inventory --repo secrets
 fleetmgr host new desk1 --flake inventory --repo secrets --platform x86_64-linux --role developer \
     --machine-type desktop --boot uefi --disk /dev/nvme0n1 --network networkmanager \
-    --account 'alice:Alice Liddell:admin' --support-keys ~/support.pub --from ~/desk1.enroll
+    --account 'alice:Alice Liddell:admin' --support-keys ~/support.pub --from ~/desk1.enroll \
+    --enroll-sha256 'sha256: 1a2b 3c4d 5e6f 7081 92a3 b4c5 d6e7 f801'
 ```
 
 ## Flags
@@ -60,8 +62,8 @@ fleetmgr host new desk1 --flake inventory --repo secrets --platform x86_64-linux
 | `--override` | Where a setting is also set outside the host's files, or in a way fleetmgr does not change in place, write a lib.mkForce that takes its place; --yes alone does not |
 | `--repo` | Your clone of the secrets repository, left on main, or the name of a repository (fleetmgr repo list), which means the tool's own clone of it; defaults to FLEETMGR_SECRETS_REPO, then this directory |
 | `--recovery` | Your passphrase-encrypted age identity (age -p). Empty: sops uses SOPS_AGE_KEY_FILE or SOPS_AGE_KEY |
-| `--from` | The enrollment file the installer shows, copied here; without it, a run on a terminal waits for it |
-| `--enroll-sha256` | The sha256 the installer's screen shows for the enrollment file; spaces are ignored, and at least its first 32 hex digits are needed; asked for on a terminal when not given, and needed with --yes |
+| `--from` | The enrollment file the installer makes, copied here; without it, a run on a terminal waits for it |
+| `--enroll-sha256` | The enrollment file's SHA-256, as the installer shows it or sudo fleetmgr-identity --sum prints it on the host; the sha256: in front, spaces and capitals are ignored (quote it when it has spaces), and at least its first 32 hex digits are needed; asked for on a terminal when not given; needed with --yes, and without a terminal |
 | `--user` | The account the maintainer logs in to the host as; support by default |
 | `--support-keys` | The SSH public keys, one per line, that log in to the support account; needed unless host/\<host> of the secrets repository holds them already |
 | `--no-password` | An account that logs in by key only, and gets no password; given once per account; may be given more than once |
@@ -100,7 +102,7 @@ A value that is neither given nor has a default is asked for on a terminal.
 
 13. **Run this on the installer.** On the machine booted from the NixOS installer. Typing it is error-prone: set a password there with passwd, then ssh nixos@\<its address> from here and paste it. Before you answer ssh's question about the host key, compare the fingerprint it shows with the one the installer's own screen shows (ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub there): something else on the network could pose as it, and would get the disk passphrase you type.
 
-14. **Take HOST's enrollment file.** The installer makes the host's identity first and shows its enrollment file: the public halves only, its age recipient and its two deploy keys. It is checked to be HOST's before anything is done with it.
+14. **Take HOST's enrollment file.** The installer makes the host's identity first, and shows where its enrollment file is and the file's SHA-256: the file holds the public halves only, its age recipient, its bundle recipient and its two deploy keys. It is checked against that SHA-256, and to be HOST's, before anything is done with it.
 
 15. **Open the secrets repository.** The change builds on the host's branch and encrypts for the recipients that branch names, so git must check its signatures against keys a pushed commit cannot change. New files are encrypted to the host and to your recovery recipient, which fleetmgr setup caches.
 
@@ -138,7 +140,7 @@ if [ "$(git -C "$(dirname "$f")" rev-parse --is-inside-work-tree 2>/dev/null)" =
 
 23. **Register HOST's configuration key, read-only.** Its configuration comes over SSH, from a private repository, and this key is how HOST fetches it. Read-only, like the deploy key.
 
-24. **Deliver HOST through its store.** fleetmgr deliver signs HOST's manifest, the tag delivery/HOST, which names its branch of the inventory and its branch of the secrets, and uploads its file, encrypted to it alone, to DELIVERY: from now on that is where it takes them from. Its deploy keys stay registered, unused by its sync.
+24. **Deliver HOST through its store.** fleetmgr deliver signs HOST's manifest, the tag delivery/HOST, which names its branch of the inventory and its branch of the secrets, and uploads its file, encrypted to its bundle key alone, to DELIVERY: from now on that is where it takes them from. Its deploy keys stay registered, unused by its sync.
 
 25. **Next.** What is left to do on the installer, and after the first boot.
 

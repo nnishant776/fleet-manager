@@ -306,7 +306,7 @@ func writeEnrollDelivery(x *engine.Ctx) error {
 var deliverEnrolledStep = withDelivery(engine.Step{
 	Title: "Deliver {{.host}} through its store",
 	Why: "fleetmgr deliver signs {{.host}}'s manifest, the tag delivery/{{.host}}, which names its branch of the inventory and its branch of the secrets, " +
-		"and uploads its file, encrypted to it alone, to {{.delivery}}: from now on that is where it takes them from. " +
+		"and uploads its file, encrypted to its bundle key alone, to {{.delivery}}: from now on that is where it takes them from. " +
 		"Its deploy keys stay registered, unused by its sync.",
 	Do: engine.Func(deliverEnrolled),
 })

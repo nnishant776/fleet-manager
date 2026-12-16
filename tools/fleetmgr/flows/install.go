@@ -96,7 +96,7 @@ var Install = &engine.Flow{
 		},
 		{
 			Title: "Install {{.host}}",
-			Why:   "os-install does the rest, and asks for what it needs: the host name typed out before it erases anything, and the disk passphrase twice when the disks are encrypted. It partitions, formats and mounts the disks at /mnt, installs onto them, and creates the host's identity when it fetches secrets.",
+			Why:   "os-install does the rest, and asks for what it needs: the host name typed out before it erases anything, and the disk passphrase twice when the disks are encrypted. It partitions, formats and mounts the disks at /mnt, installs onto them, and creates the host's identity when it fetches secrets. Then, for a host that fetches secrets, it shows the enrollment file's path and SHA-256, and waits while you enroll the host, unless --no-enroll is given.",
 			Do:    engine.Func(runOSInstall),
 		},
 		{

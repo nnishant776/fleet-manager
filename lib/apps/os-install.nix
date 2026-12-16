@@ -242,11 +242,13 @@ pkgs.writeShellApplication {
         echo
         echo "Enrollment file for $host: $ramState/$host.enroll"
         fleetmgr-identity --state "$ramState" --sum
-        echo "Copy the file with --enroll-out or over SSH. The maintainer types the hash above."
         if [ -n "$enrollOut" ]; then
           cp -- "$ramState/$host.enroll" "$enrollOut"
           echo "os-install: enrollment file copied to $enrollOut"
+        else
+          echo "Copy the file over SSH with sudo cat: the directory is root's."
         fi
+        echo "The maintainer types the hash above."
         if $delivery; then
           echo "On the maintainer's machine: fleetmgr host new $host --from <that file> --enroll-sha256 <the hash>, with the flags it was set up with,"
           echo "enrolls it and delivers it. Or: fleetmgr secrets host-enroll $host --from <that file> --enroll-sha256 <the hash>, push host/$host,"
@@ -618,11 +620,13 @@ pkgs.writeShellApplication {
         echo
         echo "Enrollment file for $host: $state/$host.enroll"
         fleetmgr-identity --state "$state" --sum
-        echo "Copy the file with --enroll-out or over SSH. The maintainer types the hash above."
         if [ -n "$enrollOut" ]; then
           cp -- "$state/$host.enroll" "$enrollOut"
           echo "os-install: enrollment file copied to $enrollOut"
+        else
+          echo "Copy the file over SSH with sudo cat: the directory is root's."
         fi
+        echo "The maintainer types the hash above."
         if $noEnroll; then
           enrollSkipped=true
         elif $interactive; then
@@ -710,8 +714,9 @@ pkgs.writeShellApplication {
       jq -r '.luks[] | "      sudo systemd-cryptenroll --tpm2-device=auto --tpm2-pcrs=7 " + .' <<<"$facts"
     fi
     if $enrollSkipped; then
-      echo "  - Enrollment was skipped. The enrollment file is $statePath/$host.enroll on the"
-      echo "    installed system; 'sudo fleetmgr-identity --sum' shows its hash after boot."
+      echo "  - Enrollment was skipped. Keep the hash shown above: enrolling needs it."
+      echo "    The file is $statePath/$host.enroll, on the fleetmgr volume; booted"
+      echo "    from the installer, sha256sum of it shows the hash again."
     fi
   '';
 }

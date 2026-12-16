@@ -519,8 +519,9 @@ func TestHostRekeyRotatesTheFilesOfListedUsersOnTheirBranches(t *testing.T) {
 		return r.respond(s)
 	})
 	from := filepath.Join(t.TempDir(), "nas.enroll")
-	_ = os.WriteFile(from, []byte("version: 1\nhost: nas\nage_recipient: age1pq1newhost\nsecrets_deploy_pubkey: ssh-ed25519 AAAA x\n"), 0o644)
-	err := engine.RunWith(x, SecretsHostRekey, map[string]string{"repo": t.TempDir(), "recovery": "", "host": "nas", "from": from})
+	doc := "version: 1\nhost: nas\nage_recipient: age1pq1newhost\nsecrets_deploy_pubkey: ssh-ed25519 AAAA x\n"
+	_ = os.WriteFile(from, []byte(doc), 0o644)
+	err := engine.RunWith(x, SecretsHostRekey, map[string]string{"repo": t.TempDir(), "recovery": "", "host": "nas", "from": from, "enroll-sha256": sumOf(doc)})
 	if err != nil {
 		t.Fatalf("%v\n%s", err, out)
 	}

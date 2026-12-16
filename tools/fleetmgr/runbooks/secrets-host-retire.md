@@ -79,7 +79,7 @@ if [ "$(git -C "$(dirname "$f")" rev-parse --is-inside-work-tree 2>/dev/null)" =
 
 10. **Also to rotate, as it took deliveries.** What the host could decrypt includes the files the store gave it.
 
-   > 4. Its last file from RETIRE_STORE stays on its disk, and its key opens it for good: it holds host/HOST of the
+   > 4. Its last file from RETIRE_STORE stays on its disk, and its bundle key opens it for good: it holds host/HOST of the
    > inventory and of the secrets, and the branches of the users it lists, as they were then. Rotate what
    > their files held for HOST, as in 3, and keep in mind that its configuration as of then is known.
    > 5. Remove HOST's folder from the inventory, and publish, so that no deliver asks for it again.

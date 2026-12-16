@@ -14,7 +14,8 @@ the new key on the host, beside the old one, and rewrites the enrollment file,
 which is copied here over SSH and checked against the hash the host printed.
 The host's files are re-encrypted to the new key, as fleetmgr secrets
 host-rekey does, with the recovery recipient kept; the commit is signed and
-the host's branch pushed after you confirm. The deploy keys do not change. The
+the host's branch pushed after you confirm. The deploy keys and the bundle key
+do not change, though a host that has no bundle key yet gets one. The
 host syncs, a new support login and sudo are tested, and the host shows that
 every file opens with the new key alone. The sync keeps the snapshot of the
 secrets the host last started with, to go back to, so the host must also have
@@ -92,13 +93,13 @@ if [ "$(git -C "$(dirname "$f")" rev-parse --is-inside-work-tree 2>/dev/null)" =
    $ ssh -o ForwardAgent=no -o BatchMode=yes -o ConnectTimeout=10 USER@ADDRESS 'systemctl is-system-running || true; systemctl --failed --no-legend --plain | cut -d'\'' '\'' -f1'
    ```
 
-8. **Make the new key on HOST.** fleetmgr-secrets-sync rekey makes a post-quantum key and puts it before the old one in age.key, so that the host opens files sealed to either; the old key is also kept alone, as age.key.old. It rewrites the enrollment file for the new key and prints the file's sha256. Run again, it reuses the key it made.
+8. **Make the new key on HOST.** fleetmgr-secrets-sync rekey makes a post-quantum key and puts it before the old one in age.key, so that the host opens files sealed to either; the old key is also kept alone, as age.key.old. It makes a bundle key if the host has none. It rewrites the enrollment file for the new key and prints the file's SHA-256. Run again, it reuses the key it made.
 
    ```
    $ ssh -o ForwardAgent=no -o BatchMode=yes -o ConnectTimeout=10 USER@ADDRESS 'sudo -n fleetmgr-secrets-sync rekey --state /var/lib/fleet --host HOST'
    ```
 
-9. **Copy HOST's enrollment file.** Over SSH, then checked against the hash the host printed. It names the new key, and the same deploy keys as the record on the host's branch.
+9. **Copy HOST's enrollment file.** Over SSH, then checked against the hash the host printed. It names the new key, the same deploy keys as the record on the host's branch, and the same bundle key when the record names one.
 
 10. **Re-encrypt HOST's files to its new key.** As fleetmgr secrets host-rekey does: in the host's own file and its users' files the old recipient is replaced by the new one, and the recovery recipient stays; the files of users the host lists are re-encrypted on their own branches. The enrollment record is replaced, and the commit is signed. The deploy keys have not changed, so there is none to register.
 

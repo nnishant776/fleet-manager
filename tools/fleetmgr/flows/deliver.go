@@ -29,7 +29,7 @@ import (
 var Deliver = &engine.Flow{
 	Path:  []string{"deliver"},
 	Title: "Deliver hosts through their store",
-	Short: "Sign each delivery host's manifest, and upload its bundle, encrypted to it, to its store",
+	Short: "Sign each delivery host's manifest, and upload its bundle, encrypted to its bundle key, to its store",
 	Long: "For hosts whose conf.fleet.delivery.url is set, which fetch from a store instead of\n" +
 		"the forge. For each, fleetmgr fetches its branch of the inventory, its branch of the\n" +
 		"secrets and its users' branches, checks the manifest, the tag delivery/<host>, and signs\n" +
@@ -94,7 +94,7 @@ var Deliver = &engine.Flow{
 		},
 		{
 			Title: "Ask each store which hosts changed",
-			Why: "One request per store, with each host's content id, which names the commits and the bundle key its bundle would be sealed to. " +
+			Why: "One request per store, with each host's content id, which names the commits and the bundle key its bundle would be encrypted to. " +
 				"Only the hosts whose newest version holds something else are built and uploaded.",
 			When: deliverHasHosts,
 			Do:   engine.Func(func(x *engine.Ctx) error { return runOf(x).checkStores() }),

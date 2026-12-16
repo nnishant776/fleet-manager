@@ -42,11 +42,13 @@ var HostAdopt = &engine.Flow{
 		"Then it commits, pushes, and publishes the host's branch.\n" +
 		"\n" +
 		"Then the machine is brought under the fleet, as fleetmgr host enroll brings a host: its identity, its\n" +
-		"branch of the secrets repository, its keys registered. The passwords and login keys of the accounts its\n" +
-		"configuration takes from the secrets are stored there as the machine has them, so that everyone keeps\n" +
-		"theirs, with support's from --support-keys. After the checks of a switch, and a list of the services that\n" +
-		"would stop, it switches for a trial (--trial-minutes): unless support logs in to the new system, the\n" +
-		"machine goes back by itself. Then /etc/nixos becomes the fleet's checkout, and the host syncs.\n" +
+		"branch of the secrets repository, its keys registered. It stops, enrolling nothing, when the\n" +
+		"fleetmgr-secrets-sync that makes its identity makes no bundle key. The passwords and login keys of\n" +
+		"the accounts its configuration takes from the secrets are stored there as the machine has them, so\n" +
+		"that everyone keeps theirs, with support's from --support-keys. After the checks of a switch, and a\n" +
+		"list of the services that would stop, it switches for a trial (--trial-minutes): unless support logs\n" +
+		"in to the new system, the machine goes back by itself. Then /etc/nixos becomes the fleet's checkout,\n" +
+		"and the host syncs.\n" +
 		"\n" +
 		"A personal machine (conf.fleet.personal) lets its owner make their own account at the first boot, and\n" +
 		"keeps that account out of the configuration. This starts bringing it in. fleetmgr logs in to the host as\n" +

@@ -74,7 +74,8 @@ var HostRekey = &engine.Flow{
 		"which is copied here over SSH and checked against the hash the host printed.\n" +
 		"The host's files are re-encrypted to the new key, as fleetmgr secrets\n" +
 		"host-rekey does, with the recovery recipient kept; the commit is signed and\n" +
-		"the host's branch pushed after you confirm. The deploy keys do not change. The\n" +
+		"the host's branch pushed after you confirm. The deploy keys and the bundle key\n" +
+		"do not change, though a host that has no bundle key yet gets one. The\n" +
 		"host syncs, a new support login and sudo are tested, and the host shows that\n" +
 		"every file opens with the new key alone. The sync keeps the snapshot of the\n" +
 		"secrets the host last started with, to go back to, so the host must also have\n" +
@@ -110,7 +111,7 @@ var HostRekey = &engine.Flow{
 		{
 			Title: "Make the new key on {{.host}}",
 			Why: "fleetmgr-secrets-sync rekey makes a post-quantum key and puts it before the old one in age.key, so that the host opens files sealed to either; the old key is also kept alone, as age.key.old. " +
-				"It rewrites the enrollment file for the new key and prints the file's sha256. Run again, it reuses the key it made.",
+				"It makes a bundle key if the host has none. It rewrites the enrollment file for the new key and prints the file's SHA-256. Run again, it reuses the key it made.",
 			When: func(x *engine.Ctx) (bool, string) {
 				switch {
 				case x.Value("rekey_done") == "true":
@@ -142,7 +143,7 @@ var HostRekey = &engine.Flow{
 		},
 		{
 			Title: "Copy {{.host}}'s enrollment file",
-			Why:   "Over SSH, then checked against the hash the host printed. It names the new key, and the same deploy keys as the record on the host's branch.",
+			Why:   "Over SSH, then checked against the hash the host printed. It names the new key, the same deploy keys as the record on the host's branch, and the same bundle key when the record names one.",
 			When: func(x *engine.Ctx) (bool, string) {
 				if x.Value("enroll_sum") == "" {
 					return false, "no new key was made in this run"
@@ -348,7 +349,7 @@ func lookAtHostKey(x *engine.Ctx) error {
 		x.Values["old_recipient"] = st.Recipient
 		if onBranch != st.Recipient {
 			return fmt.Errorf("%s, but %s's key is %s: the two must agree before a move. If %s was reinstalled with a new identity, "+
-				"use fleetmgr secrets host-rekey %s with its enrollment file", describe, host, short(st.Recipient), host, host)
+				"use fleetmgr secrets host-rekey %s with its enrollment file and the SHA-256 the installer shows for it", describe, host, short(st.Recipient), host, host)
 		}
 		if st.Key == "post-quantum" {
 			x.Values["rekey_done"], x.Values["new_recipient"] = "true", st.Recipient
@@ -554,7 +555,7 @@ func copyRekeyEnrollment(x *engine.Ctx) error {
 		}
 		if was.DeployKey != e.DeployKey || (was.ConfigKey != "" && was.ConfigKey != e.ConfigKey) {
 			return fmt.Errorf("the enrollment file names other deploy keys than the record on %s: a move keeps them, so %s's keys were replaced some other way. "+
-				"Look at it before going on; for a host reinstalled with a new identity, use fleetmgr secrets host-rekey", x.Value("branch"), host)
+				"Look at it before going on; for a host reinstalled with a new identity, use fleetmgr secrets host-rekey with its enrollment file and the SHA-256 the installer shows for it", x.Value("branch"), host)
 		}
 		// A rekey moves age.key only: the bundle key is the record's, or new
 		// where the record had none.

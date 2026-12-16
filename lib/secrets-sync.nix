@@ -34,9 +34,10 @@ in
              fleetmgr-secrets-sync check --state DIR --host H --config FLAKEREF [--snapshot NAME]
              fleetmgr-secrets-sync rekey --state DIR --host H [--status | --finish]
 
-        init     make the host's keys: age.key, bundle.key (opens a delivery
-                 bundle before the secrets are in), the two deploy keys, and the
-                 enrollment file; whatever is missing is made, the rest is kept
+        init     make the host's keys: age.key, bundle.key (opens the delivery
+                 bundles in stage one, which so never holds age.key), the two
+                 deploy keys, and the enrollment file; whatever is missing is
+                 made, the rest is kept
         sync     fetch, check and make a snapshot, and make it the one in use;
                  with --stage, only make it, and print its name for use
         use      make a snapshot the one in use, once it opens with this host's key
@@ -403,7 +404,7 @@ in
               if [ "$attempt" -ge 5 ]; then
                 if grep -q 'Permission denied (publickey)' "$tmp/err"; then
                   echo "fleetmgr-secrets-sync: the forge rejected this host's deploy key; it has to be enrolled:" >&2
-                  echo "fleetmgr-secrets-sync: show it with 'fleetmgr-identity' and run 'fleetmgr secrets host-enroll $host --from FILE' on the maintainer's machine" >&2
+                  echo "fleetmgr-secrets-sync: show it with 'sudo fleetmgr-identity' and its hash with 'sudo fleetmgr-identity --sum', and run 'fleetmgr secrets host-enroll $host --from FILE --enroll-sha256 HASH' on the maintainer's machine" >&2
                 fi
                 fail 10 "fetch of $what from $repo failed after $attempt attempts"
               fi

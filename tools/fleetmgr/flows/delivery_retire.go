@@ -56,7 +56,7 @@ var retireDeliveryRotateStep = engine.Step{
 		}
 		return true, ""
 	},
-	Do: engine.Show("  4. Its last file from {{.retire_store}} stays on its disk, and its key opens it for good: it holds host/{{.host}} of the\n" +
+	Do: engine.Show("  4. Its last file from {{.retire_store}} stays on its disk, and its bundle key opens it for good: it holds host/{{.host}} of the\n" +
 		"     inventory and of the secrets, and the branches of the users it lists, as they were then. Rotate what\n" +
 		"     their files held for {{.host}}, as in 3, and keep in mind that its configuration as of then is known.\n" +
 		"  5. Remove {{.host}}'s folder from the inventory, and publish, so that no deliver asks for it again."),

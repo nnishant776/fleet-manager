@@ -6,16 +6,17 @@ Only the secrets repository's half of fleetmgr host enroll: admit a host from an
 
 Creates the host's branch, host/\<host>, with its empty encrypted file, encrypted to the host and
 your recovery recipient, and the enrollment file as a record; commits, and shows the deploy key to
-register. A host that has its branch with this identity already is left as it is, except that its
-record is updated, in a commit of its own, when the file names a bundle key the record lacks or has
-another (the deploy keys must be the record's). Push the branch after.
+register. First it checks the file against the SHA-256 the installer showed (--enroll-sha256), and
+changes nothing when they differ. A host that has its branch with this identity already is left as
+it is, except that its record is updated, in a commit of its own, when the file names a bundle key
+and the record names none or another one (the deploy keys must be the record's). Push the branch after.
 A new host's age recipient must be post-quantum (age1pq1…), as fleetmgr-secrets-sync init makes.
 To enroll a running host, use fleetmgr host enroll, which does this and the steps on the host.
 
 ```
 fleetmgr secrets host-enroll [HOST] [flags]
 
-fleetmgr secrets host-enroll laptop1 --from laptop1.enroll --enroll-sha256 1a2b3c4d5e6f708192a3b4c5d6e7f801
+fleetmgr secrets host-enroll laptop1 --from laptop1.enroll --enroll-sha256 'sha256: 1a2b 3c4d 5e6f 7081 92a3 b4c5 d6e7 f801'
 ssh support@laptop1 sudo cat /var/lib/fleet/laptop1.enroll | fleetmgr secrets host-enroll laptop1 --from - --enroll-sha256 1a2b3c4d5e6f708192a3b4c5d6e7f801
 ```
 
@@ -27,7 +28,7 @@ ssh support@laptop1 sudo cat /var/lib/fleet/laptop1.enroll | fleetmgr secrets ho
 | `--recovery` | Your passphrase-encrypted age identity (age -p). Empty: sops uses SOPS_AGE_KEY_FILE or SOPS_AGE_KEY |
 | `--host` | The host's name: lowercase letters, digits and '-' |
 | `--from` | The host's enrollment file, as written by fleetmgr-secrets-sync init, or - for standard input |
-| `--enroll-sha256` | The sha256 the installer's screen shows for the enrollment file; spaces are ignored, and at least its first 32 hex digits are needed |
+| `--enroll-sha256` | The enrollment file's SHA-256, as the installer shows it or sudo fleetmgr-identity --sum prints it on the host; the sha256: in front, spaces and capitals are ignored (quote it when it has spaces), and at least its first 32 hex digits are needed |
 
 Every command also takes `--dry-run` (show every step and command; look, but
 change nothing), `-y`/`--yes` (run changes without asking) and `--verbose`.
@@ -49,11 +50,11 @@ if [ "$(git -C "$(dirname "$f")" rev-parse --is-inside-work-tree 2>/dev/null)" =
    $ cd REPO && git config --local --default '' --get core.hooksPath
    ```
 
-3. **Read the enrollment file.** It holds the host's two public keys: the age recipient its secrets are encrypted to, and the deploy key it fetches them with.
+3. **Read the enrollment file.** It holds the host's public keys: the age recipient its secrets are encrypted to, the bundle recipient its deliveries are encrypted to, and the deploy keys it fetches with.
 
-4. **Check the enrollment file against the installer's hash.** The file may travel by a stick or a copy. The sha256 the installer shows on its own screen proves it is the file the host made.
+4. **Check the enrollment file against the installer's hash.** The file may come on a USB stick or as a copy over SSH. The SHA-256 the installer shows on its own screen proves it is the file the host made; if they differ, nothing is changed.
 
-5. **Look up host/HOST.** A host's branch is host/\<name>; a host that has one is enrolled. A branch of another identity is re-keyed, not enrolled over.
+5. **Look up host/HOST.** A host's branch is host/\<name>; a host that has one is enrolled. A branch of another identity is re-keyed, not enrolled over. A branch of this identity whose record names no bundle key, or another one, has only its record updated.
 
 6. **Unlock your recovery identity.** Decrypted into this run's memory only, for the sops commands below. age asks for its passphrase.
 
@@ -65,11 +66,11 @@ if [ "$(git -C "$(dirname "$f")" rev-parse --is-inside-work-tree 2>/dev/null)" =
 
 8. **Create hosts/HOST.yaml.** sops encrypts an empty document to the host and to your recovery recipient.
 
-9. **Write the enrollment record.** enroll holds the host's public identity as the host wrote it. Hosts do not read it; it is a record of what the branch was made for.
+9. **Write the enrollment record.** enroll holds the host's public identity as the host wrote it. Hosts do not read it; fleetmgr deliver encrypts the host's bundles to the bundle key it names, and it records what the branch was made for.
 
-10. **Commit.** Signed with your key, if this checkout signs; hosts accept only signed commits. Push the branch afterwards.
+10. **Commit the new branch.** The record and the empty file, in one commit signed with your key, if this checkout signs; hosts accept only signed commits. Push the branch afterwards.
 
-11. **Commit.** Signed with your key, if this checkout signs; hosts accept only signed commits. Push the branch afterwards.
+11. **Commit the updated record.** Only for a host enrolled with this identity whose record names no bundle key, or another: the record alone, as host-enroll: HOST, its bundle key. Push the branch afterwards.
 
 12. **Remove the worktree.** It was only for this change; the commit is on BRANCH in your clone.
 

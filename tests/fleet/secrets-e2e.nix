@@ -262,7 +262,7 @@ pkgs.runCommand "fleetmgr-secrets-e2e"
     # --- host-rekey, host-retire ---
     # The new identity decrypts the host's files and the old one does not, which
     # verify checks of every identity there is; beta's branch is not touched.
-    tool host-rekey alpha --from alpha2.enroll
+    tool host-rekey alpha --from alpha2.enroll --enroll-sha256 "$(sha256sum alpha2.enroll | cut -d" " -f1)"
     want_enroll[host/alpha]=alpha2.enroll
     commit host/alpha "host-rekey: alpha"
     ids host/alpha hosts/alpha.yaml alpha2
@@ -318,7 +318,7 @@ pkgs.runCommand "fleetmgr-secrets-e2e"
     }
     if tool host-enroll beta --from beta.enroll --enroll-sha256 "$(sha256sum beta.enroll | cut -d" " -f1)" > tool.out 2>&1; then fail "committed unsigned"; fi
     unfinished "host-enroll beta"
-    if tool host-rekey alpha --from alpha.enroll > tool.out 2>&1; then fail "committed unsigned"; fi
+    if tool host-rekey alpha --from alpha.enroll --enroll-sha256 "$(sha256sum alpha.enroll | cut -d" " -f1)" > tool.out 2>&1; then fail "committed unsigned"; fi
     unfinished "host-rekey alpha"
     if printf 'pw-carol' | tool user-password carol alpha --password-stdin > tool.out 2>&1; then fail "committed unsigned"; fi
     unfinished "user-password carol alpha"
@@ -332,7 +332,7 @@ pkgs.runCommand "fleetmgr-secrets-e2e"
     # commit someone else pushed, nor run while git runs the repository's own
     # hook.
     refused() {  # refused WHAT MESSAGE: host-rekey must fail, saying MESSAGE
-      if tool host-rekey alpha --from alpha.enroll > tool.err 2>&1; then fail "$1"; fi
+      if tool host-rekey alpha --from alpha.enroll --enroll-sha256 "$(sha256sum alpha.enroll | cut -d" " -f1)" > tool.err 2>&1; then fail "$1"; fi
       grep -q "$2" tool.err || { echo "$1, without saying so"; cat tool.err; exit 1; }
     }
     git -C repo checkout -q host/alpha
@@ -487,7 +487,7 @@ pkgs.runCommand "fleetmgr-secrets-e2e"
     age-keygen -pq -o alpha3.key 2>/dev/null
     ssh-keygen -q -t ed25519 -N "" -f alpha3.deploy
     enrollment alpha3 alpha
-    tool host-rekey alpha --from alpha3.enroll
+    tool host-rekey alpha --from alpha3.enroll --enroll-sha256 "$(sha256sum alpha3.enroll | cut -d" " -f1)"
     want_enroll[host/alpha]=alpha3.enroll
     commit host/alpha "host-rekey: alpha"
     ids host/alpha hosts/alpha.yaml alpha3
@@ -528,7 +528,7 @@ pkgs.runCommand "fleetmgr-secrets-e2e"
       echo "state/fleet/repos/file$PWD/origin/trusted/$1"
     }
     check_alpha() {  # check_alpha: the checks of host/alpha's tip, which stop before any change
-      tool host-rekey alpha --from alpha3.enroll > tool.err 2>&1 || true
+      tool host-rekey alpha --from alpha3.enroll --enroll-sha256 "$(sha256sum alpha3.enroll | cut -d" " -f1)" > tool.err 2>&1 || true
     }
     check_alpha
     [ "$(cat "$(record_of host/alpha)")" = "$(git -C repo rev-parse host/alpha)" ] \

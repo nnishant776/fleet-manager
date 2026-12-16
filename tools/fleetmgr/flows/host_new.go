@@ -24,7 +24,7 @@ import (
 var HostNew = &engine.Flow{
 	Path:  []string{"host", "new"},
 	Title: "Set up a new host in the inventory, and enroll it as it is installed",
-	Short: "Write a new host's folder, publish it, print the install line, and set up its secrets from the enrollment file the installer shows",
+	Short: "Write a new host's folder, publish it, print the install line, and set up its secrets from the enrollment file the installer makes",
 	Long: "fleetmgr host new sets up a machine that is to be installed from a private inventory, in one guided run.\n" +
 		"\n" +
 		"Part 1, before the machine is installed: it asks what the host is (its platform, role and machine type,\n" +
@@ -36,8 +36,9 @@ var HostNew = &engine.Flow{
 		"checks the commits the install takes and prints the line to run on the machine booted from the NixOS\n" +
 		"installer, as fleetmgr install prep does.\n" +
 		"\n" +
-		"Part 2, when the installer shows the host's enrollment file: on a terminal it waits for you to copy the file\n" +
-		"to the path it names; a later run takes it with --from. It enrolls the host in the secrets repository,\n" +
+		"Part 2, when the installer shows the SHA-256 of the host's enrollment file: on a terminal it waits for you to copy\n" +
+		"the file to the path it names, and asks for the SHA-256, which the file must match; a later run takes both with\n" +
+		"--from and --enroll-sha256. It enrolls the host in the secrets repository,\n" +
 		"stores support's keys (--support-keys), each account's password (asked twice and hashed here; --no-password\n" +
 		"for an account that logs in by key only) and login keys (--keys name=file), pushes the host's branch, and\n" +
 		"registers the host's deploy key on the secrets repository and its configuration key on the inventory, both\n" +
@@ -50,7 +51,8 @@ var HostNew = &engine.Flow{
 	Example: "  fleetmgr host new desk1 --flake inventory --repo secrets\n" +
 		"  fleetmgr host new desk1 --flake inventory --repo secrets --platform x86_64-linux --role developer \\\n" +
 		"      --machine-type desktop --boot uefi --disk /dev/nvme0n1 --network networkmanager \\\n" +
-		"      --account 'alice:Alice Liddell:admin' --support-keys ~/support.pub --from ~/desk1.enroll",
+		"      --account 'alice:Alice Liddell:admin' --support-keys ~/support.pub --from ~/desk1.enroll \\\n" +
+		"      --enroll-sha256 'sha256: 1a2b 3c4d 5e6f 7081 92a3 b4c5 d6e7 f801'",
 	Args: []string{"host"},
 	Inputs: []engine.Input{
 		fleetmgr.FlakeInput,
@@ -85,9 +87,9 @@ var HostNew = &engine.Flow{
 		setInput, overrideInput,
 		secrets.RepoInput, secrets.RecoveryInput,
 		{Name: "from", Prompt: "Its enrollment file", Optional: true,
-			Help: "The enrollment file the installer shows, copied here; without it, a run on a terminal waits for it"},
+			Help: "The enrollment file the installer makes, copied here; without it, a run on a terminal waits for it"},
 		{Name: "enroll-sha256", Prompt: secrets.EnrollSumInput.Prompt, Optional: true,
-			Help: secrets.EnrollSumInput.Help + "; asked for on a terminal when not given, and needed with --yes"},
+			Help: secrets.EnrollSumInput.Help + "; asked for on a terminal when not given; needed with --yes, and without a terminal"},
 		{Name: "user", Prompt: "Support account", Help: "The account the maintainer logs in to the host as; support by default",
 			Default: func(*engine.Ctx) (string, error) { return "support", nil }},
 		{Name: "support-keys", Prompt: "File with support's login keys", Optional: true,
@@ -168,8 +170,8 @@ var newHostPart1 = []engine.Step{
 var newHostPart2 = []engine.Step{
 	{
 		Title: "Take {{.host}}'s enrollment file",
-		Why: "The installer makes the host's identity first and shows its enrollment file: the public halves only, its age recipient and its two deploy keys. " +
-			"It is checked to be {{.host}}'s before anything is done with it.",
+		Why: "The installer makes the host's identity first, and shows where its enrollment file is and the file's SHA-256: the file holds the public halves only, its age recipient, its bundle recipient and its two deploy keys. " +
+			"It is checked against that SHA-256, and to be {{.host}}'s, before anything is done with it.",
 		Required: true,
 		Do:       engine.Func(takeNewHostEnrollment),
 	},
@@ -492,10 +494,10 @@ func takeNewHostEnrollment(x *engine.Ctx) error {
 		from = filepath.Join(x.Value("repo"), x.Value("host")+".enroll")
 		if !fileExists(from) {
 			if !x.UI.Interactive() || x.Options.Yes {
-				return fmt.Errorf("the installer shows %s's enrollment file once it has made the host's identity: copy it here and run this again with --from <file>", x.Value("host"))
+				return fmt.Errorf("the installer shows the SHA-256 of %s's enrollment file once it has made the host's identity: copy the file here and run this again with --from <file> --enroll-sha256 <the hash shown>", x.Value("host"))
 			}
-			x.Say("On the installer, once it shows {{.host}}'s enrollment file, copy the file to " + from +
-				" (it holds public keys only; the secrets checkout's .gitignore keeps *.enroll out), and have its sha256 at hand: the installer shows it.")
+			x.Say("Once the installer shows the SHA-256 of {{.host}}'s enrollment file, copy the file to " + from +
+				" (it holds public keys only; the secrets checkout's .gitignore keeps *.enroll out), and keep the hash at hand: it is asked for next.")
 			if err := engine.WaitFor(x, "Is the file at "+from+"?"); err != nil {
 				return err
 			}

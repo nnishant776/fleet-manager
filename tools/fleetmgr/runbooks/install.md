@@ -58,7 +58,7 @@ A value that is neither given nor has a default is asked for on a terminal.
 
 8. **Choose the disks.** Each disk the layout names needs a device on this machine. Everything on those devices is erased. The disk the installer runs from is never offered.
 
-9. **Install HOST.** os-install does the rest, and asks for what it needs: the host name typed out before it erases anything, and the disk passphrase twice when the disks are encrypted. It partitions, formats and mounts the disks at /mnt, installs onto them, and creates the host's identity when it fetches secrets.
+9. **Install HOST.** os-install does the rest, and asks for what it needs: the host name typed out before it erases anything, and the disk passphrase twice when the disks are encrypted. It partitions, formats and mounts the disks at /mnt, installs onto them, and creates the host's identity when it fetches secrets. Then, for a host that fetches secrets, it shows the enrollment file's path and SHA-256, and waits while you enroll the host, unless --no-enroll is given.
 
 10. **Check the new disk.** What is on it before the reboot: the installed system and, for a host that fetches secrets, its identity.
 

@@ -199,3 +199,23 @@ func TestSecretsHostEnrollRefusesAFileThatIsNotTheInstallers(t *testing.T) {
 		}
 	}
 }
+
+func TestSecretsHostRekeyRefusesAFileThatIsNotTheInstallers(t *testing.T) {
+	r := listedAlice()
+	cacheRecovery(t)
+	forgetTrusted(t)
+	x, fake, out := newFakeCtx(r.respond)
+	from := filepath.Join(t.TempDir(), "nas.enroll")
+	doc := "version: 1\nhost: nas\nage_recipient: age1pq1newhost\nsecrets_deploy_pubkey: ssh-ed25519 AAAA x\n"
+	_ = os.WriteFile(from, []byte(doc), 0o644)
+	other := sumOf(doc + "# changed\n")
+	err := engine.RunWith(x, SecretsHostRekey, map[string]string{"repo": t.TempDir(), "recovery": "", "host": "nas", "from": from, "enroll-sha256": other})
+	if err == nil || !strings.Contains(err.Error()+out.String(), "not the file the host made") {
+		t.Fatalf("got %v\n%s", err, out)
+	}
+	for _, c := range fake.Commands() {
+		if strings.HasPrefix(c, "git worktree") || strings.HasPrefix(c, "sops") || strings.HasPrefix(c, "git commit") {
+			t.Errorf("ran %s after the refusal", c)
+		}
+	}
+}

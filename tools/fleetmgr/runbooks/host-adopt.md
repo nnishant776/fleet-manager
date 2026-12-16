@@ -21,11 +21,13 @@ goes on from it.
 Then it commits, pushes, and publishes the host's branch.
 
 Then the machine is brought under the fleet, as fleetmgr host enroll brings a host: its identity, its
-branch of the secrets repository, its keys registered. The passwords and login keys of the accounts its
-configuration takes from the secrets are stored there as the machine has them, so that everyone keeps
-theirs, with support's from --support-keys. After the checks of a switch, and a list of the services that
-would stop, it switches for a trial (--trial-minutes): unless support logs in to the new system, the
-machine goes back by itself. Then /etc/nixos becomes the fleet's checkout, and the host syncs.
+branch of the secrets repository, its keys registered. It stops, enrolling nothing, when the
+fleetmgr-secrets-sync that makes its identity makes no bundle key. The passwords and login keys of
+the accounts its configuration takes from the secrets are stored there as the machine has them, so
+that everyone keeps theirs, with support's from --support-keys. After the checks of a switch, and a
+list of the services that would stop, it switches for a trial (--trial-minutes): unless support logs
+in to the new system, the machine goes back by itself. Then /etc/nixos becomes the fleet's checkout,
+and the host syncs.
 
 A personal machine (conf.fleet.personal) lets its owner make their own account at the first boot, and
 keeps that account out of the configuration. This starts bringing it in. fleetmgr logs in to the host as
@@ -159,11 +161,11 @@ if [ "$(git -C "$(dirname "$f")" rev-parse --is-inside-work-tree 2>/dev/null)" =
 
 28. **Choose the commit to switch HOST to.** It does not run a configuration with secrets from this repository yet. Unless --switch-to names one, it gets a commit a key you trust has signed, as its own sync will take no other: for a private configuration the one fleetmgr install prep would install, otherwise the newest commit of main.
 
-29. **Create or complete HOST's identity.** Its age key decrypts its secrets, its deploy key fetches them, its configuration key fetches a private configuration, and its bundle key opens the bundles delivered to it. All are made on the host and never leave it; init makes only what is missing, so a host that lacks one of them, such as the bundle key, gets that one and keeps the rest. A host without fleetmgr's tools yet runs init from the fleet-manager commit checked above, before its switch, which for a private configuration needs the key.
+29. **Create or complete HOST's identity.** Its age key decrypts its secrets, its deploy key fetches them, its configuration key fetches a private configuration, and its bundle key opens the bundles delivered to it. All are made on the host and never leave it; init makes only what is missing, so a host that lacks one of them, such as the bundle key, gets that one and keeps the rest. A host whose own fleetmgr-secrets-sync is from before bundle keys makes none, and the run stops at the next step. A host without fleetmgr's tools yet runs init from the fleet-manager commit checked above, before its switch, which for a private configuration needs the key.
 
-30. **Copy its enrollment file here.** It holds the public halves only. Copied over SSH to a host whose key is known, so it cannot be swapped on the way; the checksums must match.
+30. **Copy its enrollment file here.** It holds the public halves only. Copied over SSH to a host whose key is known, so it cannot be swapped on the way; the checksums must match. A file that names no bundle key stops the run: the host's fleetmgr-secrets-sync is from before bundle keys.
 
-31. **Enroll HOST in the secrets repository.** fleetmgr secrets host-enroll creates its branch, host/HOST, with its empty file encrypted to it and to your recovery recipient, each step shown.
+31. **Enroll HOST in the secrets repository.** fleetmgr secrets host-enroll creates its branch, host/HOST, with its empty file encrypted to it and to your recovery recipient, each step shown. For a host enrolled with this identity whose record lacks its bundle key, or names another, it updates the record alone.
 
 32. **Push host/HOST.** HOST fetches its branch from GitHub; it accepts the commit only if it is signed by an allowed key.
 
@@ -199,7 +201,7 @@ if [ "$(git -C "$(dirname "$f")" rev-parse --is-inside-work-tree 2>/dev/null)" =
 
 39. **Push the secrets.** HOST fetches them before its switch, and accepts the commits only if a key it trusts signed them. What the steps above left unpushed goes now.
 
-40. **Deliver HOST through its store.** fleetmgr deliver signs HOST's manifest, the tag delivery/HOST, which names its branch of the inventory and its branch of the secrets, and uploads its file, encrypted to it alone, to DELIVERY: from now on that is where it takes them from. Its deploy keys stay registered, unused by its sync.
+40. **Deliver HOST through its store.** fleetmgr deliver signs HOST's manifest, the tag delivery/HOST, which names its branch of the inventory and its branch of the secrets, and uploads its file, encrypted to its bundle key alone, to DELIVERY: from now on that is where it takes them from. Its deploy keys stay registered, unused by its sync.
 
 41. **Check its configuration fits HOST as it is.** Without a reinstall, the configuration must describe the disks the machine has and boot the way it boots: a root or boot filesystem it does not have, or a UEFI boot loader on a machine without UEFI, would leave it unbootable after the switch.
 

@@ -4,16 +4,17 @@
 
 Only the secrets repository's half of fleetmgr host rekey: point a reinstalled host at the new key in its enrollment file.
 
-For a host reinstalled with a new identity: replaces its old recipient by the new one in every
-file of its branch, host/\<host>, replaces its enrollment record, commits, and shows the new deploy
-key, unless the deploy keys are the ones the old record names. Push the branch after. The new identity
-must be post-quantum (age1pq1…). To move a running host to a new key, use fleetmgr host rekey, which
-does this and the steps on the host.
+For a host reinstalled with a new identity: first checks the file against the SHA-256 the installer
+showed (--enroll-sha256), and changes nothing when they differ. Then replaces its old recipient by
+the new one in every file of its branch, host/\<host>, replaces its enrollment record, commits, and
+shows the new deploy key, unless the deploy keys are the ones the old record names. Push the branch
+after. The new identity must be post-quantum (age1pq1…). To move a running host to a new key, use
+fleetmgr host rekey, which does this and the steps on the host.
 
 ```
 fleetmgr secrets host-rekey [HOST] [flags]
 
-fleetmgr secrets host-rekey laptop1 --from laptop1.enroll
+fleetmgr secrets host-rekey laptop1 --from laptop1.enroll --enroll-sha256 'sha256: 1a2b 3c4d 5e6f 7081 92a3 b4c5 d6e7 f801'
 ```
 
 ## Flags
@@ -24,6 +25,7 @@ fleetmgr secrets host-rekey laptop1 --from laptop1.enroll
 | `--recovery` | Your passphrase-encrypted age identity (age -p). Empty: sops uses SOPS_AGE_KEY_FILE or SOPS_AGE_KEY |
 | `--host` | The host's name: lowercase letters, digits and '-' |
 | `--from` | The host's enrollment file, as written by fleetmgr-secrets-sync init, or - for standard input |
+| `--enroll-sha256` | The enrollment file's SHA-256, as the installer shows it or sudo fleetmgr-identity --sum prints it on the host; the sha256: in front, spaces and capitals are ignored (quote it when it has spaces), and at least its first 32 hex digits are needed |
 
 Every command also takes `--dry-run` (show every step and command; look, but
 change nothing), `-y`/`--yes` (run changes without asking) and `--verbose`.
@@ -45,35 +47,37 @@ if [ "$(git -C "$(dirname "$f")" rev-parse --is-inside-work-tree 2>/dev/null)" =
    $ cd REPO && git config --local --default '' --get core.hooksPath
    ```
 
-3. **Read the enrollment file.** It holds the host's two public keys: the age recipient its secrets are encrypted to, and the deploy key it fetches them with.
+3. **Read the enrollment file.** It holds the host's public keys: the age recipient its secrets are encrypted to, the bundle recipient its deliveries are encrypted to, and the deploy keys it fetches with.
 
-4. **Look up host/HOST.** A host's branch is host/\<name>; a host that has none is not enrolled.
+4. **Check the enrollment file against the installer's hash.** The file may come on a USB stick or as a copy over SSH. The SHA-256 the installer shows on its own screen proves it is the file the host made; if they differ, nothing is changed.
 
-5. **Check it is a new identity.** A host that holds this identity already has nothing to re-key, and a new identity must be post-quantum. Its deploy keys are compared with the ones the record on the branch names: when they are the same, there is no new one to register.
+5. **Look up host/HOST.** A host's branch is host/\<name>; a host that has none is not enrolled.
 
-6. **Unlock your recovery identity.** Decrypted into this run's memory only, for the sops commands below. age asks for its passphrase.
+6. **Check it is a new identity.** A host that holds this identity already has nothing to re-key, and a new identity must be post-quantum. Its deploy keys are compared with the ones the record on the branch names: when they are the same, there is no new one to register.
+
+7. **Unlock your recovery identity.** Decrypted into this run's memory only, for the sops commands below. age asks for its passphrase.
 
    ```
    $ age -d RECOVERY
    ```
 
-7. **Re-key the files of the users HOST lists.** A user that hosts/HOST.yaml lists keeps their file for HOST on their own branch, user/\<user>, which the host decrypts too: the old recipient is replaced by the new one there as well, one commit per user. A file that has the new recipient already is left alone, so a run that stopped can be repeated.
+8. **Re-key the files of the users HOST lists.** A user that hosts/HOST.yaml lists keeps their file for HOST on their own branch, user/\<user>, which the host decrypts too: the old recipient is replaced by the new one there as well, one commit per user. A file that has the new recipient already is left alone, so a run that stopped can be repeated.
 
-8. **Open a worktree of BRANCH.** The change is made in a temporary worktree of the branch, so that your checkout stays on main and the commit holds this change and nothing else. It goes away at the end, or when the run stops.
+9. **Open a worktree of BRANCH.** The change is made in a temporary worktree of the branch, so that your checkout stays on main and the commit holds this change and nothing else. It goes away at the end, or when the run stops.
 
-9. **Re-encrypt HOST's files to its new identity.** Its own file and its users' files: the old recipient is replaced by the new one, the recovery recipient stays.
+10. **Re-encrypt HOST's files to its new identity.** Its own file and its users' files: the old recipient is replaced by the new one, the recovery recipient stays.
 
-10. **Write the enrollment record.** enroll holds the host's public identity as the host wrote it. Hosts do not read it; it is a record of what the branch was made for.
+11. **Write the enrollment record.** enroll holds the host's public identity as the host wrote it. Hosts do not read it; fleetmgr deliver encrypts the host's bundles to the bundle key it names, and it records what the branch was made for.
 
-11. **Commit.** Signed with your key, if this checkout signs; hosts accept only signed commits. Push the branch afterwards.
+12. **Commit.** Signed with your key, if this checkout signs; hosts accept only signed commits. Push the branch afterwards.
 
-12. **Remove the worktree.** It was only for this change; the commit is on BRANCH in your clone.
+13. **Remove the worktree.** It was only for this change; the commit is on BRANCH in your clone.
 
    ```
    $ cd REPO && git worktree remove --force WORK
    ```
 
-13. **Register HOST's deploy key.** The host fetches this repository with it; it must be read-only.
+14. **Register HOST's deploy key.** The host fetches this repository with it; it must be read-only.
 
    > Secrets deploy key of HOST:
    > DEPLOY_KEY

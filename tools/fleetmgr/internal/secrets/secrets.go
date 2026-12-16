@@ -351,7 +351,7 @@ func HostRecipient(x *engine.Ctx, ref, host, recovery string) (string, error) {
 func EnrollTarget() engine.Step {
 	return engine.Step{
 		Title: "Look up host/{{.host}}",
-		Why:   "A host's branch is host/<name>; a host that has one is enrolled. A branch of another identity is re-keyed, not enrolled over.",
+		Why:   "A host's branch is host/<name>; a host that has one is enrolled. A branch of another identity is re-keyed, not enrolled over. A branch of this identity whose record names no bundle key, or another one, has only its record updated.",
 		Do: engine.Func(func(x *engine.Ctx) error {
 			host := x.Value("host")
 			ref := BranchRef(x, host)
@@ -416,8 +416,8 @@ func RecordUpdate(x *engine.Ctx, ref string) (bool, error) {
 	}
 	// A record from before hosts had a configuration key names none.
 	if was.DeployKey != x.Value("deploy_key") || (was.ConfigKey != "" && was.ConfigKey != x.Value("config_key")) {
-		return false, fmt.Errorf("the deploy keys in the enrollment file are not the ones the record on %s names; "+
-			"this identity is enrolled already, so changing its deploy keys needs the host enrolled again, not its record updated", ref)
+		return false, fmt.Errorf("the deploy keys in the enrollment file are not the ones the record on %s names, "+
+			"though the age key is: only a new bundle key updates a record, so look at the host before going on", ref)
 	}
 	return true, nil
 }
@@ -580,7 +580,7 @@ func CloseWork() engine.Step {
 func ReadEnrollment() engine.Step {
 	return engine.Step{
 		Title: "Read the enrollment file",
-		Why:   "It holds the host's two public keys: the age recipient its secrets are encrypted to, and the deploy key it fetches them with.",
+		Why:   "It holds the host's public keys: the age recipient its secrets are encrypted to, the bundle recipient its deliveries are encrypted to, and the deploy keys it fetches with.",
 		Do: engine.Func(func(x *engine.Ctx) error {
 			var doc []byte
 			var err error
@@ -634,7 +634,7 @@ func ReadEnrollment() engine.Step {
 func WriteEnrollment() engine.Step {
 	return engine.Step{
 		Title: "Write the enrollment record",
-		Why:   "enroll holds the host's public identity as the host wrote it. Hosts do not read it; it is a record of what the branch was made for.",
+		Why:   "enroll holds the host's public identity as the host wrote it. Hosts do not read it; fleetmgr deliver encrypts the host's bundles to the bundle key it names, and it records what the branch was made for.",
 		Do: engine.Func(func(x *engine.Ctx) error {
 			if x.Options.DryRun {
 				x.UI.Skip("dry run: not written")

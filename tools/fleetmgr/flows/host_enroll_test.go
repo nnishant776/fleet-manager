@@ -869,3 +869,75 @@ func TestEnrollLeavesARecordThatNamesTheBundleKey(t *testing.T) {
 		t.Errorf("host-enroll ran for a record that is current")
 	}
 }
+
+// withoutBundleKey makes the host's init leave an enrollment file that names
+// no bundle key, as a fleetmgr-secrets-sync from before bundle keys does.
+func withoutBundleKey(respond func(engine.Spec) (engine.Result, error)) func(engine.Spec) (engine.Result, error) {
+	doc := strings.Replace(enrollDoc, "bundle_recipient: age1pq1testbundle\n", "", 1)
+	sum := sha256.Sum256([]byte(doc))
+	return func(s engine.Spec) (engine.Result, error) {
+		if s.Name == "ssh" && len(s.Args) > 0 && strings.Contains(s.Args[len(s.Args)-1], "pi.enroll") {
+			return engine.Result{Stdout: doc + hex.EncodeToString(sum[:]) + "  /var/lib/fleet/pi.enroll\n"}, nil
+		}
+		return respond(s)
+	}
+}
+
+func TestEnrollStopsWhenTheHostsOwnInitMakesNoBundleKey(t *testing.T) {
+	err, fake, out := runEnroll(t, withoutBundleKey(enrollHost(false, false, false)))
+	want := "pi's own fleetmgr-secrets-sync makes no bundle key: sync pi to a fleet-manager that has bundle keys, then run this again"
+	if err == nil || !strings.Contains(err.Error()+out, want) {
+		t.Fatalf("got %v\n%s", err, out)
+	}
+	for _, unwanted := range []string{"secrets host-enroll", "git push"} {
+		if got := ranMatching(fake, unwanted); len(got) > 0 {
+			t.Errorf("ran %q after the stop", unwanted)
+		}
+	}
+}
+
+func TestEnrollStopsWhenTheCommitsInitMakesNoBundleKey(t *testing.T) {
+	err, fake, out := runSwitch(t, noTooling(withoutBundleKey(enrollHost(false, false, false))))
+	want := "the fleet-manager commit " + enrollMain[:12] + ", whose fleetmgr-secrets-sync ran on pi, makes no bundle key: pin a fleet-manager that has bundle keys, then run this again"
+	if err == nil || !strings.Contains(err.Error()+out, want) {
+		t.Fatalf("got %v\n%s", err, out)
+	}
+	if got := ranMatching(fake, "secrets host-enroll"); len(got) > 0 {
+		t.Errorf("ran host-enroll after the stop")
+	}
+}
+
+func TestEnrollReportsWhetherTheHostHasItsBundleKey(t *testing.T) {
+	_, _, out := runEnroll(t, enrollHost(true, true, false))
+	if !strings.Contains(out, "has its bundle key") {
+		t.Errorf("no report of the bundle key:\n%s", out)
+	}
+	_, _, out = runEnroll(t, enrollHostWith(true, true, false, false, enrollDoc))
+	if !strings.Contains(out, "has no bundle key yet") {
+		t.Errorf("no report of a missing bundle key:\n%s", out)
+	}
+}
+
+func TestEnrollDryRunNotesAFileWithNoBundleKeyAndGoesOn(t *testing.T) {
+	var out bytes.Buffer
+	fake := &engine.Fake{Respond: gitFacts(withoutBundleKey(enrollHost(true, false, false)))}
+	x := &engine.Ctx{
+		Context:  context.Background(),
+		UI:       ui.NewWith(&out, nil),
+		Runner:   fake,
+		Options:  engine.Options{Yes: true, DryRun: true},
+		Values:   map[string]string{},
+		Stdin:    strings.NewReader(""),
+		LookPath: func(t string) (string, error) { return "/fake/bin/" + t, nil },
+	}
+	err := engine.RunWith(x, HostEnroll, map[string]string{
+		"host": "pi", "flake": "/no/such/flake", "key": "/keys/home", "repo": t.TempDir(), "recovery": "",
+		"register-with": "cat >> /forge/authorized_keys", "sync": "false",
+	})
+	if err != nil && strings.Contains(err.Error(), "makes no bundle key") {
+		t.Fatalf("stopped in a dry run: %v\n%s", err, &out)
+	}
+	if !strings.Contains(out.String(), "the file names no bundle key yet") {
+		t.Errorf("no note:\n%s", &out)
+	}
+}
