@@ -13,7 +13,8 @@
 # builds the bundle of each delivery host that lists a user whose branch
 # moved, and uploads it to the host's store with a short-lived OIDC token. It
 # signs nothing: only your own `fleetmgr deliver` signs manifests, so a host
-# whose manifest is behind is skipped, which is routine (exit status 2).
+# whose manifest is behind is skipped, which is routine (exit status 2). A host
+# whose enrollment record names no bundle key is skipped too, which is not.
 #
 # Never add another trigger to it, such as pull_request, pull_request_target,
 # issue_comment or workflow_run, and never run it from another branch: the
@@ -104,15 +105,17 @@ jobs:
         run: git -c transfer.fsckObjects=true clone --quiet "git@github.com:${SECRETS_REPO}.git" "$RUNNER_TEMP/secrets"
 
       # The fleetmgr of the inventory's own fleet-manager pin, so CI runs the
-      # code the hosts run. Exit status 2 is a host skipped because its
-      # manifest is behind the tips: your next `fleetmgr deliver` signs a new
-      # one, and until then this is routine. Any other status fails the job.
+      # code the hosts run. Exit status 2 is a host skipped: routine when its
+      # manifest is behind the tips, which your next `fleetmgr deliver` signs
+      # anew; not when its record names no bundle key, which needs
+      # `fleetmgr host enroll`. The log says which. Any other status fails the
+      # job.
       - name: Deliver the hosts that fetch from a store
         run: |
           status=0
           nix run .#fleetmgr -- deliver --all --ci --flake . --repo "$RUNNER_TEMP/secrets" || status=$?
           if [ "$status" -eq 2 ]; then
-            echo "::notice::a host was skipped, its manifest is behind: run fleetmgr deliver"
+            echo "::notice::a host was skipped, and the lines above say why: a manifest behind needs fleetmgr deliver, a record with no bundle key fleetmgr host enroll"
           elif [ "$status" -ne 0 ]; then
             exit "$status"
           fi

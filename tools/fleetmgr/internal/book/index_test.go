@@ -2,6 +2,7 @@ package book
 
 import (
 	"fmt"
+	"regexp"
 	"strings"
 	"testing"
 )
@@ -162,9 +163,51 @@ func TestPhraseMayBePluralOrPossessive(t *testing.T) {
 		"the host branchesque thing":    false,
 		"the recovery identityless one": false,
 	} {
-		got := hasPhrase(s, ix.terms[0].re) || hasPhrase(s, ix.terms[1].re)
+		got := hasPhrase(s, ix.terms[0].re, nil) || hasPhrase(s, ix.terms[1].re, nil)
 		if got != want {
 			t.Errorf("%q: %v, want %v", s, got, want)
 		}
+	}
+}
+
+func TestPhraseInsideALongerTermIsNotACountForTheShorterOne(t *testing.T) {
+	ix := &indexer{byKey: map[string]*term{}}
+	ix.add(&term{find: "bundle", kind: proseTerm})
+	ix.add(&term{find: "bundle key", kind: proseTerm})
+	ix.add(&term{find: "key", kind: proseTerm})
+	ix.terms[0].longer = []*regexp.Regexp{ix.terms[1].re}
+	for s, want := range map[string]bool{
+		"the bundle key":              false,
+		"Bundle Keys and bundle  key": false,
+		"the bundle":                  true,
+		"a bundle key and a bundle":   true,
+		"the bundle keyboard":         true,
+		"a bundles key":               true,
+	} {
+		if got := hasPhrase(s, ix.terms[0].re, ix.terms[0].longer); got != want {
+			t.Errorf("%q for bundle: %v, want %v", s, got, want)
+		}
+	}
+	if !hasPhrase("the bundle key", ix.terms[1].re, nil) {
+		t.Error("bundle key does not count for itself")
+	}
+}
+
+func TestIndexDoesNotCountAShortTermWithinALongerOne(t *testing.T) {
+	b, err := Make(writeGuide(t, map[string]string{
+		"SUMMARY.md":  "[Preface](README.md)\n- [Keys](keys.md)\n[Glossary](glossary.md)\n[Index](index.md)\n",
+		"README.md":   "<!-- book:contents -->\n<!-- /book:contents -->\n",
+		"keys.md":     "# Keys\n\n## Only key\n\nThe bundle key opens it.\n\n## Only bare\n\nThe bundle is sent.\n",
+		"glossary.md": "# Glossary\n\n## B\n\n- **bundle**: A set. See [Keys](keys.md).\n- **bundle key**: Its key. See [Keys](keys.md).\n",
+	}), nil)
+	if err != nil || len(b.Errors) > 0 {
+		t.Fatal(err, b.Errors)
+	}
+	page := b.Pages["index.md"]
+	if want := "- bundle: **[1 › Keys](keys.md)**, [1 › Only bare](keys.md#only-bare)\n"; !strings.Contains(page, want) {
+		t.Errorf("index:\n%s\nwant %q", page, want)
+	}
+	if want := "- bundle key: **[1 › Keys](keys.md)**, [1 › Only key](keys.md#only-key)\n"; !strings.Contains(page, want) {
+		t.Errorf("index:\n%s\nwant %q", page, want)
 	}
 }

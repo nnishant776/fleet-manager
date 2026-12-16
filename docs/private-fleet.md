@@ -195,9 +195,12 @@ accounts; each answer is also a flag), writes its folder
 `default.nix` for your own settings; see [How fleetmgr writes a host's
 files](fleetmgr.md#how-fleetmgr-writes-a-hosts-files)), commits, pushes and
 publishes its branch, and prints the line to run on the installer. It then
-waits for the installer's enrollment file: copy it to the path it names, or
-run the command again later with `--from <file>`. Part two sets up the host's
-secrets, pushes its branch and registers its keys, and the installer goes on.
+waits for the installer's enrollment file: copy it to the path it names, and
+type the SHA-256 the installer shows when it asks; or run the command again
+later with `--from <file> --enroll-sha256 '<the hash shown>'`. A file that does
+not match the hash is refused before anything is enrolled. Part two sets up
+the host's secrets, pushes its branch and registers its keys, and the
+installer goes on.
 Each step looks first and skips what is done, so you can run it again at any
 time. The steps below are what it does for you.
 
@@ -217,10 +220,11 @@ The host can't read the repository before it is enrolled, so the install does
 things in this order:
 
 1. It makes the host's identity, in memory, and shows the enrollment file's
-   sha256.
+   SHA-256.
 2. On your machine, in the secrets repository, set up what the host needs
    before it boots:
-   - `fleetmgr secrets host-enroll <host> --from <the file>` (does not push);
+   - `fleetmgr secrets host-enroll <host> --from <the file> --enroll-sha256
+     '<the hash shown>'` (does not push);
    - support's keys, `fleetmgr secrets user-keys support <host>
      --authorized-keys support.keys` (pushes). Without them the host has no
      way in until they are added and it syncs;
@@ -407,9 +411,11 @@ names the store too, and the installer takes the host's file from it; see
 `--delivery` the three commands do exactly what they did.
 
 **A host needs a bundle key.** `fleetmgr deliver` skips a host whose enrollment
-record names no bundle key, with `run fleetmgr host enroll <host> to add one`.
-Run `fleetmgr host enroll <host>` for a host enrolled before the bundle key
-existed.
+record names no bundle key, with `its enrollment record names no bundle key:
+run fleetmgr host enroll <host> to add one`, and so do the commands that
+deliver at their end, which then stop with an error. For a host enrolled
+before the bundle key existed, see
+[Hosts from before the bundle key](delivery-runbook.md#hosts-from-before-the-bundle-key).
 
 **Keeping it current.** `fleetmgr inventory publish` and every
 `fleetmgr secrets` command that pushes a delivery host's branch end by running
@@ -437,9 +443,9 @@ inventory known (`--inventory`, or the tool's clone of it), first deletes the
 host's manifest, `delivery/<host>`, on origin, so that nothing more is
 delivered to it; then deletes its branch, as for any host; then retires its
 id at the store, with a request signed with your key, so that the store
-answers 404 to it. Its last file stays on its disk, and its key opens it for
-good: the list of what to rotate says so. A host retired by mistake can learn
-nothing new until `fleetmgr store revive <host>` undoes that, and
+answers 404 to it. Its last file stays on its disk, and its bundle key opens
+it for good: the list of what to rotate says so. A host retired by mistake
+can learn nothing new until `fleetmgr store revive <host>` undoes that, and
 `fleetmgr deliver <host>` signs it a new manifest.
 
 <!-- book:bottom -->

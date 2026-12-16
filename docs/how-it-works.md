@@ -116,9 +116,10 @@ flowchart TB
 - **A user's machine**, for a user who keeps their own secrets, holds that
   user's own age identity and signing key, and runs `fleetmgr user`.
 - **A host** has an identity of four keys: an age key that decrypts its
-  secrets, a bundle key that decrypts only its delivery bundles, and two read-only deploy keys, one for the secrets and one for a
-  private configuration. It makes them itself, at install, at its first boot,
-  or when `fleetmgr host enroll` brings it in. They leave it only through
+  secrets, a bundle key that decrypts only its delivery bundles, and two
+  read-only deploy keys, one for the secrets and one for a private
+  configuration. It makes them itself, at install, at its first boot, or when
+  `fleetmgr host enroll` brings it in. They leave it only through
   `fleetmgr-identity --export`, for a planned reinstall.
 - **CI** on the forge tests the `fleetmgr` tool, publishes its static binaries as
   releases, and proposes a weekly update of the flake's inputs.
@@ -288,7 +289,7 @@ flowchart TB
 | Secrets from a user | `fleetmgr user password`, `keys`, `secret` | ciphertext, to the user's branch | the user's own key; the host checks the recipients | [Users who keep their own secrets](#users-who-keep-their-own-secrets) |
 | A user joins, or leaves | `fleetmgr user init`, `fleetmgr secrets user-enroll`, `user-retire` | the user's enrollment file, to the maintainer; the user's files, to their branch | a channel the maintainer trusts | [Users who keep their own secrets](#users-who-keep-their-own-secrets) |
 | A new machine | `bootstrap`, or the line `fleetmgr install prep` prints | the install line, the `fleetmgr` binary, the configuration | the commits' signatures; bootstrap's SHA-256 | [A new machine](#a-new-machine) |
-| Enrollment at install | the installer, then `fleetmgr secrets host-enroll` | the enrollment file, to the maintainer; deploy keys, to the forge | a channel the maintainer trusts | [A new machine](#a-new-machine) |
+| Enrollment at install | the installer, then `fleetmgr secrets host-enroll` | the enrollment file, to the maintainer; deploy keys, to the forge | the file's SHA-256, shown by the installer and typed by the maintainer | [A new machine](#a-new-machine) |
 | The first boot | `fleetmgr-bootstrap`, on the host | the secrets, then the configuration's checkout | as in the sync | [A new machine](#a-new-machine) |
 | A running machine comes in | `fleetmgr host enroll` | the host's identity; a switch, over SSH | the commit, on the maintainer's machine | [Bringing in a running machine](#bringing-in-a-running-machine) |
 | A machine the inventory does not have | `fleetmgr host adopt` | its folder, to the inventory; its accounts' password hashes and keys, to the secrets; a switch, over SSH | the host's key, compared with its console; the commit, on the maintainer's machine | [Bringing in a running machine](#bringing-in-a-running-machine) |
@@ -567,13 +568,15 @@ installs, and makes the host's identity:
   clones the configuration at the pinned commit with the configuration key,
   installs from that clone, and writes the identity onto the new disk.
 
-**Enrollment.** The install makes the host's enrollment file, its public keys, shows its sha256
-on screen, and can copy the file to a USB stick. On the maintainer's
-machine, `fleetmgr secrets host-enroll`, given that hash, checks the file and makes the host's branch; support's keys
-and each account's password are added, and the branch is pushed. The deploy
-keys are registered read-only on the forge. When the maintainer presses Enter,
-the installer fetches the host's secrets and checks that they decrypt, before
-the first boot.
+**Enrollment.** The install makes the host's enrollment file, which holds its
+public keys, and shows the file's SHA-256 on screen. The file reaches the
+maintainer's machine on a USB stick (`--enroll-out`) or over SSH. There,
+`fleetmgr secrets host-enroll`, given that SHA-256, checks that the file is
+the one the host made and makes the host's branch; support's keys and each
+account's password are added, and the branch is pushed. The deploy keys are
+registered read-only on the forge. When the maintainer presses Enter, the
+installer fetches the host's secrets and checks that they decrypt, before the
+first boot.
 
 **The first boot.** `fleetmgr-bootstrap` runs at the first boot, and again
 whenever the checkout is missing. On a host with secrets, it completes the

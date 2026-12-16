@@ -37,6 +37,7 @@ In this chapter:
 - [Moving a host back](#moving-a-host-back)
 - [Retiring a host](#retiring-a-host)
 - [What host check shows](#what-host-check-shows)
+- [Hosts from before the bundle key](#hosts-from-before-the-bundle-key)
 - [When something is wrong](#when-something-is-wrong)
 <!-- /book:sections -->
 
@@ -411,10 +412,13 @@ commit. The name of the file is part of what the store pins
 - It runs `nix run .#fleetmgr -- deliver --all --ci --flake . --repo <the
   secrets clone>`: the fleetmgr of your inventory's own pin, so CI runs the
   code the hosts run. It signs nothing and asks nothing.
-- **Exit status 2 does not fail the job.** It means a host was skipped because
-  its manifest names older commits than the branches now have. That is
+- **Exit status 2 does not fail the job.** It means a host was skipped. When
+  its manifest names older commits than the branches now have, that is
   routine after you push a branch: your next `fleetmgr deliver` signs a new
-  manifest. Status 1, an error, fails the job.
+  manifest. When its enrollment record names no bundle key, it is not: see
+  [Hosts from before the bundle key](#hosts-from-before-the-bundle-key). The
+  job's log has a line for each host skipped, with the reason. Status 1, an
+  error, fails the job.
 
 Run it once by hand: Actions, deliver, Run workflow, on `main`. With no
 delivery host yet it says so and succeeds. If the store refuses it, the
@@ -451,8 +455,9 @@ Then:
 - **A new host** is installed from its file. The install line that `host new`
   shows, and that `fleetmgr install prep desk1` prints again, has the store,
   the id and the SHA-256 of your signers file after the host's name. The
-  installer shows the host's enrollment file, and takes the host's file from the
-  store once `host new` has enrolled the host and delivered it. See
+  installer shows the path and the SHA-256 of the host's enrollment file, which
+  `host new` asks for with the file, and takes the host's file from the store
+  once `host new` has enrolled the host and delivered it. See
   [Installing a machine](installing.md).
 - **A running host** takes the change at its next sync, over the forge as
   before. `fleetmgr host sync desk1 --flake inventory` hurries it. From the sync
@@ -485,6 +490,10 @@ would do. Its exit status is 0 when every host was delivered or unchanged, 2
 when any was skipped, and 1 on an error. The lines it prints, and what each
 reason for a skip means, are in
 [The commands that show state](delivery-internals.md#the-commands-that-show-state).
+
+A host skipped also stops the command that ran `deliver` for it: the commands
+named above, and `inventory publish`, `inventory pin`, and `signing-key add`
+and `remove`, end with an error at that step, after they have pushed.
 
 A manifest is good for `windowDays`, 14 days by default. A host that holds one
 that has run out stops updating, and says `stale`; it keeps running what it has.
@@ -579,9 +588,10 @@ In this order, and asking before it deletes:
    The store then answers 404 to the host and refuses uploads for it. The files
    stay in the store's history;
 4. it lists what to rotate, with one more: the host's last file stays on its
-   disk, its key opens it for good, and it holds the host's configuration and
-   its users' branches as they were. Remove the host's folder from the
-   inventory and publish, so that no `deliver` asks for it again.
+   disk, its bundle key opens it for good, and it holds the host's
+   configuration and its users' branches as they were. Remove the host's
+   folder from the inventory and publish, so that no `deliver` asks for it
+   again.
 
 A host with no manifest took no deliveries, and none of this is done.
 
@@ -624,6 +634,52 @@ gets when a sync stops, with what to do:
 A store that cannot be reached shows nothing: the host tries again at its next
 sync.
 
+## Hosts from before the bundle key
+
+A host's file at the store is encrypted to its bundle key, which
+`fleetmgr-secrets-sync init` makes and the host's enrollment record names as
+`bundle_recipient`. A host enrolled before fleet-manager had bundle keys has
+neither. `fleetmgr deliver` skips it, with `its enrollment record names no
+bundle key: run fleetmgr host enroll desk1 to add one`, and exits 2. The
+commands that deliver at their end stop there with an error, after they have
+pushed: `inventory publish`, `inventory pin`, `signing-key add` and `remove`,
+`host secret`, `host rekey` and the `secrets` commands that push the host's
+branch. CI skips the host too.
+
+`fleetmgr host enroll desk1` makes the key with the host's own
+`fleetmgr-secrets-sync`, so only once the host runs a fleet-manager that has
+bundle keys. On an older one it stops, with `desk1's own fleetmgr-secrets-sync
+makes no bundle key: sync desk1 to a fleet-manager that has bundle keys, then
+run this again`, and enrolls nothing. A delivery host on an older
+fleet-manager also opens its file with its age key, not a bundle key. So move
+the delivery hosts in this order:
+
+1. From the inventory checkout, move the inventory to the fleet-manager with
+   bundle keys, with the fleetmgr of the pin as it is now, which still
+   encrypts to the age key:
+   `nix run .#fleetmgr -- inventory pin --publish --flake .`. Do this once for
+   all the delivery hosts, before step 2 for any of them: a newer fleetmgr
+   would skip them. Each host takes that delivery and switches. Until step 2,
+   its syncs say `delivery-refused`, with `the download did not finish in its
+   sandbox`, since it has no `bundle.key` yet.
+2. For each host, with your own fleetmgr, run
+   `fleetmgr host enroll desk1 --delivery https://store.example.org --flake
+   inventory --repo secrets`, with the store the host has already. If the host
+   has not switched yet, it stops with the message above: run
+   `fleetmgr host sync desk1 --flake inventory`, then this again. The host's
+   `init` makes `bundle.key`, and the record on `host/desk1` is updated in a
+   commit of its own, `host-enroll: desk1, its bundle key`, and pushed. The
+   push moved the host's branch, so `--delivery` then delivers the host a new
+   file, encrypted to its bundle key, and the run syncs and checks the host,
+   which now opens its file. Without `--delivery`, run `fleetmgr deliver
+   desk1` yourself.
+
+A host that syncs from the forge needs only step 2, without `--delivery`, once
+it has synced to the new pin, and only before it moves to a store. A new host
+gets its bundle key from the installer, which comes from the fleet-manager the
+inventory pins: pin one with bundle keys before `fleetmgr host new
+--delivery`.
+
 ## When something is wrong
 
 - **CI fails with 401 or 403.** The store's journal has the reason in its
@@ -634,12 +690,22 @@ sync.
   machine's `oidc` options and the job's `environment:`.
 - **CI fails with 409, "a newer manifest is stored".** A run fetched just
   before you delivered. The next run is right.
-- **CI skips a host,** and exits 2: the manifest names older commits than the
-  branches. Run `fleetmgr deliver`.
+- **CI skips a host,** and exits 2. If the manifest names older commits than
+  the branches, run `fleetmgr deliver`. If the host's enrollment record names
+  no bundle key, see
+  [Hosts from before the bundle key](#hosts-from-before-the-bundle-key).
 - **A refusal with 507.** The store's disk has less than `minFreeBytes` free,
   or CI's cap for an id was reached; the prune clears the second.
 - **A host says `delivery-refused`.** Its file failed a check. `deliver` makes
-  a new one, which is right unless the cause is on the host.
+  a new one, which is right unless the cause is on the host. Two causes are
+  the bundle key. `the download did not finish in its sandbox`, with a unit
+  that cannot load its credential `bundle-identity`, means the host has no
+  `bundle.key`. `the file does not decrypt with this machine's bundle key, or
+  it is damaged` means the host's record names another bundle key than the
+  host has. For both, run `fleetmgr host enroll desk1 --flake inventory`, then
+  `fleetmgr deliver desk1`. On a host whose fleet-manager predates bundle keys,
+  `host enroll` stops with a message: see
+  [Hosts from before the bundle key](#hosts-from-before-the-bundle-key).
 - **Install prep says the manifest names another commit,** is missing or has
   run out. Run `fleetmgr deliver desk1`, then prep again. If it says
   `fleet/allowed_signers` in the pinned commit is not your copy, take the change
@@ -648,7 +714,9 @@ sync.
   the store has no file for the host (enroll it and deliver it), the file was
   refused, or it holds a commit older than the line pins (deliver). Enter tries
   again. If the file holds a newer commit than the line pins, run install prep
-  again.
+  again. A file refused with `(decrypt)` after `--identity` means the document
+  had no bundle key: see [Variants](secrets-runbooks.md#variants) in
+  *Secrets runbooks*.
 
 The store's refusals, the host's notices and their reasons are each listed in
 [Failure modes and debugging](delivery-internals.md#failure-modes-and-debugging).

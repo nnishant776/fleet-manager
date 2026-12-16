@@ -188,12 +188,24 @@ Flags for the install go at its end: `--enroll-out /media/usb/laptop1.enroll`,
 `--no-enroll`, `--identity FILE`. An install of a private host without that
 line is refused.
 
-After `nixos-install`, the install generates the host identity under
-`/mnt/var/lib/fleet` (its own volume, so a later reinstall of `/` keeps it),
-prints the sha256 of the enrollment file, and **waits**. Leave it
-waiting. Note the hash, and get the file to the maintainer's machine any way you
-like: the stick given to `--enroll-out`, or a copy over SSH. The hash is what
-proves it is the file the host made.
+The install generates the host identity, prints the enrollment file's path
+and its SHA-256, and **waits**. Leave it waiting. For a public configuration
+it does this after `nixos-install`, under `/mnt/var/lib/fleet` (its own
+volume, so a later reinstall of `/` keeps it). For a private configuration
+(an SSH flake, as above) or a host that takes deliveries, it does it first,
+in memory under `/run`, before `nixos-install`, and writes the identity onto
+the new disk later. Use the path the installer prints.
+
+The SHA-256 is one line, `sha256:` and 64 hex digits in groups of four. Note
+it, at least its first eight groups: it proves that the file you enroll is
+the one the host made. If you run the line over SSH, the hash shows in that
+session, so it is only as sure as that connection. Then get the file to the
+maintainer's machine any way you like: the stick given to `--enroll-out`, or
+a copy over SSH. The directory is root's, so copy it with `sudo`:
+
+```bash
+ssh nixos@<its address> sudo cat <the path shown> > laptop1.enroll
+```
 
 ### 3. Enroll the host (maintainer)
 
@@ -204,23 +216,33 @@ fleetmgr host enroll laptop1 --flake <configuration checkout>
 does this step's work for a host that already runs (not for one waiting at the
 installer), asking before each change; it also registers the deploy keys,
 pushes, and switches the host, and it checks that the host's branch holds
-what step 4 sets, stopping before the switch if not. The pieces of this step,
-if you run them by hand, in the secrets checkout:
+what step 4 sets, stopping before the switch if not. It copies the enrollment
+file over SSH and compares its SHA-256 on both ends itself, so it takes no
+`--enroll-sha256`. The pieces of this step, if you run them by hand, in the
+secrets checkout:
 
 ```bash
 git pull
-fleetmgr secrets host-enroll laptop1 --from laptop1.enroll --enroll-sha256 <the hash the installer shows>
+fleetmgr secrets host-enroll laptop1 --from laptop1.enroll --enroll-sha256 '<the hash shown>'
 ```
 
-This creates the branch `host/laptop1` with an empty encrypted
-`hosts/laptop1.yaml`, encrypted to the host and your recovery recipient, and
-the enrollment file as `enroll`; commits it, signed; and prints the host's
-secrets deploy key. Your clone stays on `main`. The command does not push.
-Add the deploy key on the forge as a **read-only** deploy key of the secrets
-repository: Settings → Deploy keys → Add deploy key, title `laptop1`, write
-access **unchecked**. If the host's configuration lives in a private repository
-(an SSH `conf.fleet.repo.url`), add the configuration key to that repository
-the same way.
+It first checks the file against the hash. Give the hash as the installer
+shows it, in quotes since it has spaces (`--enroll-sha256 'sha256: 1a2b 3c4d
+…'`), or without the spaces; capitals are fine, and the first 32 hex digits,
+eight groups, are enough. Without the flag, it asks for the hash on a
+terminal. If the file is not the one the host made, it stops with "this is not
+the file the host made: its sha256 starts …, the installer showed …" and
+changes nothing. Check the hash you typed against the installer's screen; if
+it is right, copy the file from the installer again. Never enroll a file that
+does not match. Then it creates the branch `host/laptop1` with an empty
+encrypted `hosts/laptop1.yaml`, encrypted to the host and your recovery
+recipient, and the enrollment file as `enroll`; commits it, signed; and prints
+the host's secrets deploy key. Your clone stays on `main`. The command does
+not push. Add the deploy key on the forge as a **read-only** deploy key of
+the secrets repository: Settings → Deploy keys → Add deploy key, title
+`laptop1`, write access **unchecked**. If the host's configuration lives in a
+private repository (an SSH `conf.fleet.repo.url`), add the configuration key
+to that repository the same way.
 
 ### 4. Give the host its secrets (maintainer)
 
@@ -301,38 +323,51 @@ the TPM as `os-install` printed.
 
 - **Enroll later.** With `--no-enroll` at the end of the prep line, the install
   doesn't wait. The host boots with locked accounts and retries the fetch until
-  it is enrolled. It still shows the enrollment file's sha256, and
-  copies the file with `--enroll-out`: keep both. Nobody can log in to the host before
-  it is enrolled, since support's keys come from the secrets it does not have
-  yet. Enroll it with `fleetmgr secrets host-enroll laptop1 --from laptop1.enroll --enroll-sha256 <the hash>`,
-  then continue with step 4. If the file is lost, boot the installer, unlock
-  the disk, mount the `fleetmgr` volume and read `laptop1.enroll` from it. Once
-  the host is enrolled and synced, `sudo fleetmgr-identity --sum` on it shows the
-  file's hash again.
-- **Reinstall, identity kept.** After a manual reinstall that kept the `fleetmgr`
-  volume, nothing changes. `os-install` erases it, so to carry the identity
-  over, run `sudo fleetmgr-identity --export > /media/usb/laptop1.identity` on the
-  old install, then install with `--identity /media/usb/laptop1.identity` at
-  the end of the prep line, and shred the file afterwards. If the document
-  carries `bundle_key`, no enrollment and no change to a repository or the
-  forge is needed. A document exported before the host had a bundle key has
-  none, so the install makes a new one. If the host's record names a bundle
-  key, it names the old one, and stage one of the host's delivery fails with
-  "the file does not decrypt with this machine's bundle key, or it is
-  damaged". If the record names none, `fleetmgr deliver` skips the host.
-  Either way, run `fleetmgr host enroll laptop1 --flake <configuration checkout>`
-  after the install to update the record. To avoid it, export again once the
-  host has its bundle key.
+  it is enrolled. It still shows the enrollment file's SHA-256, and copies the
+  file with `--enroll-out` when given: keep both. Nobody can log in to the host
+  before it is enrolled, since support's keys come from the secrets it does not
+  have yet. Enroll it with `fleetmgr secrets host-enroll laptop1 --from
+  laptop1.enroll --enroll-sha256 '<the hash shown>'`, then continue with step 4.
+  If the file or the hash is lost, boot the installer, unlock the disk, mount
+  the `fleetmgr` volume and read `laptop1.enroll` from it; `sha256sum
+  laptop1.enroll` there, on the installer's own screen, gives its hash. Once
+  the host is enrolled and synced, `sudo fleetmgr-identity --sum` on it shows
+  the hash too.
+- **Reinstall, identity kept.** After a manual reinstall that kept the
+  `fleetmgr` volume, nothing changes. `os-install` erases it, so to carry the
+  identity over, run `sudo fleetmgr-identity --export >
+  /media/usb/laptop1.identity` on the old install, then install with
+  `--identity /media/usb/laptop1.identity` at the end of the prep line, and
+  shred the file afterwards. If the document has a `bundle_key` line, no
+  enrollment and no change to a repository or the forge is needed. A document
+  exported before the host had a bundle key has none, and the install makes a
+  new one, which the host's record does not name. For a host that takes
+  deliveries, the installer then finds no file it can open, and waits with
+  "the store's file was refused (decrypt)". It has erased nothing yet: stop it
+  with Ctrl-D, boot the old install, give it its bundle key (see **Enrolled
+  before the bundle key**), export again and install again. Any other host
+  needs nothing now: `fleetmgr host enroll laptop1 --flake <configuration
+  checkout>` updates its record when it moves to a store.
 - **Enrolled before the bundle key.** `fleetmgr deliver` skips the host, with
   "its enrollment record names no bundle key: run fleetmgr host enroll laptop1
-  to add one". Run `fleetmgr host enroll laptop1 --flake <configuration checkout>`.
-  It makes the missing `bundle.key` on the host and keeps its other keys. Then
-  it updates the host's record in a commit of its own, "host-enroll: laptop1,
-  its bundle key", and pushes `host/laptop1`. If the deploy keys are not the
-  record's, it refuses. Nothing in the secrets is re-encrypted.
+  to add one". Once the host runs a fleet-manager that has bundle keys, run
+  `fleetmgr host enroll laptop1 --flake <configuration checkout>`. It makes the
+  missing `bundle.key` on the host and keeps its other keys. Then it updates
+  the host's record in a commit of its own, "host-enroll: laptop1, its bundle
+  key", and pushes `host/laptop1`. If the deploy keys are not the record's, it
+  refuses. Nothing in the secrets is re-encrypted. For a host that takes
+  deliveries, run `fleetmgr deliver laptop1` after it, since the push moved the
+  host's branch. A host that runs an older fleet-manager makes no bundle key:
+  `host enroll` stops with "laptop1's own fleetmgr-secrets-sync makes no bundle
+  key: sync laptop1 to a fleet-manager that has bundle keys, then run this
+  again", and enrolls nothing. A delivery host in that state needs the order in
+  [Hosts from before the bundle key](delivery-runbook.md#hosts-from-before-the-bundle-key).
 - **Reinstall, new identity.** An install from a new prep line writes a new
-  enrollment file. Run `fleetmgr secrets host-rekey laptop1 --from laptop1.enroll` and
-  `git push origin host/laptop1`, add the new deploy key on the forge and
+  enrollment file and shows its SHA-256. Run `fleetmgr secrets host-rekey
+  laptop1 --from laptop1.enroll --enroll-sha256 '<the hash shown>'`, which
+  checks the file against the hash and changes nothing when they differ. Then
+  `git push origin host/laptop1`; for a host that takes deliveries,
+  `fleetmgr deliver laptop1`; add the new deploy key on the forge and
   **delete the old one**, then press Enter at the installer.
 
 ## Onboarding a user
@@ -517,19 +552,23 @@ the step changes it.
   the login again. The sync keeps the snapshot of the secrets the host last
   started with, to go back to, so the old key also stays until the host has
   started with the new files and no snapshot it keeps needs the old key; the
-  command runs the sync once more to drop the older one. The deploy keys stay as they are, so there is nothing to
-  register on the forge. If a step fails, the old key is still there and every
-  file still opens; the same command, run again, carries on from there.
-  `fleetmgr host check laptop1` notes the files of a host that still name a
-  classic key.
+  command runs the sync once more to drop the older one. The deploy keys and
+  the bundle key stay as they are, so there is nothing to register on the
+  forge; a host that had no bundle key gets one, and its new record names it.
+  If the enrollment file names another bundle key than the record, it stops:
+  something else replaced the key, so look at the host first. If a step fails,
+  the old key is still there and every file still opens; the same command, run
+  again, carries on from there. `fleetmgr host check laptop1` notes the files
+  of a host that still name a classic key, and a classic bundle key.
 - **Re-key a host** (reinstalled with a new identity).
-  `fleetmgr secrets host-rekey laptop1 --from laptop1.enroll` replaces the host's
-  recipient with the new one in every file on its branch, keeps the recovery
-  recipient, and replaces `enroll`. It also re-keys the files of the users the
-  host lists, on their branches. The new identity must be post-quantum. Push
-  the branches, register the new deploy key on the forge and delete the old
-  one. When the deploy keys are the ones the old record names, it says so and
-  there is nothing to register.
+  `fleetmgr secrets host-rekey laptop1 --from laptop1.enroll --enroll-sha256
+  '<the hash shown>'` checks the file against the hash the installer showed,
+  then replaces the host's recipient with the new one in every file on its
+  branch, keeps the recovery recipient, and replaces `enroll`. It also re-keys
+  the files of the users the host lists, on their branches. The new identity
+  must be post-quantum. Push the branches, register the new deploy key on the
+  forge and delete the old one. When the deploy keys are the ones the old
+  record names, it says so and there is nothing to register.
 - **Retire a host, or it is lost or compromised.** Run
   `fleetmgr secrets host-retire laptop1`. That deletes the branch in your clone
   and lists the rest: delete the branch on the forge

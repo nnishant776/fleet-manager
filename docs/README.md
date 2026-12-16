@@ -201,6 +201,7 @@ written from the command itself.
   - [Moving a host back](delivery-runbook.md#moving-a-host-back)
   - [Retiring a host](delivery-runbook.md#retiring-a-host)
   - [What host check shows](delivery-runbook.md#what-host-check-shows)
+  - [Hosts from before the bundle key](delivery-runbook.md#hosts-from-before-the-bundle-key)
   - [When something is wrong](delivery-runbook.md#when-something-is-wrong)
 
 ### Appendices

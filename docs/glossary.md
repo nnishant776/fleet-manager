@@ -40,13 +40,13 @@ In this chapter: [A](#a) · [B](#b) · [C](#c) · [D](#d) · [E](#e) · [F](#f) 
   missing, then hands over to `fleetmgr install`, `system-switch` or nix-darwin.
   See [First run](../README.md#first-run).
 - **bundle**: One git bundle that holds a delivery host's whole slice: its
-  branches of the inventory and the secrets, its users' branches, and the tag of
-  its manifest. Encrypted to the host's bundle key, it is the host's file at the store. See
-  [The bundle](delivery.md#the-bundle).
+  branches of the inventory and the secrets, its users' branches, and the tag
+  of its manifest. Encrypted to the host's bundle key, it is the host's file at
+  the store. See [The bundle](delivery.md#the-bundle).
 - **bundle key**: A host's second age key, `bundle.key`, beside `age.key`. Its
-  recipient is `bundle_recipient` in the enrollment file. Bundles are sealed to
-  it, and stage one decrypts with it, so stage one never holds the key to the
-  host's secrets. No secrets file is encrypted to it. See
+  recipient is `bundle_recipient` in the enrollment file. Bundles are encrypted
+  to it, and stage one decrypts with it, so stage one never holds the key to
+  the host's secrets. No secrets file is encrypted to it. See
   [On the host](secrets.md#on-the-host).
 
 ## C
@@ -67,10 +67,10 @@ In this chapter: [A](#a) · [B](#b) · [C](#c) · [D](#d) · [E](#e) · [F](#f) 
 - **`config-auto-update`**: The systemd service that runs the sync, on a
   timer. See
   [What a NixOS host does at each sync](how-it-works.md#what-a-nixos-host-does-at-each-sync).
-- **content id**: The SHA-256 of what a bundle holds, its refs and their commits,
-  and of the host's bundle recipient. The same commits encrypted again have the same
-  content id, so `fleetmgr deliver` uploads only what changed. See
-  [The bundle](delivery.md#the-bundle).
+- **content id**: The SHA-256 of what a bundle holds, its refs and their
+  commits, and of the host's bundle recipient. The same commits encrypted
+  again have the same content id, so `fleetmgr deliver` uploads only what
+  changed. See [The bundle](delivery.md#the-bundle).
 
 ## D
 
@@ -92,8 +92,10 @@ In this chapter: [A](#a) · [B](#b) · [C](#c) · [D](#d) · [E](#e) · [F](#f) 
 - **enrollment**: Admitting a host or a user to the secrets, from their
   enrollment file. See [Onboarding a machine](secrets-runbooks.md#onboarding-a-machine).
 - **enrollment file**: The public half of a host's or a user's identity: its
-  age recipient, its bundle recipient (for a host) and its public keys. Its integrity matters, not its secrecy.
-  See [Trust model](secrets.md#trust-model).
+  age recipient, its bundle recipient (for a host) and its public keys. Its
+  integrity matters, not its secrecy: the installer shows the SHA-256 of a
+  host's file, and `--enroll-sha256` checks the file against it. See
+  [Trust model](secrets.md#trust-model).
 
 ## F
 
@@ -108,8 +110,9 @@ In this chapter: [A](#a) · [B](#b) · [C](#c) · [D](#d) · [E](#e) · [F](#f) 
 - **`fleetmgr-secrets`**: Another name for `fleetmgr secrets …`, the maintainer's
   tool for the secrets repository, kept for what still runs
   `nix run .#fleetmgr-secrets`. See [The tools](secrets.md#the-tools).
-- **`fleetmgr-identity`**: The host's command that prints its enrollment file or its sha256, or
-  exports its identity for a reinstall. See [The tools](secrets.md#the-tools).
+- **`fleetmgr-identity`**: The host's command that prints its enrollment file,
+  the file's SHA-256 (`--sum`), or its identity for a reinstall (`--export`).
+  See [The tools](secrets.md#the-tools).
 - **`fleetmgr-secrets-sync`**: The host's program that fetches, verifies and
   snapshots its secrets. See [On the host](secrets.md#on-the-host).
 - **`fleetmgr-store`**: The program of the delivery store, with its NixOS module

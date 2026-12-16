@@ -114,7 +114,7 @@ maintainer                          store                            desk1
     |   fetch the tips; check or sign the manifest; push the tag      |
     |-- POST /v1/check -------------->|                                |
     |<-- {"changed":["<id>"],...} ----|                                |
-    |   build the bundle, encrypt it to desk1                          |
+    |   build the bundle, encrypt it to desk1's bundle key             |
     |-- PUT /v1/upload/<id> --------->|                                |
     |<-- 201 {"seq":3} ---------------|                                |
     |                                 |                                |
@@ -360,41 +360,53 @@ recipient age1...
 The same commits encrypted again have the same content id, though age makes
 new bytes each time. A new content id comes from a moved tip, a new manifest
 (even a renewal, since it is a new tag object), a user added or removed, or a
-new bundle recipient, which is how a host with a new bundle key is not deduplicated away. The
-store keeps each version's content id in its `.meta`, and compares only with
-the newest version's.
+new bundle recipient, which is how a host with a new bundle key is not
+deduplicated away. The store keeps each version's content id in its `.meta`,
+and compares only with the newest version's.
 
 The *body hash* is another name: the SHA-256 of the encrypted file. The store
 names the version file with it, and serves it as the ETag.
 
 ### The encrypted file
 
-The file is the bundle encrypted with age to one X25519 recipient, as a binary
-file. It is not armoured, so it starts with the 22 bytes `age-encryption.org/v1`
-and a newline. The store refuses a file that does not.
+The file is the bundle encrypted with age to one post-quantum recipient, the
+host's bundle key (ML-KEM-768 with X25519), as a binary file. It is not
+armoured, so it starts with the 22 bytes `age-encryption.org/v1` and a
+newline. The store refuses a file that does not.
 
 The recipient is the host's `bundle_recipient` in its `enroll` file on its
-branch of the secrets. `deliver` also requires the host's `age_recipient` to be
-one of the recipients that `hosts/<name>.yaml` is encrypted to, so a stale
-`enroll` file cannot send a bundle to the wrong host. A host whose file has no
-`bundle_recipient` is skipped, with `its enrollment record names no bundle key:
-run fleetmgr host enroll <host> to add one`. The maintainer's recovery recipient is not added to
-the file, because the repositories can rebuild any bundle. The host decrypts
-with `age --decrypt -i <its bundle key>`. A file larger than `maxBytes` is
-refused, 32 MiB by default.
+branch of the secrets. `deliver` also requires the host's `age_recipient` to
+be one of the recipients that `hosts/<name>.yaml` is encrypted to, so a stale
+`enroll` file cannot send a bundle to a key the host no longer has. A host
+whose file has no `bundle_recipient` is skipped, with `its enrollment record
+names no bundle key: run fleetmgr host enroll <host> to add one`. The
+maintainer's recovery recipient is not added to the file, because the
+repositories can rebuild any bundle. The host decrypts with
+`age --decrypt -i <its bundle key>`. A file larger than `maxBytes` is refused,
+32 MiB by default.
 
 **Why stage one has a key of its own.** Stage one handles what comes from the
 network. If a flaw in it were used, the attacker would hold whatever key it
 holds. With `age.key` that would be the key to all of the host's secrets. So
 stage one gets only `bundle.key`, which opens bundles and nothing else, and no
-secrets file is encrypted to it. Stage two and sops-nix keep `age.key`. The two
-keys change apart: a new bundle key changes the content id and nothing in the
-secrets. `fleetmgr-secrets-sync init` makes `bundle.key` whenever it is missing,
-and `fleetmgr-identity --export` carries it as `bundle_key`. A host enrolled
-before the bundle key existed has no `bundle_recipient`, and `deliver` skips
-it. Run `fleetmgr host enroll <host>` again: it makes the missing key on the
-host and updates the record, in a commit of `enroll` alone,
-`host-enroll: <host>, its bundle key`.
+secrets file is encrypted to it. Root keeps `age.key`: the secrets sync checks
+each snapshot with it, and sops-nix decrypts with it. Each key changes without
+the other: a new bundle key changes the content id and nothing in the secrets.
+`fleetmgr-secrets-sync init` makes `bundle.key` whenever it is missing, and
+`fleetmgr-identity --export` carries it as `bundle_key`. No command replaces a
+bundle key alone.
+
+A host enrolled before the bundle key existed has no `bundle_recipient`, and
+`deliver` skips it. Once the host runs a fleet-manager that has bundle keys,
+`fleetmgr host enroll <host>` makes the missing key on the host and updates
+the record, in a commit of `enroll` alone, `host-enroll: <host>, its bundle
+key`; on an older one it stops with `<host>'s own fleetmgr-secrets-sync makes
+no bundle key: sync <host> to a fleet-manager that has bundle keys, then run
+this again`, and enrolls nothing. Then `fleetmgr deliver <host>` delivers, or
+`host enroll --delivery` does it. A delivery host on an older fleet-manager
+decrypts with `age.key`, so it can take the newer one only from a bundle
+encrypted to that key: see
+[Hosts from before the bundle key](delivery-runbook.md#hosts-from-before-the-bundle-key).
 
 ### The store's disk
 
@@ -1203,11 +1215,11 @@ The reason in a `delivery-refused` notice, one line, from `delivery/reason`:
 
 | Reason | From | Likely cause |
 |---|---|---|
-| `the download did not finish in its sandbox` | The step | The unit failed or timed out: `journalctl -u fleetmgr-delivery-fetch` |
+| `the download did not finish in its sandbox` | The step | The unit failed or timed out: `journalctl -u fleetmgr-delivery-fetch`. A unit that cannot load its credential `bundle-identity` means `<statePath>/bundle.key` is missing: `fleetmgr host enroll <host>` makes it |
 | `the download left its file where root cannot trust it`, `the download left no result`, `the download left a result this machine does not know`, `the download left no file root can take` | The step | The hand-off failed a root check. This is not what a good run does |
 | `the file is larger than this machine takes` | Stage one | The file is over `maxBytes` |
 | `the file is not encrypted with age` | Stage one | The store served something else |
-| `the file does not decrypt with this machine's bundle key, or it is damaged` | Stage one | The file is for another key. The host's bundle key changed, or its id is another host's |
+| `the file does not decrypt with this machine's bundle key, or it is damaged` | Stage one | The file is for another key: the host's record names another bundle key than the host has, the file was made before the host had one, or its id is another host's. `fleetmgr host enroll <host>` updates the record; then `fleetmgr deliver <host>` |
 | `the file does not hold exactly the branches of a delivery`, `the bundle in the file is damaged or not complete`, `git's checks of the objects in the file failed` | Stage one | The bundle was not made by `fleetmgr deliver`, or was damaged |
 | `its bundle does not hold exactly the refs of a delivery`, `its bundle is damaged or not complete`, `git's checks of the objects in its bundle failed` | Stage two | The same, found again as root |
 | `its manifest is not an annotated tag`, `its branches are not commits` | Stage two | The bundle's refs are of the wrong kind |
@@ -1296,9 +1308,11 @@ file is made once the host is enrolled.
 
 ```
 installer                      maintainer                                store
-   |  make the identity, in memory; show the enrollment file's sha256
+   |  make the identity, in memory; show the enrollment file's SHA-256
    |---- enrollment file ------>|                                          |
-   |                            | host new --from <file>, or               |
+   |-- its SHA-256, by eye ---->|                                          |
+   |                            | host new --from <file>                   |
+   |                            |   --enroll-sha256 <hash>, or             |
    |                            | secrets host-enroll, push host/<name>,   |
    |                            | deliver <host> ------------------------->|
    |<----------- GET /v1/bundles/<id>, tried until there is a file --------|
@@ -1313,9 +1327,10 @@ file in a loop. Each try is stage one, `fleetmgr-delivery fetch` with no ETag,
 in a transient unit, `os-install-delivery`, with a smaller sandbox of the same
 kind: a dynamic user, its own state directory and `/tmp`,
 `ProtectSystem=strict`, `NoNewPrivileges`, `MemoryMax=512M` and a limit on file
-size. A try that cannot go on says why and waits. On a terminal it waits for
-Enter. Otherwise it tries every 30 seconds, 60 times, and then stops with
-nothing changed. The checks, in order:
+size. It is given the new bundle key alone, as its credential
+`bundle-identity`. A try that cannot go on says why and waits. On a terminal it
+waits for Enter. Otherwise it tries every 30 seconds, 60 times, and then stops
+with nothing changed. The checks, in order:
 
 1. Every object of the file passes git's checks, in a scratch repository.
 2. `refs/config/host` is the pinned commit. If the file holds an older one,
@@ -1409,9 +1424,9 @@ order:
    then answers 404 to the host and refuses uploads for it. The files stay in
    the store's history. Your copy of the manifest is forgotten.
 4. Lists what to rotate, with one more: the host's last file stays on its disk,
-   its key opens it for good, and it holds the configuration and the users'
-   branches as they were. Remove the host's folder from the inventory, and
-   publish, so that no `deliver` asks for it again.
+   its bundle key opens it for good, and it holds the configuration and the
+   users' branches as they were. Remove the host's folder from the inventory,
+   and publish, so that no `deliver` asks for it again.
 
 A host with no manifest took no deliveries, and none of this is done.
 `fleetmgr store revive <host>` undoes the retire for a host retired by mistake,
@@ -1432,7 +1447,8 @@ the retire, so then run `fleetmgr deliver <host>`, which signs a new one.
 | Whoever steals one OIDC token | Use it once, for what CI may do, before it ends (GitHub's last minutes) and if it has not been used. It is for the audience of this store only | Use it twice, or for another store, or from another workflow, branch or environment |
 | Cloudflare | See every request in the clear: tokens, signed requests, the sizes and times of files, and the hosts' addresses. Serve its own bytes on the read path, or drop or delay requests, which costs availability | Forge a manifest or decrypt a file. Replay a signed request: its nonce is kept, its time is good for 300 seconds, and a restart refuses what was signed before it. Use a token twice |
 | A user with a branch of their own | Reach the hosts that list them, through CI, with each push, by the floor rule | Change a manifest, another user's branch, a host's branch, or the store. A workflow they add to their branch of the secrets repository gets a token for that repository's id, which the store refuses |
-| Root on a delivery host | Everything that root on a host could always do. Read the host's own file, and fetch the whole inventory and secrets repository with the host's deploy keys | Decrypt another host's file, which is encrypted to that host |
+| Root on a delivery host | Everything that root on a host could always do. Read the host's own file, and fetch the whole inventory and secrets repository with the host's deploy keys | Decrypt another host's file, which is encrypted to that host's bundle key |
+| Whoever takes over stage one, through a flaw in curl, age or git | Read what the host's bundles hold: its configuration, and its secrets as ciphertext. Keep its bundle key | Decrypt the host's secrets: no secrets file is encrypted to the bundle key. Make root take a file that fails stage two's checks |
 | Whoever holds the maintainer's signing key | Everything the maintainer can: sign commits, manifests and requests | This is the root of trust, as it was before delivery |
 
 ### What the store is trusted with
@@ -1470,7 +1486,8 @@ here so that nobody reads more into the checks than they give.
   on bytes that passed stage one's own checks. What remains is `index-pack` on
   bytes the sandbox's fsck accepted.
 - **Old files stay readable.** A file a host once took stays on its disk, and
-  its key opens it. A host that is re-keyed or retired is not made to forget it.
+  its bundle key opens it. A host that is retired, or moved to a new age key,
+  is not made to forget it.
 - **The clock.** A host decides a window by its own clock. Root on the host can
   set it, and root on a host can do anything anyway. The store's own clock
   matters only to the maintainer's requests, which it refuses past 300
@@ -1561,7 +1578,7 @@ shows the notice with its hint.
 | Exit | Means |
 |---|---|
 | 0 | Every host was delivered or unchanged |
-| 2 | A host was skipped. Routine in CI, when a manifest is behind: the maintainer's next `deliver` signs a new one |
+| 2 | A host was skipped. Routine in CI when a manifest is behind: the maintainer's next `deliver` signs a new one. Not routine when a host's enrollment record names no bundle key |
 | 1 | An error, or a host that failed. Its line still says `skipped:`, with the cause |
 
 The reason after `skipped:` says which of these it is:
@@ -1575,8 +1592,9 @@ The reason after `skipped:` says which of these it is:
 | `origin has no host/<h> of the inventory: publish it first` | `fleetmgr inventory publish <h>` |
 | `origin has no host/<h> of the secrets: enroll it first` | The host is not enrolled |
 | `no clone of its secrets repository … add one with fleetmgr repo add, or give --repo` | |
-| `the age recipient of enroll on host/<h>, <age1…>, is not one hosts/<h>.yaml is encrypted to: re-key or re-enroll the host first` | A stale `enroll` file would name the wrong host |
-| `its enrollment record names no bundle key: run fleetmgr host enroll <host> to add one` | The host was enrolled before the bundle key. The host is skipped until you run `fleetmgr host enroll <h>` again |
+| `the recipient of enroll on host/<h>, <age1…>, is not one hosts/<h>.yaml is encrypted to: re-key or re-enroll the host first` | The record's `age_recipient` is not the host's key in its secrets file. The record is stale, and its `bundle_recipient` may name a key the host no longer has |
+| `its enrollment record names no bundle key: run fleetmgr host enroll <h> to add one` | Enrolled before hosts had a bundle key. See [Hosts from before the bundle key](delivery-runbook.md#hosts-from-before-the-bundle-key) |
+| `enroll on host/<h> of the secrets: the enrollment file names a classic bundle key, <age1…>; a bundle key is post-quantum, age1pq1…`, `… malformed bundle_recipient in the enrollment file`, `… bundle_recipient in the enrollment file is the same as age_recipient; the bundle key is a key of its own` | The record's `bundle_recipient` is not one `init` makes. The host fails, and `deliver` exits 1 |
 | `<dir> is a shallow clone, and a bundle needs the full history` | `git fetch --unshallow` there |
 | `delivery/<h> on origin is not a manifest you can build on: …` | The tag is not signed by a trusted key, or not this host's. The message says how to delete it and start afresh |
 | `origin's delivery/<h> changed since this run fetched it: run this again` | Someone signed a manifest meanwhile |

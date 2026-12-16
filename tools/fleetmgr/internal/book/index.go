@@ -38,6 +38,9 @@ type term struct {
 	coded []string
 	field string
 	re    *regexp.Regexp // a prose term's phrase
+	// longer are the phrases of the longer prose terms that hold this one,
+	// such as bundle key for bundle: a use of one is not a use of the other.
+	longer []*regexp.Regexp
 }
 
 // place is where an entry points: a section of the book, or a page outside
@@ -121,6 +124,16 @@ func newIndexer(chapters []*Chapter, pages map[string]*page, cmds []Command) *in
 		return len(b) - len(a)
 	})
 	ix.glossary()
+	for _, t := range ix.terms {
+		if t.kind != proseTerm {
+			continue
+		}
+		for _, o := range ix.terms {
+			if o.kind == proseTerm && len(o.find) > len(t.find) && strings.Contains(strings.ToLower(o.find), strings.ToLower(t.find)) {
+				t.longer = append(t.longer, o.re)
+			}
+		}
+	}
 	return ix
 }
 
@@ -395,17 +408,35 @@ func wordRune(r rune) bool {
 	return unicode.IsLetter(r) || unicode.IsDigit(r) || r == '-' || r == '_'
 }
 
-// hasPhrase says whether the phrase is in s as words of their own.
-func hasPhrase(s string, re *regexp.Regexp) bool {
+// wordsAt says whether s[start:end] is words of their own.
+func wordsAt(s string, start, end int) bool {
+	before, _ := utf8.DecodeLastRuneInString(s[:start])
+	after, _ := utf8.DecodeRuneInString(s[end:])
+	return (start == 0 || !wordRune(before)) && (end == len(s) || !wordRune(after))
+}
+
+// within says whether s[start:end] is part of a use of one of the phrases.
+func within(s string, start, end int, phrases []*regexp.Regexp) bool {
+	for _, re := range phrases {
+		for _, loc := range re.FindAllStringIndex(s, -1) {
+			if loc[0] <= start && end <= loc[1] && wordsAt(s, loc[0], loc[1]) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// hasPhrase says whether the phrase is in s as words of their own, and not
+// only within a longer phrase.
+func hasPhrase(s string, re *regexp.Regexp, longer []*regexp.Regexp) bool {
 	for i := 0; i <= len(s); {
 		loc := re.FindStringIndex(s[i:])
 		if loc == nil {
 			return false
 		}
 		start, end := i+loc[0], i+loc[1]
-		before, _ := utf8.DecodeLastRuneInString(s[:start])
-		after, _ := utf8.DecodeRuneInString(s[end:])
-		if (start == 0 || !wordRune(before)) && (end == len(s) || !wordRune(after)) {
+		if wordsAt(s, start, end) && !within(s, start, end, longer) {
 			return true
 		}
 		_, size := utf8.DecodeRuneInString(s[start:])
@@ -418,7 +449,7 @@ func hasPhrase(s string, re *regexp.Regexp) bool {
 func (t *term) mentions(s *section, tx text) bool {
 	switch t.kind {
 	case proseTerm:
-		return hasPhrase(tx.prose, t.re)
+		return hasPhrase(tx.prose, t.re, t.longer)
 	case commandTerm:
 		return tx.commands[t.find]
 	}

@@ -95,9 +95,10 @@ and a new random id into the host's definition, and see to the rest, as
 says.
 
 A host with `url` set also needs `conf.secrets.repo.url`, since its file is
-encrypted to its identity, and `conf.fleet.repo.url`, which still says where
-the configuration lives and which its records name. Its configuration does
-not build without them, or if the `id` or the `url` is not of the right form.
+encrypted to its bundle key, which only a host with secrets has, and
+`conf.fleet.repo.url`, which still says where the configuration lives and
+which its records name. Its configuration does not build without them, or if
+the `id` or the `url` is not of the right form.
 
 **The deploy keys stay.** Every host keeps them: `init` makes them, the
 enrollment file lists them, and `host enroll`, `host new` and `host adopt`
@@ -122,7 +123,7 @@ sequenceDiagram
     participant CI as Inventory CI
     participant S as Store
     participant H as desk1
-    M->>M: fleetmgr deliver: sign desk1's manifest, build its bundle, encrypt it to desk1
+    M->>M: fleetmgr deliver: sign desk1's manifest, build its bundle, encrypt it to desk1's bundle key
     M->>S: PUT the file, the request signed with the maintainer's key
     Note over CI: a user pushed to their branch of the secrets
     CI->>CI: build the bundle with the manifest as it is, sign nothing
@@ -136,9 +137,9 @@ sequenceDiagram
 1. **The maintainer** changes the inventory or the secrets and runs
    `fleetmgr inventory publish`, or `fleetmgr deliver`. For each host that
    changed, it signs a *manifest*, builds the host's *bundle*, encrypts it to
-   the host, and uploads it to the store, signing each request with their SSH
-   key. A command that pushes a host's branch of the secrets ends by doing
-   the same for that host.
+   the host's bundle key, and uploads it to the store, signing each request
+   with their SSH key. A command that pushes a host's branch of the secrets
+   ends by doing the same for that host.
 2. **A user** pushes to their own branch of the secrets repository. A
    scheduled job in the inventory's CI, within 3 hours, finds the
    new tip, builds the bundles of the hosts that list that user, and uploads
@@ -230,18 +231,19 @@ carry. Then it encrypts the bundle with `age` to the host's bundle recipient
 alone, as a binary file. The recipient is the host's `bundle_recipient` in its
 `enroll` record on its branch of the secrets. `deliver` also requires the
 host's `age_recipient` to be one of the recipients its secrets file is
-encrypted to, so a stale record cannot send a file to the wrong host. A host
-whose record has no `bundle_recipient` is skipped, with the words
-`run fleetmgr host enroll <host> to add one`. The maintainer's recovery recipient is not added: the
+encrypted to, so a stale record cannot send a file to a key the host no
+longer has. A host whose record has no `bundle_recipient` is skipped, with
+`its enrollment record names no bundle key: run fleetmgr host enroll <host>
+to add one`. The maintainer's recovery recipient is not added: the
 repositories can rebuild any bundle.
 
 Every bundle has a *content id*: the SHA-256 of its refs and their objects, as
-sorted lines `<ref> <object>`, then the line `recipient <age1…>`, the bundle recipient. It does not
-change when the same commits are encrypted again, which gives age new bytes
-each time. It does change when the host's bundle key changes. The store keeps it, and
-`deliver` asks the store once which hosts' newest versions have another
-content id, so a run where nothing changed costs one request and uploads
-nothing.
+sorted lines `<ref> <object>`, then the line `recipient <age1…>`, which names
+the bundle recipient. It does not change when the same commits are encrypted
+again, which gives age new bytes each time. It does change when the host's
+bundle key changes. The store keeps it, and `deliver` asks the store once
+which hosts' newest versions have another content id, so a run where nothing
+changed costs one request and uploads nothing.
 
 ## The store
 
@@ -449,9 +451,9 @@ the ETag of the last file that **passed every check**, not the last one
 downloaded, so a file that failed for a passing reason is tried again. A 304
 while the recorded `not-after` is still ahead means unchanged, and the run
 ends there. A 404 is `delivery-missing`. It decrypts the file with the host's
-bundle key, which it is given as a credential (it never gets `age.key`), and has git read the bundle
-once: the refs must be exactly a delivery's, and every object must pass git's
-checks. Then it hands root one file and exits.
+bundle key, which it is given as a credential; it never gets `age.key`. git
+reads the bundle once: the refs must be exactly a delivery's, and every object
+must pass git's checks. Then it hands root one file and exits.
 
 **Stage two, as root.** Root takes the file only if it is a regular file, not
 a link, owned by stage one's user and under the size limit, and copies it into
@@ -514,8 +516,8 @@ three more words: the store, the host's id there, and the SHA-256 of
 prints the line, prep checks that the file in the commit the line pins is that
 copy, and that the host's manifest names that commit and is inside its window.
 The installer then takes the host's file from the store, never the
-configuration from the forge. It waits until there is a file the host's
-identity opens, and checks it against the line before it erases anything: the
+configuration from the forge. It waits until there is a file the host's bundle
+key opens, and checks it against the line before it erases anything: the
 commit is the pinned one, the signers file has the hash, and the manifest is
 the host's and is current. It installs from that commit, and writes every record
 the host's first sync compares with, so that the host starts with a rollback
@@ -545,7 +547,7 @@ window, and then removed. There is no more switching by hand.
 **Retiring a host** with `fleetmgr secrets host-retire` also deletes its
 manifest, so that nothing more is delivered to it, and retires its id at the
 store, which then answers 404 to it. Its last file stays on its disk, and its
-key opens it for good, so the list of what to rotate says so.
+bundle key opens it for good, so the list of what to rotate says so.
 `fleetmgr store revive` undoes the retire for a host retired by mistake.
 
 How each of these works, step by step, is in

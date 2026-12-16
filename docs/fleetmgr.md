@@ -244,9 +244,24 @@ configuration sets `fleet.support.keysFromSecrets`, `fleetmgr support-key add`,
 `fleetmgr host enroll` checks, before it switches the host, that its branch holds every
 secret the configuration declares, reading the sops files without decrypting them.
 Run on a host that is already enrolled, `fleetmgr host enroll` completes its
-identity: it makes a missing bundle key and updates the host's record.
-`fleetmgr host rekey` moves an enrolled host to a new, post-quantum age key, and
-keeps its bundle key. `fleetmgr host check` notes the host's files that still name a classic one.
+identity: it makes a missing bundle key and updates the host's record; for a
+host that takes deliveries, give it `--delivery`, or run `fleetmgr deliver`
+after it. The host's own `fleetmgr-secrets-sync` makes the key, so the host
+must run a fleet-manager that has bundle keys. If it runs an older one,
+`host enroll` stops with "desk1's own fleetmgr-secrets-sync makes no bundle
+key: sync desk1 to a fleet-manager that has bundle keys, then run this
+again", and enrolls nothing. A delivery host in that state needs the order in
+[Hosts from before the bundle key](delivery-runbook.md#hosts-from-before-the-bundle-key).
+`fleetmgr host rekey` moves an enrolled host to a new, post-quantum age key,
+and keeps its bundle key, or makes one for a host that has none.
+`fleetmgr host check` notes the host's files that still name a classic key,
+and a bundle key that is classic.
+
+`secrets host-enroll`, `secrets host-rekey` and `fleetmgr host new` take the
+enrollment file with `--from` and the SHA-256 the installer showed for it with
+`--enroll-sha256`, and refuse a file that does not match. Without the flag,
+each asks for the hash on a terminal. `host enroll` and `host adopt` copy the
+file from the host over SSH and compare the SHA-256 on both ends themselves.
 
 ## The old name
 
