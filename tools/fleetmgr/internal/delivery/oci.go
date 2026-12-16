@@ -12,17 +12,21 @@ package delivery
 // Bearer (a token from the realm, which must be https:// on the registry's
 // own host) or Basic, with the credentials it was given or none; it follows
 // no redirect; an upload's Location must stay on the registry. It never
-// shows a token or a password.
+// shows a token or a password. A request that fails in a way that may pass
+// (a network error, or a 408, 429, 500, 502, 503 or 504) is sent again, up
+// to four tries in all, with waits that grow.
 
 import (
 	"bytes"
 	"context"
 	"crypto/sha256"
+	"crypto/tls"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"math/rand/v2"
 	"net"
 	"net/http"
 	"net/url"
@@ -224,6 +228,11 @@ type Registry struct {
 	scope   string
 	token   string // the Bearer token, once the registry asked for one
 	basic   bool   // the registry asked for Basic
+
+	// OnRetry, when set, is called before each wait between tries.
+	OnRetry func(Retry)
+	// sleep waits d, or until ctx is done; nil is the real wait. Tests set it.
+	sleep func(ctx context.Context, d time.Duration) error
 }
 
 // NewRegistry is a client of the repository at address, oci://…. With
@@ -254,10 +263,14 @@ type RegistryError struct {
 	What   string // the request, without credentials: "GET <url>"
 	Status int
 	Detail string
+	Tries  int // when over 1: the tries made before giving up
 }
 
 func (e *RegistryError) Error() string {
 	s := fmt.Sprintf("%s: the registry answered %d %s", e.What, e.Status, http.StatusText(e.Status))
+	if e.Tries > 1 {
+		s += fmt.Sprintf(" after %d tries", e.Tries)
+	}
 	if e.Detail != "" {
 		s += ": " + e.Detail
 	}
@@ -322,27 +335,31 @@ func printable(s string, n int) string {
 }
 
 // do sends one request, answering one challenge: on a 401 the client gets
-// what the challenge asks for, and sends the request again.
+// what the challenge asks for, and sends the request again. Each sending
+// is tried again on a transient failure, as send says.
 func (r *Registry) do(ctx context.Context, method, target string, body []byte, header http.Header) (*http.Response, error) {
+	what := method + " " + redacted(target)
 	for try := 0; ; try++ {
-		var reader io.Reader
-		if body != nil {
-			reader = bytes.NewReader(body)
-		}
-		req, err := http.NewRequestWithContext(ctx, method, target, reader)
-		if err != nil {
-			return nil, err
-		}
-		for k, vs := range header {
-			req.Header[k] = vs
-		}
-		switch {
-		case r.token != "":
-			req.Header.Set("Authorization", "Bearer "+r.token)
-		case r.basic:
-			req.SetBasicAuth(r.creds.Username, r.creds.Password)
-		}
-		res, err := r.http.Do(req)
+		res, err := r.send(ctx, what, func() (*http.Request, error) {
+			var reader io.Reader
+			if body != nil {
+				reader = bytes.NewReader(body)
+			}
+			req, err := http.NewRequestWithContext(ctx, method, target, reader)
+			if err != nil {
+				return nil, err
+			}
+			for k, vs := range header {
+				req.Header[k] = vs
+			}
+			switch {
+			case r.token != "":
+				req.Header.Set("Authorization", "Bearer "+r.token)
+			case r.basic:
+				req.SetBasicAuth(r.creds.Username, r.creds.Password)
+			}
+			return req, nil
+		})
 		if err != nil {
 			return nil, err
 		}
@@ -359,6 +376,130 @@ func (r *Registry) do(ctx context.Context, method, target string, body []byte, h
 		}
 		if err := r.authenticate(ctx, challenges); err != nil {
 			return nil, fmt.Errorf("%s %s: %w", method, redacted(target), err)
+		}
+	}
+}
+
+// The retry rules: a request that failed in a way that may pass is sent
+// again, up to ociTries in all, after 1s, 2s, 4s (each with up to 20%
+// more, at random), or after the Retry-After the registry gave, which may
+// be at most ociMaxRetryAfter. Every request the client sends is safe to
+// repeat.
+const (
+	ociTries         = 4
+	ociBaseWait      = time.Second
+	ociMaxRetryAfter = 30 * time.Second
+)
+
+// Retry is one wait before another try, as OnRetry gets it.
+type Retry struct {
+	What  string        // the request: "GET <url>", without credentials or query
+	Cause string        // what went wrong: "503", "connection reset by peer"
+	Wait  time.Duration // how long until the next try
+	Try   int           // the try that failed, from 1
+	Of    int           // the tries in all
+}
+
+// transientStatus says whether an answer is one a later try may change.
+func transientStatus(code int) bool {
+	switch code {
+	case http.StatusRequestTimeout, http.StatusTooManyRequests, http.StatusInternalServerError,
+		http.StatusBadGateway, http.StatusServiceUnavailable, http.StatusGatewayTimeout:
+		return true
+	}
+	return false
+}
+
+// retryAfter reads a Retry-After, in seconds or as an HTTP date.
+func retryAfter(h http.Header) (time.Duration, bool) {
+	v := strings.TrimSpace(h.Get("Retry-After"))
+	if v == "" {
+		return 0, false
+	}
+	if n, err := strconv.ParseUint(v, 10, 31); err == nil {
+		return time.Duration(n) * time.Second, true
+	}
+	if t, err := http.ParseTime(v); err == nil {
+		return max(time.Until(t), 0), true
+	}
+	return 0, false
+}
+
+// backoff is the wait after the nth failed try: 1s, 2s, 4s, and up to 20% more.
+func backoff(n int) time.Duration {
+	d := ociBaseWait << (n - 1)
+	return d + time.Duration(rand.Int64N(int64(d)/5+1))
+}
+
+func (r *Registry) wait(ctx context.Context, d time.Duration) error {
+	if r.sleep != nil {
+		return r.sleep(ctx, d)
+	}
+	t := time.NewTimer(d)
+	defer t.Stop()
+	select {
+	case <-t.C:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
+// send builds a request with build, once for each try, and sends it. A
+// network error (but not ctx's own end, or a certificate the client
+// refuses) and a 408, 429, 500, 502, 503 or 504 are tried again; any other
+// answer is returned as it is. When the tries run out, or the registry
+// asks for a longer wait than ociMaxRetryAfter, the error says so: a
+// *RegistryError for an answer.
+func (r *Registry) send(ctx context.Context, what string, build func() (*http.Request, error)) (*http.Response, error) {
+	for try := 1; ; try++ {
+		req, err := build()
+		if err != nil {
+			return nil, err
+		}
+		res, err := r.http.Do(req)
+		var cause string
+		wait := backoff(try)
+		switch {
+		case err != nil:
+			var ue *url.Error
+			if errors.As(err, &ue) {
+				err = ue.Err // the URL it holds has the query
+			}
+			var cv *tls.CertificateVerificationError
+			if ctx.Err() != nil || errors.As(err, &cv) {
+				return nil, fmt.Errorf("%s: %w", what, err)
+			}
+			if try == ociTries {
+				return nil, fmt.Errorf("%s: %w (after %d tries)", what, err, try)
+			}
+			cause = err.Error()
+		case transientStatus(res.StatusCode):
+			after, given := retryAfter(res.Header)
+			tooLong := given && after > ociMaxRetryAfter
+			if try == ociTries || tooLong {
+				rerr := unexpected(what, res).(*RegistryError)
+				rerr.Tries = try
+				if tooLong {
+					rerr.Detail = strings.TrimPrefix(rerr.Detail+"; the registry asked for a wait of "+after.String()+
+						", over "+ociMaxRetryAfter.String(), "; ")
+				}
+				return nil, rerr
+			}
+			if given {
+				wait = after
+			}
+			io.Copy(io.Discard, io.LimitReader(res.Body, 4096))
+			res.Body.Close()
+			cause = strconv.Itoa(res.StatusCode)
+		default:
+			return res, nil
+		}
+		if r.OnRetry != nil {
+			r.OnRetry(Retry{What: what, Cause: cause, Wait: wait, Try: try, Of: ociTries})
+		}
+		if err := r.wait(ctx, wait); err != nil {
+			return nil, fmt.Errorf("%s: %w", what, err)
 		}
 	}
 }
@@ -480,19 +621,22 @@ func (r *Registry) fetchToken(ctx context.Context, realm, service string) error 
 	}
 	q.Set("scope", r.scope)
 	u.RawQuery = q.Encode()
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u.String(), nil)
-	if err != nil {
-		return err
-	}
-	req.Header.Set("Accept", "application/json")
-	if r.creds != nil {
-		req.SetBasicAuth(r.creds.Username, r.creds.Password)
-	}
-	res, err := r.http.Do(req)
+	what := "GET " + u.Scheme + "://" + u.Host + u.Path
+	target := u.String()
+	res, err := r.send(ctx, what, func() (*http.Request, error) {
+		req, err := http.NewRequestWithContext(ctx, http.MethodGet, target, nil)
+		if err != nil {
+			return nil, err
+		}
+		req.Header.Set("Accept", "application/json")
+		if r.creds != nil {
+			req.SetBasicAuth(r.creds.Username, r.creds.Password)
+		}
+		return req, nil
+	})
 	if err != nil {
 		return fmt.Errorf("asking %s://%s for a token: %w", u.Scheme, u.Host, err)
 	}
-	what := "GET " + u.Scheme + "://" + u.Host + u.Path
 	if res.StatusCode != http.StatusOK {
 		err := r.unexpected(what, res)
 		if r.creds != nil && (res.StatusCode == http.StatusUnauthorized || res.StatusCode == http.StatusForbidden) {

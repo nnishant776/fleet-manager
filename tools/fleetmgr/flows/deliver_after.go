@@ -263,6 +263,7 @@ func registryNewest(x *engine.Ctx, host string, m delivery.Manifest) (delivery.V
 	if err != nil {
 		return v, err
 	}
+	noteRetries(x, c)
 	x.UI.Command("GET " + c.Address.ManifestURL(m.ID))
 	cur, err := c.Current(x.Context, m.ID)
 	switch {

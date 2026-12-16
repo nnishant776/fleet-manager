@@ -18,7 +18,9 @@ import (
 	"fmt"
 	"os"
 	"regexp"
+	"strconv"
 	"strings"
+	"time"
 
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/delivery"
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/engine"
@@ -71,6 +73,7 @@ func (r *deliveryRun) registryOf(addr string) (*delivery.Registry, error) {
 	if err != nil {
 		return nil, err
 	}
+	noteRetries(r.x, c)
 	if creds != nil {
 		r.x.UI.OK(a.Registry + ": pushing with the credentials in " + source)
 	}
@@ -266,4 +269,19 @@ func githubRepoOf(x *engine.Ctx, dir string) (string, error) {
 		}
 	}
 	return "", fmt.Errorf("the inventory's origin, %s, is not a repository on github.com, where the workflow runs", origin)
+}
+
+// noteRetries makes the client say each wait before another try, one line:
+// "<registry> answered 503; trying again in 2s (2 of 4)".
+func noteRetries(x *engine.Ctx, c *delivery.Registry) {
+	c.OnRetry = func(r delivery.Retry) {
+		var what string
+		if _, err := strconv.Atoi(r.Cause); err == nil {
+			what = "answered " + r.Cause
+		} else {
+			what = "failed (" + r.Cause + ")"
+		}
+		x.UI.Note(fmt.Sprintf("%s %s; trying again in %s (%d of %d)",
+			c.Address.Registry, what, r.Wait.Round(100*time.Millisecond), r.Try+1, r.Of))
+	}
 }

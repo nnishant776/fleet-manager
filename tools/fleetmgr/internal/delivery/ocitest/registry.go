@@ -60,6 +60,7 @@ type Registry struct {
 	tokens    map[string]grant
 	uploads   map[string]string // upload id -> identity
 	log       []string
+	faults    []*fault
 }
 
 type grant struct {
@@ -211,6 +212,9 @@ func (r *Registry) serve(w http.ResponseWriter, req *http.Request) {
 	}
 	r.log = append(r.log, line)
 	p := req.URL.Path
+	if r.fault(w, p) {
+		return
+	}
 	if p == "/token" {
 		r.token(w, req)
 		return
@@ -378,4 +382,69 @@ func (r *Registry) token(w http.ResponseWriter, req *http.Request) {
 	tok := "tok-" + randomHex()
 	r.tokens[tok] = g
 	json.NewEncoder(w).Encode(map[string]string{"token": tok})
+}
+
+// fault is a planned misbehaviour: the next n requests whose path holds
+// path get status (with Retry-After, when set), or the connection closed.
+type fault struct {
+	path       string
+	status     int
+	retryAfter string
+	drop       bool
+	n          int
+}
+
+// FailNext answers the next n requests whose path contains path with
+// status, and with a Retry-After header when retryAfter is not empty.
+func (r *Registry) FailNext(path string, status int, retryAfter string, n int) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.faults = append(r.faults, &fault{path: path, status: status, retryAfter: retryAfter, n: n})
+}
+
+// DropNext closes the connection of the next n requests whose path
+// contains path, without an answer.
+func (r *Registry) DropNext(path string, n int) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.faults = append(r.faults, &fault{path: path, drop: true, n: n})
+}
+
+// Count is how many requests it saw whose "METHOD path" line starts with
+// prefix, e.g. "PUT /v2/".
+func (r *Registry) Count(prefix string) int {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	n := 0
+	for _, l := range r.log {
+		if strings.HasPrefix(l, prefix) {
+			n++
+		}
+	}
+	return n
+}
+
+// fault plays the first planned misbehaviour that fits the path, and says
+// whether it did. The caller holds the lock.
+func (r *Registry) fault(w http.ResponseWriter, path string) bool {
+	for _, f := range r.faults {
+		if f.n < 1 || !strings.Contains(path, f.path) {
+			continue
+		}
+		f.n--
+		if f.drop {
+			if h, ok := w.(http.Hijacker); ok {
+				if c, _, err := h.Hijack(); err == nil {
+					c.Close()
+				}
+			}
+			return true
+		}
+		if f.retryAfter != "" {
+			w.Header().Set("Retry-After", f.retryAfter)
+		}
+		fail(w, f.status, "UNAVAILABLE")
+		return true
+	}
+	return false
 }

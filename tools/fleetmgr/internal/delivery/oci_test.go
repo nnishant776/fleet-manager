@@ -318,3 +318,142 @@ func TestNewRegistryTakesOCIAddressesOnly(t *testing.T) {
 		t.Error("took credentials without a password")
 	}
 }
+
+// retrying is a client whose waits are recorded, not slept.
+func retrying(t *testing.T, reg *ocitest.Registry, creds *Credentials) (*Registry, *[]time.Duration, *[]Retry) {
+	t.Helper()
+	c := newPusher(t, reg, creds)
+	var waits []time.Duration
+	var notes []Retry
+	c.sleep = func(ctx context.Context, d time.Duration) error {
+		waits = append(waits, d)
+		return ctx.Err()
+	}
+	c.OnRetry = func(r Retry) { notes = append(notes, r) }
+	return c, &waits, &notes
+}
+
+func pushOnce(c *Registry) error {
+	_, err := c.Push(context.Background(), id, []byte("age-encryption.org/v1\nx"), strings.Repeat("1", 64), time.Now())
+	return err
+}
+
+// near checks a wait: the base, and up to 20% more.
+func near(got, base time.Duration) bool { return got >= base && got <= base+base/5 }
+
+func TestRetryTwice503ThenPushSucceeds(t *testing.T) {
+	reg := ocitest.New(t, "example-org/fleet-delivery")
+	reg.Users["maintainer"] = maint.Password
+	reg.FailNext("/blobs/uploads/", http.StatusServiceUnavailable, "", 2)
+	c, waits, notes := retrying(t, reg, maint)
+	if err := pushOnce(c); err != nil {
+		t.Fatal(err)
+	}
+	if len(*waits) != 2 || !near((*waits)[0], time.Second) || !near((*waits)[1], 2*time.Second) {
+		t.Errorf("waits %v", *waits)
+	}
+	if len(*notes) != 2 || (*notes)[1].Cause != "503" || (*notes)[1].Try != 2 || (*notes)[1].Of != 4 || (*notes)[1].Wait != (*waits)[1] {
+		t.Errorf("notes %+v", *notes)
+	}
+	if len(reg.Versions(id)) != 1 {
+		t.Error("not pushed")
+	}
+}
+
+func TestRetryAfterIsKeptUpToThirtySeconds(t *testing.T) {
+	reg := ocitest.New(t, "example-org/fleet-delivery")
+	reg.FailNext("/manifests/", http.StatusTooManyRequests, "3", 1)
+	c, waits, _ := retrying(t, reg, nil)
+	if cur, err := c.Current(context.Background(), id); err != nil || cur != nil {
+		t.Fatal(cur, err)
+	}
+	if len(*waits) != 1 || (*waits)[0] != 3*time.Second {
+		t.Errorf("waits %v", *waits)
+	}
+
+	reg = ocitest.New(t, "example-org/fleet-delivery")
+	reg.FailNext("/manifests/", http.StatusTooManyRequests, "120", 1)
+	c, waits, _ = retrying(t, reg, nil)
+	_, err := c.Current(context.Background(), id)
+	var re *RegistryError
+	if !errors.As(err, &re) || re.Status != 429 || len(*waits) != 0 || reg.Count("GET /v2/") != 1 {
+		t.Errorf("%v, waits %v, requests %v", err, *waits, reg.Log())
+	}
+	if !strings.Contains(err.Error(), "over 30s") {
+		t.Error(err)
+	}
+}
+
+func TestRetryGivesUpAfterFourTries(t *testing.T) {
+	reg := ocitest.New(t, "example-org/fleet-delivery")
+	reg.FailNext("/manifests/", http.StatusServiceUnavailable, "", 10)
+	c, waits, _ := retrying(t, reg, nil)
+	_, err := c.Current(context.Background(), id)
+	var re *RegistryError
+	if !errors.As(err, &re) || re.Status != 503 || !strings.Contains(err.Error(), "after 4 tries") {
+		t.Fatal(err)
+	}
+	if n := reg.Count("GET /v2/"); n != 4 || len(*waits) != 3 || !near((*waits)[2], 4*time.Second) {
+		t.Errorf("%d requests, waits %v", n, *waits)
+	}
+}
+
+func TestRetryLeavesOtherAnswersAlone(t *testing.T) {
+	for _, status := range []int{http.StatusBadRequest, http.StatusNotFound, http.StatusTeapot} {
+		reg := ocitest.New(t, "example-org/fleet-delivery")
+		reg.FailNext("/manifests/", status, "", 5)
+		c, waits, _ := retrying(t, reg, nil)
+		_, err := c.Current(context.Background(), id)
+		if status != http.StatusNotFound && err == nil || reg.Count("GET /v2/") != 1 || len(*waits) != 0 {
+			t.Errorf("%d: %v, %d requests", status, err, reg.Count("GET /v2/"))
+		}
+	}
+}
+
+func TestRetryWaitEndsWithTheContext(t *testing.T) {
+	reg := ocitest.New(t, "example-org/fleet-delivery")
+	reg.FailNext("/manifests/", http.StatusServiceUnavailable, "", 10)
+	c := newPusher(t, reg, nil)
+	ctx, cancel := context.WithCancel(context.Background())
+	c.OnRetry = func(Retry) { cancel() }
+	start := time.Now()
+	_, err := c.Current(ctx, id) // the real sleeper: 1s, cut short
+	if !errors.Is(err, context.Canceled) || time.Since(start) > 500*time.Millisecond {
+		t.Errorf("%v after %v", err, time.Since(start))
+	}
+	if reg.Count("GET /v2/") != 1 {
+		t.Error(reg.Log())
+	}
+}
+
+func TestRetryAfterADroppedConnection(t *testing.T) {
+	reg := ocitest.New(t, "example-org/fleet-delivery")
+	reg.DropNext("/manifests/", 1)
+	c, waits, notes := retrying(t, reg, nil)
+	if cur, err := c.Current(context.Background(), id); err != nil || cur != nil {
+		t.Fatal(cur, err)
+	}
+	if len(*waits) != 1 || len(*notes) != 1 || (*notes)[0].Cause == "" || strings.Contains((*notes)[0].Cause, "127.0.0.1") {
+		t.Errorf("%v %+v", *waits, *notes)
+	}
+}
+
+func TestRetryTheTokenRequest(t *testing.T) {
+	reg := ocitest.New(t, "example-org/fleet-delivery")
+	reg.FailNext("/token", http.StatusServiceUnavailable, "", 2)
+	c, waits, _ := retrying(t, reg, nil)
+	if _, err := c.Current(context.Background(), id); err != nil {
+		t.Fatal(err)
+	}
+	if len(*waits) != 2 || reg.Count("GET /token") != 3 {
+		t.Errorf("waits %v, %v", *waits, reg.Log())
+	}
+
+	reg = ocitest.New(t, "example-org/fleet-delivery")
+	reg.FailNext("/token", http.StatusServiceUnavailable, "", 10)
+	c, _, _ = retrying(t, reg, nil)
+	_, err := c.Current(context.Background(), id)
+	if err == nil || !strings.Contains(err.Error(), "after 4 tries") || reg.Count("GET /token") != 4 {
+		t.Errorf("%v, %v", err, reg.Log())
+	}
+}

@@ -712,6 +712,23 @@ other library. In CI it runs as `deliver --ci` in the inventory's workflow.
   is the host's id.
 - **The client follows no redirect.** A redirect (`307`, `302` or `303`) in
   answer to a blob's `HEAD` means the registry has the blob.
+- **The client tries again** when a request fails in a way that may pass: a
+  network error (a refused or reset connection, a timeout), or an answer of
+  `408`, `429`, `500`, `502`, `503` or `504`. It makes at most four tries in
+  all, after waits of 1, 2 and 4 seconds, each with up to a fifth more at
+  random. When the answer has a `Retry-After`, in seconds or as a date, the
+  client waits that long instead; one over 30 seconds ends the tries with the
+  error. Each wait is shown as a line, such as `registry.example.org answered
+  503; trying again in 2s (2 of 4)`, and ends at once if the run is
+  cancelled. When the tries run out, the error says `after 4 tries`. Nothing
+  else is tried again: not a `400`, `403` or `404`, and not the `401`, which
+  gets its one new token or password as before. Every request is safe to
+  repeat. One can still fail on a repeat: the `PUT` that ends an upload, when
+  the registry took it but its answer was lost. The registry has closed that
+  upload, so the repeat gets a `404` and the run ends with that error; the
+  next `deliver` finds the blob with its `HEAD` and does not upload it again.
+  The hosts do not try again this way: a host tries again at its next sync,
+  and the installer on Enter or every 30 seconds.
 - **Without credentials,** the maintainer's `deliver` signs the manifests,
   pushes the tags to the inventory's origin, and starts the workflow, and says
   so. It never needs a registry token. With `FLEETMGR_REGISTRY_*` set it
