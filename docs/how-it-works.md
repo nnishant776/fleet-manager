@@ -456,7 +456,10 @@ A delivery whose commits are older than what the host took, though signed
 and inside its window, is a store a little behind. That is a
 `delivery-behind` notice for three runs, then `rollback`. The deploy keys
 stay, unused by the sync, so unsetting `delivery.url` moves the host back to
-the forge. A host without it syncs exactly as above.
+the forge, once it has taken one last delivery that carries that change. At
+`ghcr.io` your run signs that last manifest and starts the inventory's
+workflow, which pushes the delivery under it. A host without it syncs exactly
+as above.
 
 ## Secrets reach a host
 

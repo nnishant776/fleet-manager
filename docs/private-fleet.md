@@ -427,15 +427,23 @@ days by default: run `fleetmgr deliver --all --renew` weekly.
 `fleetmgr host enroll <host> --delivery <store url>`. Its sync takes the
 change from the forge, switches, and from then on fetches only from the
 store. Its records stay those of `conf.fleet.repo.url`, so this is not a move
-of repository.
+of repository. A host on a release from before bundle keys needs an order:
+pin a fleet-manager that has them and sync the host first, or `host enroll`
+stops and says so. The run then makes the host's bundle key too. The steps
+are under
+[Moving a host to delivery](delivery-runbook.md#moving-a-host-to-delivery).
 
 **Moving back to the forge.** Remove `conf.fleet.delivery` from the host's
 definition (for `host enroll`'s, its `delivery.nix`) and publish. The host
 fetches only from its store, so publish makes it one last delivery, with the
 store and id of its manifest and the commit that moves it back; it takes it
-at its next sync and fetches from the forge from then on. The manifest stays
-while that last delivery is inside its window, and a later `deliver` or
-`publish` then removes `delivery/<host>`. A host that was off for longer than
+at its next sync and fetches from the forge from then on. At `ghcr.io` your
+run signs the last manifest and starts the inventory's workflow, which pushes
+the last delivery under it, as for any host. CI never signs or deletes a
+manifest. The manifest stays while that last delivery is inside its window,
+and a later `deliver` or `publish` then removes `delivery/<host>`, but only if
+the registry holds that last delivery; if it never got there, your run signs a
+new manifest instead, with a fresh window. A host that was off for longer than
 that window does not take it: it shows as stale in `fleetmgr host check`.
 
 **Retiring a delivery host.** `fleetmgr secrets host-retire <host>`, with the

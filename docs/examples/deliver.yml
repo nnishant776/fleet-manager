@@ -9,19 +9,21 @@
 # the plan's Actions minutes. The paid-plan or public-repository form, with an
 # environment, is described at the job below.
 #
-# Every 3 hours it fetches the users' branches of the secrets repository,
-# builds the bundle of each delivery host that lists a user whose branch
-# moved, and uploads it to the registry (oci://) with the job's own
-# GITHUB_TOKEN, which dies with the job. It
-# signs nothing: only your own `fleetmgr deliver` signs manifests, so a host
-# whose manifest is behind is skipped, which is routine (exit status 2). A host
+# It runs every 3 hours, and when your `fleetmgr deliver` starts it. It
+# pushes each delivery host's bundle that changed: after a user's push, or
+# under a manifest you just signed. It fetches the users' branches of the
+# secrets repository, builds the bundles, and uploads them to the registry
+# (oci://) with the job's own GITHUB_TOKEN, which dies with the job. It signs
+# nothing: only your own `fleetmgr deliver` signs manifests, so a host whose
+# manifest is behind is skipped, which is routine (exit status 2). A host
 # whose enrollment record names no bundle key is skipped too, which is not.
 #
 # Never add another trigger to it, such as pull_request, pull_request_target,
-# issue_comment or workflow_run, and never run it from another branch: the
-# registry package gives the Write role to this repository's workflows only, and
-# an https:// store accepts a token only from this workflow on main, run by the
-# schedule or by hand.
+# issue_comment or workflow_run, and never run it from another branch. The
+# registry does not check the branch: any workflow of this repository with
+# `packages: write` can push to the package. What keeps hosts safe is the
+# manifest you sign, not the push. An https:// store accepts a token only from
+# this workflow on main, run by the schedule or by hand.
 name: deliver
 
 on:
@@ -70,11 +72,11 @@ jobs:
       id-token: write # only for an https:// store, which takes the OIDC token; drop it with the store
     env:
       SECRETS_REPO: example-org/secrets
-      # The registry login for `fleetmgr deliver`; GITHUB_ACTOR is set by Actions.
-      GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
     steps:
-      # The whole history, which a bundle needs, and the credential `git fetch
-      # origin` uses; the token is read-only.
+      # The whole history, which a bundle needs. The checkout keeps the job's
+      # token in .git/config, the credential `git fetch origin` uses, so every
+      # later step can read it. It reads the inventory, and it can push to the
+      # package.
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           ref: main
@@ -116,6 +118,10 @@ jobs:
       # `fleetmgr host enroll`. The log says which. Any other status fails the
       # job.
       - name: Deliver the hosts that fetch from a store or a registry
+        env:
+          # The registry login for `fleetmgr deliver`; GITHUB_ACTOR is set by
+          # Actions.
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           status=0
           nix run .#fleetmgr -- deliver --all --ci --flake . --repo "$RUNNER_TEMP/secrets" || status=$?

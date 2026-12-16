@@ -53,14 +53,19 @@ In this chapter:
 - **A registry,** which is the way to deliver: a public package on `ghcr.io`,
   set up in [The GHCR package](#the-ghcr-package). With one, the next two
   items (the store machine and the Cloudflare zone) are not needed.
-- **The store machine.** For the `https://` store only. A NixOS machine that is yours alone. It is never a
-  delivery host of its own store: it syncs from the forge as hosts do today,
-  or you manage it by hand. A store that is down must not stop you repairing
-  the machine it runs on. Best of all it is a standalone host in a DMZ, with
-  no secrets but its tunnel's credential, as in
+- **`gh`, for a registry like `ghcr.io`.** Your run starts the inventory's
+  workflow with it, so `gh` has to be installed and logged in with the right to
+  run the inventory's workflows. Without it, the hosts at such a registry are
+  skipped, and the run says the command to run by hand.
+- **The store machine.** For the `https://` store only. A NixOS machine that
+  is yours alone. It is never a delivery host of its own store: it syncs from
+  the forge as hosts do today, or you manage it by hand. A store that is down
+  must not stop you repairing the machine it runs on. Best of all it is a
+  standalone host in a DMZ, with no secrets but its tunnel's credential, as in
   [The store machine in a DMZ](#the-store-machine-in-a-dmz).
-- **A Cloudflare zone** for the store's hostname, for the `https://` store only, and `cloudflared` on the
-  store machine, which only makes outgoing connections.
+- **A Cloudflare zone** for the store's hostname, for the `https://` store
+  only, and `cloudflared` on the store machine, which only makes outgoing
+  connections.
 - **An inventory with host branches.** A host's file holds its own branch,
   `host/<name>`, so `hostBranches = true` in `lib.mkFleet`, as in
   [A private fleet](private-fleet.md). The runner of the workflow below
@@ -89,29 +94,46 @@ writes to it. Set it up in this order. The order matters, because a public
 package cannot be made private again.
 
 1. **Choose the owner and the name.** An organization that holds both the
-   private inventory and the package is best: the workflow's own token can
-   write only to a package of the same owner. Give the package a neutral
+   private inventory and the package is simplest. Give the package a neutral
    name, such as `example-org/fleet-delivery`, with no word from your
    private repositories in it.
 2. **The first push, by hand, with a short-lived token.** A package is made
    by its first push. GHCR takes only classic personal access tokens, so
    create one with the scope `write:packages` and no other (not
    `delete:packages`), with the shortest expiry, and **delete it the same
-   hour**. Push any small file as the first version, with
-   [`oras`](https://oras.land) or `docker`, to `ghcr.io/example-org/fleet-delivery`.
-   Do not set `org.opencontainers.image.source` or any label that names a
-   repository: that would link the package page to the private inventory.
+   hour**. Push any small file as the first version, tagged `init`, with
+   [`oras`](https://oras.land) or `docker`, for example:
+
+   ```bash
+   oras login ghcr.io
+   oras push ghcr.io/example-org/fleet-delivery:init README.txt
+   oras logout ghcr.io
+   ```
+
+   The login keeps the token in a file, so log out at once. The version `init`
+   stays, and is public once the package is, until you delete it in the
+   package's settings. Do not set `org.opencontainers.image.source` or any
+   label that names a repository: that would link the package page to the
+   private inventory. Instead of this step you can run `fleetmgr deliver` for a
+   host with `FLEETMGR_REGISTRY_USERNAME` and `FLEETMGR_REGISTRY_PASSWORD` set
+   to your user name and the token, which makes the package with a real
+   delivery.
 3. **Give the inventory's workflows the Write role.** On the package's page,
    Package settings, Manage Actions access, add the inventory repository and
    give it **Write**. Never Admin: Write cannot delete a version, which is
-   what you want.
+   what you want. Do not skip this step. GitHub warns that a package first
+   pushed from the command line, and never connected to a repository, is one
+   that a workflow's token cannot push to.
 4. **Check the package page logged out.** Open it in a private window. It
    must show no link to the private inventory, no repository name and no
-   README that names one. Anyone can see the owner, the times a version was
+   README that names one. Expect it to show the owner, the times a version was
    published, and the download counts.
 5. **Only then make it public**, in Package settings, Danger Zone. This is
    irreversible, and a version with more than 5,000 downloads can be deleted
-   only by GitHub's support.
+   only by GitHub's support. An organization may not allow public packages,
+   and the step then fails: ask an owner of the organization. Do not point a
+   host at the package before this step: until it is public, the host cannot
+   read it, and is `unreachable` with no notice.
 6. **Delete the personal access token,** if the hour is not up.
 
 The secrets repository's read-only deploy key for CI is as it is today, under
@@ -122,19 +144,43 @@ all.
 Then point a host at it, with `conf.fleet.delivery.url =
 "oci://ghcr.io/example-org/fleet-delivery"`, as in
 [Moving a host to delivery](#moving-a-host-to-delivery). The default
-`conf.fleet.delivery.blobHosts` for `ghcr.io` already lists the host GitHub
-redirects downloads to.
+`conf.fleet.delivery.blobHosts` for `ghcr.io` already lists the host ghcr.io
+redirects downloads to today.
 
 **What you cannot do from CI.** Delete a version. Retiring a host leaves its
-last encrypted version in the package. When a host is gone for good, delete
-that version by hand in the package's settings. Until then it is public, and
-only its host's key opens it.
+last encrypted version in the package, and so does every renewal and change:
+each adds a version, and nothing of the fleet deletes one. When a host is gone
+for good, or you want fewer versions, delete them by hand in the package's
+settings. Until then they are public, and only their host's key opens them.
+The secrets repository's workflows cannot write to the package, unless you add
+it under Manage Actions access.
 
 **A registry of your own.** Set `FLEETMGR_REGISTRY_USERNAME` and
 `FLEETMGR_REGISTRY_PASSWORD` where `fleetmgr deliver` runs, and `deliver`
-uploads to it directly. A registry that redirects downloads to another host
-needs `conf.fleet.delivery.blobHosts` set to that host. The credentials are
-read from the environment only.
+uploads to it directly. The credentials are read from the environment only, and
+go to every registry the run pushes to, `ghcr.io` included. Set them only for
+a run whose hosts are all at that registry. The run says
+`<registry>: pushing with the credentials in FLEETMGR_REGISTRY_USERNAME and
+FLEETMGR_REGISTRY_PASSWORD`. Such a registry needs, in this order:
+
+- **Anonymous reads.** A host sends no credential. A registry that asks for a
+  password is `unreachable` to it.
+- **A token service on its own host and port,** if it has one, over
+  `https://`. A registry whose token service is elsewhere, such as a separate
+  auth host, is refused with `reason=token`.
+- **A TLS certificate the hosts trust.** A host uses `https://` only.
+- **Blob hosts.** One that redirects downloads to another host needs
+  `conf.fleet.delivery.blobHosts` set to that host. The installer has no host
+  configuration yet, so it takes only the default list for the registry, which
+  is empty for a registry of your own: such a registry that redirects cannot
+  install a host until its blob host is in `lib/delivery-oci.nix`.
+- **A way for CI to push, or no CI for its hosts.** The example workflow
+  passes no credentials for it, so `deliver --ci` fails such a host with `no
+  credentials to push to <registry>: …`, and the scheduled job fails with exit
+  status 1. CI pushes to it only if the workflow passes
+  `FLEETMGR_REGISTRY_USERNAME` and `FLEETMGR_REGISTRY_PASSWORD` as secrets and
+  its runner can reach it. Otherwise leave such hosts out of CI, and run
+  `fleetmgr deliver` yourself after each push of a user's branch.
 
 ## The store machine
 
@@ -473,12 +519,14 @@ pins (`oidc.workflowRef`), and so is `main`. What it does:
 - It has `permissions: contents: read` at the top and, on the one job,
   `packages: write`, which lets the job's own `GITHUB_TOKEN` push to the
   package, and `id-token: write`, which goes with an `https://` store and is
-  dropped once every host uses a registry. The job passes `GITHUB_TOKEN` to
-  `fleetmgr deliver`, and Actions sets `GITHUB_ACTOR`. The job runs on a
-  GitHub-hosted runner, in no environment. For a paid
-  plan or a public repository, its comments tell how to run the job in the
-  environment `delivery`.
-  Its only actions are GitHub's `actions/checkout` and
+  dropped once every host uses a registry. The step that runs
+  `fleetmgr deliver` gets `GITHUB_TOKEN` in its environment, and Actions sets
+  `GITHUB_ACTOR`. The checkout also keeps that token in `.git/config` for
+  `git fetch origin`, so every later step can read it, and it can push to the
+  package: that is one reason every action is pinned to a commit. The job runs on
+  a GitHub-hosted runner, in no environment. For a paid plan or a public
+  repository, its comments tell how to run the job in the environment
+  `delivery`. Its only actions are GitHub's `actions/checkout` and
   `cachix/install-nix-action`, pinned by commit as fleet-manager's own are.
 - It sets up ssh for the deploy key with `IdentitiesOnly=yes`,
   `BatchMode=yes` and GitHub's published host keys, those of
@@ -498,9 +546,18 @@ pins (`oidc.workflowRef`), and so is `main`. What it does:
 With an `oci://` address, you do not wait for the schedule: `fleetmgr deliver`
 signs the manifests and pushes their tags. If the registry asks for
 credentials it does not have, as `ghcr.io` does, it starts the workflow itself
-with `gh workflow run deliver.yml`, and the workflow does the upload. At an
-open registry, or with `FLEETMGR_REGISTRY_USERNAME` and
-`FLEETMGR_REGISTRY_PASSWORD` set, `deliver` uploads itself.
+with `gh workflow run deliver.yml`, and the workflow does the upload. So the
+workflow runs every 3 hours, and when your `fleetmgr deliver` starts it. It
+pushes each delivery host's bundle that changed: after a user's push, or under
+a manifest you just signed, first versions included. This needs `gh`, as under
+[Before you start](#before-you-start). The workflow works from `main` on
+origin, so push first. The run ends with a line that says the host was left to
+the workflow, and with exit status 0: the push is not done yet.
+`gh run list --workflow deliver.yml --repo example-org/inventory` shows whether
+it was. If `gh` is missing or fails, the host is skipped, the run exits with
+status 2, and it says the command to run by hand. At an open registry, or with
+`FLEETMGR_REGISTRY_USERNAME` and `FLEETMGR_REGISTRY_PASSWORD` set, `deliver`
+uploads itself.
 
 Run it once by hand: Actions, deliver, Run workflow, on `main`. With no
 delivery host yet it says so and succeeds. If an `https://` store refuses it,
@@ -519,7 +576,25 @@ nobody makes an id by hand. Give it `--delivery <store url>`:
 | In the inventory, and running | `fleetmgr host enroll desk1 --delivery https://store.example.org --flake inventory --repo secrets` |
 | A running NixOS machine the inventory does not have | `fleetmgr host adopt desk1 --delivery https://store.example.org --flake inventory --repo secrets` and its other flags |
 
-Each of them:
+**A host that already runs needs an order.** The file is encrypted to the
+host's bundle key, which only a release that has bundle keys makes. `host
+enroll` runs the host's own `fleetmgr-secrets-sync init`, so on a host still on
+an older release it stops: `desk1's own fleetmgr-secrets-sync makes no bundle
+key: sync desk1 to a fleet-manager that has bundle keys, then run this again`.
+So, for a host that already runs:
+
+1. Pin a fleet-manager that has bundle keys and the OCI path in the inventory
+   (`fleetmgr inventory pin --publish`).
+2. Sync the host, so that it runs that release.
+3. Run the command in the table above, with
+   `--delivery oci://ghcr.io/example-org/fleet-delivery`. It makes the host's
+   bundle key, records its `bundle_recipient`, and gives the host its address.
+
+A host that already takes deliveries, enrolled before hosts had a bundle key,
+has an order of its own:
+[Hosts from before the bundle key](#hosts-from-before-the-bundle-key).
+
+Each command in the table:
 
 1. makes the host's id, 32 random hexadecimal digits, and writes it with the
    store's URL as `conf.fleet.delivery` into the host's definition.
@@ -555,6 +630,11 @@ the same ones. A user who pushes to their branch of the secrets repository is
 delivered by CI within 3 hours; the host takes it at its next
 sync.
 
+A host cannot move straight from one address to another. It fetches only from
+the address it has, and refuses a manifest that names another. Move it back to
+the forge first, as under [Moving a host back](#moving-a-host-back), then give
+it the new address with `fleetmgr host enroll desk1 --delivery <oci address>`.
+
 **By hand.** The tools write nothing you cannot write. Set
 `conf.fleet.delivery = { url = "https://store.example.org"; id = "<id>"; };` in
 the host's definition, with an id from `openssl rand -hex 16` that nothing else
@@ -570,9 +650,9 @@ up to date. The commands that push a host's branch of the secrets,
 `fleetmgr host secret`, `fleetmgr secrets user-keys`, `user-enroll` and
 `user-retire`, end by running it for that host, and so do `host new`,
 `host enroll` and `host adopt` with `--delivery`. `--dry-run` shows what it
-would do. Its exit status is 0 when every host was delivered or unchanged, 2
-when any was skipped, and 1 on an error. The lines it prints, and what each
-reason for a skip means, are in
+would do. Its exit status is 0 when every host was delivered, unchanged or left
+to the inventory's workflow, 2 when any was skipped, and 1 on an error. The
+lines it prints, and what each reason for a skip means, are in
 [The commands that show state](delivery-internals.md#the-commands-that-show-state).
 
 A host skipped also stops the command that ran `deliver` for it: the commands
@@ -636,11 +716,13 @@ A delivery host fetches from the store only, so the commit that unsets the
 store reaches it only in a delivery. For a host that has a manifest and no
 `url` any more, publish, and `fleetmgr deliver desk1`, make it one last
 delivery, with the store and the id of its manifest, which the host still has
-until it switches. You see
-`desk1: delivered 4 48213, its last: it moves back to the forge`. The host takes
-it at its next sync (`fleetmgr host sync desk1` hurries it), switches, and from
-then on fetches from the forge with its deploy keys, which it still has. Its
-records stay as they were. There is no switching by hand.
+until it switches. The host's line in the run says that this is its last
+delivery, and that it moves back to the forge. At `ghcr.io` your run signs the
+last manifest and starts the inventory's workflow, which pushes the last
+delivery under it, as for any host. CI never signs or deletes a manifest. The
+host takes it at its next sync (`fleetmgr host sync desk1` hurries it),
+switches, and from then on fetches from the forge with its deploy keys, which
+it still has. Its records stay as they were. There is no switching by hand.
 
 The manifest `delivery/desk1` stays while that delivery is inside its window,
 so that a host that is off for a while still finds it, and a change you make in
@@ -648,7 +730,10 @@ the meantime is delivered too. It is signed anew only when a tip moves, never
 for time alone. A later `deliver` or `publish`, once the window has run, asks
 and deletes the tag on origin, and says `moved back to the forge, and its
 manifest delivery/desk1 is removed`. After that the host is a host without a
-store. `fleetmgr deliver --all` also looks for manifests left behind.
+store. At a registry, your run removes the manifest only if the registry holds
+that last delivery. If it never got there, your run signs a new manifest
+instead, with a fresh window. `fleetmgr deliver --all` also looks for
+manifests left behind.
 
 A host that was off for longer than the window does not take its last
 delivery. It runs what it has and shows as `stale` in `host check`. Reach it
@@ -670,10 +755,11 @@ In this order, and asking before it deletes:
 2. it deletes the host's branch of the secrets in your clone, as for any host;
 3. it retires the host's id at the store, with a request signed with your key.
    The store then answers 404 to the host and refuses uploads for it. The files
-   stay in the store's history. For a host on an `oci://` address it cannot
-   delete the tag, because the workflow has Write and not Admin: the step says
-   so, and the host's last encrypted version stays in the package until you
-   delete it in the package's settings;
+   stay in the store's history. For a host on an `oci://` address nothing of
+   the fleet can delete the host's tag: your run sends the registry nothing,
+   and the workflow has Write and not Admin. The step says so, and the host's
+   last encrypted version stays in the package until you delete it by hand in
+   the package's settings;
 4. it lists what to rotate, with one more: the host's last file stays on its
    disk, its bundle key opens it for good, and it holds the host's
    configuration and its users' branches as they were. Remove the host's
@@ -719,7 +805,11 @@ gets when a sync stops, with what to do:
 | `delivery-refused` | Its newest file failed the host's checks, and the notice says which | `journalctl -u config-auto-update -u fleetmgr-delivery-fetch` on the host, then deliver again |
 
 A store that cannot be reached shows nothing: the host tries again at its next
-sync.
+sync. A package that is not public, or a registry that asks for a password, is
+`unreachable` to a host too, and records no notice. Only the journal of
+`fleetmgr-delivery-fetch` on the host says so, with "is it public?".
+`fleetmgr host check` reads the registry anonymously, as a host does, and shows
+it as a failure.
 
 ## Hosts from before the bundle key
 
@@ -769,22 +859,29 @@ inventory pins: pin one with bundle keys before `fleetmgr host new
 
 ## When something is wrong
 
-- **CI fails to push to the registry (401, 403 or 404).** The job lacks
-  `packages: write`, or the inventory does not have the Write role under the
-  package's Manage Actions access, or the package belongs to another owner
-  than the inventory. Fix the role or the workflow's permissions. Never grant
-  Admin.
-- **A host says `delivery-refused` with `reason=manifest` or `padding`.** The
-  registry's manifest is not a delivery's, or the file's padding is wrong.
-  `fleetmgr deliver` makes a new one. `reason=redirect` from a registry that
-  redirects downloads usually means the redirect's host is not in
-  `conf.fleet.delivery.blobHosts`.
-- **CI fails with 401 or 403 at an `https://` store.** The store's journal has the reason in its
-  `result` field: a repository or owner id, the workflow's name, the branch,
-  the environment or the audience that is not the pinned one. A job in an
-  environment against a store with none pinned is refused, and so is a job in
-  none against a store that pins `delivery`. Compare them with the store
-  machine's `oidc` options and the job's `environment:`.
+- **CI fails to push to the registry (401, 403 or 404).** Usually the job
+  lacks `packages: write`, or the inventory does not have the Write role under
+  the package's Manage Actions access, or the package was pushed by hand and
+  never given that role. Fix the role or the workflow's permissions. Never
+  grant Admin.
+- **A host says `delivery-refused`: "the registry's manifest for this machine
+  is not that of a delivery", or "the file does not hold a bundle padded as a
+  delivery's is".** The tag holds something `fleetmgr deliver` did not push, or
+  the file was not made by this release's `deliver`. `fleetmgr deliver` makes
+  a new one.
+- **A host says `delivery-refused`: "the registry sent the file on to an
+  address this machine does not take it from".** Usually the redirect's host is
+  not in `conf.fleet.delivery.blobHosts`. `journalctl -u
+  fleetmgr-delivery-fetch` on the host names it.
+- **A host is `unreachable` for a registry, with no notice.** Is the package
+  public? The journal of `fleetmgr-delivery-fetch` says "is it public?" when
+  the registry lets no one read it without a credential.
+- **CI fails with 401 or 403 at an `https://` store.** The store's journal has
+  the reason in its `result` field: a repository or owner id, the workflow's
+  name, the branch, the environment or the audience that is not the pinned one.
+  A job in an environment against a store with none pinned is refused, and so
+  is a job in none against a store that pins `delivery`. Compare them with the
+  store machine's `oidc` options and the job's `environment:`.
 - **CI fails with 409, "a newer manifest is stored".** A run fetched just
   before you delivered. The next run is right.
 - **CI skips a host,** and exits 2. If the manifest names older commits than

@@ -133,7 +133,7 @@ maintainer                          store                            desk1
    `fleetmgr inventory publish` publishes each host's branch, `host/<name>`.
    For each host that has a store, it then does what `fleetmgr deliver` does.
 2. `deliver` reads which hosts have a store with `nix eval`: each host's
-   `conf.fleet.delivery` (`url`, `id`, `windowDays`) and
+   `conf.fleet.delivery` (`url`, `id`, `windowDays`, `maxBytes`) and
    `conf.secrets.repo.url`. A host without `url` is not touched, unless it is
    [moving back to the forge](#the-move-back-to-the-forge).
 3. It fetches, with every object checked (`fetch.fsckObjects=true`,
@@ -331,7 +331,9 @@ on the host refuse one that does.
    the refs and commits expected, no others.
 4. A check that the header lists no line starting with `-`, the mark of a
    prerequisite.
-5. `age -r <bundle recipient> -o <file>.age <file>`.
+5. The plaintext: the line `fleetmgr-delivery-v1 <length>`, the bundle and the
+   zeros, as [The encrypted file](#the-encrypted-file) says, in `<file>.plain`.
+6. `age -r <bundle recipient> -o <file>.age <file>.plain`.
 
 ### The content id
 
@@ -417,14 +419,26 @@ chunk, so the padding cannot be added to the file. What age encrypts is:
 
 The padded size is the Padmé rounding of the line and the bundle together: at
 most 12% over, and a size that says little more than its order of magnitude. It
-has a floor of 64 KiB, so a small bundle looks like any other small one. When
-the padded file would pass `maxBytes`, it is sealed without the zeros, and is
-refused as before if even that passes. Stage one reads the line, takes exactly
+has a floor of 64 KiB, so a small bundle looks like any other small one, and
+every file is at least 64 KiB. That is why the sizes `deliver` and `host check`
+show are never small. When the padded file would be larger than the host's
+`maxBytes`, `deliver` says so, with the note `<host>: padded, its file is <n>
+bytes, more than conf.fleet.delivery.maxBytes, <m>: it goes without the
+padding.`, and seals it without the zeros. Its size is then exact, so it tells
+this host apart. If even that is too large, `deliver` fails the host with `its
+file is <n> bytes even without padding, more than
+conf.fleet.delivery.maxBytes, <m>, which the host takes: raise maxBytes, or
+make the bundle smaller`. Stage one reads the line, takes exactly
 that many bytes as the bundle, and refuses the file unless everything after
 them is zero (`reason=padding`). The content id is over the refs and the
 recipient, so padding does not change it. This is the form of every file, for a
 store as well as for a registry. Sizes no longer tell hosts apart, which
 matters most in a public package, where anyone can list the files.
+
+A host built before padding existed reads the decrypted text as a bundle, and
+refuses it (`reason=refs` or `bundle`). It never gets the configuration that
+would teach it the padding. Move such a host back to the forge with the
+fleetmgr you have now, before you upgrade, or reach it over SSH.
 
 ### The store's disk
 
@@ -1003,8 +1017,10 @@ downloads its file again.
 ### Stage one
 
 The unit `fleetmgr-delivery-fetch.service` runs
-`fleetmgr-delivery fetch --url <url>/v1/bundles/<id> --host <name> --max-bytes <maxBytes>`.
-It is `Type=oneshot` and is started by the step alone, run by run.
+`fleetmgr-delivery fetch --url <url> --id <id> --host <name> --max-bytes <maxBytes>`,
+and for an `oci://` address also `--blob-hosts "<hosts>"`. For an `https://`
+store the tool asks `<url>/v1/bundles/<id>`. It is `Type=oneshot` and is started
+by the step alone, run by run.
 
 | Setting | Value |
 |---|---|
@@ -1078,13 +1094,25 @@ each transfer, three tries), and the same results. The steps:
    `Accept: application/vnd.oci.image.manifest.v1+json`, at most 64 KiB, and
    no redirect followed. A `401` with a `Bearer` challenge gets an anonymous
    token from the challenge's `realm`, which must be `https://` on the
-   registry's own host, with the `service` and the scope the challenge named.
-   The scope must be `repository:<repository>:pull` and nothing more. A
-   challenge that cannot be read, a realm elsewhere, a wider scope or a token
-   over 64 KiB is `refused` with `reason=token`. Then the request is made
-   again with the token. A 404 is `missing`, and anything else but a 200 is
-   `unreachable`. A manifest that is empty or over 64 KiB is `refused` with
-   `reason=manifest`.
+   registry's own host and port (443 when none is named). The host asks for
+   `repository:<repository>:pull` and nothing more, with the challenge's
+   `service`, which must be 1 to 255 of `A-Za-z0-9._:-`. A challenge with no
+   scope is fine. A challenge that names a wider scope, a realm elsewhere, a
+   challenge or a token it cannot read (a token is at most 16384 characters of
+   `A-Za-z0-9._~+/=-`), or a token answer over 64 KiB is `refused` with
+   `reason=token`. Then the request is made again with the token. A 404 is
+   `missing`, and anything else but a 200 is `unreachable`. A manifest that is
+   empty or over 64 KiB is `refused` with `reason=manifest`.
+
+   Some answers are `unreachable`, not refused, and record no notice. Only the
+   journal of `fleetmgr-delivery-fetch` says so. A `401` whose challenge is not
+   `Bearer`, which is a registry that wants a password, says `the registry asks
+   for a credential, not an anonymous token: <scheme>`. A token service that
+   answers anything but 200 says `the registry's token service answered
+   <code>`. A `401` or `403` after the token, or with none asked for, says `the
+   registry lets no one read <repository> without a credential; is it public?`.
+   `fleetmgr host check` shows them too, since it reads the registry
+   anonymously, as a host does.
 2. **The manifest's shape.** It must parse as an OCI image manifest with the
    artifact type `application/vnd.fleetmgr.delivery.v1`, and exactly one
    layer, of the type `application/vnd.fleetmgr.delivery.v1.age`, with a
@@ -1092,8 +1120,9 @@ each transfer, three tries), and the same results. The steps:
    `maxBytes`. A size over `maxBytes` is `refused` with `reason=too-large`, and
    anything else with `reason=manifest`.
 3. **Unchanged.** The layer's digest is the ETag, the same value as the
-   SHA-256 of the age file. If it equals the ETag the request carries, the
-   result is `unchanged` and the file is not fetched.
+   SHA-256 of the age file. The manifest's own digest is another value. If the
+   layer's equals the ETag the request carries, the result is `unchanged` and
+   the file is not fetched.
 4. **The file.** `GET /v2/<repository>/blobs/<digest>` with the token and no
    redirect followed by `curl`. A 200 is the file. A 307, 302 or 303 is
    followed once, by hand: its `Location` must be `https://` on a host in
@@ -1102,8 +1131,9 @@ each transfer, three tries), and the same results. The steps:
    not on the list are `refused` with `reason=redirect`. A file larger than
    the manifest says is `refused` with `reason=blob`.
 5. **Size and digest.** The file's size must equal the layer's, and its
-   SHA-256 the digest, or it is `refused` with `reason=blob`. Then everything goes on as for any file: the age
-   header, the decryption, the padding, and the first filter.
+   SHA-256 the digest, or it is `refused` with `reason=blob`. Then everything
+   goes on as for any file: the age header, the decryption, the padding, and
+   the first filter.
 
 The version number, `seq`, is the manifest's annotation `dev.fleetmgr.seq`
 where the store gave `X-Fleet-Seq`, and is empty unless it is 1 to 18 digits.
@@ -1119,9 +1149,13 @@ the private inventory.
 **The address.** The registry is a lower-case host name with an optional port,
 and the repository has path components as OCI defines them. The address is
 accepted wherever an `https://` store is: the manifest's `store:` line, the
-`delivery.nix` assertion, `--delivery` and the installer's `--delivery`. A host
-moves between the two kinds with a new address and a new manifest, inside
-`format: 1`.
+`delivery.nix` assertion, `--delivery` and the installer's `--delivery`. The
+address is at most 255 characters after `oci://`. A host cannot move straight
+from one address to another, whatever the kinds. It fetches only from the
+address it has, and refuses a manifest that names another store (`its manifest
+names another store`). Move it back to the forge first, as in
+[The move back to the forge](#the-move-back-to-the-forge), then give it the new
+address with `fleetmgr host enroll <host> --delivery <oci address>`.
 
 ### The upload to a registry
 
@@ -1132,23 +1166,48 @@ other library. In CI it runs as `deliver --ci` in the inventory's workflow.
 - **Credentials** come from the environment alone, never from Docker's files
   or a credential helper. In CI, for `ghcr.io`, they are `GITHUB_ACTOR` and
   `GITHUB_TOKEN`, which the workflow passes. Otherwise they are
-  `FLEETMGR_REGISTRY_USERNAME` and `FLEETMGR_REGISTRY_PASSWORD`. The client
-  answers the registry's challenge: `Bearer`, with a token from the realm
-  (and the credentials, when there are some), or `Basic`.
+  `FLEETMGR_REGISTRY_USERNAME` and `FLEETMGR_REGISTRY_PASSWORD`, and a run
+  that has only one of the two stops with `only one of
+  FLEETMGR_REGISTRY_USERNAME and FLEETMGR_REGISTRY_PASSWORD is set: set both,
+  or neither`. These two go to every registry outside CI's `ghcr.io` case, so a
+  run with hosts at two registries sends them to both, `ghcr.io` included. The
+  run says `<registry>: pushing with the credentials in <the variables>`, and
+  never shows them. The client answers the registry's challenge: `Bearer`, with
+  a token from the realm (and the credentials, when there are some), or
+  `Basic`.
 - **For each host** it reads the current manifest by tag. The same content id
-  means nothing to do. A manifest time older than the current one means the
-  host is skipped as behind, and `--ci` exits 2, as with a store. Otherwise it
+  means nothing to do. A tag that holds something that is not a fleetmgr
+  delivery fails the host with `the tag <id> at <address> holds something that
+  is not a fleetmgr delivery: …`. A manifest time older than the current one
+  skips the host as behind, with `its registry holds version <n>, under a
+  manifest signed at <time>, newer than this one's <time>; hosts would refuse
+  this one`, and `--ci` exits 2, as with a store. Otherwise it
   uploads the empty config and the layer, each after a `HEAD` for the blob,
   else with a `POST` to `/v2/<repository>/blobs/uploads/` and a `PUT` to the
-  `Location` it gave, with `?digest=`, which must stay on the registry's host.
-  Last it `PUT`s the manifest by the tag, which is the host's id.
-- **Redirects are refused** on every call. The registry API does not need one
-  for these.
+  `Location` it gave, with `?digest=`, which must be `https://` on the
+  registry's own host and port. Last it `PUT`s the manifest by the tag, which
+  is the host's id.
+- **The client follows no redirect.** A redirect (`307`, `302` or `303`) in
+  answer to a blob's `HEAD` means the registry has the blob.
 - **Without credentials,** the maintainer's `deliver` signs the manifests,
-  pushes the tags to the inventory's origin, and starts the workflow with
-  `gh workflow run deliver.yml`, and says so. It never needs a registry
-  token. With `FLEETMGR_REGISTRY_*` set it uploads itself. That is for a
-  registry of your own, and for the tests.
+  pushes the tags to the inventory's origin, and starts the workflow, and says
+  so. It never needs a registry token. With `FLEETMGR_REGISTRY_*` set it
+  uploads itself. That is for a registry of your own, and for the tests.
+  Starting the workflow runs `gh workflow run deliver.yml --repo
+  <owner>/<name> --ref main`, with your `gh` login, on the inventory's origin,
+  which must be on `github.com`. The workflow checks out `main` on origin, so
+  it works from what is pushed there. A host whose push is left to the
+  workflow ends with a line that says so and names the repository, counts as
+  done for the exit status (0), and the run says to follow it with `gh run
+  list --workflow deliver.yml --repo <owner>/<name>`. Without `gh`, or when it
+  fails, each such host is skipped with `its bundle is the inventory's
+  workflow's to push, and it was not started: <why>; run gh workflow run
+  deliver.yml --repo <owner>/<name> --ref main`, and the run exits 2. In CI,
+  with no credentials for a registry, the host fails with `no credentials to
+  push to <registry>: the inventory's workflow passes GITHUB_TOKEN, with
+  packages: write, for ghcr.io; for another registry, set
+  FLEETMGR_REGISTRY_USERNAME and FLEETMGR_REGISTRY_PASSWORD`, with the cause
+  in brackets after it, and the job exits 1.
 - **A job's token cannot delete.** The workflow has the Write role on the
   package, so it can create and retag a version, never remove one. A retag
   to an older version is caught by the host's records
@@ -1345,6 +1404,11 @@ The reason in a `delivery-refused` notice, one line, from `delivery/reason`:
 | `its manifest's window is longer than twice the fleet's` | Stage two | `windowDays` was lowered, or the manifest's date is wrong. `fleetmgr deliver` signs a new one |
 | `its manifest names another configuration commit than its bundle holds`, `... another secrets commit ...`, `its users are not the ones its manifest lists` | Stage two | The bundle and its manifest disagree |
 | `the branch of <user> is older than the commit its manifest sets as its floor, or was rewritten` | Stage two | A user's branch went back, or the floor is not in its history |
+| `the registry's manifest for this machine is not that of a delivery` | Stage one | The tag holds something `deliver` did not push |
+| `the registry asks for a token elsewhere than from itself, or for more than reading` | Stage one | The registry's token service is on another host or port, or asks for more than reading |
+| `the registry sent the file on to an address this machine does not take it from` | Stage one | The blob host is not in `blobHosts` |
+| `the file the registry sent is not the one its manifest names` | Stage one | The registry served another file, or a damaged one |
+| `the file does not hold a bundle padded as a delivery's is` | Stage one | The file was not made by this release's `deliver` |
 
 
 ## Install and first boot
@@ -1508,7 +1572,9 @@ it, `fleetmgr deliver` (with `--all`, or naming the host) and `inventory
 publish` make it **one last delivery**. It uses the store and the id of the
 manifest, which the host still has until it switches, a window worked out from
 the manifest, and the tips of now. The report line ends `its last: it moves
-back to the forge`. The host takes it at its next sync, switches to a
+back to the forge`. At `ghcr.io` your run signs the last manifest and starts
+the inventory's workflow, which pushes the last delivery under it, as for any
+host, and the host's line says so. The host takes it at its next sync, switches to a
 configuration without `url`, and from then on fetches from the forge with its
 deploy keys. Its records stay as they were, since `accepted.url` was always
 `conf.fleet.repo.url`.
@@ -1545,10 +1611,11 @@ order:
 
 A host with no manifest took no deliveries, and none of this is done.
 
-For a host on an `oci://` address, step 3 cannot delete the host's tag: the
-workflow has Write on the package, not Admin, by design. The step says so.
-The host's last encrypted version stays in the package until you delete it
-in the package's settings, and nothing new is delivered to it.
+For a host on an `oci://` address, nothing of the fleet can delete the host's
+tag: your run holds no registry credential, and the workflow has Write on the
+package, not Admin, by design. The step only says so. The host's last encrypted
+version stays in the package until you delete it by hand in the package's
+settings, and nothing new is delivered to it.
 `fleetmgr store revive` works only for an `https://` store, until the next
 release removes it.
 `fleetmgr store revive <host>` undoes the retire for a host retired by mistake,
@@ -1693,13 +1760,14 @@ shows the notice with its hint.
 |---|---|
 | `desk1: delivered 3 48213` | Version 3 was uploaded, 48,213 bytes. A host that moves back to the forge adds `, its last: it moves back to the forge` |
 | `desk1: unchanged` | The store has this content already. A leaving host adds `, its last delivery: it moves back to the forge` |
+| A line that says the host was left to the inventory's workflow, and names the repository | The registry asked for credentials this run does not have, and the workflow was started to push the bundle. The push is not done yet: `gh run list --workflow deliver.yml` shows whether it was. A host moving back to the forge says so on the same line |
 | `desk1: skipped: <reason>` | Not delivered, for a reason `deliver` decided on, or one that went wrong |
 | `desk1: moved back to the forge, and its manifest delivery/desk1 is removed` | The last delivery ran its window |
 | `desk1: dry run: …` | `--dry-run`: nothing was signed or sent |
 
 | Exit | Means |
 |---|---|
-| 0 | Every host was delivered or unchanged |
+| 0 | Every host was delivered, unchanged or left to the inventory's workflow |
 | 2 | A host was skipped. Routine in CI when a manifest is behind: the maintainer's next `deliver` signs a new one. Not routine when a host's enrollment record names no bundle key |
 | 1 | An error, or a host that failed. Its line still says `skipped:`, with the cause |
 
@@ -1721,6 +1789,11 @@ The reason after `skipped:` says which of these it is:
 | `delivery/<h> on origin is not a manifest you can build on: …` | The tag is not signed by a trusted key, or not this host's. The message says how to delete it and start afresh |
 | `origin's delivery/<h> changed since this run fetched it: run this again` | Someone signed a manifest meanwhile |
 | `asking <store>: …`, `uploading to <store>: the store answered <status> …` | The store's answer, as in the next table |
+| `its registry holds version <n>, under a manifest signed at <time>, newer than this one's <time>; hosts would refuse this one` | A registry holds a version under a newer manifest than this one. The next `deliver` signs a new one |
+| `its bundle is the inventory's workflow's to push, and it was not started: <why>; run gh workflow run deliver.yml --repo <owner>/<name> --ref main` | `gh` is missing or failed, or the inventory's origin is not on `github.com`. Run the command |
+| `asking <registry>: the tag <id> at <address> holds something that is not a fleetmgr delivery: …` | The tag holds something `deliver` did not push |
+| `no credentials to push to <registry>: …` | CI only. The registry is not `ghcr.io`, and no `FLEETMGR_REGISTRY_USERNAME` and `FLEETMGR_REGISTRY_PASSWORD` were given. A failure, not a skip |
+| `pushing to <registry>: …` | The registry refused the push |
 
 **The read path, with `curl -I`.** Anyone can look at what a host would get,
 without its identity:
@@ -1803,6 +1876,10 @@ The limits show early:
 
 | Where | Limit | What happens |
 |---|---|---|
+| The padding | 64 KiB | Every file is at least this size |
+| The registry's manifest | 64 KiB | The host and `deliver` refuse a larger one |
+| `fleetmgr deliver`, at `maxBytes` | the host's `maxBytes` | The file goes without padding, with a note |
+| The address | 255 characters after `oci://` | A longer one is refused |
 | `fleetmgr deliver` | 8 MiB | A note on the line of any bundle over it |
 | `fleetmgr host check` | 8 MiB | A note on the store's newest version over it |
 | The host | `conf.fleet.delivery.maxBytes`, 32 MiB | The file is refused as too large |

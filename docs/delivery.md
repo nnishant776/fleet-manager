@@ -6,7 +6,8 @@
 
 A host can take its configuration and secrets from a store instead of the
 forge. The store is an OCI registry, such as GitHub's `ghcr.io`, or, until the
-next release, a small service of the maintainer's on a machine of their own. It keeps one file for each host: the host's branches and a statement the
+next release, a small service of the maintainer's on a machine of their own.
+It keeps one file for each host: the host's branches and a statement the
 maintainer signed for it, encrypted so that only that host can read it. The
 host downloads it over HTTPS, decrypts it, checks all of it, and syncs from
 what it holds. It needs no credential for any forge to do that. A new host is
@@ -112,9 +113,10 @@ whole inventory and the whole secrets repository with those keys.
 notices are what they were.
 
 The *delivery id* is a name for the host's file at the store, made once, at
-random, by the command that gives the host its store. It is not the host's name, so the store holds no host names. Anyone
-who knows an id can download its file, which only that host can read. The
-manifest names the id, and the host checks that it is its own.
+random, by the command that gives the host its store. It is not the host's
+name, so the store holds no host names. Anyone who knows an id can download its
+file, which only that host can read. The manifest names the id, and the host
+checks that it is its own.
 
 ## The whole path
 
@@ -266,46 +268,73 @@ check and record on the host.
 **What changed for every delivery.** The file is padded, inside the
 encryption, so that its size does not tell one host from another. The
 encrypted text is a header line, the bundle, then zeros up to a size rounded
-by the Padmé rule: at most 12% over, and never under 64 KiB. The host checks
-the line, takes exactly the bundle's length, and refuses the file unless
-every byte after it is zero. This goes for a store as well as a registry. The
-details are in
+by the Padmé rule: at most 12% over, and never under 64 KiB. So every file is
+at least 64 KiB. The host checks the line, takes exactly the bundle's length,
+and refuses the file unless every byte after it is zero. This goes for a store
+as well as a registry. The details are in
 [The encrypted file](delivery-internals.md#the-encrypted-file).
+
+A host that took deliveries before this release cannot read a padded file, and
+refuses it. It never gets the configuration that would teach it the padding.
+Before you upgrade, move such a host back to the forge with the fleetmgr you
+have now, as in [Install, first boot and moving back](#install-first-boot-and-moving-back),
+or reach it over SSH.
 
 **The fetch.** A host reads the manifest by tag and then the file by its
 digest. The manifest is read with no redirect and a small size limit. The
 file's address may answer with one redirect, and the host follows it only to
 an `https://` host listed in `conf.fleet.delivery.blobHosts`, and sends no
-token there. For `ghcr.io` the list is `pkg-containers.githubusercontent.com`;
-for any other registry it is empty, so a registry that redirects needs its
-hosts listed. The file's size and digest must match the manifest, or the host
-refuses it. A digest that has not changed means nothing new, and the file is
-not downloaded. The steps are in
+token there. For `ghcr.io` the list is `pkg-containers.githubusercontent.com`,
+which is where ghcr.io sends downloads today, and why the option exists; for
+any other registry it is empty, so a registry that redirects needs its hosts
+listed. The installer has no host configuration yet, so it takes the
+default list for the registry, not `blobHosts`. A registry of your own that
+redirects downloads cannot install a host until its blob host is in
+`lib/delivery-oci.nix`. The file's size and digest must match the manifest, or
+the host refuses it. A digest that has not changed means nothing new, and the
+file is not downloaded. The steps are in
 [Stage one for an oci:// address](delivery-internals.md#stage-one-for-an-oci-address).
 
 **Who pushes.** The inventory's workflow does, with the job's own
 `GITHUB_TOKEN` and the permission `packages: write`, which dies with the job.
-No registry credential is stored anywhere, and none is on a host. The
-maintainer pushes nothing to `ghcr.io`. `fleetmgr deliver` signs the
-manifests and pushes their tags to the inventory. When the registry asks for
-credentials that the run does not have, as `ghcr.io` does, it then starts the
-workflow (`gh workflow run deliver.yml`), which uploads. To an open registry,
-or with a user name and password in `FLEETMGR_REGISTRY_USERNAME` and
-`FLEETMGR_REGISTRY_PASSWORD`, `deliver` uploads itself. The credentials
-come from the environment alone, never from Docker's files.
+No registry credential is stored anywhere, and none is on a host.
+`fleetmgr deliver` signs the manifests and pushes their tags to the inventory.
+When the registry asks for credentials that the run does not have, as
+`ghcr.io` does, it then starts the workflow (`gh workflow run deliver.yml`),
+which uploads.
+
+Starting the workflow needs `gh`, logged in with the right to run the
+inventory's workflows, and an origin of the inventory on `github.com`. Without
+it, the host is skipped, and the run says the command to run by hand. The
+workflow works from `main` on origin, so push first. The run then ends with a
+line that says the host was left to the workflow, and with exit status 0: the
+push is not done yet. `gh run list --workflow deliver.yml` shows whether it
+was.
+
+To an open registry, or with a user name and password in
+`FLEETMGR_REGISTRY_USERNAME` and `FLEETMGR_REGISTRY_PASSWORD`, `deliver`
+uploads itself. The credentials come from the environment alone, never from
+Docker's files. The two variables are sent to every registry the run pushes
+to. Set them only for a run whose hosts are all at that registry. With them
+set, your run pushes to `ghcr.io` too.
 
 **What it cannot do.** The workflow has the Write role on the package, never
-Admin, so it can create and update a version but cannot delete one. Retiring a
-host stops anything new going to it, and its last encrypted version stays in
-the package until you delete it by hand in the package's settings.
+Admin, so it can create and update a version but cannot delete one. Nothing
+else of the fleet deletes one either: the step that retires a host sends the
+registry nothing. Retiring a host stops anything new going to it, and its last
+encrypted version stays in the package until you delete it by hand in the
+package's settings. Every version stays in the package in the same way: one
+more for each host at each change and each weekly renewal. An old version is
+still encrypted to its host's key of the time. Delete old versions by hand in
+the package's settings if you want fewer.
 
-**What is public.** Anyone can list a public package's tags, which are the
-hosts' delivery ids, and download every encrypted file. So the ids are no
-secret, and the bundle's confidentiality rests on age, with its post-quantum
-keys. The package page also shows the owner, the times of publishing and the
-download counts, so the package has a neutral name and no link to the private
-inventory. [The GHCR package](delivery-runbook.md#the-ghcr-package) says how
-to set it up.
+**What is public.** Anyone can download every encrypted file, and you should
+assume anyone can list a public package's tags, which are the hosts'
+delivery ids. So the ids are no secret, and the bundle's confidentiality rests
+on age, with its post-quantum keys. The package page should be assumed to show
+the owner, the times of publishing and the download counts too, so the package
+has a neutral name and no link to the private inventory.
+[The GHCR package](delivery-runbook.md#the-ghcr-package) says how to set it up.
 
 **The store goes.** The `https://` store described next still works in this
 release. It is removed in the next one, and then a host must use an `oci://`
@@ -417,8 +446,9 @@ other workflow. It is never in the secrets repository. GitHub runs a push's
 workflow from the pushed branch, so a user who added one there would run their
 own code with that repository's token and secrets.
 
-The job holds the inventory's read-only token, and the secrets repository's
-read-only deploy key. On GitHub's free plan, with a private inventory, which
+The job holds the inventory's token, which reads the inventory (and, with a
+registry, can push to the package), and the secrets repository's read-only
+deploy key. On GitHub's free plan, with a private inventory, which
 has no environments, the key is a repository secret. Where environments are
 available it is kept in one, `delivery`, which only `main` may use. Users have
 no access to the inventory, so they never see either. It asks GitHub for a
@@ -518,11 +548,12 @@ the ETag of the last file that **passed every check**, not the last one
 downloaded, so a file that failed for a passing reason is tried again. A 304
 while the recorded `not-after` is still ahead means unchanged, and the run
 ends there. A 404 is `delivery-missing`. With an `oci://` address the same
-holds, with the manifest's digest in the ETag's place, and the file's padding
-is checked after it is decrypted. It decrypts the file with the host's
-bundle key, which it is given as a credential; it never gets `age.key`. git
-reads the bundle once: the refs must be exactly a delivery's, and every object
-must pass git's checks. Then it hands root one file and exits.
+holds, with the digest of the file, which the registry's manifest names, in the
+ETag's place, and the file's padding is checked after it is decrypted. It
+decrypts the file with the host's bundle key, which it is given as a
+credential; it never gets `age.key`. git reads the bundle once: the refs must
+be exactly a delivery's, and every object must pass git's checks. Then it
+hands root one file and exits.
 
 **Stage two, as root.** Root takes the file only if it is a regular file, not
 a link, owned by stage one's user and under the size limit, and copies it into
@@ -563,7 +594,11 @@ window is refused. The notices a delivery host records, besides `rollback`:
 
 Each also says `delivery_format=1`, the newest manifest format the host
 reads, which `fleetmgr host check` shows. A store that cannot be reached
-records nothing: the next run tries again. `fleetmgr host check` shows the
+records nothing: the next run tries again. A package that is not public, or a
+registry that asks for a password, is the same: it is `unreachable` to a host,
+with no notice. Only the journal of `fleetmgr-delivery-fetch` says so, with the
+words "is it public?", and `fleetmgr host check` shows it as a failure, since it
+reads the registry anonymously, as a host does. `fleetmgr host check` shows the
 manifest, the store's newest version beside what the host last accepted, and
 what each notice asks for. See
 [What host check shows](delivery-runbook.md#what-host-check-shows).
@@ -605,13 +640,30 @@ commits are the same and the records look at ancestry, not at where a commit
 came from. They name `conf.fleet.repo.url` and not the store, so turning
 delivery on is not a move.
 
+The order matters for a host that runs a release from before bundle keys. Pin
+a fleet-manager that has them and the OCI path, and sync the host so that it
+runs it. Then `fleetmgr host enroll <host> --delivery` makes the host's bundle
+key, records it, and gives the host its address. Before the sync, `host
+enroll` stops, and says to sync the host first. The steps are under
+[Moving a host to delivery](delivery-runbook.md#moving-a-host-to-delivery).
+
+A host cannot move straight from one address to another. It fetches only from
+the address it has, and refuses a manifest that names another. Move it back to
+the forge first, as below, then give it the new address with
+`fleetmgr host enroll <host> --delivery <oci address>`.
+
 **Moving back to the forge** is unsetting `conf.fleet.delivery.url`. A delivery
 host fetches only from the store, so the commit that unsets it reaches the host
 only in a delivery. `fleetmgr deliver` and `inventory publish` make a host that
-has a manifest and no `url` one last delivery, which carries that commit. The
-host takes it at its next sync, switches, and fetches from the forge with its
-deploy keys from then on. The manifest is kept until that delivery has run its
-window, and then removed. There is no more switching by hand.
+has a manifest and no `url` one last delivery, which carries that commit. At
+`ghcr.io` your run signs the last manifest and starts the inventory's workflow,
+which pushes the last delivery under it, as for any host. CI never signs or
+deletes a manifest. The host takes it at its next sync, switches, and fetches
+from the forge with its deploy keys from then on. The manifest is kept until
+that delivery has run its window, and then removed. Once the window has passed,
+your run removes the manifest only if the registry holds that last delivery. If
+it never got there, your run signs a new manifest instead, with a fresh window.
+There is no more switching by hand.
 
 **Retiring a host** with `fleetmgr secrets host-retire` also deletes its
 manifest, so that nothing more is delivered to it, and retires its id at the
