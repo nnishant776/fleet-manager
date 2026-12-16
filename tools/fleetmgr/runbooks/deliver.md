@@ -11,8 +11,9 @@ and pushes a new one when a tip moved or it runs out within half its window. It 
 each store which hosts changed, and for those builds a bundle with exactly the four
 kinds of ref, encrypts it to the host's bundle key alone, and uploads it, each
 request signed with your signing key. One line per host says what became of it:
-delivered \<seq> \<size>, unchanged, or skipped: \<reason>. It exits 0 when every host
-was delivered or unchanged, 2 when any was skipped, and 1 on an error.
+delivered \<seq> \<size>, unchanged, left to the inventory's workflow, started on
+\<owner>/\<name>, or skipped: \<reason>. It exits 0 when every host was delivered,
+unchanged or left to the workflow, 2 when any was skipped, and 1 on an error.
 
 --renew signs every manifest anew, reading every tip; run it weekly. --ci is the
 inventory's CI job: it authenticates with GitHub Actions' OIDC token, never signs a
@@ -33,7 +34,9 @@ moving back to the forge: the commit that unsets it reaches it only in a deliver
 (--all, or the host named) makes it a last one, with the store and the id of its manifest, which it
 still has, and says so. Its manifest stays while that delivery is inside its window, signed anew
 only when a tip moves, never for time alone; a run that finds it past its window with nothing new
-deletes delivery/\<host> on origin, and later runs skip the host. CI never does this.
+deletes delivery/\<host> on origin; at an oci:// registry, only once the registry holds the
+last delivery, and a new manifest is signed if it never got there. Later runs skip the host.
+CI pushes the last delivery under that manifest, as for any host, and never signs or deletes one.
 
 ```
 fleetmgr deliver [HOST]... [flags]
@@ -78,6 +81,6 @@ A value that is neither given nor has a default is asked for on a terminal.
 
 9. **Start the inventory's deliver workflow.** For hosts whose oci:// registry asked for credentials this run does not have, as GitHub's does: the inventory's workflow, deliver.yml, runs deliver --ci on main with its own GITHUB_TOKEN, and pushes their bundles under the manifests just pushed. It is started with your gh login on the inventory's origin. With FLEETMGR_REGISTRY_USERNAME and FLEETMGR_REGISTRY_PASSWORD set, deliver pushes itself, and this is not needed.
 
-10. **Report.** One line per host: delivered \<seq> \<size>, unchanged, or skipped: \<reason>.
+10. **Report.** One line per host: delivered \<seq> \<size>, unchanged, left to the inventory's workflow, started on \<owner>/\<name>, or skipped: \<reason>.
 
 It needs `git`, `nix`, `age`, `ssh-keygen` on the PATH; `fleetmgr doctor` says where to get them.

@@ -233,8 +233,6 @@ func (r *deliveryRun) addHosts(settings map[string]deliverySettings, names []str
 		r.hosts = append(r.hosts, h)
 		s, ok := settings[n]
 		switch {
-		case !ok && r.ci:
-			r.skip(h, noStoreReason)
 		case !ok:
 			// Unless it has a manifest left, which the fetch tells.
 			h.noStore = true
@@ -254,7 +252,7 @@ func (r *deliveryRun) addHosts(settings map[string]deliverySettings, names []str
 // has them.
 func (r *deliveryRun) fetchInventory() error {
 	hosts := r.live()
-	if len(hosts) == 0 && !(r.all && !r.ci) {
+	if len(hosts) == 0 && !r.all {
 		return nil
 	}
 	if _, err := fetchChecked(r.flake, "+refs/heads/main:refs/remotes/origin/main",
@@ -494,10 +492,10 @@ func (r *deliveryRun) manifests() error {
 	for _, h := range r.live() {
 		var err error
 		switch {
-		case r.ci:
-			r.manifestCI(h)
 		case h.leaving:
 			err = r.manifestLeaving(h)
+		case r.ci:
+			r.manifestCI(h)
 		default:
 			err = r.manifestMaintainer(h)
 		}

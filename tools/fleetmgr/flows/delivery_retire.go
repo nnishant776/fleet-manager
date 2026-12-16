@@ -37,11 +37,11 @@ var retireDeliveryTagStep = engine.Step{
 }
 
 var retireDeliveryIDStep = engine.Step{
-	Title: "Retire {{.host}}'s id at its store",
-	Why: "A request signed with your key, as deliver's are. The store then answers 404 to the host and refuses uploads for it; " +
-		"its files stay in the store's history. fleetmgr store revive undoes it, for a host retired by mistake. " +
-		"An oci:// registry's tag cannot be deleted with the workflow's Write role, by design: its old, encrypted version stays until you delete it in the package's settings, " +
-		"and nothing new is delivered to it, its manifest being gone. Nothing is sent.",
+	Title: "Retire {{.host}}'s id at its store, or leave its tag at the registry",
+	Why: "At an https:// store: a request signed with your key, as deliver's are. The store then answers 404 to the host and refuses uploads for it; " +
+		"its files stay in the store's history, and fleetmgr store revive undoes it, for a host retired by mistake. " +
+		"At an oci:// registry: nothing is sent. Its tag cannot be deleted with the workflow's Write role, by design, so its old, encrypted version " +
+		"stays until you delete it in the package's settings; nothing new is delivered to it, its manifest being gone.",
 	Hide: noRetireInventory,
 	When: func(x *engine.Ctx) (bool, string) {
 		if x.Value("retire_id") == "" {

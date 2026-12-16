@@ -43,8 +43,9 @@ var Deliver = &engine.Flow{
 		"each store which hosts changed, and for those builds a bundle with exactly the four\n" +
 		"kinds of ref, encrypts it to the host's bundle key alone, and uploads it, each\n" +
 		"request signed with your signing key. One line per host says what became of it:\n" +
-		"delivered <seq> <size>, unchanged, or skipped: <reason>. It exits 0 when every host\n" +
-		"was delivered or unchanged, 2 when any was skipped, and 1 on an error.\n\n" +
+		"delivered <seq> <size>, unchanged, left to the inventory's workflow, started on\n" +
+		"<owner>/<name>, or skipped: <reason>. It exits 0 when every host was delivered,\n" +
+		"unchanged or left to the workflow, 2 when any was skipped, and 1 on an error.\n\n" +
 		"--renew signs every manifest anew, reading every tip; run it weekly. --ci is the\n" +
 		"inventory's CI job: it authenticates with GitHub Actions' OIDC token, never signs a\n" +
 		"manifest, skips a host whose manifest does not name the tips (the maintainer's next\n" +
@@ -62,7 +63,9 @@ var Deliver = &engine.Flow{
 		"(--all, or the host named) makes it a last one, with the store and the id of its manifest, which it\n" +
 		"still has, and says so. Its manifest stays while that delivery is inside its window, signed anew\n" +
 		"only when a tip moves, never for time alone; a run that finds it past its window with nothing new\n" +
-		"deletes delivery/<host> on origin, and later runs skip the host. CI never does this.",
+		"deletes delivery/<host> on origin; at an oci:// registry, only once the registry holds the\n" +
+		"last delivery, and a new manifest is signed if it never got there. Later runs skip the host.\n" +
+		"CI pushes the last delivery under that manifest, as for any host, and never signs or deletes one.",
 	Example: "  fleetmgr deliver desk1 --flake inventory --repo secrets\n" +
 		"  fleetmgr deliver --all --renew --flake inventory\n" +
 		"  fleetmgr deliver --all --ci",
@@ -126,7 +129,7 @@ var Deliver = &engine.Flow{
 		deliverWorkflowStep,
 		{
 			Title: "Report",
-			Why:   "One line per host: delivered <seq> <size>, unchanged, or skipped: <reason>.",
+			Why:   "One line per host: delivered <seq> <size>, unchanged, left to the inventory's workflow, started on <owner>/<name>, or skipped: <reason>.",
 			Do:    engine.Func(func(x *engine.Ctx) error { return runOf(x).report() }),
 		},
 	},
@@ -160,8 +163,8 @@ func forgetDeliveryRun(x *engine.Ctx) {
 
 func deliverHasHosts(x *engine.Ctx) (bool, string) {
 	r := runOf(x)
-	// The maintainer's --all looks for manifests left, too, once fetched.
-	if len(r.live()) == 0 && !(r.all && !r.ci && !r.fetched) {
+	// --all looks for manifests left, too, once fetched.
+	if len(r.live()) == 0 && !(r.all && !r.fetched) {
 		return false, "no host is left to deliver"
 	}
 	return true, ""

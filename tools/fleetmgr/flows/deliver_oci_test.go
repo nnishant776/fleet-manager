@@ -52,7 +52,9 @@ type ociRun struct {
 	maxBytes int64
 	gh       [][]string
 	ghFails  bool
-	mu       sync.Mutex
+	// leaving: the host's definition no longer sets conf.fleet.delivery.url.
+	leaving bool
+	mu      sync.Mutex
 }
 
 func newOCIRun(t *testing.T) (*dlFixture, *ociRun) {
@@ -83,6 +85,9 @@ func (o *ociRun) deliver(flags map[string]string) error {
 		s["maxBytes"] = o.maxBytes
 	}
 	settings, _ := json.Marshal(map[string]any{"desk1": s})
+	if o.leaving {
+		settings = []byte(`{"desk1":null}`)
+	}
 	x := f.ctx()
 	x.Runner = ociStub{settings: string(settings), mu: &o.mu, gh: &o.gh, ghFails: o.ghFails}
 	x.LookPath = func(tool string) (string, error) {

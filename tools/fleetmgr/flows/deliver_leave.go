@@ -15,10 +15,14 @@ package flows
 // (--renew, or half a window left). Once a run finds it past its window with
 // nothing new, it removes delivery/<host> on origin, and later runs skip the
 // host as one without a store. A host that missed that window runs on what
-// it has, and shows as stale in host check. CI never does any of this: it
-// cannot sign.
+// it has, and shows as stale in host check. The manifest goes only once the
+// host's registry holds its last delivery; if it never got there, a new
+// manifest is signed, with a new window. CI pushes the last delivery under the
+// manifest the maintainer signed, as for any host, and never signs or deletes
+// a manifest.
 
 import (
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -26,6 +30,7 @@ import (
 
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/delivery"
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/engine"
+	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/fleetmgr"
 )
 
 // noStoreReason is why a host without conf.fleet.delivery.url is skipped.
@@ -35,9 +40,6 @@ const noStoreReason = "it does not deliver through a store (conf.fleet.delivery.
 // store get a last delivery: those named that have a manifest, and with
 // --all every host that has one. The others named are skipped, as before.
 func (r *deliveryRun) findLeaving() {
-	if r.ci {
-		return
-	}
 	for _, h := range r.hosts {
 		if !h.noStore || h.done() {
 			continue
@@ -118,6 +120,9 @@ func (r *deliveryRun) manifestLeaving(h *deliveryHost) error {
 		r.skip(h, bad+", so its manifest stays as it is; look at it with the user before going on")
 		return nil
 	}
+	if r.ci {
+		return r.ciLeaving(h)
+	}
 	var why []string
 	if m.Config != h.config {
 		why = append(why, "host/"+h.name+" of the inventory moved")
@@ -136,7 +141,7 @@ func (r *deliveryRun) manifestLeaving(h *deliveryHost) error {
 		r.x.UI.OK(h.name + ": its last delivery's manifest names the tips, good until " + delivery.FormatTime(m.NotAfter))
 		return nil
 	}
-	return r.forgetManifest(h)
+	return r.forgetWhenDelivered(h)
 }
 
 // forgetManifest removes delivery/<host> on origin, once the host's last
@@ -165,4 +170,78 @@ func (r *deliveryRun) forgetManifest(h *deliveryHost) error {
 	}
 	h.outcome = "moved"
 	return nil
+}
+
+// ciLeaving is the manifest step of a host moving back to the forge, in CI:
+// the manifest the maintainer signed, if it still names the tips and is
+// inside its window, as for any host (a user's branch that moved on is a
+// floor it still holds). CI never signs or deletes a manifest.
+func (r *deliveryRun) ciLeaving(h *deliveryHost) error {
+	m := h.old.Manifest
+	var why []string
+	if m.Config != h.config {
+		why = append(why, fmt.Sprintf("its manifest names config %s, but host/%s of the inventory is at %s",
+			fleetmgr.Short(m.Config), h.name, fleetmgr.Short(h.config)))
+	}
+	if m.Secrets != h.secrets {
+		why = append(why, fmt.Sprintf("its manifest names secrets %s, but host/%s of the secrets is at %s",
+			fleetmgr.Short(m.Secrets), h.name, fleetmgr.Short(h.secrets)))
+	}
+	if !slices.Equal(userNames(m.Users), userNames(h.users)) {
+		why = append(why, "its manifest lists other users than hosts/"+h.name+".yaml")
+	}
+	switch {
+	case len(why) > 0:
+		r.skip(h, strings.Join(why, "; ")+"; the maintainer's next deliver signs its last delivery")
+	case !r.now.Before(m.NotAfter):
+		r.skip(h, "its last delivery ran its window; the maintainer's next deliver removes its manifest")
+	default:
+		h.tag, h.tagObj, h.signed = h.old, h.oldObj, false
+		r.x.UI.OK(h.name + ": its last delivery's manifest names the tips, good until " + delivery.FormatTime(m.NotAfter))
+	}
+	return nil
+}
+
+func userNames(fs []delivery.Floor) []string {
+	var out []string
+	for _, f := range fs {
+		out = append(out, f.User)
+	}
+	return out
+}
+
+// forgetWhenDelivered removes the manifest of a host past its window only
+// once its registry holds its last delivery: a version under that manifest.
+// If it never got there, as when the registry asked for credentials and the
+// workflow did not run, a new manifest gives it a new window. An https store
+// is not asked: its last delivery is the maintainer's own.
+func (r *deliveryRun) forgetWhenDelivered(h *deliveryHost) error {
+	m, x := h.old.Manifest, r.x
+	if !delivery.IsOCI(m.Store) {
+		return r.forgetManifest(h)
+	}
+	if x.Options.DryRun {
+		h.outcome, h.reason = "dry", "dry run: its manifest would be deleted on origin once its registry holds its last delivery"
+		return nil
+	}
+	c, err := r.registryOf(m.Store)
+	var cur *delivery.OCIVersion
+	if err == nil {
+		x.UI.Command("GET " + c.Address.ManifestURL(m.ID) + "   # " + h.name)
+		cur, err = c.Current(x.Context, m.ID)
+	}
+	if err != nil {
+		if x.Context.Err() != nil {
+			return err
+		}
+		if errors.Is(err, delivery.ErrCredentialsNeeded) {
+			err = fmt.Errorf("the registry lets no one read it without credentials, so its hosts cannot read it either: %w", err)
+		}
+		r.fail(h, fmt.Errorf("reading %s before its manifest goes: %w", m.Store, err))
+		return nil
+	}
+	if cur == nil || cur.ManifestTime.Before(h.old.Tagger) {
+		return r.sign(h, "its last delivery never reached "+m.Store)
+	}
+	return r.forgetManifest(h)
 }

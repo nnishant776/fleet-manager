@@ -22,7 +22,7 @@
 #   a manifest signed anew that names the new commit;
 # - desk1 moves back to the forge: main stops giving it a store, and publish
 #   makes it one last delivery, with its manifest's id and store, naming the
-#   commit that moves it; CI leaves it alone;
+#   commit that moves it; CI finds it already delivered;
 # - a host whose enrollment file names no bundle key (desk2, enrolled as
 #   before the key existed) is skipped with a line saying so;
 # - desk1 comes back through a registry, oci://ghcr.io/example-org/fleet-delivery,
@@ -286,7 +286,8 @@ pkgs.runCommand "fleet-deliver"
 
     # desk1 moves back to the forge: main stops giving it a store, and publish
     # makes it one last delivery, with its manifest's id and store, which it
-    # still has, naming the commit that moves it. CI leaves it alone.
+    # still has, naming the commit that moves it. CI finds that delivery there
+    # already, and pushes nothing.
     (cd inv && echo 'desk1, on the forge again' > config/hosts/desk1/default.nix && git commit -qam "desk1: the forge again" && git push -q origin main)
     export DESK1_LEFT=1
     fleetmgr inventory publish --flake inv --repo secrets --yes --no-check > out7 2>&1 || { cat out7; exit 1; }
@@ -298,7 +299,8 @@ pkgs.runCommand "fleet-deliver"
       || { echo "the last manifest does not keep desk1's store and id"; exit 1; }
     check_newest
     ci > out8 2>&1 || { cat out8; exit 1; }
-    if grep -q "desk1:" out8 || [ "$(versions)" != 4 ]; then echo "CI delivered to a host leaving its store"; cat out8; exit 1; fi
+    { grep -qE "^ *desk1: unchanged, its last delivery: it moves back to the forge$" out8 && [ "$(versions)" = 4 ]; } \
+      || { echo "CI did not find desk1's last delivery unchanged"; cat out8; exit 1; }
 
     # A host with no bundle_recipient in its enrollment file is skipped, saying
     # to run host enroll for one; nothing is uploaded for it.
