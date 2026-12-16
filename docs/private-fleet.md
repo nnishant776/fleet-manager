@@ -396,11 +396,11 @@ it with its own `GITHUB_TOKEN`, and the hosts read it without a credential.
 (`--delivery-id` gives one); `host enroll`, whose host the inventory has
 already, adds `delivery.nix` beside its definition, commits, pushes and
 publishes it. Each then enrolls the host as without, registers its keys, and
-runs `fleetmgr deliver` for it once its secrets are pushed, so that its file
-is in the registry before the host looks there. For `host new` the install line
-names the address too, and the installer takes the host's file from it; see
-[From a registry](installing.md#from-a-registry) in *Installing a machine*. Without
-`--delivery` the three commands do exactly what they did.
+runs `fleetmgr deliver` for it once its secrets are pushed. At `ghcr.io` that
+starts the workflow, which pushes the host's first file a few minutes later.
+For `host new` the install line names the address too, and the installer takes
+the host's file from it; see [From a registry](installing.md#from-a-registry)
+in *Installing a machine*. Without `--delivery` the three commands do exactly what they did.
 
 **A host needs a bundle key.** `fleetmgr deliver` skips a host whose enrollment
 record names no bundle key, with `its enrollment record names no bundle key:

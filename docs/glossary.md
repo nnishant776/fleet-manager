@@ -75,11 +75,13 @@ In this chapter: [A](#a) · [B](#b) · [C](#c) · [D](#d) · [E](#e) · [F](#f) 
 ## D
 
 - **delivery id**: The 32 random hexadecimal digits that name a host's file in
-  the registry, its tag, `conf.fleet.delivery.id`. See [Opting in](delivery.md#opting-in).
-- **delivery registry**: The OCI registry, such as `ghcr.io`, that a delivery host
-  downloads its file from, one package for every host. Anyone may read from it;
-  only the maintainer and the inventory's CI may add to it, and CI cannot delete.
-  See [Delivery through an OCI registry](delivery.md#delivery-through-an-oci-registry).
+  the registry, its tag, `conf.fleet.delivery.id`. See
+  [Opting in](delivery.md#opting-in).
+- **delivery registry**: The OCI registry, such as `ghcr.io`, that a delivery
+  host downloads its file from, one package for every host. Anyone may read
+  from it; only the inventory's CI may add to it at `ghcr.io` (the maintainer's
+  run too, for a registry of your own), and CI cannot delete. See
+  [Delivery through an OCI registry](delivery.md#delivery-through-an-oci-registry).
 - **deploy key**: An SSH key registered on one repository, read-only here. Each
   host has one for the secrets and one for a private configuration. See
   [Trust model](secrets.md#trust-model).

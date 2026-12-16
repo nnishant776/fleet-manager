@@ -14,9 +14,9 @@ where each one is kept.
 It follows a delivery along its way: the parts, the formats of what they pass
 to each other, the host's side, installing, then what
 each party can and cannot do, how it fails, and how it grows. Where a rule
-lives in code, the place is named. `tools/fleetmgr/internal/delivery` and `tools/fleetmgr/flows/deliver*.go`
-are the maintainer's side. `lib/delivery.nix` and
-`modules/linux/fleet/delivery*.nix` are the host's. The examples use the host
+lives in code, the place is named. `tools/fleetmgr/internal/delivery` and
+`tools/fleetmgr/flows/deliver*.go` are the maintainer's side. `lib/delivery.nix`
+and `modules/linux/fleet/delivery*.nix` are the host's. The examples use the host
 `desk1`, the user `alice`, the registry `ghcr.io`, and the repositories
 `example-org/inventory` and `example-org/secrets`.
 
@@ -39,8 +39,8 @@ In this chapter:
 | Part | Where it runs | What it is |
 |---|---|---|
 | The maintainer's `fleetmgr` | The maintainer's machine | Signs manifests, builds bundles, encrypts them to hosts and uploads them, or has CI do it. `fleetmgr deliver` does it. `inventory publish`, `host new`, `host enroll`, `host adopt` and the `secrets` commands that push a host's branch run it |
-| The inventory's CI job | A GitHub-hosted runner, for the inventory repository | `.github/workflows/deliver.yml` on `main`. Every 3 hours it runs `fleetmgr deliver --all --ci`, which uploads what users pushed, with the job's `GITHUB_TOKEN`. It signs nothing |
-| The registry | An OCI registry, `ghcr.io` for the public fleet | Keeps one package for every host, with each host's id as a tag. It serves anyone, and takes pushes from the maintainer's run and from CI. It is trusted with history and availability only |
+| The inventory's CI job | A GitHub-hosted runner, for the inventory repository | `.github/workflows/deliver.yml` on `main`. Every 3 hours, and when your `deliver` starts it, it runs `fleetmgr deliver --all --ci`, which uploads what users pushed and the first and changed files, with the job's `GITHUB_TOKEN`. It signs nothing |
+| The registry | An OCI registry, `ghcr.io` for the public fleet | Keeps one package for every host, with each host's id as a tag. It serves anyone. At `ghcr.io` only CI pushes to it; a registry of your own can take pushes from the maintainer's run too. It is trusted with history and availability only |
 | The host's sync | Each delivery host | `config-auto-update.service`, daily at 04:00 by default. On a delivery host its first step is the delivery step |
 | Stage one | The host | `fleetmgr-delivery-fetch.service`. Downloads the host's file and decrypts it, as a user that exists only while it runs |
 | Stage two | The host | `fleetmgr-delivery-step`, as root. Checks the bundle and its manifest, and fills the two mirrors |
@@ -51,8 +51,8 @@ In this chapter:
 
 | Part | Keys | Tokens | State |
 |---|---|---|---|
-| The maintainer's machine | The signing key, in the agent, so a hardware key works. It signs commits and tags in the namespace `git`. The hosts' age and bundle recipients, which are public, read from each host's `enroll` file. No host's identity | `FLEETMGR_REGISTRY_USERNAME` and `FLEETMGR_REGISTRY_PASSWORD`, only for a registry of your own | The tools' own clones of the inventory and the secrets repository. In the inventory clone, `refs/fleet/delivery/<host>` holds the manifest each host has on origin. The trusted copy of `fleet/allowed_signers` |
-| The CI job | The secrets repository's read-only deploy key, the secret `SECRETS_DEPLOY_KEY`: a repository secret on GitHub's free plan, where a private repository has no environments, or a secret of the Actions environment `delivery`, which only `main` may use, where environments are available | The inventory's read-only `GITHUB_TOKEN`, and the job's own `GITHUB_TOKEN` with `packages: write`, which dies with the job | The runner, which is gone after the run |
+| The maintainer's machine | The signing key, in the agent, so a hardware key works. It signs commits and tags in the namespace `git`. The hosts' age and bundle recipients, which are public, read from each host's `enroll` file. No host's identity | Your `gh` login, which starts the workflow; and `FLEETMGR_REGISTRY_USERNAME` and `FLEETMGR_REGISTRY_PASSWORD`, for a registry of your own | The tools' own clones of the inventory and the secrets repository. In the inventory clone, `refs/fleet/delivery/<host>` holds the manifest each host has on origin. The trusted copy of `fleet/allowed_signers` |
+| The CI job | The secrets repository's read-only deploy key, the secret `SECRETS_DEPLOY_KEY`: a repository secret on GitHub's free plan, where a private repository has no environments, or a secret of the Actions environment `delivery`, which only `main` may use, where environments are available | The job's own `GITHUB_TOKEN`, with `contents: read` and `packages: write`, which reads the inventory, pushes to the package, and dies with the job | The runner, which is gone after the run |
 | The registry | None | The package is public, so it holds no secret for reads. The workflow's token pushes with the Write role, never Admin | The versions in the package. They are ciphertext |
 | A delivery host | Its age identity, `<conf.secrets.statePath>/age.key`, which is `/var/lib/fleet/age.key` by default, and its bundle key, `bundle.key` beside it. Its deploy keys, which it does not use to sync | None | `/var/lib/fleet-sync/delivery/`, and the records of the syncs |
 | The installer | The host's new identity, in memory under `/run` until it is written to the new disk | None | The downloaded file, in memory under `/run` |
@@ -90,10 +90,10 @@ In this chapter:
               +-----------+   +-----------+   +------------+
 ```
 
-The registry has two kinds of caller. The maintainer and CI write, with the
-credentials of the package, and a registry that takes a write only from them
-is how it keeps its history. Anyone reads. A host reads the same address the
-world can.
+The registry has two kinds of caller. CI writes, with the job's token, and the
+maintainer's run writes only to a registry of your own, with its credentials.
+A registry that takes a write only from them is how it keeps its history.
+Anyone reads. A host reads the same address the world can.
 
 ### From a commit to a switched host
 
@@ -138,8 +138,8 @@ and starts the workflow, which does the pushes to the registry.
    signed by a key in the trusted copy of the signers file, and follow the
    commit the tools last trusted on that branch.
 4. From the secrets repository's `host/<name>` it reads the host's `enroll`
-   file, for its age and bundle recipients, and `hosts/<name>.yaml`, for the recipients
-   it is encrypted to and the users it lists.
+   file, for its age and bundle recipients, and `hosts/<name>.yaml`, for the
+   recipients it is encrypted to and the users it lists.
 5. It checks the host's manifest, or signs a new one and pushes the tag.
 6. It works out the content id of what it would upload, and reads the
    registry's current manifest for each host's tag, to see which hold
@@ -242,7 +242,7 @@ What each part binds:
 | `format` | The manifest format. A host refuses one it does not read. It is 1 |
 | `host` | The host's name. It must be the host's own `conf.host.name` |
 | `id` | The host's delivery id. It must be the host's own `conf.fleet.delivery.id` |
-| `store` | The registry address. It must equal the host's own `conf.fleet.delivery.url`, character for character, so a trailing slash counts |
+| `store` | The registry address. It must equal the host's own `conf.fleet.delivery.url`, character for character. The line keeps its old name, `store`, because it is a signed key: renaming it would change what a manifest says |
 | `config` | The inventory's `host/<name>` tip. It must be exactly what the bundle holds in `refs/config/host` |
 | `secrets` | The secrets repository's `host/<name>` tip. It must be exactly what the bundle holds in `refs/secrets/host` |
 | `user` | A user the host's secrets file lists, and that user's `user/<name>` tip as the maintainer saw it, the user's **floor**. The host takes the user's branch at the floor or at a commit that descends from it, and exactly the users the manifest lists |
@@ -367,9 +367,9 @@ layer's digest in the registry's manifest, and the host's ETag.
 ### The encrypted file
 
 The file is the bundle encrypted with age to one post-quantum recipient, the
-host's bundle key (ML-KEM-768 with X25519), as a binary file. It is not
-armoured, so it starts with the 22 bytes `age-encryption.org/v1` and a
-newline. Stage one refuses a file that does not.
+host's bundle key (`age1pq1…`, ML-KEM-768 with X25519, made with `age-keygen
+-pq`), as a binary file. It is not armoured, so it starts with the 22 bytes
+`age-encryption.org/v1` and a newline. Stage one refuses a file that does not.
 
 The recipient is the host's `bundle_recipient` in its `enroll` file on its
 branch of the secrets. `deliver` also requires the host's `age_recipient` to
@@ -400,9 +400,8 @@ the record, in a commit of `enroll` alone, `host-enroll: <host>, its bundle
 key`; on an older one it stops with `<host>'s own fleetmgr-secrets-sync makes
 no bundle key: sync <host> to a fleet-manager that has bundle keys, then run
 this again`, and enrolls nothing. Then `fleetmgr deliver <host>` delivers, or
-`host enroll --delivery` does it. A delivery host on an older fleet-manager
-decrypts with `age.key`, so it can take the newer one only from a bundle
-encrypted to that key: see
+`host enroll --delivery` does it. A host that took deliveries from a store
+before the bundle key moves back to the forge first: see
 [Hosts from before the bundle key](delivery-runbook.md#hosts-from-before-the-bundle-key).
 
 **The padding is inside the encryption.** age refuses bytes after its last
@@ -426,8 +425,9 @@ conf.fleet.delivery.maxBytes, <m>, which the host takes: raise maxBytes, or
 make the bundle smaller`. Stage one reads the line, takes exactly
 that many bytes as the bundle, and refuses the file unless everything after
 them is zero (`reason=padding`). The content id is over the refs and the
-recipient, so padding does not change it. This is the form of every file. Sizes no longer tell hosts apart, which
-matters most in a public package, where anyone can list the files.
+recipient, so padding does not change it. This is the form of every file.
+Sizes no longer tell hosts apart, which matters most in a public package,
+where anyone can list the files.
 
 A host built before padding existed reads the decrypted text as a bundle, and
 refuses it (`reason=refs` or `bundle`). It never gets the configuration that
@@ -597,8 +597,9 @@ which the result is `unreachable`. `--disable` ignores any curl configuration.
    challenge or a token it cannot read (a token is at most 16384 characters of
    `A-Za-z0-9._~+/=-`), or a token answer over 64 KiB is `refused` with
    `reason=token`. Then the request is made again with the token. A 404 is
-   `missing`, and anything else but a 200 is `unreachable`. A manifest that is
-   empty or over 64 KiB is `refused` with `reason=manifest`.
+   `missing`, and anything else but a 200 is `unreachable`: a `401` or `403`
+   after the token means the package is not public. A manifest that is empty or
+   over 64 KiB is `refused` with `reason=manifest`.
 
    Some answers are `unreachable`, not refused, and record no notice. Only the
    journal of `fleetmgr-delivery-fetch` says so. A `401` whose challenge is not
@@ -674,7 +675,7 @@ used in the manifest's `store:` line, the `delivery.nix` assertion,
 `--delivery` and the installer's `--delivery`. The address is at most 255
 characters after `oci://`. A host cannot move straight from one address to
 another. It fetches only from the address it has, and refuses a manifest that
-names another store (`its manifest names another store`). Move it back to the
+names another registry (`its manifest names another registry`). Move it back to the
 forge first, as in [The move back to the forge](#the-move-back-to-the-forge),
 then give it the new address with
 `fleetmgr host enroll <host> --delivery <oci address>`.
@@ -735,8 +736,7 @@ other library. In CI it runs as `deliver --ci` in the inventory's workflow.
   to an older version is caught by the host's records
   (`delivery-behind`, then `rollback`).
 - **`host check`** reads the current manifest anonymously and shows its
-  digest, size, version and manifest time, with the warning over 8 MiB, as it
-  did before.
+  digest, size, version and manifest time, with the warning over 8 MiB.
 
 ### The hand-off
 
@@ -762,7 +762,7 @@ Root runs `fleetmgr-delivery check` on its own copy:
 
 ```
 fleetmgr-delivery check --bundle work/bundle --repo work/repo --host <name> \
-    --id <id> --store <url> --window-days <windowDays> \
+    --id <id> --registry <url> --window-days <windowDays> \
     --signers <the signers file of the running system> --reason delivery/reason \
     --now <seconds>
 ```
@@ -782,7 +782,8 @@ failure is exit 30 and a reason in words, unless said:
    return, a newline last, the tag's own header lines as expected (`type
    commit`, `tag delivery/<host>`, a `tagger` with a date), then the lines of
    [The manifest](#the-manifest) in order, then a signature block of base64
-   lines. `format` must be 1. `host`, `id` and `store` must be the host's own.
+   lines. `format` must be 1. `host`, `id` and `store` (the registry address) must
+   be the host's own.
 5. The times: the tagger date is not after `--now` (31); `not-after` is after
    it (32); `not-after` is at most twice `--window-days` after the tagger date.
 6. What: `config` is `refs/config/host` and the tag's target; `secrets` is
@@ -921,7 +922,7 @@ The reason in a `delivery-refused` notice, one line, from `delivery/reason`:
 | `its manifest is not an annotated tag`, `its branches are not commits` | Stage two | The bundle's refs are of the wrong kind |
 | `its manifest is not signed by a trusted key` | Stage two | The signer is not in the host's signers file. A new signing key must first be added in a commit that an old key signed, and taken by the host, as for commits |
 | `its manifest is not in the form of format 1`, `its manifest is not of format 1, the only one this machine reads` | Stage two | A manifest of another form or format |
-| `its manifest is the tag of another host`, `... for another host`, `... for another id`, `its manifest names another store` | Stage two | The file is another host's, or the host's `conf.fleet.delivery` is not what was signed. Deliver again |
+| `its manifest is the tag of another host`, `... for another host`, `... for another id`, `its manifest names another registry` | Stage two | The file is another host's, or the host's `conf.fleet.delivery` is not what was signed. Deliver again |
 | `its manifest's window ended at <time>` | Stage two | An old file was served again |
 | `its manifest's window is longer than twice the fleet's` | Stage two | `windowDays` was lowered, or the manifest's date is wrong. `fleetmgr deliver` signs a new one |
 | `its manifest names another configuration commit than its bundle holds`, `... another secrets commit ...`, `its users are not the ones its manifest lists` | Stage two | The bundle and its manifest disagree |
@@ -943,20 +944,31 @@ the manifest.
 ### How a host gets its address
 
 `fleetmgr host new`, `host enroll` and `host adopt` (of a NixOS machine) take
-`--delivery <oci address>`, and `--delivery-id <id>` if you want to choose the id.
-The address is `oci://`, a lowercase registry host with perhaps a port, and a repository path.
-Without `--delivery-id` the id is 16 random bytes in hexadecimal, made once.
-Without `--delivery` the delivery steps are not even listed, and the commands
-do what they always did.
+`--delivery <oci address>`, and `--delivery-id <id>` if you want to choose the
+id. The address is `oci://`, a lowercase registry host with perhaps a port, and
+a repository path. Without `--delivery-id` the id is 16 random bytes in
+hexadecimal, made once. Without `--delivery` the delivery steps are not even
+listed, and the commands do what they always did.
 
 | Command | What it writes |
 |---|---|
 | `host new`, `host adopt` | `conf.fleet.delivery = { url = …; id = …; };` in the `conf.nix` it writes for the host |
-| `host enroll` | The host is in the inventory already, so a file of its own, `delivery.nix`, beside its definition (every `.nix` file there is a module of the host). It is shown first, committed once it evaluates, pushed to `main`, and published to the host's branch. A host that has an address already keeps it; another `--delivery` is an error |
+| `host enroll` | The host is in the inventory already, so a file of its own, `delivery.nix`, beside its definition (every `.nix` file there is a module of the host). It is shown first, committed once it evaluates, pushed to `main`, and published to the host's branch. A host that has an address already keeps it; another `--delivery` is an error, since a host cannot move straight from one address to another: move it back to the forge first, as in [The move back to the forge](#the-move-back-to-the-forge), then give it the new address |
+
+An `https://` address is refused in three places. `fleetmgr` says
+`conf.fleet.delivery.url "<address>" is not an oci:// address`. The assertion in
+`modules/linux/fleet/delivery.nix` says `conf.fleet.delivery.url must be
+oci://<registry>/<repository>, a lower-case registry host with an optional port
+and a repository path as OCI defines it: the host downloads its file over HTTPS
+only.` The installer says `os-install: --delivery must be
+oci://<registry>/<repository>: <address>`. This release takes no such
+address.
 
 Each then enrolls the host's secrets and registers its deploy keys as it always
-does, and then runs `fleetmgr deliver <host>`, so that the host's file is in
-the registry before the host looks there. A run that is begun again takes the
+does, and then runs `fleetmgr deliver <host>`. At `ghcr.io` that starts the
+workflow, which pushes the host's first file a few minutes later. A running
+host that syncs before then records `delivery-missing` once, and the installer
+waits. A run that is begun again takes the
 address and the id from the folder it wrote, and refuses a `--delivery` that
 differs.
 
@@ -1096,9 +1108,9 @@ manifest, which the host still has until it switches, a window worked out from
 the manifest, and the tips of now. The report line ends `its last: it moves
 back to the forge`. At `ghcr.io` your run signs the last manifest and starts
 the inventory's workflow, which pushes the last delivery under it, as for any
-host, and the host's line says so. The host takes it at its next sync, switches to a
-configuration without `url`, and from then on fetches from the forge with its
-deploy keys. Its records stay as they were, since `accepted.url` was always
+host, and the host's line says so. The host takes it at its next sync, switches
+to a configuration without `url`, and from then on fetches from the forge with
+its deploy keys. Its records stay as they were, since `accepted.url` was always
 `conf.fleet.repo.url`.
 
 The manifest is kept while the last delivery is inside its window, so a host
@@ -1149,7 +1161,7 @@ new is delivered to it.
 | A user with a branch of their own | Reach the hosts that list them, through CI, with each push, by the floor rule | Change a manifest, another user's branch, a host's branch, or the package. The package gives the Write role to the inventory's workflows only, so a workflow in the secrets repository has no write access to it |
 | Root on a delivery host | Everything that root on a host could always do. Read the host's own file, and fetch the whole inventory and secrets repository with the host's deploy keys | Decrypt another host's file, which is encrypted to that host's bundle key |
 | Whoever takes over stage one, through a flaw in curl, age or git | Read what the host's bundles hold: its configuration, and its secrets as ciphertext. Keep its bundle key | Decrypt the host's secrets: no secrets file is encrypted to the bundle key. Make root take a file that fails stage two's checks |
-| Whoever holds the maintainer's signing key | Everything the maintainer can: sign commits, manifests and requests | This is the root of trust, as it was before delivery |
+| Whoever holds the maintainer's signing key | Everything the maintainer can: sign commits and manifests | This is the root of trust, as it was before delivery |
 
 ### What the registry is trusted with
 
@@ -1223,9 +1235,11 @@ Delivery for a host whose manifest your checkout has, and shows, in this order:
 
 - the manifest and its end: `its manifest, signed <time>, good until <time>`,
   or a failure, `its manifest ran out at <time>: run fleetmgr deliver --renew`;
-- the registry's newest version for the host's id, found by reading its manifest: `the registry's
-  newest version is <n>, <bytes> bytes`, a note over 8 MiB, or a failure when
-  the registry has none, with `fleetmgr deliver <host>` to run;
+- the registry's newest version for the host's id, found by reading its
+  manifest: `the registry's newest version is <n>, <bytes> bytes, under a
+  manifest signed at <time>; its digest is <digest>`, a note over 8 MiB, or a
+  failure when the registry has none: `<address> has no version for <host>'s id:
+  run fleetmgr deliver <host>`;
 - what the host last accepted, from `delivery/last` on the host: that it has
   the newest, or which version it took and that its next sync takes the
   newest, or that it has accepted none yet.
@@ -1239,12 +1253,12 @@ shows the notice with its hint.
 
 | Line | Means |
 |---|---|
-| `desk1: delivered 3 48213` | Version 3 was uploaded, 48,213 bytes. A host that moves back to the forge adds `, its last: it moves back to the forge` |
+| `desk1: delivered 3 66317` | Version 3 was uploaded, 66,317 bytes. A host that moves back to the forge adds `, its last: it moves back to the forge` |
 | `desk1: unchanged` | The registry has this content already. A leaving host adds `, its last delivery: it moves back to the forge` |
-| A line that says the host was left to the inventory's workflow, and names the repository | The registry asked for credentials this run does not have, and the workflow was started to push the bundle. The push is not done yet: `gh run list --workflow deliver.yml` shows whether it was. A host moving back to the forge says so on the same line |
+| `desk1: left to the inventory's workflow, started on example-org/inventory` | The registry asked for credentials this run does not have, and the workflow was started to push the bundle. The push is not done yet: `gh run list --workflow deliver.yml` shows whether it was. A host moving back to the forge adds `, for its last delivery: it moves back to the forge` |
 | `desk1: skipped: <reason>` | Not delivered, for a reason `deliver` decided on, or one that went wrong |
 | `desk1: moved back to the forge, and its manifest delivery/desk1 is removed` | The last delivery ran its window |
-| `desk1: dry run: …` | `--dry-run`: nothing was signed or sent |
+| `desk1: <what it would do>` | `--dry-run`: nothing was signed or sent |
 
 | Exit | Means |
 |---|---|
@@ -1256,10 +1270,9 @@ The reason after `skipped:` says which of these it is:
 
 | Reason | Means |
 |---|---|
-| `it does not deliver through a registry` | A host that was named has no `conf.fleet.delivery.url` |
+| `it does not deliver through a registry (conf.fleet.delivery.url is not set)` | A host that was named has no `conf.fleet.delivery.url` |
 | `user/<u> at <commit> does not descend from <floor>, its floor in the manifest: the branch was rewritten` | The host's manifest stays as it is. Look at it with the user. CI adds `hosts would refuse it` |
-| `it has no manifest yet`, `its manifest names config <c>, but host/<h> of the inventory is at <c>` (or `secrets`, or `another id or store`, or `other users`), `its manifest ran out at <time>` | CI only. Each ends with what the maintainer's `deliver`, or `deliver --renew`, does |
-| `its registry has no version of its id yet` | CI only. The maintainer's `deliver` uploads the first |
+| `it has no manifest yet`, `its manifest names config <c>, but host/<h> of the inventory is at <c>` (or `secrets`, or `another id or registry`, or `other users`), `its manifest ran out at <time>` | CI only. Each ends with what the maintainer's `deliver`, or `deliver --renew`, does |
 | `origin has no host/<h> of the inventory: publish it first` | `fleetmgr inventory publish <h>` |
 | `origin has no host/<h> of the secrets: enroll it first` | The host is not enrolled |
 | `no clone of its secrets repository … add one with fleetmgr repo add, or give --repo` | |
@@ -1269,11 +1282,13 @@ The reason after `skipped:` says which of these it is:
 | `<dir> is a shallow clone, and a bundle needs the full history` | `git fetch --unshallow` there |
 | `delivery/<h> on origin is not a manifest you can build on: …` | The tag is not signed by a trusted key, or not this host's. The message says how to delete it and start afresh |
 | `origin's delivery/<h> changed since this run fetched it: run this again` | Someone signed a manifest meanwhile |
-| `asking <registry>: …`, `uploading to <registry>: the registry answered <status> …` | The registry's answer, as under "What a refusal at the registry means" |
+| `asking <registry>: …`, `pushing to <registry>: …` | The registry's answer, as under "What a refusal at the registry means". The registry's own errors read `<METHOD> <url>: the registry answered <status> <text>: <detail>` |
 | `its registry holds version <n>, under a manifest signed at <time>, newer than this one's <time>; hosts would refuse this one` | A registry holds a version under a newer manifest than this one. The next `deliver` signs a new one |
 | `its bundle is the inventory's workflow's to push, and it was not started: <why>; run gh workflow run deliver.yml --repo <owner>/<name> --ref main` | `gh` is missing or failed, or the inventory's origin is not on `github.com`. Run the command |
 | `asking <registry>: the tag <id> at <address> holds something that is not a fleetmgr delivery: …` | The tag holds something `deliver` did not push |
-| `no credentials to push to <registry>: …` | CI only. The registry is not `ghcr.io`, and no `FLEETMGR_REGISTRY_USERNAME` and `FLEETMGR_REGISTRY_PASSWORD` were given. A failure, not a skip |
+| `its bundle is the inventory's workflow's to push, and it was not started: gh is not installed; run gh workflow run deliver.yml --repo <owner>/<name> --ref main` | The same skip, when `gh` is not on the machine |
+| `its bundle is the inventory's workflow's to push, and it was not started: the inventory's origin, <origin>, is not a repository on github.com, where the workflow runs; set FLEETMGR_REGISTRY_USERNAME and FLEETMGR_REGISTRY_PASSWORD to push from here` | The same skip, when the origin is not on `github.com` |
+| `no credentials to push to <registry>: the inventory's workflow passes GITHUB_TOKEN, with packages: write, for ghcr.io; for another registry, set FLEETMGR_REGISTRY_USERNAME and FLEETMGR_REGISTRY_PASSWORD (<cause>)` | CI only. The registry is not `ghcr.io`, and no `FLEETMGR_REGISTRY_USERNAME` and `FLEETMGR_REGISTRY_PASSWORD` were given. A failure, not a skip: exit 1 |
 | `pushing to <registry>: …` | The registry refused the push |
 
 **The read path.** Anyone can look at what a host would get, without its
@@ -1292,7 +1307,7 @@ refs/fleet/delivery/<host>` verifies it.
 ### What a refusal at the registry means
 
 A refusal comes from the registry, and `fleetmgr deliver` prints its status in
-the line `uploading to <registry>: …`. At `ghcr.io`, a 401 or a 403 on an
+the line `pushing to <registry>: …`. At `ghcr.io`, a 401 or a 403 on an
 upload mostly means the workflow lacks `packages: write`, or the package does
 not give the inventory's repository the Write role. [The GHCR
 package](delivery-runbook.md#the-ghcr-package) says how it is set. A 429 is the
@@ -1310,8 +1325,27 @@ and what to do. In short, in the order a person meets them:
 - **`delivery-refused`:** read `reason`. Stage one's reasons are about the file's
   form. Stage two's are about the manifest.
 - **`time`, `stale`:** the clock, or the maintainer's weekly renewal.
-- **`delivery-behind`, then `rollback`:** the registry serves an older file than the
-  host took.
+- **`delivery-behind`, then `rollback`:** the registry serves an older file
+  than the host took.
+
+The words of each notice, which every account at the machine sees. Each ends
+with `It keeps running its current configuration.`:
+
+| Notice | It begins |
+|---|---|
+| `delivery-missing` | `The registry has no update for this machine, so it is not updating.` |
+| `delivery-refused` | `The latest update for this machine from the registry failed its checks (<reason>), so it is not taking it.` |
+| `delivery-behind` | `The registry holds an older update for this machine than the one it has (of <commits>), so it is not updating for now.` |
+| `rollback` | `The registry has served this machine an older update than the one it has (of <commits>) several runs in a row; it could be an attempt to take the machine back.` |
+| `stale` | `The update this machine has from the registry is past the date the maintainer vouched for it until, and no newer one has arrived, so it is not updating.` |
+| `time` | `This machine's clock is not synchronized, or reads earlier than its last update was signed, so it cannot tell whether an update is current and is not updating.` |
+
+The installer, when it cannot go on, says why and waits. Its words for the
+registry are `the registry has no file for <host> yet`, `the registry could not
+be reached`, `the registry's file was refused (<reason>); before it is
+enrolled, a host's file is not for this identity`, and, when the file holds
+another commit than the line pins, `the registry's file holds <commit>, not
+<commit>, the commit the line pins: run fleetmgr deliver <host>`.
 
 ## Scaling and evolution
 
@@ -1373,8 +1407,8 @@ host makes.
    entries, for thousands of hosts or a signing key that needs a touch each
    time. Each bundle carries its entry and the proof, and the leaves are hashes,
    so no host learns about another.
-5. **Reads from object storage or a CDN.** A registry that serves its files from object storage or a CDN. Hosts only
-   `GET`, so it is a change of the address and `blobHosts`.
+5. **Reads from a CDN in front of a registry of your own.** A change of
+   `blobHosts`, and of `lib/delivery-oci.nix` for the installer.
 
 <!-- book:bottom -->
 ---

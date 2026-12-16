@@ -55,7 +55,8 @@ stops, unless `UNPINNED=1` is in front of `sh`. A public host is installed
 either way, with a warning when it is not pinned.
 
 A host that takes its configuration from a registry (`conf.fleet.delivery.url`;
-see [Hosts that take their configuration from a registry](private-fleet.md#hosts-that-take-their-configuration-from-a-registry))
+see
+[Hosts that take their configuration from a registry](private-fleet.md#hosts-that-take-their-configuration-from-a-registry))
 gets three more words in its line, after its name: the registry's address, the
 host's id there, and the SHA-256 of `fleet/allowed_signers` as your copy has
 it.

@@ -249,7 +249,7 @@ after it. The host's own `fleetmgr-secrets-sync` makes the key, so the host
 must run a fleet-manager that has bundle keys. If it runs an older one,
 `host enroll` stops with "desk1's own fleetmgr-secrets-sync makes no bundle
 key: sync desk1 to a fleet-manager that has bundle keys, then run this
-again", and enrolls nothing. A delivery host in that state needs the order in
+again", and enrolls nothing. A host in that state needs the order in
 [Hosts from before the bundle key](delivery-runbook.md#hosts-from-before-the-bundle-key).
 `fleetmgr host rekey` moves an enrolled host to a new, post-quantum age key,
 and keeps its bundle key, or makes one for a host that has none.

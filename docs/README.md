@@ -189,6 +189,7 @@ written from the command itself.
   - [Troubleshooting](secrets-runbooks.md#troubleshooting)
 - [14. Delivery runbook](delivery-runbook.md)
   - [Before you start](delivery-runbook.md#before-you-start)
+  - [If you ran a store](delivery-runbook.md#if-you-ran-a-store)
   - [The GHCR package](delivery-runbook.md#the-ghcr-package)
   - [GitHub settings for the inventory](delivery-runbook.md#github-settings-for-the-inventory)
   - [The workflow](delivery-runbook.md#the-workflow)

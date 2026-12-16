@@ -124,7 +124,8 @@ sequenceDiagram
     participant S as Registry
     participant H as desk1
     M->>M: fleetmgr deliver: sign desk1's manifest, build its bundle, encrypt it to desk1's bundle key
-    M->>S: push the file, tagged with desk1's id
+    M->>CI: gh workflow run deliver.yml, or your own run pushes, to a registry of your own
+    CI->>S: push the file, tagged with desk1's id
     Note over CI: a user pushed to their branch of the secrets
     CI->>CI: build the bundle with the manifest as it is, sign nothing
     CI->>S: push the file, with the job's GITHUB_TOKEN
@@ -199,14 +200,14 @@ asks, or when less than half the window is left. A renewal reads every tip
 again, so it raises the floors too. It is never the old text with a new date.
 A user's branch that does not descend from its floor was rewritten. `deliver`
 then does not raise the floor to it, says so, and leaves that host's manifest
-as it was. The tag is pushed with a force, with a lease on the tag as it was fetched, and
-only that one tag: the one forced push of the design.
+as it was. The tag is pushed with a force, with a lease on the tag as it was
+fetched, and only that one tag: the one forced push of the design.
 
 **CI cannot make one.** When the maintainer changes a host's branch of the
 secrets, the manifest is behind the tip until the maintainer's next
 `deliver`, and CI skips the host. Every command that pushes a host's branch
-ends by running it, so in practice a manifest is not left behind. The window is why the
-maintainer runs `fleetmgr deliver --renew` weekly.
+ends by running it, so in practice a manifest is not left behind. The window is
+why the maintainer runs `fleetmgr deliver --renew` weekly.
 
 ## The bundle
 
@@ -238,12 +239,12 @@ to add one`. The maintainer's recovery recipient is not added: the
 repositories can rebuild any bundle.
 
 Every bundle has a *content id*: the SHA-256 of its refs and their objects, as
-sorted lines `<ref> <object>`, then the line `recipient <age1…>`, which names
-the bundle recipient. It does not change when the same commits are encrypted
-again, which gives age new bytes each time. It does change when the host's
-bundle key changes. The registry keeps it in the version's annotations, and
-`deliver` asks it which hosts' newest versions have another content id, so a
-run where nothing changed costs one request and uploads nothing.
+sorted lines `<ref> <object>`, then the line `recipient <age1…>`, the bundle
+recipient. It does not change when the same commits are encrypted again, which
+gives age new bytes each time. It does change when the host's bundle key
+changes. The registry keeps it in the version's annotations. `deliver` reads
+each host's tag, whose manifest names the content id, so a run where nothing
+changed uploads nothing.
 
 ## Delivery through an OCI registry
 
@@ -255,13 +256,13 @@ conf.fleet.delivery.url = "oci://ghcr.io/example-org/fleet-delivery";
 ```
 
 That names one package for every host, and a host's delivery id is the tag of
-its version in it. Nothing runs on a machine of yours. The package is public, so a host
-needs no credential to read it. It asks the registry for an anonymous token, reads the
-manifest of its tag, and downloads the one file the manifest names. The
-manifest and the bundle inside are the same for any source, and so is every
-check and record on the host.
+its version in it. Nothing of the fleet runs as a service of yours. The package
+is public, so a host needs no credential to read it. It asks the registry for
+an anonymous token, reads the manifest of its tag, and downloads the one file
+the manifest names. The manifest and the bundle inside are the same for any
+source, and so is every check and record on the host.
 
-**What changed for every delivery.** The file is padded, inside the
+**The padding.** The file is padded, inside the
 encryption, so that its size does not tell one host from another. The
 encrypted text is a header line, the bundle, then zeros up to a size rounded
 by the Padmé rule: at most 12% over, and never under 64 KiB. So every file is
@@ -272,8 +273,10 @@ and refuses the file unless every byte after it is zero. The details are in
 A host that took deliveries before this release cannot read a padded file, and
 refuses it. It never gets the configuration that would teach it the padding.
 Before you upgrade, move such a host back to the forge with the fleetmgr you
-have now, as in [Install, first boot and moving back](#install-first-boot-and-moving-back),
-or reach it over SSH.
+have now, as in
+[Install, first boot and moving back](#install-first-boot-and-moving-back), or
+reach it over SSH. The runbook has the steps for a fleet that ran a store:
+[If you ran a store](delivery-runbook.md#if-you-ran-a-store).
 
 **The fetch.** A host reads the manifest by tag and then the file by its
 digest. The manifest is read with no redirect and a small size limit. The
@@ -345,8 +348,8 @@ other workflow. It is never in the secrets repository. GitHub runs a push's
 workflow from the pushed branch, so a user who added one there would run their
 own code with that repository's token and secrets.
 
-The job holds the inventory's read-only token, the job's own `GITHUB_TOKEN`
-with `packages: write`, and the secrets repository's read-only deploy key. On
+The job holds the job's own `GITHUB_TOKEN`, with `contents: read` and
+`packages: write`, and the secrets repository's read-only deploy key. On
 GitHub's free plan, with a private inventory, which has no environments, the
 key is a repository secret. Where environments are available it is kept in
 one, `delivery`, which only `main` may use. Users have no access to the
@@ -357,18 +360,18 @@ cannot delete one.
 ## What the registry is trusted with
 
 Not integrity. A host checks the signed manifest, the signed commits and its
-rollback records whatever arrives. A taken-over uploader, or the registry itself,
-can:
+rollback records whatever arrives. A taken-over uploader, or the registry
+itself, can:
 
 - serve junk, which hosts refuse;
 - hold updates back, which hosts notice: after `not-after` they say `stale`;
 - serve an older version, which the records refuse, and which inside the
   window the floors and the `delivery-behind` notice cover.
 
-So everything above guards the registry's history and its availability. It
-never decides what a host runs. What the registry shows anyone is how many ids there
-are, their sizes, and when they change. What each party can and cannot do, and
-what limits the design states, are in
+So the rules on who may push guard the registry's history and its
+availability. They never decide what a host runs. What the registry shows
+anyone is how many ids there are, their sizes, and when they change. What each
+party can and cannot do, and what limits the design states, are in
 [Trust and threats](delivery-internals.md#trust-and-threats).
 
 ## On the host
@@ -387,32 +390,32 @@ cannot be trusted decides nothing about windows: it records a `time` notice,
 accepts nothing, and keeps running what it has. The host also keeps a record
 of the last delivery that passed every check, in
 `/var/lib/fleet-sync/delivery/last`: the manifest's `not-after` and signing
-time, the version, and the digest of the registry's manifest. Each run compares the clock with
-that `not-after` before anything is fetched. Past it, the run says `stale`
-unless the registry has a newer file that passes every check, and it still asks. A
-clock earlier than the recorded signing time is wrong, and gives `time`.
+time, the version, and the SHA-256 of its file, which the registry's manifest
+names as the file's digest. Each run compares the clock with that `not-after`
+before anything is fetched. Past it, the run says `stale` unless the registry
+has a newer file that passes every check, and it still asks. A clock earlier
+than the recorded signing time is wrong, and gives `time`.
 
 **Stage one, unprivileged.** A unit of its own, as a user that exists only
 while it runs, in a sandbox with limits on memory, processes, time and file
 size. It reads the registry's manifest for the host's tag with `curl`, over
-HTTPS only, and downloads the file with a size limit. It compares the
-manifest's digest with that of the last file that **passed every check**, not
-the last one downloaded, so a file that failed for a passing reason is tried
-again. The same digest while the recorded `not-after` is still ahead means
-unchanged, and the run ends there. A tag that is not there is
-`delivery-missing`. The file's padding is checked after it is decrypted. It
-decrypts the file with the host's bundle key, which it is given as a
-credential (it never gets `age.key`), and has git read the bundle once: the
-refs must be exactly a delivery's, and every object must pass git's checks.
-Then it hands root one file and exits.
+HTTPS only, and downloads the file with a size limit. It compares the digest
+the manifest names for the file with that of the last file that **passed every
+check**, not the last one downloaded, so a file that failed for a passing
+reason is tried again. The same digest while the recorded `not-after` is still
+ahead means unchanged, and the run ends there. A tag that is not there is
+`delivery-missing`. It decrypts the file with the host's bundle key, which it
+is given as a credential (it never gets `age.key`), checks the padding, and has
+git read the bundle once: the refs must be exactly a delivery's, and every
+object must pass git's checks. Then it hands root one file and exits.
 
 **Stage two, as root.** Root takes the file only if it is a regular file, not
 a link, owned by stage one's user and under the size limit, and copies it into
 a directory of its own. It makes a new bare repository there, and fetches the
 bundle into it with every object checked and signatures read as SSH ones. It
 verifies the manifest's tag against the signers file of the system the host
-runs, a path in the Nix store, so nothing delivered can change who may sign. Then it
-reads the manifest strictly: this host and its id, signed before now and good
+runs, a path in the Nix store, so nothing delivered can change who may sign.
+Then it reads the manifest strictly: this host and its id, signed before now and good
 until after now, and for no longer than twice `windowDays`; `config` and
 `secrets` exactly the bundle's two refs; every user's branch at its floor or
 after it, and exactly the users the manifest lists.
@@ -461,9 +464,9 @@ new`, `host enroll` and `host adopt` take `--delivery <oci address>`, and
 `--delivery-id` if you want to choose the id. They write
 `conf.fleet.delivery` into the host's definition with a new random id, enroll
 the host and register its deploy keys as they always do, and then run
-`fleetmgr deliver` for it, so that its file is in the registry before the host
-looks there. Nobody makes an id by hand. Without `--delivery` they do what
-they always did.
+`fleetmgr deliver` for it. At `ghcr.io` that starts the workflow, which pushes
+the host's first file a few minutes later. Nobody makes an id by hand. Without
+`--delivery` they do what they always did.
 
 **Install.** The line that `fleetmgr install prep` prints for such a host has
 three more words: the registry address, the host's id there, and the SHA-256 of
@@ -479,17 +482,18 @@ the host's first sync compares with, so that the host starts with a rollback
 record, as one installed from the forge does.
 
 **First boot.** The first-boot clone takes the host's delivery as each sync
-does: the clock, the registry, every check, the two mirrors. It clones `/etc/nixos`
-from the mirror, at the commit the system was built from, and takes nothing the
-manifest does not name. With the records the installer wrote, the registry's
+does: the clock, the registry, every check, the two mirrors. It clones
+`/etc/nixos` from the mirror, at the commit the system was built from, and
+takes nothing the manifest does not name. With the records the installer wrote, the registry's
 answer is that nothing is newer.
 
-**A host already running** is moved with `fleetmgr host enroll <host> --delivery
-<oci address>`. Its sync takes the change from the forge, switches, and from then
-on fetches only from the registry. Its records hold across the move, since the
-commits are the same and the records look at ancestry, not at where a commit
-came from. They name `conf.fleet.repo.url` and not the registry, so turning
-delivery on is not a move.
+**A host already running** is moved with
+`fleetmgr host enroll <host> --delivery <oci address>`. Its sync takes the
+change from the forge, switches, and from then on fetches only from the
+registry. Its records hold across the move, since the commits are the same and
+the records look at ancestry, not at where a commit came from. They name
+`conf.fleet.repo.url` and not the registry, so turning delivery on is not a
+move.
 
 The order matters for a host that runs a release from before bundle keys. Pin
 a fleet-manager that has them and the OCI path, and sync the host so that it
@@ -551,8 +555,8 @@ What is built so that the limits show early and the format can grow:
 - **Sizes.** `fleetmgr deliver` reports each bundle's size, `host check` warns
   when the registry's newest version for a host is over 8 MiB. Hosts refuse a
   file over 32 MiB by default (`maxBytes`).
-- **The batch check.** `deliver` asks the registry which hosts' content ids
-  differ, and builds and uploads only those.
+- **The content id.** `deliver` reads each host's tag, and builds and pushes
+  only the hosts whose content id differs.
 
 If a limit is reached, these come next, in the order they would be needed.
 None is built, and each keeps every check a host makes:
@@ -563,8 +567,8 @@ None is built, and each keeps every check a host makes:
    the manifest, when a host's own history grows too long.
 3. Incremental bundles: a periodic full bundle and small increments after it.
 4. A signed fleet manifest: one signature over all the hosts' entries.
-5. Reads from object storage or a CDN: only the URL changes, since hosts just
-   `GET`.
+5. Reads from a CDN in front of a registry of your own: a change of
+   `blobHosts`, and of `lib/delivery-oci.nix` for the installer.
 
 Where each limit shows, and what each later option would change, is in
 [Scaling and evolution](delivery-internals.md#scaling-and-evolution).

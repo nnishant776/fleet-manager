@@ -414,9 +414,9 @@ shows nothing; see [Things to know about the sync](#things-to-know-about-the-syn
 ### A host that takes deliveries
 
 A host with `conf.fleet.delivery.url` takes its configuration and secrets from
-the registry instead of the forge: one file, encrypted to the host's age
-identity, holding a git bundle of its branches and a manifest the maintainer
-signed for it. Its runs start with one more step, and steps 1 and 3 above
+the registry instead of the forge: one file, encrypted to the host's bundle
+key, holding a git bundle of its branches and a manifest the maintainer signed
+for it. Its runs start with one more step, and steps 1 and 3 above
 fetch from two mirrors on the host, with no key. The rest is the same. What
 delivery is, the manifest and the registry are in
 [Delivery: hosts that fetch from a registry](delivery.md).
@@ -432,11 +432,12 @@ delivery is, the manifest and the registry are in
 3. **Download, unprivileged.** A unit of its own, `fleetmgr-delivery-fetch`,
    reads the registry's manifest for the host's tag over HTTPS, and downloads
    the file only if its digest is not that of the last file that passed.
-   Nothing newer, and the run goes on with the mirrors as they are. A new file is decrypted with the host's age
-   identity, and git reads the bundle once: exactly the refs of a delivery,
-   and every object through git's checks. The unit runs as a user that exists
-   only while it runs, in a sandbox, with limits on memory, processes, time
-   and the size of what it writes.
+   Nothing newer, and the run goes on with the mirrors as they are. A new file
+   is decrypted with the host's bundle key, its padding is checked, and git
+   reads the bundle once: exactly the refs of a delivery, and every object
+   through git's checks. The unit runs as a user that exists only while it
+   runs, in a sandbox, with limits on memory, processes, time and the size of
+   what it writes.
 4. **Check, as root.** Root takes the one file the unit left, a regular file
    of that user's, into a repository it makes, and git checks every object
    again. The manifest must be signed by a key in the signers file of the

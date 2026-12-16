@@ -8,13 +8,14 @@ How to set up delivery from start to end, and to run it afterwards: the
 registry's package, the inventory's GitHub settings and workflow, giving a
 host its registry address, moving it back and retiring it, the weekly renewal,
 and what `host check` shows. The examples use the hosts `desk1` and `laptop3`,
-the registry `ghcr.io`, and the repositories `example-org/inventory` and `example-org/secrets`. Use
-your own names. What delivery is, and how it keeps a host safe, is in
-[Delivery: hosts that fetch from a registry](delivery.md), and the exact formats,
-rules and failures are in [How delivery works inside](delivery-internals.md).
+the registry `ghcr.io`, and the repositories `example-org/inventory` and
+`example-org/secrets`. Use your own names. What delivery is, and how it keeps a
+host safe, is in [Delivery: hosts that fetch from a registry](delivery.md), and
+the exact formats, rules and failures are in
+[How delivery works inside](delivery-internals.md).
 
-Everything here runs on a free plan: GitHub Free with a private inventory. Where a paid plan or a public repository does it
-differently, the text says so.
+Everything here runs on a free plan: GitHub Free with a private inventory.
+Where a paid plan or a public repository does it differently, the text says so.
 
 Delivery is optional, and a host without it is not touched. Do the parts in
 this order. The package, GitHub and the workflow need no host at all, and
@@ -25,6 +26,7 @@ nothing changes for a host until you move it in
 In this chapter:
 
 - [Before you start](#before-you-start)
+- [If you ran a store](#if-you-ran-a-store)
 - [The GHCR package](#the-ghcr-package)
 - [GitHub settings for the inventory](#github-settings-for-the-inventory)
 - [The workflow](#the-workflow)
@@ -65,6 +67,28 @@ In this chapter:
   [Onboarding a machine](secrets-runbooks.md#onboarding-a-machine). A host
   needs `conf.secrets.repo.url` and `conf.fleet.repo.url`, which a private
   fleet host has.
+
+## If you ran a store
+
+An earlier release could deliver through a `fleetmgr-store`, an `https://`
+address. This release has no store, and an `https://` address in
+`conf.fleet.delivery.url` fails the host's evaluation. If you ran one:
+
+1. **Before you take this release,** move each host that fetches from the
+   store back to the forge, with the fleetmgr release you run now, as under
+   [Moving a host back](#moving-a-host-back). A host fetches only from the
+   address it has, and this release cannot read what the store served.
+2. Take this release, then give each host a registry address with
+   `fleetmgr host enroll <host> --delivery <oci address>`, as under
+   [Moving a host to delivery](#moving-a-host-to-delivery).
+3. Remove `nixosModules.fleetmgr-store` from the store machine. The package
+   `fleetmgr-store`, `services.fleetmgr-store` and `fleetmgr store revive` are
+   gone with it.
+
+A host that took deliveries before the padding cannot read a padded file, and
+refuses it. It never gets the configuration that would teach it the padding,
+so the move back comes first. The same is said under
+[Delivery through an OCI registry](delivery.md#delivery-through-an-oci-registry).
 
 ## The GHCR package
 
@@ -115,7 +139,7 @@ package cannot be made private again.
    read it, and is `unreachable` with no notice.
 6. **Delete the personal access token,** if the hour is not up.
 
-The secrets repository's read-only deploy key for CI is as it is today, under
+The secrets repository's read-only deploy key for CI is set up under
 [GitHub settings for the inventory](#github-settings-for-the-inventory). The
 workflow needs no other secret, and a host needs no registry credential at
 all.
@@ -163,14 +187,13 @@ FLEETMGR_REGISTRY_PASSWORD`. Such a registry needs, in this order:
 
 ## GitHub settings for the inventory
 
-Only the deploy key below, and the Actions minutes, apply.
-
 **GitHub Free, with a private inventory.** A private repository on the free
-plan has no Actions environments, so the job runs in none. The deploy key is a repository secret,
-which any workflow on any branch of the inventory can read. That is a smaller
-guard than an environment's, but it is enough here: only you can push to the
-inventory, the key is read-only and opens a repository of ciphertext, and the
-Write role on the package is given to the inventory's repository alone.
+plan has no Actions environments, so the job runs in none. The deploy key is a
+repository secret, which any workflow on any branch of the inventory can read.
+That is a smaller guard than an environment's, but it is enough here: only you
+can push to the inventory, the key is read-only and opens a repository of
+ciphertext, and the Write role on the package is given to the inventory's
+repository alone.
 
 **The deploy key of the secrets repository,** a new key for CI alone, read-only.
 GitHub takes a key on one repository only, so it is not one of any host's:
@@ -187,9 +210,11 @@ shred -u deliver_key deliver_key.pub
 **Actions minutes.** The free plan gives a private repository 2,000 minutes a
 month. The workflow runs every 3 hours, 8 times a day and about 240 times a
 month, and each run, with Nix set up, `fleetmgr` fetched and the uploads made,
-takes a few minutes: at 3 minutes, about 720 of the 2,000. Every 15 minutes
-would be about 2,900 runs, past the allowance on its own. Hosts sync once a
-day, so 3 hours of delay loses nothing. For a change that cannot wait, run
+takes a few minutes: at 3 minutes, about 720 of the 2,000. Each
+`fleetmgr deliver` that leaves a push to the workflow starts one more run, a
+few minutes each, and so does each weekly renewal. Every 15 minutes would be
+about 2,900 runs, past the allowance on its own. Hosts sync once a day, so 3
+hours of delay loses nothing. For a change that cannot wait, run
 `fleetmgr deliver` yourself, then `fleetmgr host sync desk1`, as in
 [Moving a host to delivery](#moving-a-host-to-delivery). GitHub's billing page
 shows the minutes used.
@@ -214,8 +239,8 @@ gh api --method POST repos/example-org/inventory/environments/delivery/deploymen
 Then set the key in the environment instead of the repository, with
 `gh secret set SECRETS_DEPLOY_KEY --env delivery --repo example-org/inventory < deliver_key`,
 which only the workflow's job in that environment, on `main`, reads. Add
-`environment: delivery` to the workflow's job, as its comments say. The schedule can be shorter there too, where the minutes
-are no limit.
+`environment: delivery` to the workflow's job, as its comments say. The
+schedule can be shorter there too, where the minutes are no limit.
 
 ## The workflow
 
@@ -260,8 +285,9 @@ workflow runs every 3 hours, and when your `fleetmgr deliver` starts it. It
 pushes each delivery host's bundle that changed: after a user's push, or under
 a manifest you just signed, first versions included. This needs `gh`, as under
 [Before you start](#before-you-start). The workflow works from `main` on
-origin, so push first. The run ends with a line that says the host was left to
-the workflow, and with exit status 0: the push is not done yet.
+origin, so push first. For each such host the run prints
+`desk1: left to the inventory's workflow, started on example-org/inventory`
+and exits 0: the push is not done yet.
 `gh run list --workflow deliver.yml --repo example-org/inventory` shows whether
 it was. If `gh` is missing or fails, the host is skipped, the run exits with
 status 2, and it says the command to run by hand. At an open registry, or with
@@ -269,8 +295,9 @@ status 2, and it says the command to run by hand. At an open registry, or with
 uploads itself.
 
 Run it once by hand: Actions, deliver, Run workflow, on `main`. With no
-delivery host yet it says so and succeeds. If the registry refuses it, check that the inventory has the Write role under Manage Actions
-access ([The GHCR package](#the-ghcr-package)).
+delivery host yet it says so and succeeds. If the registry refuses it, check
+that the inventory has the Write role under Manage Actions access
+([The GHCR package](#the-ghcr-package)).
 
 ## Moving a host to delivery
 
@@ -297,8 +324,8 @@ So, for a host that already runs:
    `--delivery oci://ghcr.io/example-org/fleet-delivery`. It makes the host's
    bundle key, records its `bundle_recipient`, and gives the host its address.
 
-A host that already takes deliveries, enrolled before hosts had a bundle key,
-has an order of its own:
+A host enrolled before hosts had a bundle key, including one that took
+deliveries from a store, has an order of its own:
 [Hosts from before the bundle key](#hosts-from-before-the-bundle-key).
 
 Each command in the table:
@@ -312,9 +339,12 @@ Each command in the table:
 2. enrolls the host's secrets and registers its deploy keys, as without
    `--delivery`;
 3. then runs `fleetmgr deliver desk1`, which signs the manifest, the tag
-   `delivery/desk1`, pushes it, and pushes the host's file to the registry. You see
-   `desk1: delivered 1 48213`: version 1, and its size in bytes. Only you make
-   the first upload of an id.
+   `delivery/desk1`, and pushes it. At `ghcr.io` it then starts the workflow,
+   which pushes the host's first file a few minutes later: you see
+   `desk1: left to the inventory's workflow, started on example-org/inventory`.
+   With a registry of your own and its credentials set, `deliver` pushes the
+   file itself, and you see `desk1: delivered 1 66317`: version 1, and its
+   size in bytes. Every file is at least 64 KiB, padded.
 
 Then:
 
@@ -382,7 +412,9 @@ at their next sync.
 
 A user timer on your machine is one way to run it. It needs the signing key
 to be in an agent that the timer can reach, so it does not suit a key that
-asks for a touch or a passphrase; set a calendar reminder instead.
+asks for a touch or a passphrase; set a calendar reminder instead. At
+`ghcr.io` the run also needs `gh`'s login, which the timer must be able to
+find; if it cannot, each host is skipped, with exit status 2.
 
 ```ini
 # ~/.config/systemd/user/fleetmgr-renew.service
@@ -482,10 +514,12 @@ host whose manifest your checkout has, which is so once `deliver` or
 
 - the manifest, `its manifest, signed <time>, good until <time>`, or a
   failure, `its manifest ran out at <time>: run fleetmgr deliver --renew`;
-- the registry's newest version, `the registry's newest version is 3, 48213
-  bytes`, with a note when it is over 8 MiB, since a host takes up to 32 MiB
-  by default; or a failure when the registry has none for the host's id, with
-  `fleetmgr deliver desk1` to run;
+- the registry's newest version,
+  `the registry's newest version is 3, 66317 bytes, under a manifest signed at
+  <time>; its digest is <digest>`, with a note when it is over 8 MiB, since a
+  host takes up to 32 MiB by default; or a failure when the registry has none
+  for the host's id: `<address> has no version for desk1's id: run fleetmgr
+  deliver desk1`;
 - what the host last accepted: `desk1 accepted the newest version, good until
   <time>`, or the version it did accept and that its next sync takes the
   newest, or that it has accepted no delivery yet.
@@ -526,35 +560,23 @@ branch. CI skips the host too.
 `fleetmgr-secrets-sync`, so only once the host runs a fleet-manager that has
 bundle keys. On an older one it stops, with `desk1's own fleetmgr-secrets-sync
 makes no bundle key: sync desk1 to a fleet-manager that has bundle keys, then
-run this again`, and enrolls nothing. A delivery host on an older
-fleet-manager also opens its file with its age key, not a bundle key. So move
-the delivery hosts in this order:
+run this again`, and enrolls nothing. Registries came after bundle keys, so
+such a host syncs from the forge, or took deliveries from a store. For each:
 
-1. From the inventory checkout, move the inventory to the fleet-manager with
-   bundle keys, with the fleetmgr of the pin as it is now, which still
-   encrypts to the age key:
-   `nix run .#fleetmgr -- inventory pin --publish --flake .`. Do this once for
-   all the delivery hosts, before step 2 for any of them: a newer fleetmgr
-   would skip them. Each host takes that delivery and switches. Until step 2,
-   its syncs say `delivery-refused`, with `the download did not finish in its
-   sandbox`, since it has no `bundle.key` yet.
-2. For each host, with your own fleetmgr, run
-   `fleetmgr host enroll desk1 --delivery <its oci:// address> --flake
-   inventory --repo secrets`, with the registry address the host has already. If the host
-   has not switched yet, it stops with the message above: run
-   `fleetmgr host sync desk1 --flake inventory`, then this again. The host's
-   `init` makes `bundle.key`, and the record on `host/desk1` is updated in a
-   commit of its own, `host-enroll: desk1, its bundle key`, and pushed. The
-   push moved the host's branch, so `--delivery` then delivers the host a new
-   file, encrypted to its bundle key, and the run syncs and checks the host,
-   which now opens its file. Without `--delivery`, run `fleetmgr deliver
-   desk1` yourself.
+1. If it takes deliveries from a store, move it back to the forge first, with
+   the release you run now, as under [If you ran a store](#if-you-ran-a-store).
+2. Pin a fleet-manager that has bundle keys
+   (`fleetmgr inventory pin --publish`), and sync the host, so that it runs
+   it.
+3. Run `fleetmgr host enroll desk1 --flake inventory --repo secrets`. The
+   host's `init` makes `bundle.key`, and the record on `host/desk1` is updated
+   in a commit of its own, `host-enroll: desk1, its bundle key`, and pushed.
+   With `--delivery <oci address>` in the same run, the host also moves to a
+   registry, as under [Moving a host to delivery](#moving-a-host-to-delivery).
 
-A host that syncs from the forge needs only step 2, without `--delivery`, once
-it has synced to the new pin, and only before it moves to a registry. A new host
-gets its bundle key from the installer, which comes from the fleet-manager the
-inventory pins: pin one with bundle keys before `fleetmgr host new
---delivery`.
+A new host gets its bundle key from the installer, which comes from the
+fleet-manager the inventory pins: pin one with bundle keys before
+`fleetmgr host new --delivery`.
 
 ## When something is wrong
 

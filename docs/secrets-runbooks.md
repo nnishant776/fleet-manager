@@ -343,7 +343,7 @@ the TPM as `os-install` printed.
   exported before the host had a bundle key has none, and the install makes a
   new one, which the host's record does not name. For a host that takes
   deliveries, the installer then finds no file it can open, and waits with
-  "the store's file was refused (decrypt)". It has erased nothing yet: stop it
+  "the registry's file was refused (decrypt)". It has erased nothing yet: stop it
   with Ctrl-D, boot the old install, give it its bundle key (see **Enrolled
   before the bundle key**), export again and install again. Any other host
   needs nothing now: `fleetmgr host enroll laptop1 --flake <configuration
@@ -360,7 +360,7 @@ the TPM as `os-install` printed.
   host's branch. A host that runs an older fleet-manager makes no bundle key:
   `host enroll` stops with "laptop1's own fleetmgr-secrets-sync makes no bundle
   key: sync laptop1 to a fleet-manager that has bundle keys, then run this
-  again", and enrolls nothing. A delivery host in that state needs the order in
+  again", and enrolls nothing. A host in that state needs the order in
   [Hosts from before the bundle key](delivery-runbook.md#hosts-from-before-the-bundle-key).
 - **Reinstall, new identity.** An install from a new prep line writes a new
   enrollment file and shows its SHA-256. Run `fleetmgr secrets host-rekey
