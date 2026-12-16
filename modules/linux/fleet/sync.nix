@@ -33,7 +33,7 @@ let
     config.conf.host.name
   ];
 
-  # A host that takes its commits from the store (fleet/delivery.nix) fetches
+  # A host that takes its commits from the registry (fleet/delivery.nix) fetches
   # them from the two mirrors the delivery step fills, with no key; the
   # records keep naming conf.fleet.repo.url. Everything else is the same.
   delivery = import ./delivery-step.nix { inherit config lib pkgs; };
@@ -188,7 +188,7 @@ let
         fi
       }${lib.optionalString delivery.on ''
 
-        # This machine takes its commits from the store (fleet/delivery.nix):
+        # This machine takes its commits from the registry (fleet/delivery.nix):
         # the delivery step downloads and checks its file, and only then puts
         # the commits in the mirrors the syncs below fetch from. A run that
         # finds nothing newer goes on with the mirrors as they are.
@@ -197,13 +197,13 @@ let
         reason="$(cat ${delivery.dir}/reason 2>/dev/null || true)"
         case "$rc" in
           0 | 20) ;;
-          10) exit 1 ;;  # the store could not be reached; the next run retries
-          21) stop delivery-missing "The store has no update for this machine, so it is not updating. It keeps running its current configuration." ;;
-          22) stop delivery-refused "The latest update for this machine from the store failed its checks (''${reason:-a check failed}), so it is not taking it. It keeps running its current configuration." ;;
+          10) exit 1 ;;  # the registry could not be reached; the next run retries
+          21) stop delivery-missing "The registry has no update for this machine, so it is not updating. It keeps running its current configuration." ;;
+          22) stop delivery-refused "The latest update for this machine from the registry failed its checks (''${reason:-a check failed}), so it is not taking it. It keeps running its current configuration." ;;
           23) stop time "This machine's clock is not synchronized, or reads earlier than its last update was signed, so it cannot tell whether an update is current and is not updating. It keeps running its current configuration." ;;
-          24) stop delivery-behind "The store holds an older update for this machine than the one it has (of ''${reason:-its commits}), so it is not updating for now. It keeps running its current configuration." ;;
-          25) stop rollback "The store has served this machine an older update than the one it has (of ''${reason:-its commits}) several runs in a row; it could be an attempt to take the machine back. It keeps running its current configuration." ;;
-          26) stop stale "The update this machine has from the store is past the date the maintainer vouched for it until, and no newer one has arrived, so it is not updating. It keeps running its current configuration." ;;
+          24) stop delivery-behind "The registry holds an older update for this machine than the one it has (of ''${reason:-its commits}), so it is not updating for now. It keeps running its current configuration." ;;
+          25) stop rollback "The registry has served this machine an older update than the one it has (of ''${reason:-its commits}) several runs in a row; it could be an attempt to take the machine back. It keeps running its current configuration." ;;
+          26) stop stale "The update this machine has from the registry is past the date the maintainer vouched for it until, and no newer one has arrived, so it is not updating. It keeps running its current configuration." ;;
           *) log "the delivery step failed with code $rc"; exit 1 ;;
         esac
 

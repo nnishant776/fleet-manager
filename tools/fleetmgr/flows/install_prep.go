@@ -34,12 +34,12 @@ var InstallPrep = &engine.Flow{
 		"on the machine booted from the NixOS installer: it fetches bootstrap by that\n" +
 		"commit, checks it against a checksum worked out here, and installs exactly\n" +
 		"those commits, so that a push to main since cannot change what gets installed.\n\n" +
-		"For a host that takes its configuration from a store (conf.fleet.delivery.url), the installer takes the\n" +
-		"host's file from the store instead, and the line also names the store, the host's id there, and the\n" +
+		"For a host that takes its configuration from a registry (conf.fleet.delivery.url), the installer takes the\n" +
+		"host's file from the registry instead, and the line also names the registry, the host's id there, and the\n" +
 		"SHA-256 of fleet/allowed_signers as your copy has it, which the installer checks the file with. fleetmgr\n" +
 		"checks first that the file in the commit it pins is your copy, and that the host's manifest,\n" +
 		"delivery/<host>, names that commit and is inside its window; if not, it says to run fleetmgr deliver.\n" +
-		"A host without a store gets the line it always had.",
+		"A host without a registry gets the line it always had.",
 	Example: "  fleetmgr install prep nas1 --flake ~/Projects/inventory",
 	Args:    []string{"host"},
 	Inputs: []engine.Input{
@@ -298,7 +298,7 @@ func checkInstallerCommit(x *engine.Ctx) error {
 		return fmt.Errorf("fleet-manager's %s predates pinned installs: its bootstrap would install what main has; "+
 			"lock the configuration at a newer fleet-manager", fm)
 	}
-	// And one that passes a store's address, the host's id there and the
+	// And one that passes a registry's address, the host's id there and the
 	// signers' SHA-256 on to os-install, which checks the host's file with them.
 	x.Values["bootstrap_delivery"] = fmt.Sprint(strings.Contains(res.Stdout, "\n# delivery-installs: 1 "))
 	sum := sha256.Sum256([]byte(res.Stdout))

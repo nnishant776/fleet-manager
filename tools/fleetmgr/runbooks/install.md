@@ -9,7 +9,7 @@ helps pick the host and the disks to erase, says what os-install will ask for,
 then runs os-install, which erases the disks, installs, and creates the host's
 identity when it fetches secrets. Afterwards it checks the new disk and lists
 what follows the first boot. The flags are os-install's. A host that takes its configuration
-from a store, which fleetmgr install prep's line names with --delivery, is installed from its file there:
+from a registry, which fleetmgr install prep's line names with --delivery, is installed from its file there:
 os-install waits until the file is there and opens, and checks it with the line before it erases anything.
 
 ```
@@ -32,8 +32,8 @@ fleetmgr install -H nas1 -d main=/dev/nvme0n1 -d data=/dev/sda --enroll-out /med
 | `--enroll-out` | A path, for example on a mounted USB stick |
 | `--rev` | A full commit hash from fleetmgr install prep: os-install comes from it, not from main |
 | `--unpinned` | Install a private host's newest commit with the newest os-install, as before fleetmgr install prep; refused otherwise |
-| `--delivery` | From fleetmgr install prep's line, for a host that takes its configuration from a store: it is installed from its file there, checked, instead of from the forge |
-| `--delivery-id` | From the same line: the host's id at its store |
+| `--delivery` | From fleetmgr install prep's line, for a host that takes its configuration from a registry: it is installed from its file there, checked, instead of from the forge |
+| `--delivery-id` | From the same line: the host's id at its registry |
 | `--signers-sha256` | From the same line: the SHA-256 of fleet/allowed_signers in the pinned commit, which the host's file is checked with |
 
 Every command also takes `--dry-run` (show every step and command; look, but

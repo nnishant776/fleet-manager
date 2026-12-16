@@ -25,7 +25,7 @@ fleetmgr secrets host-retire laptop1
 |---|---|
 | `--repo` | Your clone of the secrets repository, left on main, or the name of a repository (fleetmgr repo list), which means the tool's own clone of it; defaults to FLEETMGR_SECRETS_REPO, then this directory |
 | `--host` | The host's name: lowercase letters, digits and '-' |
-| `--inventory` | Your inventory, a checkout or the name of the tool's clone, to tell whether a host whose branch is pushed fetches from a store, and to deliver it if so; by default FLEETMGR_FLAKE, then the tool's clone of the inventory whose keys sign the secrets repository |
+| `--inventory` | Your inventory, a checkout or the name of the tool's clone, to tell whether a host whose branch is pushed fetches from a registry, and to deliver it if so; by default FLEETMGR_FLAKE, then the tool's clone of the inventory whose keys sign the secrets repository |
 
 Every command also takes `--dry-run` (show every step and command; look, but
 change nothing), `-y`/`--yes` (run changes without asking) and `--verbose`.
@@ -55,7 +55,7 @@ if [ "$(git -C "$(dirname "$f")" rev-parse --is-inside-work-tree 2>/dev/null)" =
    $ cd REPO && git ls-tree -r --name-only REF
    ```
 
-5. **Remove HOST's manifest, delivery/HOST.** A host that took its configuration from a store has a manifest in the inventory, which names what it may take. It goes from origin first, so that nothing more is delivered to the host: CI uploads only under a manifest. A host the inventory has no manifest of took no deliveries, and nothing is done.
+5. **Remove HOST's manifest, delivery/HOST.** A host that took its configuration from a registry has a manifest in the inventory, which names what it may take. It goes from origin first, so that nothing more is delivered to the host: CI uploads only under a manifest. A host the inventory has no manifest of took no deliveries, and nothing is done.
 
 6. **Delete the local branch host/HOST.** With it go the host's files and its users' files on it.
 
@@ -79,7 +79,7 @@ if [ "$(git -C "$(dirname "$f")" rev-parse --is-inside-work-tree 2>/dev/null)" =
 
 10. **Also to rotate, as it took deliveries.** What the host could decrypt includes the files its registry gave it.
 
-   > 4. Its last file from RETIRE_STORE stays on its disk, and its bundle key opens it for good: it holds host/HOST of the
+   > 4. Its last file from RETIRE_REGISTRY stays on its disk, and its bundle key opens it for good: it holds host/HOST of the
    > inventory and of the secrets, and the branches of the users it lists, as they were then. Rotate what
    > their files held for HOST, as in 3, and keep in mind that its configuration as of then is known.
    > 5. Remove HOST's folder from the inventory, and publish, so that no deliver asks for it again.

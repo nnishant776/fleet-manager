@@ -33,10 +33,10 @@ var InventoryPublish = &engine.Flow{
 		"once you approve. A branch whose newest commit no key you trust signed is not\n" +
 		"published on. With --sync, each host whose branch was pushed then syncs at once,\n" +
 		"and fleetmgr checks that it runs the commit just pushed.\n\n" +
-		"A host whose conf.fleet.delivery.url is set fetches from a store instead, and takes only\n" +
+		"A host whose conf.fleet.delivery.url is set fetches from a registry instead, and takes only\n" +
 		"what a manifest you signed for it names, the tag delivery/<host>. For each such host it\n" +
 		"publishes, fleetmgr signs and pushes a new manifest when its branch, its branch of the\n" +
-		"secrets or its users' branches moved. Hosts without a store are not touched. A host with a manifest\n" +
+		"secrets or its users' branches moved. Hosts without a registry are not touched. A host with a manifest\n" +
 		"whose definition no longer sets the url gets a last delivery, as fleetmgr deliver says.",
 	Example: "  fleetmgr inventory publish --flake ~/Projects/inventory\n" +
 		"  fleetmgr inventory publish nas1 --flake ~/Projects/inventory\n" +

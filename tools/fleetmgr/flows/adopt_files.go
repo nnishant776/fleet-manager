@@ -63,7 +63,7 @@ type fleetSettings struct {
 	SecretsURL  string // conf.secrets.repo.url
 	SignersPath string // conf.fleet.signing.allowedSignersFile, from the host's folder
 	// DeliveryURL and DeliveryID are conf.fleet.delivery.{url,id}, for a host
-	// that takes its configuration and secrets from a store (--delivery);
+	// that takes its configuration and secrets from a registry (--delivery);
 	// both empty for one that fetches them from the forge.
 	DeliveryURL, DeliveryID string
 }
@@ -123,7 +123,7 @@ func fleetAttrs(s fleetSettings) nixedit.Attrs {
 	if s.DeliveryURL != "" {
 		var d nixedit.Attrs
 		d.Set(s.DeliveryURL, "url").Set(s.DeliveryID, "id")
-		fleet.Note("It takes its configuration and secrets from this store, as one file\n"+
+		fleet.Note("It takes its configuration and secrets from this registry, as one file\n"+
 			"encrypted to it, instead of from the forge; its deploy keys stay.", d, "delivery")
 	}
 	var out nixedit.Attrs

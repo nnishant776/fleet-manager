@@ -28,14 +28,14 @@ func TestTheDeliveryInstallTestHostIsTheGoldenOne(t *testing.T) {
 	}
 	files := laidOut(t, "desk1", newHostFiles(f, newHostDisk{Device: "/dev/nvme0n1", Encrypt: true}, s))
 	checkGoldenIn(t, "testdata/install-delivery", "desk1", files)
-	// The same host without a store is the install test's, line for line
+	// The same host without a registry is the install test's, line for line
 	// but for the delivery block.
 	plain, err := os.ReadFile("testdata/install/config/hosts/desk1/conf.nix")
 	if err != nil {
 		t.Fatal(err)
 	}
 	want := []string{
-		"      # It takes its configuration and secrets from this store, as one file",
+		"      # It takes its configuration and secrets from this registry, as one file",
 		"      # encrypted to it, instead of from the forge; its deploy keys stay.",
 		"      delivery = {",
 		`        url = "oci://acme.test/example-org/fleet-delivery";`,
@@ -43,10 +43,10 @@ func TestTheDeliveryInstallTestHostIsTheGoldenOne(t *testing.T) {
 		"      };",
 	}
 	if extra := extraLines(string(files["conf.nix"]), string(plain)); strings.Join(extra, "\n") != strings.Join(want, "\n") {
-		t.Errorf("with a store, conf.nix differs from the one without in more than conf.fleet.delivery:\n%s", strings.Join(extra, "\n"))
+		t.Errorf("with a registry, conf.nix differs from the one without in more than conf.fleet.delivery:\n%s", strings.Join(extra, "\n"))
 	}
 	if other, _ := os.ReadFile("testdata/install/config/hosts/desk1/default.nix"); string(other) != string(files["default.nix"]) {
-		t.Error("with a store, default.nix differs from the one without")
+		t.Error("with a registry, default.nix differs from the one without")
 	}
 }
 
@@ -70,15 +70,15 @@ func extraLines(a, b string) []string {
 }
 
 // What fleetmgr writes, writtenDelivery reads back, from whichever file of
-// the folder sets it; without a store there is nothing to read.
+// the folder sets it; without a registry there is nothing to read.
 func TestWrittenDeliveryReadsWhatFleetmgrWrites(t *testing.T) {
 	f := goldenFacts("desk1", nil)
 	d := newHostDisk{Device: "/dev/vda"}
 	if _, _, ok := writtenDelivery(newHostFiles(f, d, goldenSettings)); ok {
-		t.Error("read a store from files without one")
+		t.Error("read a registry from files without one")
 	}
 	if strings.Contains(string(newHostFiles(f, d, goldenSettings)["conf.nix"]), "delivery") {
-		t.Error("a host without a store has a delivery block")
+		t.Error("a host without a registry has a delivery block")
 	}
 	s := goldenSettings
 	s.DeliveryURL, s.DeliveryID = "oci://registry.example.org:8443/fleet", dlID
@@ -103,7 +103,7 @@ func TestDeliveryURLPatternTakesARegistryAddressOnly(t *testing.T) {
 			t.Errorf("refused %s", good)
 		}
 	}
-	for _, bad := range []string{"https://store.example.org", "http://store.example.org", "https://", "oci://GHCR.io/example-org/x", "oci://ghcr.io/Example-Org/x", "oci://ghcr.io/x/../y", "oci://ghcr.io/x?y=1", "oci://ghcr.io/x/",
+	for _, bad := range []string{"https://registry.example.org", "http://registry.example.org", "https://", "oci://GHCR.io/example-org/x", "oci://ghcr.io/Example-Org/x", "oci://ghcr.io/x/../y", "oci://ghcr.io/x?y=1", "oci://ghcr.io/x/",
 		"oci://ghcr.io", "oci://ghcr.io/", "oci://user@ghcr.io/x", "oci://ghcr.io/x#y", "oci://ghcr.io/x\"y", "http://ghcr.io/x", "oci:/ghcr.io/x"} {
 		if re.MatchString(bad) {
 			t.Errorf("took %s", bad)
@@ -144,7 +144,7 @@ func TestDeliveryChosenMakesOneIDARun(t *testing.T) {
 	}
 }
 
-// A folder an earlier run wrote says whether the host has a store; a run
+// A folder an earlier run wrote says whether the host has a registry; a run
 // must say the same.
 func TestSettleWrittenDelivery(t *testing.T) {
 	dir := t.TempDir()
@@ -163,15 +163,15 @@ func TestSettleWrittenDelivery(t *testing.T) {
 	for name, c := range map[string]struct {
 		file, delivery, id, want string
 	}{
-		"no store, none asked":  {plain, "", "", ""},
-		"a store, the same":     {stored, "oci://registry.example.org/fleet", "", ""},
-		"a store, its id":       {stored, "oci://registry.example.org/fleet", dlID, ""},
-		"no store, one asked":   {plain, "oci://registry.example.org/fleet", "", "asks for one"},
-		"a store, none asked":   {stored, "", "", "run this again with --delivery oci://registry.example.org/fleet"},
-		"a store, another":      {stored, "oci://other.example.org/fleet", "", "not oci://other.example.org/fleet"},
-		"a store, another id":   {stored, "oci://registry.example.org/fleet", strings.Repeat("f", 32), "the id " + dlID},
-		"no folder, none asked": {missing, "", "", ""},
-		"no folder, one asked":  {missing, "oci://registry.example.org/fleet", "", "no such folder"},
+		"no registry, none asked": {plain, "", "", ""},
+		"a registry, the same":    {stored, "oci://registry.example.org/fleet", "", ""},
+		"a registry, its id":      {stored, "oci://registry.example.org/fleet", dlID, ""},
+		"no registry, one asked":  {plain, "oci://registry.example.org/fleet", "", "asks for one"},
+		"a registry, none asked":  {stored, "", "", "run this again with --delivery oci://registry.example.org/fleet"},
+		"a registry, another":     {stored, "oci://other.example.org/fleet", "", "not oci://other.example.org/fleet"},
+		"a registry, another id":  {stored, "oci://registry.example.org/fleet", strings.Repeat("f", 32), "the id " + dlID},
+		"no folder, none asked":   {missing, "", "", ""},
+		"no folder, one asked":    {missing, "oci://registry.example.org/fleet", "", "no such folder"},
 	} {
 		x, _, _ := newFakeCtx(nil)
 		x.Values["delivery"], x.Values["delivery-id"] = c.delivery, c.id
@@ -215,9 +215,9 @@ func TestDeliveryStepsAreListedOnlyWithDelivery(t *testing.T) {
 				}
 			}
 			all := strings.Join(listed, "\n")
-			deliver := strings.Index(all, "Deliver {{.host}} through its store")
+			deliver := strings.Index(all, "Deliver {{.host}} through its registry")
 			if !with {
-				if deliver >= 0 || strings.Contains(all, "store into the inventory") {
+				if deliver >= 0 || strings.Contains(all, "registry into the inventory") {
 					t.Errorf("%s without --delivery lists:\n%s", strings.Join(f.Path, " "), all)
 				}
 				continue
@@ -234,11 +234,11 @@ func TestDeliveryStepsAreListedOnlyWithDelivery(t *testing.T) {
 		}
 	}
 	for _, s := range HostEnroll.Steps {
-		if strings.Contains(s.Title, "store into the inventory") {
+		if strings.Contains(s.Title, "registry into the inventory") {
 			return
 		}
 	}
-	t.Error("host enroll --delivery does not write the store into the inventory")
+	t.Error("host enroll --delivery does not write the registry into the inventory")
 }
 
 // host-retire, for a host that took deliveries: the manifest goes from

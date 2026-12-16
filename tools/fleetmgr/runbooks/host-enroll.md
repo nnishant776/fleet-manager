@@ -25,11 +25,11 @@ support's keys. The new system is activated with a timer armed that brings back 
 before after --trial-minutes, and it stays, as the boot default, only once fleetmgr has
 logged in to it as support. A configuration that cuts the host off so undoes itself.
 
-With --delivery \<store url>, the host is to take its configuration and secrets from that store instead of the
+With --delivery \<registry url>, the host is to take its configuration and secrets from that registry instead of the
 forge. First, delivery.nix beside its definition in the inventory sets conf.fleet.delivery, with a new random
 id; it is committed, pushed and published. Once the host is enrolled, fleetmgr deliver signs its manifest and
-uploads its file, before the switch or the sync that moves it to the store. The deploy keys are registered all
-the same. On a host that runs already, this is how it moves to a store.
+pushes its file (at ghcr.io the inventory's workflow pushes the first one a few minutes later), before the switch or the sync that moves it to the registry. The deploy keys are registered all
+the same. On a host that runs already, this is how it moves to a registry.
 
 ```
 fleetmgr host enroll [HOST] [flags]
@@ -53,7 +53,7 @@ fleetmgr host enroll pi1 --key ~/.ssh/admin_key --repo ~/Projects/secrets
 | `--repo` | Your clone of the secrets repository, left on main, or the name of a repository (fleetmgr repo list), which means the tool's own clone of it; defaults to FLEETMGR_SECRETS_REPO, then this directory |
 | `--recovery` | Your passphrase-encrypted age identity (age -p). Empty: sops uses SOPS_AGE_KEY_FILE or SOPS_AGE_KEY |
 | `--delivery` | The oci://\<registry>/\<repository> of a registry: the host takes its configuration and secrets from it, as one file encrypted to it, instead of from the forge (conf.fleet.delivery.url). Without it, the host fetches from the forge as before; its deploy keys are made and registered either way |
-| `--delivery-id` | With --delivery: the host's id at the store, 32 hexadecimal digits; by default a new random one |
+| `--delivery-id` | With --delivery: the host's id at the registry, 32 hexadecimal digits; by default a new random one |
 | `--switch-to` | A flake reference; defaults to the newest commit of github:nnishant776/fleet-manager's main, once it is signed by a key in the checkout's fleet/allowed_signers |
 | `--register-with` | Run with the public key on stdin, instead of gh or the web page; mostly for tests |
 | `--sync` | Sync the host at the end and run fleetmgr host check (default true) |
@@ -68,11 +68,11 @@ A value that is neither given nor has a default is asked for on a terminal.
 
 2. **Compare the checkout's keys with the ones you trust.** Commits are checked against your own copy of each repository's keys, not against the checkout's fleet/allowed_signers. A difference means the keys changed since you trusted them: expected if you changed them, worth a look if not.
 
-3. **Write HOST's store into the inventory.** HOST is to take its configuration and secrets from DELIVERY. delivery.nix, beside its definition, sets conf.fleet.delivery.url and its id there; it is shown first, and committed once it evaluates. A host that has that store already keeps it. The inventory must be clean, level with origin's main, and that commit signed by a key you trust.
+3. **Write HOST's registry into the inventory.** HOST is to take its configuration and secrets from DELIVERY. delivery.nix, beside its definition, sets conf.fleet.delivery.url and its id there; it is shown first, and committed once it evaluates. A host that has that registry already keeps it. The inventory must be clean, level with origin's main, and that commit signed by a key you trust.
 
 4. **Push it.** Puts the commit on origin's main. A push that is not a fast-forward is refused: then someone else pushed first.
 
-5. **Publish its branch.** HOST fetches its own branch, host/HOST, not main: it takes the change from there, and its first file at the store is cut from it.
+5. **Publish its branch.** HOST fetches its own branch, host/HOST, not main: it takes the change from there, and its first file at the registry is cut from it.
 
 6. **Know HOST's host key.** Every login checks it, so that nothing between here and there can answer in the host's place. A key this machine does not know yet is fetched, and recorded only once its fingerprint matches the one on the host's console.
 
@@ -100,7 +100,7 @@ A value that is neither given nor has a default is asked for on a terminal.
 
 16. **Register HOST's configuration key, read-only.** Its configuration comes over SSH, from a private repository, and this key is how HOST fetches it. Read-only, like the deploy key.
 
-17. **Deliver HOST through its store.** fleetmgr deliver signs HOST's manifest, the tag delivery/HOST, which names its branch of the inventory and its branch of the secrets, and uploads its file, encrypted to its bundle key alone, to DELIVERY: from now on that is where it takes them from. Its deploy keys stay registered, unused by its sync.
+17. **Deliver HOST through its registry.** fleetmgr deliver signs HOST's manifest, the tag delivery/HOST, which names its branch of the inventory and its branch of the secrets, and pushes its file, encrypted to its bundle key alone, to DELIVERY: from now on that is where it takes them from. At ghcr.io the inventory's workflow pushes the first file a few minutes later. Its deploy keys stay registered, unused by its sync.
 
 18. **Check its configuration fits HOST as it is.** Without a reinstall, the configuration must describe the disks the machine has and boot the way it boots: a root or boot filesystem it does not have, or a UEFI boot loader on a machine without UEFI, would leave it unbootable after the switch.
 

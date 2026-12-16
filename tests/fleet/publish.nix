@@ -56,7 +56,7 @@ pkgs.runCommand "inventory-publish"
       # A branch's files alone, which publish evaluates before it publishes them.
       *"path:"*"toplevel.drvPath"*) echo /nix/store/branch.drv ;;
       *"#fleetLayout"*) echo '{"hostBranches":true,"hosts":"config/hosts","users":"config/users","shared":["config/common"]}' ;;
-      # Neither host delivers through a store (conf.fleet.delivery.url unset).
+      # Neither host delivers through a registry (conf.fleet.delivery.url unset).
       *"conf.fleet.delivery"*) echo '{"alpha":null,"beta":null}' ;;
       *"#nixosConfigurations --apply"*) echo '{"alpha":["alice","admin"],"beta":["bob"]}' ;;
       *"#darwinConfigurations --apply"*) echo '{}' ;;

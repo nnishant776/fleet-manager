@@ -90,7 +90,7 @@ var machineInputs = []engine.Input{
 		Help: "For a skeleton: the NixOS release it was installed with, such as 24.11; read from the configuration it was built from when not given"},
 	{Name: "keep-previous", Prompt: "Keep a large /etc/nixos whole in previous/?", Bool: true, Skip: onlyFor("machine"),
 		Help: "Keep its /etc/nixos in previous/ even when that is more than 50 files or 1 MiB"},
-	withSkip(deliveryStoreInput, onlyFor("machine")),
+	withSkip(deliveryRegistryInput, onlyFor("machine")),
 	withSkip(deliveryIDInput, onlyFor("machine")),
 }
 
@@ -856,7 +856,7 @@ func skeletonReady(host string, f machineFacts) error {
 }
 
 // checkAdoptMachineTarget checks the inventory, and that a folder an earlier
-// run wrote gives the host the store --delivery names, or none without it.
+// run wrote gives the host the registry --delivery names, or none without it.
 func checkAdoptMachineTarget(x *engine.Ctx) error {
 	if err := checkAdoptTarget(x); err != nil {
 		return err

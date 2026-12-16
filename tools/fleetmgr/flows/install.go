@@ -26,7 +26,7 @@ var Install = &engine.Flow{
 		"then runs os-install, which erases the disks, installs, and creates the host's\n" +
 		"identity when it fetches secrets. Afterwards it checks the new disk and lists\n" +
 		"what follows the first boot. The flags are os-install's. A host that takes its configuration\n" +
-		"from a store, which fleetmgr install prep's line names with --delivery, is installed from its file there:\n" +
+		"from a registry, which fleetmgr install prep's line names with --delivery, is installed from its file there:\n" +
 		"os-install waits until the file is there and opens, and checks it with the line before it erases anything.",
 	Example: "  fleetmgr install\n" +
 		"  fleetmgr install -H laptop1 -d /dev/nvme0n1\n" +
@@ -46,10 +46,10 @@ var Install = &engine.Flow{
 		{Name: "rev", Prompt: "fleet-manager commit to install with", Help: "A full commit hash from fleetmgr install prep: os-install comes from it, not from main",
 			Pattern: `^[0-9a-f]{40}$`, Optional: true},
 		{Name: "unpinned", Prompt: "Install commits nobody checked?", Help: "Install a private host's newest commit with the newest os-install, as before fleetmgr install prep; refused otherwise", Bool: true},
-		{Name: "delivery", Prompt: "Store it takes its configuration from", Optional: true, Pattern: deliveryURLPattern,
-			Help: "From fleetmgr install prep's line, for a host that takes its configuration from a store: it is installed from its file there, checked, instead of from the forge"},
-		{Name: "delivery-id", Prompt: "Its id at the store", Optional: true, Pattern: `^[0-9a-f]{32}$`,
-			Help: "From the same line: the host's id at its store"},
+		{Name: "delivery", Prompt: "Registry it takes its configuration from", Optional: true, Pattern: deliveryURLPattern,
+			Help: "From fleetmgr install prep's line, for a host that takes its configuration from a registry: it is installed from its file there, checked, instead of from the forge"},
+		{Name: "delivery-id", Prompt: "Its id at the registry", Optional: true, Pattern: `^[0-9a-f]{32}$`,
+			Help: "From the same line: the host's id at its registry"},
 		{Name: "signers-sha256", Prompt: "SHA-256 of the signers file", Optional: true, Pattern: `^[0-9a-f]{64}$`,
 			Help: "From the same line: the SHA-256 of fleet/allowed_signers in the pinned commit, which the host's file is checked with"},
 	},
@@ -333,7 +333,7 @@ func runOSInstall(x *engine.Ctx) error {
 			x.UI.Text("When it shows the enrollment file's sha256, copy the file (--enroll-out to a USB stick, or over SSH) and, on the maintainer's machine:")
 			x.Say("  fleetmgr host new {{.host}} --from <the file> --enroll-sha256 <the hash shown>, with the flags it was set up with; or")
 			x.Say("  fleetmgr secrets host-enroll {{.host}} --from <the file> --enroll-sha256 <the hash shown>, push host/{{.host}}, and fleetmgr deliver {{.host}}")
-			x.UI.Text("  then press Enter here: it takes the host's file from its store once it is there")
+			x.UI.Text("  then press Enter here: it takes the host's file from its registry once it is there")
 		} else {
 			x.UI.Text("When it shows the enrollment file's sha256, copy the file (--enroll-out to a USB stick, or over SSH) and, on the maintainer's machine:")
 			x.Say("  fleetmgr secrets host-enroll {{.host}} --from <the file> --enroll-sha256 <the hash shown>")
@@ -393,9 +393,9 @@ func afterInstall(x *engine.Ctx) error {
 
 // private says whether the flake is a private repository, git+ssh://…, which
 // the host reads with its own configuration key, or the host takes its
-// configuration from a store (--delivery): fleet-manager's os-install then
+// configuration from a registry (--delivery): fleet-manager's os-install then
 // makes the identity first and waits for its keys to be registered, or for
-// its file at the store.
+// its file at the registry.
 func private(x *engine.Ctx) bool {
 	return strings.HasPrefix(x.Value("flake"), "git+ssh://") || x.Value("delivery") != ""
 }

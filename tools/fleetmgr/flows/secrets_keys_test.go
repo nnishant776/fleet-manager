@@ -305,7 +305,7 @@ func runSupport(t *testing.T, user, current, account string, flags map[string]st
 			return engine.Result{Stdout: account}, nil
 		}
 		if s.Name == "nix" && strings.Contains(s.String(), "conf.fleet.delivery") {
-			return engine.Result{Stdout: "{}"}, nil // no host fetches from a store
+			return engine.Result{Stdout: "{}"}, nil // no host fetches from a registry
 		}
 		if s.Name == "sops" && len(s.Args) > 0 && s.Args[0] == "-d" {
 			if current == "" {

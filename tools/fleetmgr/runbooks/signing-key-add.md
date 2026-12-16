@@ -36,7 +36,7 @@ fleetmgr signing-key add --key ~/.ssh/fleet_signing_pq --kind pq --flake invento
 | `--label` | Free text that git does not compare with anything, in one word, such as your forge's noreply address; the inventory checkout's user.email by default |
 | `--fleet-manager` | A checkout of fleet-manager, whose fleet/allowed_signers changes too, through a branch and a pull request you merge; by default this directory or /etc/nixos, if either is one; none leaves fleet-manager's list as it is |
 | `--sync` | Sync each host whose branch changed, once it is pushed |
-| `--repo` | For hosts that deliver through a store: your clone of the secrets repository, or its name (fleetmgr repo list); by default the tool's own clone of the hosts' conf.secrets.repo.url, then FLEETMGR_SECRETS_REPO |
+| `--repo` | For hosts that deliver through a registry: your clone of the secrets repository, or its name (fleetmgr repo list); by default the tool's own clone of the hosts' conf.secrets.repo.url, then FLEETMGR_SECRETS_REPO |
 
 Every command also takes `--dry-run` (show every step and command; look, but
 change nothing), `-y`/`--yes` (run changes without asking) and `--verbose`.
@@ -75,7 +75,7 @@ A value that is neither given nor has a default is asked for on a terminal.
 
 11. **Publish every host's branch.** Each host fetches its own branch, host/\<name>, which holds fleet/. Branches whose files did not change get no commit.
 
-12. **Deliver the hosts that fetch from a store.** A host whose conf.fleet.delivery.url is set takes only what a manifest you signed for it names, the tag delivery/\<host>: its branch, its branch of the secrets, and its users' branches as they are now or later. As fleetmgr deliver does: a manifest that no longer names the tips, or runs out within half its window, is signed anew and pushed, and each host whose store holds something else gets its bundle, encrypted to its bundle key alone. A user's branch that was rewritten keeps the manifest as it is, and says so.
+12. **Deliver the hosts that fetch from a registry.** A host whose conf.fleet.delivery.url is set takes only what a manifest you signed for it names, the tag delivery/\<host>: its branch, its branch of the secrets, and its users' branches as they are now or later. As fleetmgr deliver does: a manifest that no longer names the tips, or runs out within half its window, is signed anew and pushed, and each host whose registry holds something else gets its bundle, encrypted to its bundle key alone. A user's branch that was rewritten keeps the manifest as it is, and says so.
 
 13. **Sync the hosts whose branch changed.** Each host is told to sync now, instead of at its next timer, and its revision is checked against the commit just pushed. A host that fails does not stop the others.
 

@@ -10,9 +10,9 @@
 # commits in two mirrors, root's alone, that the syncs then fetch from. Its
 # exit status tells the sync what to record:
 #    0  a new delivery passed, and the mirrors hold it
-#   10  the store could not be reached; the next run tries again
-#   20  nothing newer at the store; the mirrors hold what was taken last
-#   21  the store has no file for this host (delivery-missing)
+#   10  the registry could not be reached; the next run tries again
+#   20  nothing newer at the registry; the mirrors hold what was taken last
+#   21  the registry has no file for this host (delivery-missing)
 #   22  the file failed a check (delivery-refused), the reason in dir/reason
 #   23  the clock is not synchronized, or wrong (time)
 #   24  the file is older than what the host has (delivery-behind)
@@ -100,7 +100,7 @@ let
         log "the clock reads $(date -u -d "@$now" +%FT%TZ), before $(record tagger_date), when the delivery this machine has was signed"
         exit 23
       fi
-      # Past its window, the run ends stale whatever the store answers, unless
+      # Past its window, the run ends stale whatever the registry answers, unless
       # a newer delivery passes; it still asks.
       stale=0
       if [ -n "$not_after" ] && [ "$now" -ge "$not_after" ]; then
@@ -151,19 +151,19 @@ let
         new) ;;
         unchanged)
           if [ -z "$etag" ]; then
-            log "the store answered that nothing changed to a request that named no file"
+            log "the registry answered that nothing changed to a request that named no file"
             end 10
           fi
           rm -f "$dir/behind"
-          log "the store has nothing newer than the delivery this machine has"
+          log "the registry has nothing newer than the delivery this machine has"
           end 20
           ;;
         missing)
-          log "the store has no file for this machine's id"
+          log "the registry has no file for this machine's id"
           end 21
           ;;
         unreachable)
-          log "the store could not be reached; the next run tries again"
+          log "the registry could not be reached; the next run tries again"
           end 10
           ;;
         refused)
@@ -207,7 +207,7 @@ let
       rm -f -- "$handoff/bundle"
       rc=0
       fleetmgr-delivery check --bundle "$work/bundle" --repo "$work/repo" \
-        --host "$host" --id ${lib.escapeShellArg d.id} --store ${lib.escapeShellArg d.url} \
+        --host "$host" --id ${lib.escapeShellArg d.id} --registry ${lib.escapeShellArg d.url} \
         --window-days ${toString d.windowDays} --signers ${signers} \
         --reason "$dir/reason" --now "$now" > "$work/manifest" || rc=$?
       case "$rc" in
@@ -232,7 +232,7 @@ let
       mapfile -t users < <(manifest user)
 
       # Older than what this machine took last, though signed and inside its
-      # window: a store a little behind, which happens. Said as such for three
+      # window: a registry a little behind, which happens. Said as such for three
       # runs, then as a rollback. The records are the syncs' own.
       r() {  # r FILE: a record's commit, or nothing
         if [ -f "$1" ]; then
@@ -273,7 +273,7 @@ let
         for b in "''${behind[@]}"; do
           what="''${what:+$what, }$b"
         done
-        log "the store's file holds older commits than this machine has, of $what; $runs run(s) in a row"
+        log "the registry's file holds older commits than this machine has, of $what; $runs run(s) in a row"
         say "$what"
         if [ "$runs" -le 3 ]; then
           end 24

@@ -266,7 +266,7 @@ func readKeys(x *engine.Ctx, flag, path string, check bool) ([]string, error) {
 }
 
 // mergeKeyFiles applies the added and removed keys to what the user's file
-// holds now, and keeps the result as the JSON the store steps write; a list
+// holds now, and keeps the result as the JSON the storing steps write; a list
 // that does not change gets none, and nor does one that replaces the stored
 // keys with the same keys.
 func mergeKeyFiles(x *engine.Ctx) error {

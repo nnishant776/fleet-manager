@@ -4,7 +4,7 @@
 # (deliver-registry.py) answers the Distribution API over HTTPS, and which
 # fleetmgr reaches through HTTPS_PROXY. A stub `nix` answers what the
 # commands ask of the inventory: its layout, desk1's accounts, and desk1's
-# store. The checks:
+# registry. The checks:
 # - fleetmgr secrets host-enroll and user-enroll give desk1 its branch of the
 #   secrets, listing alice; inventory publish then publishes host/desk1,
 #   signs its manifest, delivery/desk1, and uploads its bundle as the
@@ -19,8 +19,8 @@
 # - a secrets commit the manifest does not name: CI skips desk1 and exits 2;
 #   fleetmgr host secret, which pushes desk1's branch, then delivers it, with
 #   a manifest signed anew that names the new commit;
-# - desk1 moves back to the forge: main stops giving it a store, and publish
-#   makes it one last delivery, with its manifest's id and store, naming the
+# - desk1 moves back to the forge: main stops giving it a registry, and publish
+#   makes it one last delivery, with its manifest's id and registry, naming the
 #   commit that moves it; CI finds it already delivered;
 # - a host whose enrollment file names no bundle key (desk2, enrolled as
 #   before the key existed) is skipped with a line saying so;
@@ -114,7 +114,7 @@ pkgs.runCommand "fleet-deliver"
       *".options --apply"*sops*secrets*)
         echo '[{"exists":true,"rest":["wifi/home"],"type":"attrsOf","entry":true,"prio":100,"defined":true,"files":["/nix/store/11111111111111111111111111111111-source/modules/secrets.nix"]}]' ;;
       *"#fleetLayout"*) echo '{"hostBranches":true,"hosts":"config/hosts","users":null,"shared":[]}' ;;
-      # Once desk1 moves back to the forge, its definition sets no store.
+      # Once desk1 moves back to the forge, its definition sets no registry.
       *"conf.fleet.delivery"*) if [ -n "''${DESK2:-}" ]; then
         printf '{"desk1":null,"desk2":{"url":"%s","id":"fedcba9876543210fedcba9876543210","windowDays":14,"secretsUrl":null}}\n' "$STORE_URL"
       elif [ -n "''${DESK1_LEFT:-}" ]; then echo '{"desk1":null}';
@@ -163,7 +163,7 @@ pkgs.runCommand "fleet-deliver"
     fleetmgr secrets host-enroll desk2 --from desk2.enroll --enroll-sha256 "$(sha256sum desk2.enroll | cut -d" " -f1)" --repo secrets --yes > enroll2.out 2>&1 || { cat enroll2.out; exit 1; }
     git -C secrets push -q origin host/desk2
     fleetmgr secrets user-enroll alice --from alice.uenroll --host desk1 --repo secrets --yes > uenroll.out 2>&1 || { cat uenroll.out; exit 1; }
-    grep -q "no inventory is known to tell whether desk1 fetches from a store" uenroll.out \
+    grep -q "no inventory is known to tell whether desk1 fetches from a registry" uenroll.out \
       || { echo "user-enroll does not say why it delivers nothing"; cat uenroll.out; exit 1; }
 
     rev() { git -C "$1" rev-parse "$2"; }
@@ -277,8 +277,8 @@ pkgs.runCommand "fleet-deliver"
     ci > out6 2>&1 || { cat out6; exit 1; }
     grep -qE "^ *desk1: unchanged$" out6 || { echo "CI after the maintainer's delivery is not unchanged"; cat out6; exit 1; }
 
-    # desk1 moves back to the forge: main stops giving it a store, and publish
-    # makes it one last delivery, with its manifest's id and store, which it
+    # desk1 moves back to the forge: main stops giving it a registry, and publish
+    # makes it one last delivery, with its manifest's id and registry, which it
     # still has, naming the commit that moves it. CI finds that delivery there
     # already, and pushes nothing.
     (cd inv && echo 'desk1, on the forge again' > config/hosts/desk1/default.nix && git commit -qam "desk1: the forge again" && git push -q origin main)
@@ -289,7 +289,7 @@ pkgs.runCommand "fleet-deliver"
     manifest delivery/desk1 | grep -qx "config: $(rev origin.git host/desk1)" \
       || { echo "the last manifest does not name the commit that moves desk1"; manifest delivery/desk1; exit 1; }
     { manifest delivery/desk1 | grep -qx "store: $REG" && manifest delivery/desk1 | grep -qx "id: $ID"; } \
-      || { echo "the last manifest does not keep desk1's store and id"; exit 1; }
+      || { echo "the last manifest does not keep desk1's registry and id"; exit 1; }
     check_newest
     ci > out8 2>&1 || { cat out8; exit 1; }
     { grep -qE "^ *desk1: unchanged, its last delivery: it moves back to the forge$" out8 && [ "$(versions)" = 4 ]; } \

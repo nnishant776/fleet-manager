@@ -69,7 +69,7 @@ var Deliver = &engine.Flow{
 		fleetmgr.FlakeInput,
 		{Name: "host", Prompt: "Hosts to deliver", Help: "A host to deliver",
 			Many: true, Optional: true, Pattern: `^[a-z0-9][a-z0-9-]{0,62}$`},
-		{Name: "all", Prompt: "Deliver every host that has a store?", Help: "Every host whose conf.fleet.delivery.url is set", Bool: true},
+		{Name: "all", Prompt: "Deliver every host that has a registry?", Help: "Every host whose conf.fleet.delivery.url is set", Bool: true},
 		{Name: "renew", Prompt: "Sign every manifest anew?", Help: "Sign each manifest anew, with every tip read now, though nothing moved; run it weekly", Bool: true},
 		{Name: "ci", Prompt: "Run as the inventory's CI job?",
 			Help: "Push with the job's GITHUB_TOKEN (for a registry on ghcr.io), never sign a manifest, skip a host whose manifest is behind, and ask nothing", Bool: true},
@@ -79,8 +79,8 @@ var Deliver = &engine.Flow{
 	Cleanup: func(x *engine.Ctx) { forgetDeliveryRun(x) },
 	Steps: []engine.Step{
 		{
-			Title: "Read which hosts deliver through a store",
-			Why:   "From each host's conf.fleet.delivery: its store, its id and its manifest's window. A host named that has no store is skipped.",
+			Title: "Read which hosts deliver through a registry",
+			Why:   "From each host's conf.fleet.delivery: its registry, its id and its manifest's window. A host named that has no registry is skipped.",
 			Do:    engine.Func(deliverStart),
 		},
 		{
@@ -104,18 +104,17 @@ var Deliver = &engine.Flow{
 			Do:   engine.Func(func(x *engine.Ctx) error { return runOf(x).manifests() }),
 		},
 		{
-			Title: "Ask each store which hosts changed",
-			Why: "One request per store, with each host's content id, which names the commits and the bundle key its bundle would be encrypted to; " +
-				"for an oci:// registry, one read of each host's tag, whose manifest names its content id. " +
-				"Only the hosts whose newest version holds something else are built and uploaded. " +
-				"A registry's version under a newer manifest than this one is left alone, and the host skipped.",
+			Title: "Read each host's tag at its registry",
+			Why: "The tag's manifest names the content id of the version there; the content id names the commits and the bundle key its bundle would be encrypted to. " +
+				"Only the hosts whose version holds something else are built and pushed. " +
+				"A version under a newer manifest than this one is left alone, and the host skipped.",
 			When: deliverHasHosts,
-			Do:   engine.Func(func(x *engine.Ctx) error { return runOf(x).checkStores() }),
+			Do:   engine.Func(func(x *engine.Ctx) error { return runOf(x).checkRegistries() }),
 		},
 		{
 			Title: "Build, encrypt and upload the changed hosts' bundles",
 			Why: "In a fresh bare repository: exactly the host's refs, with their full history, bundled and checked, then padded and encrypted with age to the host's bundle key alone. " +
-				"Each upload names the bundle's hash and content id, and the manifest's signing time; to a registry, as the version's annotations, with the next sequence number. " +
+				"Each push gives the version three annotations: the content id, the manifest's signing time and the next sequence number. " +
 				"A host whose registry asks for credentials this run does not have is left to the inventory's workflow.",
 			When: deliverHasHosts,
 			Do:   engine.Func(func(x *engine.Ctx) error { return runOf(x).uploadAll() }),
@@ -192,7 +191,7 @@ func deliverStart(x *engine.Ctx) error {
 	}
 	r.addHosts(settings, hosts, all)
 	if all && len(r.hosts) == 0 {
-		x.UI.OK("no host delivers through a store")
+		x.UI.OK("no host delivers through a registry")
 	}
 	return nil
 }
@@ -246,18 +245,18 @@ func (r *deliveryRun) refsOf(h *deliveryHost) map[string]string {
 	return delivery.BundleRefs(h.name, h.config, h.secrets, h.tagObj, h.users)
 }
 
-// checkStores asks each registry, once, which of its hosts' newest versions
+// checkRegistries asks each registry, once, which of its hosts' newest versions
 // hold other content than this run would push.
-func (r *deliveryRun) checkStores() error {
+func (r *deliveryRun) checkRegistries() error {
 	x := r.x
-	byStore := map[string][]*deliveryHost{}
-	var stores []string
+	byRegistry := map[string][]*deliveryHost{}
+	var registries []string
 	for _, h := range r.live() {
 		h.contentID = delivery.ContentID(r.refsOf(h), h.recipient)
-		if _, ok := byStore[h.settings.URL]; !ok {
-			stores = append(stores, h.settings.URL)
+		if _, ok := byRegistry[h.settings.URL]; !ok {
+			registries = append(registries, h.settings.URL)
 		}
-		byStore[h.settings.URL] = append(byStore[h.settings.URL], h)
+		byRegistry[h.settings.URL] = append(byRegistry[h.settings.URL], h)
 	}
 	if x.Options.DryRun {
 		for _, h := range r.live() {
@@ -266,8 +265,8 @@ func (r *deliveryRun) checkStores() error {
 		x.UI.Skip("dry run: the registries are not asked")
 		return nil
 	}
-	for _, base := range stores {
-		if err := r.checkRegistry(base, byStore[base]); err != nil {
+	for _, base := range registries {
+		if err := r.checkRegistry(base, byRegistry[base]); err != nil {
 			return err
 		}
 	}
@@ -589,7 +588,7 @@ func (r *deliveryRun) deliverHosts() error {
 	if err := r.manifests(); err != nil {
 		return err
 	}
-	if err := r.checkStores(); err != nil {
+	if err := r.checkRegistries(); err != nil {
 		return err
 	}
 	if err := r.uploadAll(); err != nil {

@@ -52,13 +52,13 @@ in
         default = null;
         example = "oci://ghcr.io/example-org/fleet-delivery";
         description = ''
-          The store this host takes its configuration and secrets from: an
+          The registry this host takes its configuration and secrets from: an
           OCI registry's repository, `oci://<registry>/<repository>`, where
           its file is tagged with its `id`. `null`, the default, keeps the
           host on the forge: it fetches `conf.fleet.repo.url` and
           `conf.secrets.repo.url` with its deploy keys.
 
-          Set, the host fetches only from the store: one file, encrypted to
+          Set, the host fetches only from the registry: one file, encrypted to
           its age identity, holding its branches and a manifest the
           maintainer signed for it. It checks the manifest before it takes
           anything, then syncs as before. The deploy keys stay, so unsetting
@@ -73,7 +73,7 @@ in
         default = null;
         example = "0123456789abcdef0123456789abcdef";
         description = ''
-          The host's id at the store, 32 hexadecimal digits, made when the
+          The host's id at the registry, 32 hexadecimal digits, made when the
           host is set up: at a registry, its tag. Required when `url` is set.
         '';
       };
@@ -106,7 +106,7 @@ in
       maxBytes = lib.mkOption {
         type = lib.types.ints.positive;
         default = 33554432;
-        description = "The largest file the host downloads from the store, in bytes.";
+        description = "The largest file the host downloads from the registry, in bytes.";
       };
     };
 

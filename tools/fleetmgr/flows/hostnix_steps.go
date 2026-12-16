@@ -214,7 +214,7 @@ func pushInventorySteps(committed, what string) []engine.Step {
 }
 
 // deliverInventoryChange delivers the host, after pushInventorySteps, when
-// it fetches from a store, so that its manifest names the branch just
+// it fetches from a registry, so that its manifest names the branch just
 // published.
 func deliverInventoryChange(committed string) engine.Step {
 	return deliverPushedStep(func(x *engine.Ctx) ([]string, string) {

@@ -1,9 +1,9 @@
 # The host side of delivery (modules/linux/fleet/delivery.nix): fetching a
-# host's file from the store, unprivileged, and checking the bundle it holds,
+# host's file from the registry, unprivileged, and checking the bundle it holds,
 # as root. Built here, not in a module, so that whatever else takes a
 # delivery runs exactly these checks.
 #
-# The store is an OCI registry, oci://<registry>/<repository>, where the
+# The registry is an OCI one, oci://<registry>/<repository>, where the
 # file is the one layer of the manifest tagged with the host's id.
 #
 # The file is encrypted with age to the host. What it holds is a line
@@ -17,7 +17,7 @@
 #   format: 1
 #   host: <name>
 #   id: <32 hex>
-#   store: <url>
+#   store: <url>                  (signed, so the key keeps its old name)
 #   config: <40 hex>
 #   secrets: <40 hex>
 #   user: <name> <40 hex>         0 or more: the floor of each user's branch
@@ -31,7 +31,7 @@ let
 
   # The registry's manifest, read strictly: one layer, the age file, of a
   # size from 1 byte on. It prints the layer's digest and size, and the
-  # store's sequence number, or nothing for it when its annotation is not 1
+  # registry's sequence number, or nothing for it when its annotation is not 1
   # to 18 digits; it fails for anything else.
   manifestFilter = pkgs.writeText "delivery-manifest.jq" ''
     def digits: type == "string" and test("\\A[0-9]{1,18}\\z");
@@ -80,17 +80,17 @@ in
     text = ''
       usage() {
         cat >&2 <<'EOF'
-      usage: fleetmgr-delivery fetch --url STORE --id ID --host H --max-bytes N [--blob-hosts "H..."]
+      usage: fleetmgr-delivery fetch --url REGISTRY --id ID --host H --max-bytes N [--blob-hosts "H..."]
                                      [--out DIR] [--identity FILE] [--request FILE]
-             fleetmgr-delivery check --bundle FILE --repo DIR --host H --id ID --store URL
+             fleetmgr-delivery check --bundle FILE --repo DIR --host H --id ID --registry URL
                                      --window-days N --signers FILE [--reason FILE] [--now SECONDS]
              fleetmgr-delivery mirror --repo CHECKED --dir DIR --host H --ref REF [--user U]...
 
-      fetch downloads the host's file from the store, decrypts it, filters
+      fetch downloads the host's file from the registry, decrypts it, filters
       what it holds, and leaves DIR/result, and with a new file DIR/bundle,
       for root to take. It runs unprivileged; DIR, the identity and the
       request default to the unit's state and credentials directories.
-      STORE is oci://REGISTRY/REPOSITORY, where the file is the layer of the
+      REGISTRY is oci://REGISTRY/REPOSITORY, where the file is the layer of the
       manifest tagged ID. --blob-hosts lists the hosts, with an optional
       port, the registry may send the file on to; without it, those
       conf.fleet.delivery.blobHosts defaults to for the registry.
@@ -122,7 +122,7 @@ in
       esac
 
       url="" host="" max="" out="" identity="" request="" blob_hosts="" blob_hosts_given=0
-      bundle="" repo="" id="" store="" window="" signers="" reason_file="" now="" dir="" ref=""
+      bundle="" repo="" id="" registry="" window="" signers="" reason_file="" now="" dir="" ref=""
       users=()
       while [ $# -gt 0 ]; do
         case "$1" in
@@ -136,7 +136,7 @@ in
           --bundle)      bundle="''${2:?--bundle needs a value}"; shift 2 ;;
           --repo)        repo="''${2:?--repo needs a value}"; shift 2 ;;
           --id)          id="''${2:?--id needs a value}"; shift 2 ;;
-          --store)       store="''${2:?--store needs a value}"; shift 2 ;;
+          --registry)    registry="''${2:?--registry needs a value}"; shift 2 ;;
           --window-days) window="''${2:?--window-days needs a value}"; shift 2 ;;
           --signers)     signers="''${2:?--signers needs a value}"; shift 2 ;;
           --reason)      reason_file="''${2:?--reason needs a value}"; shift 2 ;;
@@ -237,7 +237,7 @@ in
           trap 'rm -rf "$tmp"' EXIT
 
           # What root reads: one word, and for a new file its ETag and the
-          # store's sequence number. Root checks every line.
+          # registry's sequence number. Root checks every line.
           result() {  # result WORD [LINE...]
             {
               printf 'result=%s\n' "$1"
@@ -480,7 +480,7 @@ in
           ;;
 
         check)
-          [ -n "$bundle" ] && [ -n "$repo" ] && [ -n "$id" ] && [ -n "$store" ] \
+          [ -n "$bundle" ] && [ -n "$repo" ] && [ -n "$id" ] && [ -n "$registry" ] \
             && [ -n "$window" ] && [ -n "$signers" ] || usage
           [[ "$window" =~ ^[1-9][0-9]{0,5}$ ]] || fail "not a number of days: $window"
           now="''${now:-$(date +%s)}"
@@ -564,7 +564,7 @@ in
           [[ "''${lines[7]:-}" =~ ^id:\ ([0-9a-f]{32})$ ]] || refuse 30 "$bad"
           [ "''${BASH_REMATCH[1]}" = "$id" ] || refuse 30 "its manifest is for another id"
           [[ "''${lines[8]:-}" =~ ^store:\ [^[:space:]]+$ ]] || refuse 30 "$bad"
-          [ "''${lines[8]}" = "store: $store" ] || refuse 30 "its manifest names another store"
+          [ "''${lines[8]}" = "store: $registry" ] || refuse 30 "its manifest names another registry"
           [[ "''${lines[9]:-}" =~ ^config:\ ([0-9a-f]{40})$ ]] || refuse 30 "$bad"
           config="''${BASH_REMATCH[1]}"
           [[ "''${lines[10]:-}" =~ ^secrets:\ ([0-9a-f]{40})$ ]] || refuse 30 "$bad"

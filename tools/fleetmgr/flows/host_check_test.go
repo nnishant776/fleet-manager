@@ -337,7 +337,7 @@ func TestHostCheckSaysADeliveryHostHasTakenNoneYet(t *testing.T) {
 	if err != nil {
 		t.Fatalf("%v\n%s", err, out)
 	}
-	if !strings.Contains(out, "✓ last sync: succeeded, at Sun 2026-10-18 18:21:40 IST; takes deliveries from the store, and has taken none yet") {
+	if !strings.Contains(out, "✓ last sync: succeeded, at Sun 2026-10-18 18:21:40 IST; takes deliveries from the registry, and has taken none yet") {
 		t.Errorf("output:\n%s", out)
 	}
 }
@@ -347,14 +347,14 @@ func TestHostCheckReportsAStaleDelivery(t *testing.T) {
 	answers["systemctl show -p LoadState"] = "loaded\nsuccess\nSun 2026-10-18 18:21:40 IST\nage 50000000000 100000\n" +
 		"delivery\ndelivery seq=3\ndelivery not_after=2020-03-16T00:00:00Z\ndelivery tagger_date=2020-03-02T00:00:00Z\ndelivery format=1\n"
 	answers["fleet-sync/status"] = "kind=stale\ncommit=\nsince=2020-03-16T04:25:00+00:00\n" +
-		"message=The update this machine has from the store is past the date the maintainer vouched for it until.\ndelivery_format=1\n"
+		"message=The update this machine has from the registry is past the date the maintainer vouched for it until.\ndelivery_format=1\n"
 	err, _, out := runHostCheck(t, answers)
 	if err == nil || !strings.Contains(err.Error(), "1 of 6 steps") {
 		t.Fatalf("got %v\n%s", err, out)
 	}
 	for _, want := range []string{
 		"✗ last sync: the last delivery it took (delivery format 1, version 3, signed 2020-03-02T00:00:00Z) was good until 2020-03-16T00:00:00Z: renew the host's manifest with fleetmgr deliver --renew",
-		"✗ problems recorded for everyone: stale since 2020-03-16T04:25:00+00:00: The update this machine has from the store is past the date the maintainer vouched for it until. Renew the host's manifest: fleetmgr deliver --renew. (the host reads delivery format 1)",
+		"✗ problems recorded for everyone: stale since 2020-03-16T04:25:00+00:00: The update this machine has from the registry is past the date the maintainer vouched for it until. Renew the host's manifest: fleetmgr deliver --renew. (the host reads delivery format 1)",
 	} {
 		if !strings.Contains(out, want) {
 			t.Errorf("output lacks %q:\n%s", want, out)
@@ -365,8 +365,8 @@ func TestHostCheckReportsAStaleDelivery(t *testing.T) {
 func TestHostCheckSaysWhatToDoAboutEachDeliveryProblem(t *testing.T) {
 	for kind, hint := range map[string]string{
 		"time":             "see timedatectl on the host",
-		"delivery-behind":  "The store serves an older file than the host took",
-		"delivery-missing": "revive its id if it was retired",
+		"delivery-behind":  "The registry serves an older file than the host took",
+		"delivery-missing": "the inventory's workflow pushes it",
 		"delivery-refused": "journalctl -u config-auto-update -u fleetmgr-delivery-fetch",
 	} {
 		answers := healthyPi()

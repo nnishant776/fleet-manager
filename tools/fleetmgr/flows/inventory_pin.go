@@ -133,7 +133,7 @@ func publishAfterPin() []engine.Step {
 // whenPublishing leaves one of publish's steps out of the run unless it publishes.
 func whenPublishing(s engine.Step) engine.Step {
 	hide := s.Hide
-	// Publish asks whether a host has a store before its first step, and keeps
+	// Publish asks whether a host has a registry before its first step, and keeps
 	// the answer. Here the pin changes the inventory first, so the step is shown
 	// and reads it when it runs.
 	if s.Title == deliverPublishedStep.Title {

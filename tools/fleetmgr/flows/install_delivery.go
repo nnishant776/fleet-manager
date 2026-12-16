@@ -1,15 +1,15 @@
 package flows
 
-// install prep for a host that takes its configuration from a store
+// install prep for a host that takes its configuration from a registry
 // (conf.fleet.delivery.url): the installer takes the host's file from the
-// store, not the configuration from the forge, and has nothing of its own to
-// check it with. So the line carries, besides the pinned commits, the store,
+// registry, not the configuration from the forge, and has nothing of its own to
+// check it with. So the line carries, besides the pinned commits, the registry,
 // the host's id there, and the SHA-256 of fleet/allowed_signers as your
 // trusted copy has it: the installer requires the file in the pinned commit
 // to hash to that, verifies the manifest and the commits with it, and
 // requires the manifest to name the pinned commit. Before printing, prep
 // checks that the manifest on origin does, inside its window. A host without
-// a store gets the line it always had.
+// a registry gets the line it always had.
 
 import (
 	"crypto/sha256"
@@ -23,14 +23,14 @@ import (
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/fleetmgr"
 )
 
-// installDeliveryStep is install prep's look at the host's store; in host
+// installDeliveryStep is install prep's look at the host's registry; in host
 // new, newHost, the host is not enrolled yet, so its manifest is not there
 // to check: host new signs it at the end.
 func installDeliveryStep(newHost bool) engine.Step {
 	return engine.Step{
-		Title: "Check whether {{.host}} takes its configuration from a store",
-		Why: "A host whose conf.fleet.delivery.url is set is installed from its file at the store, not from the forge. " +
-			"The line then also names the store, the host's id there, and the SHA-256 of fleet/allowed_signers as your copy has it, which the installer checks the file against; " +
+		Title: "Check whether {{.host}} takes its configuration from a registry",
+		Why: "A host whose conf.fleet.delivery.url is set is installed from its file at the registry, not from the forge. " +
+			"The line then also names the registry, the host's id there, and the SHA-256 of fleet/allowed_signers as your copy has it, which the installer checks the file against; " +
 			"the file in the commit it pins must be that one, and its manifest, delivery/{{.host}}, must name that commit and be inside its window.",
 		Do: engine.Func(func(x *engine.Ctx) error { return checkInstallDelivery(x, newHost) }),
 	}
@@ -46,7 +46,7 @@ func checkInstallDelivery(x *engine.Ctx, newHost bool) error {
 			settings, err = parseDeliverySettings(out)
 		}
 		if err != nil {
-			x.UI.Note("Could not read whether " + host + " takes its configuration from a store, so the line installs it from the forge (" + err.Error() + ").")
+			x.UI.Note("Could not read whether " + host + " takes its configuration from a registry, so the line installs it from the forge (" + err.Error() + ").")
 			return nil
 		}
 		s, ok := settings[host]
@@ -65,8 +65,8 @@ func checkInstallDelivery(x *engine.Ctx, newHost bool) error {
 	}
 	x.UI.OK(host + " takes its configuration from " + url + ", as id " + id)
 	if x.Value("bootstrap_delivery") != "true" && !x.Options.DryRun {
-		return fmt.Errorf("fleet-manager's %s predates installs through a store: its installer would take %s from the forge, "+
-			"unchecked against its store; lock the configuration at a newer fleet-manager", x.Value("fm"), host)
+		return fmt.Errorf("fleet-manager's %s predates installs through a registry: its installer would take %s from the forge, "+
+			"unchecked against its registry; lock the configuration at a newer fleet-manager", x.Value("fm"), host)
 	}
 
 	// The signers file: your copy, and the one in the commit the line pins,
@@ -109,7 +109,7 @@ func checkInstallDelivery(x *engine.Ctx, newHost bool) error {
 	m := h.tag.Manifest
 	switch {
 	case m.ID != id || m.Store != url:
-		return fmt.Errorf("delivery/%s names the store %s and id %s, not %s's own%s", host, m.Store, m.ID, host, again)
+		return fmt.Errorf("delivery/%s names the registry %s and id %s, not %s's own%s", host, m.Store, m.ID, host, again)
 	case m.Config != inv:
 		return fmt.Errorf("delivery/%s names %s, not %s, the commit this line pins%s", host, fleetmgr.Short(m.Config), fleetmgr.Short(inv), again)
 	case !deliveryNow().Before(m.NotAfter):
@@ -121,7 +121,7 @@ func checkInstallDelivery(x *engine.Ctx, newHost bool) error {
 	return nil
 }
 
-// deliveryLine is what the install line adds for a host with a store, or
+// deliveryLine is what the install line adds for a host with a registry, or
 // nothing.
 func deliveryLine(x *engine.Ctx) string {
 	if x.Value("delivery_url") == "" || x.Value("signers_sha256") == "" {

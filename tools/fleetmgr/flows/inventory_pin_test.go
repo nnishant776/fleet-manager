@@ -889,15 +889,15 @@ func TestInventoryPinPublishGoesOnAfterThePush(t *testing.T) {
 	if at(fake, "nix eval --raw", "nas.config") < 0 || at(fake, "nix eval --raw", "pi.config") < 0 {
 		t.Errorf("a branch was not evaluated:\n%s", strings.Join(fake.Commands(), "\n"))
 	}
-	// Whether a host has a store is read after the pin, once.
+	// Whether a host has a registry is read after the pin, once.
 	if d := at(fake, "conf.fleet.delivery"); d < pushMain {
-		t.Errorf("the stores were read at %d, before the push at %d", d, pushMain)
+		t.Errorf("the registries were read at %d, before the push at %d", d, pushMain)
 	}
 	if r := trustedOf(t, invAddress, "host/nas"); r != "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" {
 		t.Errorf("the trusted host/nas is %q", r)
 	}
 	o := out
-	for _, want := range []string{"Check main's newest commit", "Cut each host's branch", "Push the branches", "Deliver the hosts that fetch from a store"} {
+	for _, want := range []string{"Check main's newest commit", "Cut each host's branch", "Push the branches", "Deliver the hosts that fetch from a registry"} {
 		if !strings.Contains(o, want) {
 			t.Errorf("the run lacks the step %q:\n%s", want, o)
 		}

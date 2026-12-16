@@ -77,8 +77,8 @@ func TestParseRefusesAnythingElse(t *testing.T) {
 		"a short commit":      swap("config: "+cfg, "config: 1111111"),
 		"an uppercase commit": swap("config: "+cfg, "config: "+strings.ToUpper(strings.Repeat("ab", 20))),
 		"a short id":          swap("id: "+id, "id: 0123"),
-		"an http store":       swap("oci://", "http://"),
-		"an https store":      swap("oci://registry.example.org/fleet", "https://store.example.org"),
+		"an http registry":    swap("oci://", "http://"),
+		"an https registry":   swap("oci://registry.example.org/fleet", "https://registry.example.org"),
 		"an upper-case oci":   swap("oci://registry.example.org/fleet", "oci://Registry.example.org/fleet"),
 		"an oci query":        swap("oci://registry.example.org/fleet", "oci://registry.example.org/fleet?x=1"),
 		"an oci dot-dot":      swap("oci://registry.example.org/fleet", "oci://registry.example.org/fleet/../x"),
@@ -112,7 +112,7 @@ func TestTextRefusesABadManifest(t *testing.T) {
 	m = sample()
 	m.Store = "oci://registry.example.org/fleet\nhost: other"
 	if _, err := m.Text(); err == nil {
-		t.Error("wrote a store with a newline in it")
+		t.Error("wrote a registry with a newline in it")
 	}
 }
 
@@ -155,7 +155,7 @@ func TestTooLongIsTwiceTheWindow(t *testing.T) {
 	}
 }
 
-// A manifest may name a registry's oci:// address as well as a store's.
+// A manifest may name a registry's oci:// address.
 func TestAManifestNamesAnOCIRegistry(t *testing.T) {
 	m := sample()
 	m.Store = "oci://ghcr.io/example-org/fleet-delivery"

@@ -17,13 +17,13 @@
 # state directory on the new disk, and the enrollment file is shown for the
 # maintainer to register.
 #
-# A host that takes its configuration from a store (conf.fleet.delivery.url)
+# A host that takes its configuration from a registry (conf.fleet.delivery.url)
 # is installed from its file there, given --delivery, --delivery-id and
 # --signers-sha256 from the line fleetmgr install prep prints: the installer
-# waits until the store has a file its identity opens, checks it as the host
+# waits until the registry has a file its identity opens, checks it as the host
 # does, against the signers file of the commit the line pins, installs from
 # that commit, and seeds every record the host's first sync compares with.
-# The store is a registry (oci://); it may send
+# The registry is an OCI one (oci://); it may send
 # the file on only to the hosts lib/delivery-oci.nix lists for it, the
 # default of conf.fleet.delivery.blobHosts, since the host's configuration
 # is not known before its file is taken.
@@ -78,12 +78,12 @@ pkgs.writeShellApplication {
           --no-enroll        do not wait for the host to be enrolled
           --enroll-out PATH  also copy the enrollment file to PATH, for
                              example on a mounted USB stick
-          --delivery URL     the store the host takes its configuration from,
+          --delivery URL     the registry the host takes its configuration from,
                              oci://REGISTRY/REPOSITORY:
                              it is installed from its file there, checked,
                              instead of from the forge; --flake must name the
                              commit (?rev=), as fleetmgr install prep's line does
-          --delivery-id ID   with --delivery: the host's id at the store
+          --delivery-id ID   with --delivery: the host's id at the registry
           --signers-sha256 HEX
                              with --delivery: the SHA-256 of fleet/allowed_signers
                              in that commit, which the file is checked with
@@ -193,9 +193,9 @@ pkgs.writeShellApplication {
         || { echo "os-install: nothing chosen; nothing was changed" >&2; exit 1; }
     }
 
-    # A host that takes its configuration from a store, --delivery: as a
+    # A host that takes its configuration from a registry, --delivery: as a
     # private flake, its identity comes first, and then the installer takes
-    # the host's file from the store instead of the configuration from the
+    # the host's file from the registry instead of the configuration from the
     # forge, once the file is there and opens with that identity.
     delivery=false
     if [ -n "$deliveryUrl$deliveryId$signersSha256" ]; then
@@ -219,7 +219,7 @@ pkgs.writeShellApplication {
       [[ "$pinnedRev" =~ ^[0-9a-f]{40}$ ]] \
         || { echo "os-install: --delivery installs the commit --flake pins (?rev=), as fleetmgr install prep's line gives it" >&2; exit 1; }
       if $noEnroll; then
-        echo "os-install: --no-enroll does not go with --delivery: the host's file at the store is made once it is enrolled" >&2
+        echo "os-install: --no-enroll does not go with --delivery: the host's file at the registry is made once it is enrolled" >&2
         exit 1
       fi
       deliveryMax=33554432
@@ -274,7 +274,7 @@ pkgs.writeShellApplication {
       dwork="$ramState/delivery"
       deliveryClone="" deliveryWindow="" deliveryEtag="" deliverySeq="" why=""
 
-      # take_delivery takes the host's file from the store and checks it, as
+      # take_delivery takes the host's file from the registry and checks it, as
       # the host checks each one, with what the line pins: 0 when it passed
       # every check, 1 when there is none to take yet, why in $why. A line
       # that cannot be right ends the install.
@@ -310,10 +310,10 @@ pkgs.writeShellApplication {
         result="$(sed -n '/^result=/{s///p;q}' "$handoff/result")"
         case "$result" in
           new) ;;
-          missing) why="the store has no file for $host yet"; return 1 ;;
-          unreachable) why="the store could not be reached"; return 1 ;;
+          missing) why="the registry has no file for $host yet"; return 1 ;;
+          unreachable) why="the registry could not be reached"; return 1 ;;
           refused)
-            why="the store's file was refused ($(sed -n '/^reason=/{s///p;q}' "$handoff/result")); before it is enrolled, a host's file is not for this identity"
+            why="the registry's file was refused ($(sed -n '/^reason=/{s///p;q}' "$handoff/result")); before it is enrolled, a host's file is not for this identity"
             return 1
             ;;
           *) why="the download left a result this installer does not know"; return 1 ;;
@@ -345,11 +345,11 @@ pkgs.writeShellApplication {
         fi
         if [ "$config" != "$pinnedRev" ]; then
           if g merge-base --is-ancestor "$pinnedRev" "$config" 2>/dev/null; then
-            echo "os-install: the store's file holds $config, which is newer than $pinnedRev, the commit the line pins:" >&2
+            echo "os-install: the registry's file holds $config, which is newer than $pinnedRev, the commit the line pins:" >&2
             echo "  run fleetmgr install prep $host again, and its new line here" >&2
             exit 1
           fi
-          why="the store's file holds $config, not $pinnedRev, the commit the line pins: run fleetmgr deliver $host"
+          why="the registry's file holds $config, not $pinnedRev, the commit the line pins: run fleetmgr deliver $host"
           return 1
         fi
         if ! g show "$pinnedRev:fleet/allowed_signers" > "$dwork/allowed_signers" 2>/dev/null \
@@ -364,7 +364,7 @@ pkgs.writeShellApplication {
         fi
 
         # The configuration at that commit, once: the fleet's window, and the
-        # store and id it gives the host, which must be the line's.
+        # registry and id it gives the host, which must be the line's.
         if [ -z "$deliveryClone" ]; then
           deliveryClone="$ramState/flake"
           rm -rf "$deliveryClone"
@@ -380,7 +380,7 @@ pkgs.writeShellApplication {
             exit 1
           fi
           if [ "$(jq -r '.url' <<<"$d")" != "$deliveryUrl" ] || [ "$(jq -r '.id' <<<"$d")" != "$deliveryId" ]; then
-            echo "os-install: $host's configuration at $pinnedRev gives it another store or id than the line names: run fleetmgr install prep $host again" >&2
+            echo "os-install: $host's configuration at $pinnedRev gives it another registry or id than the line names: run fleetmgr install prep $host again" >&2
             exit 1
           fi
           deliveryWindow="$(jq -r '.windowDays' <<<"$d")"
@@ -391,7 +391,7 @@ pkgs.writeShellApplication {
         # commits the file holds.
         rc=0
         fleetmgr-delivery check --bundle "$dwork/bundle" --repo "$dwork/repo" --host "$host" --id "$deliveryId" \
-          --store "$deliveryUrl" --window-days "$deliveryWindow" --signers "$dwork/allowed_signers" \
+          --registry "$deliveryUrl" --window-days "$deliveryWindow" --signers "$dwork/allowed_signers" \
           --reason "$dwork/reason" > "$dwork/manifest" || rc=$?
         case "$rc" in
           0) return 0 ;;
@@ -684,7 +684,7 @@ pkgs.writeShellApplication {
             printf 'format=1\n'
           } > "$fleetSync/delivery/last"
           chmod 0600 "$fleetSync/delivery/last"
-          echo "os-install: secrets in place, and the records of what it took from the store"
+          echo "os-install: secrets in place, and the records of what it took from the registry"
         else
           rm -rf "$fleetSync/delivery" "$state/accepted"
           rm -f "$fleetSync/accepted" "$fleetSync/accepted.url"

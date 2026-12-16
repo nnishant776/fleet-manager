@@ -77,7 +77,7 @@ func (s sshStub) Run(ctx context.Context, spec engine.Spec) (engine.Result, erro
 	return engine.Exec{}.Run(ctx, spec)
 }
 
-// host check shows a delivery host's manifest and the store's newest version
+// host check shows a delivery host's manifest and the registry's newest version
 
 // padded checks a file's plaintext is padded as deliver pads it: the line,
 // the bundle, then zeros to its Padmé size, at least 64 KiB.
@@ -118,14 +118,14 @@ func TestABundleOpensWithTheBundleKeyAlone(t *testing.T) {
 	}
 }
 
-// A host that has no store is skipped, and deliver exits 2; --ci with
+// A host that has no registry is skipped, and deliver exits 2; --ci with
 // --renew, or neither hosts nor --all, are refused before anything runs.
 func TestDeliverRefusesWhatItCannotDo(t *testing.T) {
 	f, o := newOCIRun(t)
 	err := o.deliver(map[string]string{"host": "laptop3", "yes": "true"})
 	var exit *ExitError
-	if !errors.As(err, &exit) || exit.Code != 2 || !strings.Contains(f.out.String(), "laptop3: skipped: it does not deliver through a store") {
-		t.Errorf("a host without a store: %v\n%s", err, f.out)
+	if !errors.As(err, &exit) || exit.Code != 2 || !strings.Contains(f.out.String(), "laptop3: skipped: it does not deliver through a registry") {
+		t.Errorf("a host without a registry: %v\n%s", err, f.out)
 	}
 	for _, flags := range []map[string]string{{"all": "true", "ci": "true", "renew": "true"}, {}, {"all": "true", "host": "desk1"}} {
 		if err := o.deliver(flags); err == nil || errors.As(err, &exit) && exit.Code == 2 {

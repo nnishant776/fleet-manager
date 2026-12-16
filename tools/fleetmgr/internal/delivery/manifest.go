@@ -1,9 +1,9 @@
-// Package delivery is what the maintainer's side of delivery through a store
+// Package delivery is what the maintainer's side of delivery through a registry
 // needs, apart from running commands: the manifest a delivery/<host> tag
-// holds, read and written exactly as the hosts read it, and (store.go) the
-// content id, the signed requests and the store's HTTP API. It follows the
+// holds, read and written exactly as the hosts read it, and (oci.go) the
+// content id, the signed requests and the registry's HTTP API. It follows the
 // Interfaces section of the host-delivery plan; a change there is a change
-// here, and on the hosts and the store too.
+// here, and on the hosts and the registry too.
 package delivery
 
 import (
@@ -51,14 +51,14 @@ type Floor struct {
 type Manifest struct {
 	Host     string
 	ID       string
-	Store    string
+	Store    string  // the registry; the key keeps its old name, as the manifest is signed
 	Config   string  // the inventory's host/<name> tip
 	Secrets  string  // the secrets repository's host/<name> tip
 	Users    []Floor // in the order hosts/<name>.yaml lists them
 	NotAfter time.Time
 }
 
-// FormatTime writes a time as the manifest and the store take it: RFC 3339,
+// FormatTime writes a time as the manifest and the registry take it: RFC 3339,
 // UTC, whole seconds, Z.
 func FormatTime(t time.Time) string { return t.UTC().Format("2006-01-02T15:04:05Z") }
 
@@ -81,8 +81,8 @@ func (m Manifest) Check() error {
 		return fmt.Errorf("host %q is not a host's name", m.Host)
 	case !ValidID(m.ID):
 		return fmt.Errorf("id %q is not 32 hex digits", m.ID)
-	case !validStore(m.Store):
-		return fmt.Errorf("store %q is not an oci:// address on one line", m.Store)
+	case !validRegistry(m.Store):
+		return fmt.Errorf("registry %q is not an oci:// address on one line", m.Store)
 	case !ValidCommit(m.Config):
 		return fmt.Errorf("config %q is not a commit", m.Config)
 	case !ValidCommit(m.Secrets):
@@ -105,9 +105,9 @@ func (m Manifest) Check() error {
 	return nil
 }
 
-// validStore is where a host fetches from, as a manifest may hold it: a
+// validRegistry is where a host fetches from, as a manifest may hold it: a
 // registry's oci://<registry>/<repository> (oci.go).
-func validStore(s string) bool {
+func validRegistry(s string) bool {
 	if !IsOCI(s) {
 		return false
 	}

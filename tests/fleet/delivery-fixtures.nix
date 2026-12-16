@@ -17,7 +17,7 @@ let
   registry = "registry.example.org";
   blobs = "blobs.example.org";
   repository = "example-org/fleet-delivery";
-  store = "oci://${registry}/${repository}";
+  registryUrl = "oci://${registry}/${repository}";
   # 2027-03-01T00:00:00Z
   t0 = 1803859200;
   day = 86400;
@@ -51,7 +51,7 @@ in
     registry
     blobs
     repository
-    store
+    registryUrl
     t0
     day
     ;
@@ -224,14 +224,14 @@ in
         # deliver NAME [VAR=VALUE...]: a file as the maintainer's tools make it.
         # By default the host's C3, S3 and dave at U3 (floor U3), signed at
         # t0 + 1 day for 14 days, by the maintainer, to the host's bundle key. VARs change one
-        # thing: what the manifest says (mhost, mid, mstore, mconfig), the refs
+        # thing: what the manifest says (mhost, mid, mregistry, mconfig), the refs
         # (configref, extra, tagname), the users (users: name:tip:floor ...), the
         # times, the key, the recipient, and the padding (pad, as seal's).
         deliver() {
           local name="$1"
           shift
           local config="$C3" secrets="$S3" users="dave:$U3:$U3" at=$((${toString t0} + ${toString day}))
-          local window=14 key=maintainer recipient="$bundle" mhost=${hostName} mid=${id} mstore=${store}
+          local window=14 key=maintainer recipient="$bundle" mhost=${hostName} mid=${id} mregistry=${registryUrl}
           local mconfig="" configref="" tagname="delivery/${hostName}" extra="" pad=""
           local "$@"
           local notafter=$((at + window * ${toString day}))
@@ -245,7 +245,7 @@ in
             echo "format: 1"
             echo "host: $mhost"
             echo "id: $mid"
-            echo "store: $mstore"
+            echo "store: $mregistry"
             echo "config: ''${mconfig:-$config}"
             echo "secrets: $secrets"
             for spec in $users; do
@@ -286,7 +286,7 @@ in
         deliver stranger key=stranger
         deliver wrong-host mhost=desk1
         deliver wrong-id mid=ffffffffffffffffffffffffffffffff
-        deliver wrong-store mstore=oci://${registry}/example-org/other-delivery
+        deliver wrong-registry mregistry=oci://${registry}/example-org/other-delivery
         deliver not-its-refs configref="$C4"
         deliver relabelled config="$D1" users="" mhost=desk1 mid=0123456789abcdef0123456789abcdef tagname=delivery/desk1
         deliver below-floor users="dave:$U2:$U3"

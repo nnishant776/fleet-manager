@@ -309,7 +309,7 @@ func TestCurrentRefusesWhatIsNoDelivery(t *testing.T) {
 }
 
 func TestNewRegistryTakesOCIAddressesOnly(t *testing.T) {
-	for _, bad := range []string{"https://store.example.org", "oci://Registry.example.org/x", "oci://registry.example.org/x?y"} {
+	for _, bad := range []string{"https://registry.example.org", "oci://Registry.example.org/x", "oci://registry.example.org/x?y"} {
 		if _, err := NewRegistry(http.DefaultClient, bad, nil); err == nil {
 			t.Errorf("took %s", bad)
 		}

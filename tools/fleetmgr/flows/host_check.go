@@ -200,7 +200,7 @@ var hostConfigStep = engine.Step{
 						fields[k] = v
 					}
 				}
-				// A host that fetches from a store says which manifest
+				// A host that fetches from a registry says which manifest
 				// format it reads there, problem or not.
 				if fields["kind"] == "" && fields["delivery_format"] != "" {
 					return "none; it reads delivery format " + fields["delivery_format"], nil
@@ -223,9 +223,9 @@ var hostConfigStep = engine.Step{
 var deliveryHints = map[string]string{
 	"stale":            "Renew the host's manifest: fleetmgr deliver --renew.",
 	"time":             "The host's clock is not synchronized, or is wrong: see timedatectl on the host.",
-	"delivery-behind":  "The store serves an older file than the host took; deliver the host again.",
-	"delivery-missing": "The store has no file for the host's id: deliver the host, or revive its id if it was retired.",
-	"delivery-refused": "Its newest file at the store failed the host's checks: see journalctl -u config-auto-update -u fleetmgr-delivery-fetch on the host, and deliver it again.",
+	"delivery-behind":  "The registry serves an older file than the host took; deliver the host again.",
+	"delivery-missing": "The registry has no file for the host's id: deliver the host; at ghcr.io the inventory's workflow pushes it a few minutes after.",
+	"delivery-refused": "Its newest file at the registry failed the host's checks: see journalctl -u config-auto-update -u fleetmgr-delivery-fetch on the host, and deliver it again.",
 }
 
 // splitDelivery takes the lines "delivery" and "delivery <field>=<value>" a
@@ -253,7 +253,7 @@ func splitDelivery(out string) (rest string, record map[string]string, isDeliver
 func describeDelivery(record map[string]string, now time.Time) (string, error) {
 	notAfter, err := time.Parse(time.RFC3339, record["not_after"])
 	if err != nil {
-		return "takes deliveries from the store, and has taken none yet", nil
+		return "takes deliveries from the registry, and has taken none yet", nil
 	}
 	what := "delivery format " + orUnknownField(record["format"])
 	if seq := record["seq"]; seq != "" {

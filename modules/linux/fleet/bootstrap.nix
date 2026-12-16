@@ -2,7 +2,7 @@
 # into conf.fleet.localPath, at the revision the running system was built from,
 # so that `git -C /etc/nixos rev-parse HEAD` describes the machine from the
 # start. Runs until a checkout exists; after that the sync owns it. A host
-# that takes its commits from a store (fleet/delivery.nix) takes them as its
+# that takes its commits from a registry (fleet/delivery.nix) takes them as its
 # syncs do, through the delivery step and its mirrors, never from the forge.
 {
   config,
@@ -34,7 +34,7 @@ let
   signers =
     if cfg.signing.allowedSignersFile != null then "${cfg.signing.allowedSignersFile}" else "/dev/null";
 
-  # A host that takes its commits from a store (fleet/delivery.nix) takes its
+  # A host that takes its commits from a registry (fleet/delivery.nix) takes its
   # first ones as each of its syncs does: its identity, then the delivery
   # step, which checks the file and its manifest against the signers this
   # system was built with and fills the mirrors, then the secrets from the
@@ -65,7 +65,7 @@ let
     # As in the sync: every git command checks the objects it fetches.
     export GIT_CONFIG_COUNT=2 GIT_CONFIG_KEY_0=fetch.fsckObjects GIT_CONFIG_VALUE_0=true \
       GIT_CONFIG_KEY_1=gpg.format GIT_CONFIG_VALUE_1=ssh
-    # A host that has a snapshot keeps it, as on a host without a store.
+    # A host that has a snapshot keeps it, as on a host without a registry.
     if [ ! -e ${lib.escapeShellArg config.conf.secrets.statePath}/secrets ]; then
       rc=0
       ${lib.getExe secretsSync.sync} sync ${secretsArgs} \
@@ -78,7 +78,7 @@ let
       fi
     fi
   '';
-  # What the store delivered holds the commit this system was built from, at
+  # What the registry delivered holds the commit this system was built from, at
   # its tip or before it; anything else is an older delivery, or another
   # history, and is not taken.
   deliveryRevision =
@@ -88,7 +88,7 @@ let
            && git -C "$tmp/checkout" checkout --quiet ${revision}; then
           installed=${revision}
         else
-          echo "fleetmgr-bootstrap: what the store delivered does not hold ${revision}, the commit this system was built from; retrying"
+          echo "fleetmgr-bootstrap: what the registry delivered does not hold ${revision}, the commit this system was built from; retrying"
           exit 1
         fi
       ''

@@ -1,10 +1,10 @@
 package flows
 
-// A host moving back from its store to the forge. It fetches only from the
-// store, so the inventory commit that unsets its conf.fleet.delivery.url
+// A host moving back from its registry to the forge. It fetches only from the
+// registry, so the inventory commit that unsets its conf.fleet.delivery.url
 // reaches it only in a delivery: when a host has a manifest, delivery/<host>,
 // and its definition no longer sets the url, the maintainer's deliver (and
-// publish, which runs it) makes it one last delivery, with the id and store of
+// publish, which runs it) makes it one last delivery, with the id and registry of
 // that manifest, which the host still has until it switches, and the tips of
 // now. It takes it at its next sync, switches, and fetches from the forge
 // from then on.
@@ -14,7 +14,7 @@ package flows
 // the meantime is delivered too; it is never signed anew for time alone
 // (--renew, or half a window left). Once a run finds it past its window with
 // nothing new, it removes delivery/<host> on origin, and later runs skip the
-// host as one without a store. A host that missed that window runs on what
+// host as one without a registry. A host that missed that window runs on what
 // it has, and shows as stale in host check. The manifest goes only once the
 // host's registry holds its last delivery; if it never got there, a new
 // manifest is signed, with a new window. CI pushes the last delivery under the
@@ -33,22 +33,22 @@ import (
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/fleetmgr"
 )
 
-// noStoreReason is why a host without conf.fleet.delivery.url is skipped.
-const noStoreReason = "it does not deliver through a store (conf.fleet.delivery.url is not set)"
+// noRegistryReason is why a host without conf.fleet.delivery.url is skipped.
+const noRegistryReason = "it does not deliver through a registry (conf.fleet.delivery.url is not set)"
 
 // findLeaving settles, once the manifests are fetched, which hosts without a
-// store get a last delivery: those named that have a manifest, and with
+// registry get a last delivery: those named that have a manifest, and with
 // --all every host that has one. The others named are skipped, as before.
 func (r *deliveryRun) findLeaving() {
 	for _, h := range r.hosts {
-		if !h.noStore || h.done() {
+		if !h.noRegistry || h.done() {
 			continue
 		}
 		if !r.hasManifest(h.name) {
 			if r.publishing {
 				h.outcome = "none"
 			} else {
-				r.skip(h, noStoreReason)
+				r.skip(h, noRegistryReason)
 			}
 			continue
 		}
@@ -62,7 +62,7 @@ func (r *deliveryRun) findLeaving() {
 		if slices.ContainsFunc(r.hosts, func(h *deliveryHost) bool { return h.name == name }) {
 			continue
 		}
-		h := &deliveryHost{name: name, noStore: true}
+		h := &deliveryHost{name: name, noRegistry: true}
 		r.hosts = append(r.hosts, h)
 		r.leave(h)
 	}
@@ -74,7 +74,7 @@ func (r *deliveryRun) hasManifest(name string) bool {
 	return err == nil && out != ""
 }
 
-// leave makes h a host moving back to the forge, with the store, the id and
+// leave makes h a host moving back to the forge, with the registry, the id and
 // the window of its manifest.
 func (r *deliveryRun) leave(h *deliveryHost) {
 	if !delivery.ValidHost(h.name) {
@@ -102,7 +102,7 @@ func (r *deliveryRun) leave(h *deliveryHost) {
 		h.settings.SecretsURL, _ = engine.Silently(r.x, nil, "nix", "eval", "--raw",
 			r.flake+"#nixosConfigurations."+h.name+".config.conf.secrets.repo.url")
 	}
-	h.leaving, h.noStore = true, false
+	h.leaving, h.noRegistry = true, false
 	r.x.UI.Note(h.name + " no longer sets conf.fleet.delivery.url, and has a manifest: it gets a last delivery from " + m.Store +
 		", which moves it back to the forge.")
 }
@@ -149,7 +149,7 @@ func (r *deliveryRun) manifestLeaving(h *deliveryHost) error {
 func (r *deliveryRun) forgetManifest(h *deliveryHost) error {
 	x, tag := r.x, delivery.TagPrefix+h.name
 	x.UI.Note(h.name + "'s last delivery ran its window, to " + delivery.FormatTime(h.old.Manifest.NotAfter) +
-		": its manifest goes, and it is a host without a store from now on.")
+		": its manifest goes, and it is a host without a registry from now on.")
 	if ok, err := x.Approve("Delete " + tag + " on origin?"); !ok || err != nil {
 		return err
 	}
@@ -213,7 +213,7 @@ func userNames(fs []delivery.Floor) []string {
 // forgetWhenDelivered removes the manifest of a host past its window only
 // once its registry holds its last delivery: a version under that manifest.
 // If it never got there, as when the registry asked for credentials and the
-// workflow did not run, a new manifest gives it a new window. An https store
+// workflow did not run, a new manifest gives it a new window. An https registry
 // is not asked: its last delivery is the maintainer's own.
 func (r *deliveryRun) forgetWhenDelivered(h *deliveryHost) error {
 	m, x := h.old.Manifest, r.x

@@ -187,7 +187,7 @@ func (h *hostNix) checkAccess(a accessFacts) error {
 	case !same(b.SecretsRepo, a.SecretsRepo) && !h.asked("conf", "secrets", "repo", "url"):
 		return errors.New("the change moves the address the host takes its secrets from, which was not asked. Nothing is written")
 	case !same(b.Delivery, a.Delivery) && !h.asked("conf", "fleet", "delivery", "url"):
-		return errors.New("the change moves the store the host takes its configuration from, which was not asked. Nothing is written")
+		return errors.New("the change moves the registry the host takes its configuration from, which was not asked. Nothing is written")
 	}
 	return nil
 }

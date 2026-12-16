@@ -11,7 +11,7 @@ import (
 )
 
 // A host whose definition no longer sets conf.fleet.delivery.url, and which
-// has a manifest, gets one last delivery with the manifest's id and store:
+// has a manifest, gets one last delivery with the manifest's id and registry:
 // the commit that moves it back to the forge reaches it only so. CI skips it
 // while its manifest does not name the tips. The manifest stays for its
 // window, not renewed for time alone;
@@ -33,7 +33,7 @@ func TestAHostLeavingItsStoreGetsALastDelivery(t *testing.T) {
 		t.Fatalf("CI: %v\n%s", err, f.out)
 	}
 	if tag, _ := f.originTag(); tag != tag1 || len(o.reg.Versions(dlID)) != 1 {
-		t.Errorf("CI touched a host leaving its store:\n%s", f.out)
+		t.Errorf("CI touched a host leaving its registry:\n%s", f.out)
 	}
 
 	f.now = f.now.Add(time.Hour)
@@ -68,7 +68,7 @@ func TestAHostLeavingItsStoreGetsALastDelivery(t *testing.T) {
 		}
 	}
 
-	// Past its window: the manifest goes; then the host has no store.
+	// Past its window: the manifest goes; then the host has no registry.
 	f.now = f.now.Add(15 * 24 * time.Hour)
 	if err := o.deliver(map[string]string{"all": "true", "yes": "true"}); err != nil {
 		t.Fatalf("%v\n%s", err, f.out)
@@ -80,7 +80,7 @@ func TestAHostLeavingItsStoreGetsALastDelivery(t *testing.T) {
 		t.Error("origin keeps delivery/desk1")
 	}
 	err = o.deliver(map[string]string{"host": "desk1", "yes": "true"})
-	if !errors.As(err, &exit) || exit.Code != 2 || !strings.Contains(f.out.String(), "desk1: skipped: it does not deliver through a store") {
+	if !errors.As(err, &exit) || exit.Code != 2 || !strings.Contains(f.out.String(), "desk1: skipped: it does not deliver through a registry") {
 		t.Errorf("after: %v\n%s", err, f.out)
 	}
 	if len(o.reg.Versions(dlID)) != 2 {

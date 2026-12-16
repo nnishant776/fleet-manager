@@ -15,7 +15,7 @@
 #   a user ahead of the floor is taken, straight from the registry;
 # - refused, each with the records and the mirrors left as they were:
 #   another host's file; a file signed by a stranger and encrypted to the
-#   host; a manifest for another host, id or store; a manifest whose commits
+#   host; a manifest for another host, id or registry; a manifest whose commits
 #   are not the bundle's; another host's branch and manifest relabelled as
 #   this host's; a user branch below its floor, and one rewritten; a bundle
 #   with an extra ref; a truncated, an oversized and a non-age file; a commit
@@ -55,7 +55,7 @@ let
     registry
     blobs
     repository
-    store
+    registryUrl
     t0
     day
     ;
@@ -235,7 +235,7 @@ pkgs.testers.runNixOSTest {
         # never synchronizes says so quickly.
         specialisation.delivery.configuration = {
           conf.fleet.delivery = {
-            url = store;
+            url = registryUrl;
             inherit id;
             maxBytes = 1048576;
             blobHosts = [ blobs ];
@@ -415,7 +415,7 @@ pkgs.testers.runNixOSTest {
         before = fetches()
         assert sync() == 0, logs()
         assert fetches() == before, requests()
-        assert "the store has nothing newer" in journal("config-auto-update")
+        assert "the registry has nothing newer" in journal("config-auto-update")
         assert records() == (C2, S2, U2), records()
 
     clock(T0 + 2 * DAY)
@@ -452,7 +452,7 @@ pkgs.testers.runNixOSTest {
     refused("stranger", "delivery-refused", "not signed by a trusted key")
     refused("wrong-host", "delivery-refused", "its manifest is for another host")
     refused("wrong-id", "delivery-refused", "its manifest is for another id")
-    refused("wrong-store", "delivery-refused", "its manifest names another store")
+    refused("wrong-registry", "delivery-refused", "its manifest names another registry")
     refused("not-its-refs", "delivery-refused", "another configuration commit than its bundle holds")
     refused("relabelled", "delivery-refused", "the tag of another host")
     refused("below-floor", "delivery-refused", "the branch of dave is older than the commit its manifest sets as its floor")
@@ -555,7 +555,7 @@ pkgs.testers.runNixOSTest {
         assert sync() != 0
         laptop3.fail("test -e /var/lib/fleet-sync/status")
         assert records() == taken
-        assert "the store could not be reached" in journal("config-auto-update")
+        assert "the registry could not be reached" in journal("config-auto-update")
         registry.succeed("systemctl start registry.service")
         registry.wait_for_open_port(443)
 

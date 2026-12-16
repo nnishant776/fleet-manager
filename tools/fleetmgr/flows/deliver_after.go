@@ -1,9 +1,9 @@
 package flows
 
 // The secrets commands that push a host's branch of the secrets repository
-// end by delivering that host when it fetches from a store: its manifest
+// end by delivering that host when it fetches from a registry: its manifest
 // names the secrets commit it may take, so until the manifest is signed anew
-// the host gets nothing newer, and CI skips it. A host without a store is
+// the host gets nothing newer, and CI skips it. A host without a registry is
 // left as it is, and the step says so.
 
 import (
@@ -21,10 +21,10 @@ import (
 )
 
 // inventoryInput is the inventory a secrets command reads to tell whether a
-// host whose branch it pushed fetches from a store.
+// host whose branch it pushed fetches from a registry.
 var inventoryInput = engine.Input{
 	Name: "inventory", Prompt: "Inventory", Optional: true,
-	Help: "Your inventory, a checkout or the name of the tool's clone, to tell whether a host whose branch is pushed fetches from a store, " +
+	Help: "Your inventory, a checkout or the name of the tool's clone, to tell whether a host whose branch is pushed fetches from a registry, " +
 		"and to deliver it if so; by default FLEETMGR_FLAKE, then the tool's clone of the inventory whose keys sign the secrets repository",
 	Default: func(*engine.Ctx) (string, error) { return os.Getenv("FLEETMGR_FLAKE"), nil },
 	Resolve: func(x *engine.Ctx, v string) (string, error) { return fleetmgr.ResolveName(x, "inventory", v) },
@@ -67,13 +67,13 @@ func deliveryInventory(x *engine.Ctx) (path, arg string) {
 }
 
 // deliverPushedStep delivers the hosts whose branches the command pushed,
-// those that fetch from a store; pushed says which hosts those are, or why
+// those that fetch from a registry; pushed says which hosts those are, or why
 // there are none.
 func deliverPushedStep(pushed func(*engine.Ctx) ([]string, string)) engine.Step {
 	return engine.Step{
-		Title: "Deliver the hosts that fetch from a store",
+		Title: "Deliver the hosts that fetch from a registry",
 		Why: "A host whose conf.fleet.delivery.url is set takes only the secrets commit its manifest names, so fleetmgr deliver signs the manifest anew " +
-			"and uploads the host's bundle. A host without a store fetches the branch itself, and is left as it is.",
+			"and uploads the host's bundle. A host without a registry fetches the branch itself, and is left as it is.",
 		When: func(x *engine.Ctx) (bool, string) {
 			x.Values["deliver_hosts"], x.Values["deliver_inventory"] = "", ""
 			hosts, why := pushed(x)
@@ -83,7 +83,7 @@ func deliverPushedStep(pushed func(*engine.Ctx) ([]string, string)) engine.Step 
 			named := strings.Join(hosts, ", ")
 			path, arg := deliveryInventory(x)
 			if path == "" {
-				return false, "no inventory is known to tell whether " + named + " fetches from a store (--inventory); " +
+				return false, "no inventory is known to tell whether " + named + " fetches from a registry (--inventory); " +
 					"if one does, run fleetmgr deliver for it now, or it keeps the secrets it has"
 			}
 			out, err := engine.Silently(x, nil, "nix", deliveryEvalArgs(path)...)
@@ -95,16 +95,16 @@ func deliverPushedStep(pushed func(*engine.Ctx) ([]string, string)) engine.Step 
 			if err != nil {
 				return true, ""
 			}
-			var stores []string
+			var registries []string
 			for _, h := range hosts {
 				if _, ok := settings[h]; ok {
-					stores = append(stores, h)
+					registries = append(registries, h)
 				}
 			}
-			if len(stores) == 0 {
-				return false, named + " fetches from the forge, not a store"
+			if len(registries) == 0 {
+				return false, named + " fetches from the forge, not a registry"
 			}
-			x.Values["deliver_hosts"], x.Values["deliver_inventory"] = strings.Join(stores, " "), arg
+			x.Values["deliver_hosts"], x.Values["deliver_inventory"] = strings.Join(registries, " "), arg
 			return true, ""
 		},
 		Do: engine.Func(func(x *engine.Ctx) error {
@@ -122,7 +122,7 @@ func deliverPushedStep(pushed func(*engine.Ctx) ([]string, string)) engine.Step 
 					}
 				}
 				if len(hosts) == 0 {
-					x.UI.OK("none of them fetches from a store")
+					x.UI.OK("none of them fetches from a registry")
 					return nil
 				}
 				inv = arg
@@ -177,18 +177,18 @@ func pushedHostsCommitted(x *engine.Ctx) ([]string, string) {
 	return hosts, ""
 }
 
-// hostDeliveryStep is host check's look at a host that fetches from a store:
-// the store's newest version for it, beside what the host last accepted, and
+// hostDeliveryStep is host check's look at a host that fetches from a registry:
+// the registry's newest version for it, beside what the host last accepted, and
 // a warning when that version is over 8 MiB. It is left out for a host the
-// checkout has no manifest of, delivery/<host>, which every host with a store
+// checkout has no manifest of, delivery/<host>, which every host with a registry
 // has once publish or deliver ran: no host without one is looked at, and
 // nothing is evaluated.
 var hostDeliveryStep = engine.Step{
 	Title: "Delivery",
-	Why:   "{{.host}} fetches from a store or a registry: its manifest, the newest version there for it, read as anyone may, and what the host last accepted.",
+	Why:   "{{.host}} fetches from a registry: its manifest, the newest version there for it, read as anyone may, and what the host last accepted.",
 	Hide: func(x *engine.Ctx) bool {
 		// A fact of this machine's checkout, read without the runner: a
-		// check of a host without a store runs only what it ran before,
+		// check of a host without a registry runs only what it ran before,
 		// all of it ssh to the host.
 		for _, ref := range []string{"refs/fleet/delivery/", "refs/tags/delivery/"} {
 			out, err := exec.CommandContext(x.Context, "git", "-C", x.Value("flake"), "rev-parse", "-q", "--verify", ref+x.Value("host")).Output()
@@ -247,7 +247,7 @@ func checkHostDelivery(x *engine.Ctx) error {
 	case strings.Trim(last["etag"], `"`) == v.ETag:
 		x.UI.OK(host + " accepted the newest version, good until " + orNotRecorded(last["not_after"]))
 	default:
-		x.UI.Note(fmt.Sprintf("%s last accepted version %s, good until %s; the store's newest is %d. Its next sync takes it, if it passes every check.",
+		x.UI.Note(fmt.Sprintf("%s last accepted version %s, good until %s; the registry's newest is %d. Its next sync takes it, if it passes every check.",
 			host, orNotRecorded(last["seq"]), orNotRecorded(last["not_after"]), v.Seq))
 	}
 	return nil
@@ -271,7 +271,7 @@ func registryNewest(x *engine.Ctx, host string, m delivery.Manifest) (delivery.V
 	case cur == nil:
 		return v, fmt.Errorf("%s has no version for %s's id: run fleetmgr deliver %s", m.Store, host, host)
 	}
-	x.UI.OK(fmt.Sprintf("the store's newest version is %d, %d bytes, under a manifest signed at %s; its digest is %s",
+	x.UI.OK(fmt.Sprintf("the registry's newest version is %d, %d bytes, under a manifest signed at %s; its digest is %s",
 		cur.Seq, cur.Layer.Size, delivery.FormatTime(cur.ManifestTime), cur.Digest))
 	return delivery.Version{Seq: int(cur.Seq), ETag: strings.TrimPrefix(cur.Layer.Digest, "sha256:"), Size: cur.Layer.Size}, nil
 }

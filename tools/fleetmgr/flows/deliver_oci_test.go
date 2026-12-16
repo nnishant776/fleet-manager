@@ -326,7 +326,7 @@ func TestTheWorkflowNotStartedSkipsTheHost(t *testing.T) {
 }
 
 // A registry's version under a newer manifest than this run's is left
-// alone, and the host skipped, as the store's 409.
+// alone, and the host skipped, as the registry's 409.
 func TestDeliverSkipsAHostBehindItsRegistry(t *testing.T) {
 	f, o := newOCIRun(t)
 	t.Setenv("FLEETMGR_REGISTRY_USERNAME", "maintainer")
@@ -448,7 +448,7 @@ func TestHostCheckReadsTheRegistry(t *testing.T) {
 	}
 	out := check("etag=\"" + strings.TrimPrefix(v.Layer, "sha256:") + "\"\nseq=1\nnot_after=2026-12-16T12:00:00Z\n")
 	for _, want := range []string{"GET " + strings.Replace(o.reg.Address(), "oci://", "https://", 1)[:len("https://")+len(o.reg.Host())] + "/v2/example-org/fleet-delivery/manifests/" + dlID,
-		fmt.Sprintf("the store's newest version is 1, %d bytes, under a manifest signed at %s; its digest is sha256:", v.Size, delivery.FormatTime(f.now)),
+		fmt.Sprintf("the registry's newest version is 1, %d bytes, under a manifest signed at %s; its digest is sha256:", v.Size, delivery.FormatTime(f.now)),
 		"desk1 accepted the newest version"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("output lacks %q:\n%s", want, out)
@@ -464,8 +464,8 @@ func TestHostCheckReadsTheRegistry(t *testing.T) {
 	m, _ := delivery.OCIManifest(big, strings.Repeat("e", 64), f.now.Add(time.Hour), 2)
 	o.reg.Put(dlID, m)
 	out = check("etag=\"" + strings.TrimPrefix(v.Layer, "sha256:") + "\"\nseq=1\nnot_after=2026-12-16T12:00:00Z\n")
-	for _, want := range []string{"the store's newest version is 2, 9437184 bytes", "over 8 MiB",
-		"desk1 last accepted version 1, good until 2026-12-16T12:00:00Z; the store's newest is 2"} {
+	for _, want := range []string{"the registry's newest version is 2, 9437184 bytes", "over 8 MiB",
+		"desk1 last accepted version 1, good until 2026-12-16T12:00:00Z; the registry's newest is 2"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("output lacks %q:\n%s", want, out)
 		}
@@ -483,7 +483,7 @@ func TestRetireOnARegistry(t *testing.T) {
 	n := len(o.reg.Log())
 	f.out.Reset()
 	x := f.ctx()
-	x.Values["host"], x.Values["retire_inventory"], x.Values["retire_store"], x.Values["retire_id"] = "desk1", f.inv, o.reg.Address(), dlID
+	x.Values["host"], x.Values["retire_inventory"], x.Values["retire_registry"], x.Values["retire_id"] = "desk1", f.inv, o.reg.Address(), dlID
 	if err := forgetRegistryTag(x); err != nil {
 		t.Fatalf("%v\n%s", err, f.out)
 	}

@@ -1,8 +1,8 @@
 package flows
 
-// Delivery through a store, the maintainer's side, part 1: the manifest. A
+// Delivery through a registry, the maintainer's side, part 1: the manifest. A
 // host whose conf.fleet.delivery.url is set fetches its configuration and
-// secrets from a store instead of the forge, and takes only what a manifest
+// secrets from a registry instead of the forge, and takes only what a manifest
 // the maintainer signed for it names: the tag delivery/<host> in the
 // inventory, pointing at the host's branch, whose message names that commit,
 // the secrets repository's host/<host> commit, and each listed user's branch
@@ -46,8 +46,8 @@ const defaultWindowDays = 14
 // does not say (conf.fleet.delivery.maxBytes): 32 MiB.
 const defaultMaxBytes = 32 << 20
 
-// deliveryApply reads, for every NixOS host, its store settings, or null for
-// a host that has no store: conf.fleet.delivery.url unset, or an inventory
+// deliveryApply reads, for every NixOS host, its registry settings, or null for
+// a host that has no registry: conf.fleet.delivery.url unset, or an inventory
 // whose fleet-manager has no such option yet.
 const deliveryApply = `cs: builtins.mapAttrs (_: c: let d = c.config.conf.fleet.delivery or null; in ` +
 	`if d == null || (d.url or null) == null then null else ` +
@@ -64,11 +64,11 @@ func deliveryEval(flake string) *engine.Command {
 	return engine.Cmd("nix", deliveryEvalArgs(flake)...).ReadOnly().Quiet()
 }
 
-// parseDeliverySettings reads deliveryEval's answer: the hosts with a store.
+// parseDeliverySettings reads deliveryEval's answer: the hosts with a registry.
 func parseDeliverySettings(out string) (map[string]deliverySettings, error) {
 	var all map[string]*deliverySettings
 	if err := json.Unmarshal([]byte(out), &all); err != nil {
-		return nil, fmt.Errorf("reading which hosts deliver through a store: %w", err)
+		return nil, fmt.Errorf("reading which hosts deliver through a registry: %w", err)
 	}
 	hosts := map[string]deliverySettings{}
 	for h, s := range all {
@@ -88,7 +88,7 @@ func parseDeliverySettings(out string) (map[string]deliverySettings, error) {
 
 // readDeliverySettings runs deliveryEval, shown, and keeps its answer.
 func readDeliverySettings(x *engine.Ctx, flake string) (map[string]deliverySettings, error) {
-	res, err := deliveryEval(flake).OK("read which hosts deliver through a store").Run(x)
+	res, err := deliveryEval(flake).OK("read which hosts deliver through a registry").Run(x)
 	if err != nil {
 		return nil, err
 	}
@@ -115,7 +115,7 @@ func (s deliverySettings) check() error {
 // deliveryNow is the time a run signs at; tests set it.
 var deliveryNow = func() time.Time { return time.Now() }
 
-// deliveryRun is one run over the hosts that deliver through a store: the
+// deliveryRun is one run over the hosts that deliver through a registry: the
 // maintainer's (signs manifests) or CI's (never signs).
 type deliveryRun struct {
 	x       *engine.Ctx
@@ -125,7 +125,7 @@ type deliveryRun struct {
 	repo    string // the secrets repository, when given
 	ci      bool   // CI's run: never signs, skips a host whose manifest is behind
 	renew   bool   // sign every manifest anew
-	all     bool   // every host with a store, and every host with a manifest left
+	all     bool   // every host with a registry, and every host with a manifest left
 	fetched bool   // the inventory was fetched
 	// publishing: a host publish took for one with a manifest left, which has
 	// none on origin, is no host of the run, rather than skipped.
@@ -160,14 +160,14 @@ type deliveryHost struct {
 	seq       int
 	size      int64
 	contentID string
-	upload    bool // its store holds other content: build and upload
+	upload    bool // its registry holds other content: build and upload
 	// viaWorkflow: its registry holds other content, and this run has no
 	// credentials to push there: the inventory's workflow does it.
 	viaWorkflow bool
-	// noStore: named, without conf.fleet.delivery.url, until the fetch says
+	// noRegistry: named, without conf.fleet.delivery.url, until the fetch says
 	// whether it has a manifest; leaving: it has one, and gets a last
 	// delivery (deliver_leave.go).
-	noStore, leaving bool
+	noRegistry, leaving bool
 }
 
 func (h *deliveryHost) done() bool { return h.outcome != "" }
@@ -214,7 +214,7 @@ func fetchChecked(dir string, refspecs ...string) *engine.Command {
 }
 
 // addHosts takes the hosts to work on: those named, or with all every host
-// that has a store. A named host without one is skipped, and says why.
+// that has a registry. A named host without one is skipped, and says why.
 func (r *deliveryRun) addHosts(settings map[string]deliverySettings, names []string, all bool) {
 	if all {
 		names = names[:0]
@@ -233,7 +233,7 @@ func (r *deliveryRun) addHosts(settings map[string]deliverySettings, names []str
 		switch {
 		case !ok:
 			// Unless it has a manifest left, which the fetch tells.
-			h.noStore = true
+			h.noRegistry = true
 		case !delivery.ValidHost(n):
 			r.fail(h, fmt.Errorf("%q is not a name a manifest can hold", n))
 		default:
@@ -581,7 +581,7 @@ func (r *deliveryRun) manifestCI(h *deliveryHost) {
 	m := h.old.Manifest
 	switch {
 	case m.ID != h.settings.ID || m.Store != h.settings.URL:
-		r.skip(h, "its manifest names another id or store than its configuration; the maintainer's deliver signs a new one")
+		r.skip(h, "its manifest names another id or registry than its configuration; the maintainer's deliver signs a new one")
 		return
 	case m.Config != h.config:
 		r.skip(h, fmt.Sprintf("its manifest names config %s, but host/%s of the inventory is at %s; the maintainer's deliver signs a new one",
@@ -695,24 +695,24 @@ func (r *deliveryRun) makeManifests() error {
 }
 
 // deliveryRepoInput is publish's --repo: the secrets repository, which a
-// host that delivers through a store needs for its manifest.
+// host that delivers through a registry needs for its manifest.
 var deliveryRepoInput = engine.Input{
 	Name: "repo", Prompt: "Secrets repository", Optional: true,
-	Help: "For hosts that deliver through a store: your clone of the secrets repository, or its name (fleetmgr repo list); " +
+	Help: "For hosts that deliver through a registry: your clone of the secrets repository, or its name (fleetmgr repo list); " +
 		"by default the tool's own clone of the hosts' conf.secrets.repo.url, then FLEETMGR_SECRETS_REPO",
 	Resolve: func(x *engine.Ctx, v string) (string, error) { return fleetmgr.ResolveName(x, "repo", v) },
 }
 
 // deliverPublishedStep signs and pushes the manifests of the hosts publish
-// published that deliver through a store. It is left out of the run when none
+// published that deliver through a registry. It is left out of the run when none
 // of them does; whether one does is read before the run starts, unless the
 // inventory was given by name, whose clone moves first.
 var deliverPublishedStep = engine.Step{
-	Title: "Deliver the hosts that fetch from a store",
+	Title: "Deliver the hosts that fetch from a registry",
 	Why: "A host whose conf.fleet.delivery.url is set takes only what a manifest you signed for it names, the tag delivery/<host>: " +
 		"its branch, its branch of the secrets, and its users' branches as they are now or later. " +
 		"As fleetmgr deliver does: a manifest that no longer names the tips, or runs out within half its window, is signed anew and pushed, " +
-		"and each host whose store holds something else gets its bundle, encrypted to its bundle key alone. " +
+		"and each host whose registry holds something else gets its bundle, encrypted to its bundle key alone. " +
 		"A user's branch that was rewritten keeps the manifest as it is, and says so.",
 	Hide: func(x *engine.Ctx) bool {
 		if x.Value("flake_name") != "" {
@@ -733,7 +733,7 @@ var deliverPublishedStep = engine.Step{
 }
 
 // publishedDeliveryHosts are the hosts this publish works on that have a
-// store, or have a manifest left from one in the checkout, and may get a last
+// registry, or have a manifest left from one in the checkout, and may get a last
 // delivery (deliver_leave.go), sorted.
 func publishedDeliveryHosts(x *engine.Ctx, settings map[string]deliverySettings) []string {
 	left := map[string]bool{}
@@ -775,7 +775,7 @@ func deliverPublished(x *engine.Ctx) error {
 	}
 	hosts := publishedDeliveryHosts(x, settings)
 	if len(hosts) == 0 {
-		x.UI.OK("no host published here delivers through a store")
+		x.UI.OK("no host published here delivers through a registry")
 		return nil
 	}
 	r := &deliveryRun{x: x, flake: x.Value("flake"), origin: x.Value("origin"), signers: x.Value("signers"),

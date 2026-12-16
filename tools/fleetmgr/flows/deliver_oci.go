@@ -89,7 +89,7 @@ func noCredentials(registry string) error {
 
 // checkRegistry reads each host's tag at the registry: the same content id
 // is unchanged; a version under a newer manifest than this one is left
-// alone, and the host skipped (the store's 409); anything else is to push.
+// alone, and the host skipped (the registry's 409); anything else is to push.
 // Without credentials the read is anonymous, as a host's.
 func (r *deliveryRun) checkRegistry(addr string, hosts []*deliveryHost) error {
 	x := r.x

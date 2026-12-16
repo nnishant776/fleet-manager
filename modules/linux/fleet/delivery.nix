@@ -1,4 +1,4 @@
-# Delivery: a host that takes its configuration and secrets from the store
+# Delivery: a host that takes its configuration and secrets from the registry
 # (conf.fleet.delivery.url) instead of fetching them from the forge. A host
 # without it is not touched by anything here.
 #
@@ -7,7 +7,7 @@
 # unit below download and decrypt the host's file in a sandbox, checks the
 # bundle and its manifest as root, and only then fills two mirrors, root's
 # alone, that today's syncs fetch from. The unit is the only part that talks
-# to the store; root never parses what arrives before git has read it once
+# to the registry; root never parses what arrives before git has read it once
 # there.
 {
   config,
@@ -42,7 +42,7 @@ in
           assertion = d.id != null && builtins.match "[0-9a-f]{32}" d.id != null;
           message =
             "conf.fleet.delivery.url is set but conf.fleet.delivery.id is not 32"
-            + " lowercase hexadecimal digits: the host asks the store for its file by its id.";
+            + " lowercase hexadecimal digits: the host asks the registry for its file by its id.";
         }
         {
           assertion = isOci;
@@ -55,7 +55,7 @@ in
           assertion = config.conf.secrets.repo.url != null;
           message =
             "conf.fleet.delivery.url is set but conf.secrets.repo.url is null: the"
-            + " file at the store is encrypted to the host's bundle key, which only a"
+            + " file at the registry is encrypted to the host's bundle key, which only a"
             + " host with secrets has.";
         }
         {

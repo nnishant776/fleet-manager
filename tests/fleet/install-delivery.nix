@@ -1,25 +1,25 @@
-# Installing a host that takes its configuration from a store, end to end, as
+# Installing a host that takes its configuration from a registry, end to end, as
 # tests/fleet/install.nix installs one from the forge, with the same keys,
 # fleet-manager and secrets repository. The forge also runs a real OCI
 # registry, Distribution (services.dockerRegistry), open to all, with TLS for
-# acme.test from nixpkgs' test certificate; the store is a repository there,
+# acme.test from nixpkgs' test certificate; the registry is a repository there,
 # and fleetmgr deliver uploads to it with no credential. The checks:
-# - host new --delivery, part 1, writes desk1's conf.nix, with its store and
+# - host new --delivery, part 1, writes desk1's conf.nix, with its registry and
 #   id, and default.nix, the files the Go tests keep in
 #   tools/fleetmgr/flows/testdata/install-delivery, publishes them, and prints
 #   the install line, which also
-#   names the store, the id, and the SHA-256 of fleet/allowed_signers;
+#   names the registry, the id, and the SHA-256 of fleet/allowed_signers;
 # - os-install, given that line, makes desk1's identity in memory and waits
-#   for its file at the store; host new, part 2, enrolls desk1, registers its
+#   for its file at the registry; host new, part 2, enrolls desk1, registers its
 #   keys and runs fleetmgr deliver; os-install then takes the file, checks it
 #   against the line, installs from it, and seeds every record and the
 #   mirrors on the new disk;
 # - desk1 boots, and its first-boot clone takes its delivery as a sync does:
 #   /etc/nixos is the checkout of its mirror at the installed commit, the
 #   records are those of the installed commits, and the delivery's record
-#   that of the file the store serves;
+#   that of the file the registry serves;
 # - support and alice log in; fleetmgr host check finds desk1 well, with its
-#   manifest, the store's version and the one desk1 accepted; its sync finds
+#   manifest, the registry's version and the one desk1 accepted; its sync finds
 #   nothing to do;
 # - a secret stored for desk1 is delivered again by fleetmgr host secret, and
 #   desk1 takes it at its next sync.
@@ -46,10 +46,10 @@ let
   inventoryUrl = "ssh://git@forge/var/lib/forge/inventory.git";
   secretsUrl = "ssh://git@forge/var/lib/forge/secrets.git";
   upstream = "https://github.com/nnishant776/fleet-manager";
-  # The store: a repository at the registry, where desk1's file is tagged
+  # The registry: a repository at the test registry, where desk1's file is tagged
   # with its id.
   repository = "example-org/fleet-delivery";
-  store = "oci://acme.test/${repository}";
+  registryUrl = "oci://acme.test/${repository}";
   id = "0123456789abcdef0123456789abcdef";
   passphrase = "desk1 disk passphrase";
   commitTime = 1767225600;
@@ -204,7 +204,7 @@ let
       '';
 
   # What fleetmgr asks of the inventory's flake, answered from its files, as
-  # in the install test; and the hosts' stores.
+  # in the install test; and the hosts' registries.
   stubNix = pkgs.writeShellScript "nix" ''
     hosts=$INV/config/hosts
     field() { grep -h "$1" "$hosts/$2"/*.nix | head -1 | sed 's/.*= \(".*"\);.*/\1/'; }
@@ -313,7 +313,7 @@ let
       --network networkd --timezone Europe/Berlin --locale en_US.UTF-8 --state-version 26.05 \
       --account 'alice:Alice Liddell:admin' --no-password alice --keys alice=/home/git/alice.pub \
       --secrets-address ${secretsUrl} --register-with /home/git/bin/register \
-      --delivery ${store} --delivery-id ${id} "$@"
+      --delivery ${registryUrl} --delivery-id ${id} "$@"
   '';
 
   osInstall = import ../../lib/apps/os-install.nix {
@@ -472,7 +472,7 @@ pkgs.testers.runNixOSTest {
     forge.wait_for_open_port(443)
     forge.succeed("su git -c ${maintainer}")
 
-    with subtest("host new --delivery writes desk1's folder with its store, and the line names the store"):
+    with subtest("host new --delivery writes desk1's folder with its registry, and the line names the registry"):
         status, out = host_new()
         assert status != 0 and "--from" in out, "part 2 went on with no enrollment file"
         status, diff = forge.execute("diff -r ${golden}/config/hosts/desk1 /home/git/inv/config/hosts/desk1")
@@ -480,17 +480,17 @@ pkgs.testers.runNixOSTest {
                              " TestTheDeliveryInstallTestHostIsTheGoldenOne with FLEETMGR_UPDATE_GOLDEN=1, and commit them\n" + diff)
         published = git("/var/lib/forge/inventory.git", "rev-parse", "host/desk1")
         m = re.search(r"FLAKE='([^']+)' sh /tmp/bootstrap desk1( --delivery \S+ --delivery-id \S+ --signers-sha256 \S+)\n", out)
-        assert m, "no line naming the store"
+        assert m, "no line naming the registry"
         flake, flags = m.group(1), m.group(2)
         assert flake == f"git+${inventoryUrl}?ref=host/desk1&rev={published}", flake
         signers = hashlib.sha256(open("${golden}/fleet/allowed_signers", "rb").read()).hexdigest()
-        assert flags == f" --delivery ${store} --delivery-id ${id} --signers-sha256 {signers}", flags
+        assert flags == f" --delivery ${registryUrl} --delivery-id ${id} --signers-sha256 {signers}", flags
 
-    with subtest("os-install makes desk1's identity and waits for its file at the store"):
+    with subtest("os-install makes desk1's identity and waits for its file at the registry"):
         installer.wait_for_unit("multi-user.target")
         installer.succeed(f"systemd-run --unit os-install --setenv=PATH=/run/current-system/sw/bin ${runOsInstall} '{flake}' '{flags}'")
         os_install_shows("press Enter to try again", 300)
-        installer.succeed("grep -qF 'the store has no file for desk1 yet' /tmp/os-install.log")
+        installer.succeed("grep -qF 'the registry has no file for desk1 yet' /tmp/os-install.log")
         enrollment = installer.succeed("cat /tmp/desk1.enroll")
         # The hash the installer's screen shows, as the maintainer reads it off.
         shown = installer.succeed("grep -o '^sha256: .*' /tmp/os-install.log | head -n 1 | tr -d '\\r'").strip()
@@ -508,7 +508,7 @@ pkgs.testers.runNixOSTest {
         etag, seq = stored()
         assert seq == "1", seq
         manifest = git("/var/lib/forge/inventory.git", "cat-file", "tag", "delivery/desk1")
-        assert f"config: {published}" in manifest and "store: ${store}" in manifest and "id: ${id}" in manifest, manifest
+        assert f"config: {published}" in manifest and "store: ${registryUrl}" in manifest and "id: ${id}" in manifest, manifest
         secrets = git("/var/lib/forge/secrets.git", "rev-parse", "host/desk1")
 
     with subtest("os-install takes desk1's file, checks it, installs from it, and seeds the records"):
@@ -522,8 +522,8 @@ pkgs.testers.runNixOSTest {
         installed = installer.succeed("cat /tmp/os-install.log")
         print(installed)
         assert installer.succeed("cat /tmp/os-install.rc").strip() == "0", "os-install failed"
-        for want in ["took desk1's file from ${store}, version 1", f": {published}",
-                     "secrets in place, and the records of what it took from the store", "Installed desk1."]:
+        for want in ["took desk1's file from ${registryUrl}, version 1", f": {published}",
+                     "secrets in place, and the records of what it took from the registry", "Installed desk1."]:
             assert want in installed, f"os-install's output lacks {want!r}"
         assert "fetched ssh://" not in installed, "os-install fetched from the forge"
         for path, want in [("/mnt/var/lib/fleet-sync/accepted", published),
@@ -554,7 +554,7 @@ pkgs.testers.runNixOSTest {
         desk1.wait_until_succeeds("test -d /etc/nixos/.git", timeout=600)
         boot = desk1.succeed("journalctl -u fleetmgr-bootstrap -o cat")
         print(boot)
-        assert "the store has nothing newer than the delivery this machine has" in boot, "the first boot did not ask the store"
+        assert "the registry has nothing newer than the delivery this machine has" in boot, "the first boot did not ask the registry"
         assert desk1.succeed("git -C /etc/nixos rev-parse HEAD").strip() == published
         assert desk1.succeed("git -C /etc/nixos remote get-url origin").strip() == "file:///var/lib/fleet-sync/delivery/config.git"
         assert desk1.succeed("cat /etc/org/revision").strip() == published
@@ -573,7 +573,7 @@ pkgs.testers.runNixOSTest {
         forge.succeed("su git -c 'ssh -o BatchMode=yes support@desk1 sudo -n true'")
         forge.succeed("su git -c 'ssh -o BatchMode=yes -o IdentitiesOnly=yes -i /home/git/alice alice@desk1 true'")
 
-    with subtest("its sync finds it running its configuration, with nothing new at the store"):
+    with subtest("its sync finds it running its configuration, with nothing new at the registry"):
         system = desk1.succeed("readlink -f /run/current-system").strip()
         desk1.succeed("systemctl start config-auto-update.service", "systemctl start config-auto-update.service")
         desk1.succeed(f"journalctl -u config-auto-update.service | grep -F 'already running the configuration at {published}'")
@@ -589,7 +589,7 @@ pkgs.testers.runNixOSTest {
                      f"secrets snapshot: commit {secrets[:12]}",
                      "decrypted secrets: users/alice/authorized_keys, users/support/authorized_keys",
                      "system state: running, no failed units",
-                     "its manifest, signed ", "the store's newest version is 1,", "desk1 accepted the newest version, good until "]:
+                     "its manifest, signed ", "the registry's newest version is 1,", "desk1 accepted the newest version, good until "]:
             assert want in out, f"host check lacks {want!r}"
 
     with subtest("a change delivered again reaches desk1 at its next sync"):

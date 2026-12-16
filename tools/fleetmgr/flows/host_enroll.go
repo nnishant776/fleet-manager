@@ -46,11 +46,11 @@ var HostEnroll = &engine.Flow{
 		"before after --trial-minutes, and it stays, as the boot default, only once fleetmgr has\n" +
 		"logged in to it as support. A configuration that cuts the host off so undoes itself.\n" +
 		"\n" +
-		"With --delivery <store url>, the host is to take its configuration and secrets from that store instead of the\n" +
+		"With --delivery <registry url>, the host is to take its configuration and secrets from that registry instead of the\n" +
 		"forge. First, delivery.nix beside its definition in the inventory sets conf.fleet.delivery, with a new random\n" +
 		"id; it is committed, pushed and published. Once the host is enrolled, fleetmgr deliver signs its manifest and\n" +
-		"uploads its file, before the switch or the sync that moves it to the store. The deploy keys are registered all\n" +
-		"the same. On a host that runs already, this is how it moves to a store.",
+		"pushes its file (at ghcr.io the inventory's workflow pushes the first one a few minutes later), before the switch or the sync that moves it to the registry. The deploy keys are registered all\n" +
+		"the same. On a host that runs already, this is how it moves to a registry.",
 	Example: "  fleetmgr host enroll pi1 --key ~/.ssh/admin_key --repo ~/Projects/secrets",
 	Args:    []string{"host"},
 	Inputs: []engine.Input{
@@ -77,7 +77,7 @@ var HostEnroll = &engine.Flow{
 		trialMinutesInput,
 		secrets.RepoInput,
 		secrets.RecoveryInput,
-		deliveryStoreInput, deliveryIDInput,
+		deliveryRegistryInput, deliveryIDInput,
 		{Name: "switch-to", Prompt: "Configuration to switch the host to, if it needs a switch",
 			Help:     "A flake reference; defaults to the newest commit of " + fleetmgr.Upstream + "'s main, once it is signed by a key in the checkout's fleet/allowed_signers",
 			Optional: true, Default: func(*engine.Ctx) (string, error) { return "", nil }},
@@ -419,7 +419,7 @@ func moving(x *engine.Ctx) bool {
 }
 
 // deliveryMirror is where the checkout of a host that takes its commits from a
-// store fetches them, the mirror its delivery step fills
+// registry fetches them, the mirror its delivery step fills
 // (modules/linux/fleet/delivery-step.nix): such a host still runs the
 // configuration of conf.fleet.repo.url.
 const deliveryMirror = "file:///var/lib/fleet-sync/delivery/config.git"
@@ -513,7 +513,7 @@ func remakeEtcNixos(x *engine.Ctx) error {
 		return errors.New("could not read conf.fleet.repo.url from " + x.Value("flake"))
 	}
 	x.Values["remake_script"] = remakeEtcNixosScript
-	// A host that takes its commits from a store fetches them from its mirror.
+	// A host that takes its commits from a registry fetches them from its mirror.
 	checkoutOf := x.Value("config_url")
 	if x.Value("delivery_url") != "" {
 		checkoutOf = deliveryMirror

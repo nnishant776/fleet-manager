@@ -18,7 +18,6 @@ var Groups = engine.Groups{
 	"user":        {Title: "Manage your own keys and files", About: "Your own keys and files, for a user who has a branch of their own in the secrets repository"},
 	"recovery":    {Title: "Move the recovery key", About: "Your recovery identity, which opens every secret: moving it to a new, post-quantum key"},
 	"secret":      {Title: "Manage your own secrets", About: "Secrets of your own, which your hosts hand only to you"},
-	"store":       {Title: "Manage the delivery store", About: "The store that hosts with conf.fleet.delivery take their configuration from"},
 }
 
 // Menu is what `fleetmgr` offers when run alone, the everyday work first: a

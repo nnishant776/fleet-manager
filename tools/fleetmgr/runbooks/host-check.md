@@ -64,7 +64,7 @@ if any found a problem.
 
 6. **Post-quantum keys.** A file encrypted to a classic age key could be opened by a quantum computer later, from a copy taken today. The files of the host's secrets snapshot are read for the keys they are encrypted to; one that names a classic key is reported, and so is a classic bundle key in the host's enrollment file.
 
-7. **Delivery.** HOST fetches from a store or a registry: its manifest, the newest version there for it, read as anyone may, and what the host last accepted.
+7. **Delivery.** HOST fetches from a registry: its manifest, the newest version there for it, read as anyone may, and what the host last accepted.
 
 8. **Health.** A failed unit is worth knowing about before changing anything else.
 

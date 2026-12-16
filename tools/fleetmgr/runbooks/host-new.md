@@ -23,10 +23,10 @@ for an account that logs in by key only) and login keys (--keys name=file), push
 registers the host's deploy key on the secrets repository and its configuration key on the inventory, both
 read-only. Then you press Enter on the installer, which installs.
 
-With --delivery \<store url>, the host takes its configuration and secrets from that store instead of the forge:
-conf.nix also sets conf.fleet.delivery, with a new random id, the install line also names the store, the id and
+With --delivery \<registry url>, the host takes its configuration and secrets from that registry instead of the forge:
+conf.nix also sets conf.fleet.delivery, with a new random id, the install line also names the registry, the id and
 the SHA-256 of the signers file you trust, and part 2 ends by running fleetmgr deliver for the host, so that its
-file is at the store. The deploy keys are made and registered all the same.
+file is at the registry. The deploy keys are made and registered all the same.
 
 ```
 fleetmgr host new [HOST] [flags]
@@ -57,7 +57,7 @@ fleetmgr host new desk1 --flake inventory --repo secrets --platform x86_64-linux
 | `--state-version` | The NixOS release it is installed with; by default the release the inventory's hosts build with |
 | `--secrets-address` | The secrets repository's address, conf.secrets.repo.url, for the host; by default the one the inventory's hosts share |
 | `--delivery` | The oci://\<registry>/\<repository> of a registry: the host takes its configuration and secrets from it, as one file encrypted to it, instead of from the forge (conf.fleet.delivery.url). Without it, the host fetches from the forge as before; its deploy keys are made and registered either way |
-| `--delivery-id` | With --delivery: the host's id at the store, 32 hexadecimal digits; by default a new random one |
+| `--delivery-id` | With --delivery: the host's id at the registry, 32 hexadecimal digits; by default a new random one |
 | `--set` | Another setting of the fleet's options, as option=value, such as conf.desktop.enable=true; given once per setting; may be given more than once |
 | `--override` | Where a setting is also set outside the host's files, or in a way fleetmgr does not change in place, write a lib.mkForce that takes its place; --yes alone does not |
 | `--repo` | Your clone of the secrets repository, left on main, or the name of a repository (fleetmgr repo list), which means the tool's own clone of it; defaults to FLEETMGR_SECRETS_REPO, then this directory |
@@ -98,7 +98,7 @@ A value that is neither given nor has a default is asked for on a terminal.
 
 11. **Check the fleet-manager commit the installer comes from.** bootstrap, fleetmgr and os-install come from fleet-manager. It is the commit the configuration's flake.lock pins, fetched with git and checked against the same signers file.
 
-12. **Check whether HOST takes its configuration from a store.** A host whose conf.fleet.delivery.url is set is installed from its file at the store, not from the forge. The line then also names the store, the host's id there, and the SHA-256 of fleet/allowed_signers as your copy has it, which the installer checks the file against; the file in the commit it pins must be that one, and its manifest, delivery/HOST, must name that commit and be inside its window.
+12. **Check whether HOST takes its configuration from a registry.** A host whose conf.fleet.delivery.url is set is installed from its file at the registry, not from the forge. The line then also names the registry, the host's id there, and the SHA-256 of fleet/allowed_signers as your copy has it, which the installer checks the file against; the file in the commit it pins must be that one, and its manifest, delivery/HOST, must name that commit and be inside its window.
 
 13. **Run this on the installer.** On the machine booted from the NixOS installer. Typing it is error-prone: set a password there with passwd, then ssh nixos@\<its address> from here and paste it. Before you answer ssh's question about the host key, compare the fingerprint it shows with the one the installer's own screen shows (ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub there): something else on the network could pose as it, and would get the disk passphrase you type.
 
@@ -140,7 +140,7 @@ if [ "$(git -C "$(dirname "$f")" rev-parse --is-inside-work-tree 2>/dev/null)" =
 
 23. **Register HOST's configuration key, read-only.** Its configuration comes over SSH, from a private repository, and this key is how HOST fetches it. Read-only, like the deploy key.
 
-24. **Deliver HOST through its store.** fleetmgr deliver signs HOST's manifest, the tag delivery/HOST, which names its branch of the inventory and its branch of the secrets, and uploads its file, encrypted to its bundle key alone, to DELIVERY: from now on that is where it takes them from. Its deploy keys stay registered, unused by its sync.
+24. **Deliver HOST through its registry.** fleetmgr deliver signs HOST's manifest, the tag delivery/HOST, which names its branch of the inventory and its branch of the secrets, and pushes its file, encrypted to its bundle key alone, to DELIVERY: from now on that is where it takes them from. At ghcr.io the inventory's workflow pushes the first file a few minutes later. Its deploy keys stay registered, unused by its sync.
 
 25. **Next.** What is left to do on the installer, and after the first boot.
 
