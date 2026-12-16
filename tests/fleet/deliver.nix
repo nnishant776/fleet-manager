@@ -66,7 +66,7 @@ pkgs.runCommand "fleet-deliver"
     git config --global gpg.ssh.allowedSignersFile "$PWD/signers"
 
     # The maintainer's recovery identity, desk1's identity, and alice's keys.
-    age-keygen -o maint.key 2> /dev/null
+    age-keygen -pq=false -o maint.key 2> /dev/null
     age-keygen -y maint.key > state/fleet/recovery.pub
     export SOPS_AGE_KEY_FILE=$PWD/maint.key
     # desk1's age.key, and its bundle key: a delivery is sealed to the bundle

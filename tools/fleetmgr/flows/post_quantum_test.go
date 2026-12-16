@@ -9,7 +9,7 @@ import (
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/engine"
 )
 
-// classicAge is a classic age recipient, as age-keygen without -pq makes.
+// classicAge is a classic age recipient, as age-keygen -pq=false makes.
 const classicAge = "age1ql3z7hjy54pw3hyww5ayyfg7zqgvc7w3j2elw8zmrj2kg5sfn9aqmcac8p"
 
 func TestSecretsHostEnrollRefusesAClassicKeyForANewHost(t *testing.T) {

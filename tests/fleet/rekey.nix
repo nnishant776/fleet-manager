@@ -54,9 +54,9 @@ let
         mkdir -p "$HOME" "$out"
         # Classic keys, as hosts and maintainers had before keys were made
         # post-quantum: the maintainer's recovery identity and pi1's own.
-        age-keygen -o "$out/recovery.key" 2>/dev/null
+        age-keygen -pq=false -o "$out/recovery.key" 2>/dev/null
         age-keygen -y "$out/recovery.key" > "$out/recovery.pub"
-        age-keygen -o "$out/host.key" 2>/dev/null
+        age-keygen -pq=false -o "$out/host.key" 2>/dev/null
         age-keygen -y "$out/host.key" > "$out/host.pub"
         for key in signing support admin secrets_deploy config_deploy; do
           ssh-keygen -q -t ed25519 -N "" -C "$key@test" -f "$out/$key"

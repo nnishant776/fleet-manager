@@ -62,7 +62,7 @@ let
           ssh-keygen -q -t ed25519 -N "" -C "$key@test" -f "$out/$key"
         done
         echo "maintainer@test namespaces=\"git\" $(cut -d' ' -f1,2 "$out/signing.pub")" > $out/allowed_signers
-        age-keygen -o "$out/recovery.key" 2>/dev/null
+        age-keygen -pq=false -o "$out/recovery.key" 2>/dev/null
         age-keygen -y "$out/recovery.key" > "$out/recovery.pub"
         # A secrets repository as fleetmgr-secrets starts: main holds a README.
         git init -q --bare -b main "$out/secrets.git"

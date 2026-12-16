@@ -82,7 +82,7 @@ in
         done
         echo "maintainer@test namespaces=\"git\" $(cut -d' ' -f1,2 "$k/maintainer.pub")" > "$out/allowed_signers"
         for key in host desk1 recovery dave-age; do
-          age-keygen -o "$k/$key.key" 2>/dev/null
+          age-keygen -pq=false -o "$k/$key.key" 2>/dev/null
         done
         age-keygen -pq -o "$k/bundle.key" 2>/dev/null
         age-keygen -pq -o "$k/desk1-bundle.key" 2>/dev/null

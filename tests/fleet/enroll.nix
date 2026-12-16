@@ -48,7 +48,7 @@ let
       ''
         export HOME="$TMPDIR/home"
         mkdir -p "$HOME" "$out"
-        age-keygen -o "$out/recovery.key" 2>/dev/null
+        age-keygen -pq=false -o "$out/recovery.key" 2>/dev/null
         for key in signing admin support; do
           ssh-keygen -q -t ed25519 -N "" -C "$key@test" -f "$out/$key"
         done

@@ -65,7 +65,7 @@ pkgs.runCommand "fleetmgr-secrets-e2e"
     fail() { echo "$*"; exit 1; }
 
     # The maintainer, two hosts, and a second identity for the first host.
-    age-keygen -o maint.key 2>/dev/null
+    age-keygen -pq=false -o maint.key 2>/dev/null
     for id in alpha beta alpha2 gamma; do
       age-keygen -pq -o $id.key 2>/dev/null
       ssh-keygen -q -t ed25519 -N "" -f $id.deploy

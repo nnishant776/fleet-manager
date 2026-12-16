@@ -96,8 +96,8 @@ pkgs.writeShellApplication {
       [ -e "$1" ] || ssh-keygen -q -t ed25519 -N "" -C "$2" -f "$1"
     }
 
-    [ -e "$dir/recovery.key" ] || age-keygen -o "$dir/recovery.key" 2>/dev/null
-    [ -e "$dir/host.key" ] || age-keygen -o "$dir/host.key" 2>/dev/null
+    [ -e "$dir/recovery.key" ] || age-keygen -pq=false -o "$dir/recovery.key" 2>/dev/null
+    [ -e "$dir/host.key" ] || age-keygen -pq=false -o "$dir/host.key" 2>/dev/null
     recovery="$(age-keygen -y "$dir/recovery.key")"
     recipient="$(age-keygen -y "$dir/host.key")"
 

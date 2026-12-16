@@ -48,9 +48,9 @@ let
       ''
         export HOME="$TMPDIR/home"
         mkdir -p "$HOME" "$out"
-        age-keygen -o "$out/recovery.key" 2>/dev/null
+        age-keygen -pq=false -o "$out/recovery.key" 2>/dev/null
         age-keygen -y "$out/recovery.key" > "$out/recovery.pub"
-        age-keygen -o "$out/host.key" 2>/dev/null
+        age-keygen -pq=false -o "$out/host.key" 2>/dev/null
         age-keygen -y "$out/host.key" > "$out/host.pub"
         for key in signing support restricted secrets_deploy config_deploy; do
           ssh-keygen -q -t ed25519 -N "" -C "$key@test" -f "$out/$key"

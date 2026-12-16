@@ -98,7 +98,7 @@ func newDLFixture(t *testing.T) *dlFixture {
 	f.bundleRecipient = dlBundleRecipient
 	if _, err := exec.LookPath("age-keygen"); err == nil {
 		f.hostKey = filepath.Join(f.root, "desk1.age")
-		if out, err := exec.Command("age-keygen", "-o", f.hostKey).CombinedOutput(); err != nil {
+		if out, err := exec.Command("age-keygen", "-pq=false", "-o", f.hostKey).CombinedOutput(); err != nil {
 			t.Fatalf("age-keygen: %v\n%s", err, out)
 		}
 		out, err := exec.Command("age-keygen", "-y", f.hostKey).Output()

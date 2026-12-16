@@ -106,7 +106,7 @@ func TestABundleOpensWithTheBundleKeyAlone(t *testing.T) {
 	}
 	body := o.reg.Blob(o.newest(t).Layer)
 	other := filepath.Join(f.root, "other.age")
-	exec.Command("age-keygen", "-o", other).Run()
+	exec.Command("age-keygen", "-pq=false", "-o", other).Run()
 	sealed := filepath.Join(f.root, "v.age")
 	os.WriteFile(sealed, body, 0o600)
 	if err := exec.Command("age", "-d", "-i", other, "-o", os.DevNull, sealed).Run(); err == nil {

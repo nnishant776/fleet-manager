@@ -76,7 +76,7 @@ pkgs.runCommand "fleet-host-new"
     git config --global gpg.ssh.allowedSignersFile "$PWD/signers"
 
     # The maintainer's recovery identity, and its recipient as fleetmgr setup caches it.
-    age-keygen -o maint.key 2>/dev/null
+    age-keygen -pq=false -o maint.key 2>/dev/null
     age-keygen -y maint.key > state/fleet/recovery.pub
     export SOPS_AGE_KEY_FILE=$PWD/maint.key
 

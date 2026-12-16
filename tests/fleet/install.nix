@@ -210,7 +210,7 @@ let
         for key in support alice; do
           ssh-keygen -q -t ed25519 -N "" -C "$key@test" -f $out/$key
         done
-        age-keygen -o $out/recovery.key 2>/dev/null
+        age-keygen -pq=false -o $out/recovery.key 2>/dev/null
         age-keygen -y $out/recovery.key > $out/recovery.pub
         install -m 600 ${snakeOil.snakeOilEd25519PrivateKey} $TMPDIR/signing
         if [ "$(ssh-keygen -y -f $TMPDIR/signing | cut -d' ' -f2)" != "$(cut -d' ' -f4 ${golden}/fleet/allowed_signers)" ]; then

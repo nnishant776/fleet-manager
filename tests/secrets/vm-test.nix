@@ -69,8 +69,8 @@ let
         keys="$TMPDIR/keys"
         mkdir -p "$keys"
 
-        age-keygen -o "$keys/recovery.key" 2>/dev/null
-        age-keygen -o "$keys/host.key" 2>/dev/null
+        age-keygen -pq=false -o "$keys/recovery.key" 2>/dev/null
+        age-keygen -pq=false -o "$keys/host.key" 2>/dev/null
         age-keygen -pq -o "$keys/bundle.key" 2>/dev/null
         recovery="$(age-keygen -y "$keys/recovery.key")"
         recipient="$(age-keygen -y "$keys/host.key")"
@@ -95,7 +95,7 @@ let
         # a key no one trusts, and the host's recipient for his file.
         ssh-keygen -q -t ed25519 -N "" -C "dave@test" -f "$keys/dave_sig"
         ssh-keygen -q -t ed25519 -N "" -C "evil@test" -f "$keys/evil_sig"
-        age-keygen -o "$keys/dave.key" 2>/dev/null
+        age-keygen -pq=false -o "$keys/dave.key" 2>/dev/null
         age-keygen -y "$keys/dave.key" > "$out/dave.pub"
         echo "$recipient" > "$out/host.pub"
         cp "$keys/dave_sig" "$keys/dave_sig.pub" "$keys/evil_sig" "$keys/dave.key" "$out/"
@@ -423,7 +423,7 @@ let
     support=users/support/${hostName}.yaml
     case "$1" in
       wrong-key)
-        age-keygen -o "$w/wrong.key" 2>/dev/null
+        age-keygen -pq=false -o "$w/wrong.key" 2>/dev/null
         sops -d "$support" > "$w/plain.yaml"
         cp "$w/plain.yaml" "$support"
         sops --encrypt --in-place --age "$(age-keygen -y "$w/wrong.key"),$(cat ${fixtures}/recovery.pub)" "$support"
