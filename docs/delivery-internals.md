@@ -450,6 +450,7 @@ it, in the unit's state directory.
 | `lock` | The step | A lock, so that the sync and the first-boot clone never run the step together |
 | `work/` | The step | Root's copy of the bundle and the repository it checks it in. Replaced at each run, and removed at the end of a good one |
 | `config.git`, `secrets.git` | The step | The two mirrors |
+| `inbox/` | fleetmgr, as support over SSH | A file to take before the registry is asked, `<id>.age`, which the step removes when its run ends. Made `0700 root root` by the same tmpfiles rule. See [The inbox](#the-inbox) |
 | `/var/lib/private/fleetmgr-delivery/` | Stage one | The hand-off: `result`, and `bundle` for a new file. Only root can enter `/var/lib/private` |
 
 **`last`**, the freshness record, is lines of `key=value`:
@@ -460,6 +461,7 @@ seq=3
 not_after=2026-12-17T09:00:00Z
 tagger_date=2026-12-03T09:00:00Z
 format=1
+source=registry
 ```
 
 `etag` is the SHA-256 of the file the record came from, in quotes, which is
@@ -468,7 +470,9 @@ the layer's digest in the registry's manifest. `seq` is the manifest's
 `tagger_date` are the manifest's, or the record's own when the file was signed
 before it: see [The freshness record never moves
 back](#the-freshness-record-never-moves-back). `format` is the manifest
-format. `fleetmgr host check` reads this file.
+format. `source` is `registry`, or `local` for a file from the inbox, which
+has no `seq`. A record from before the inbox has no `source`, which means
+`registry`. `fleetmgr host check` reads this file.
 
 **`result`**, in the hand-off directory, is what stage one tells root. Its
 first line is `result=<word>`. A new file adds `etag="<64 hex>"` and
@@ -512,16 +516,17 @@ config-auto-update.service, as root
   |-- fleetmgr-delivery-step
   |     1. the clock gate ................................ exit 23, time
   |     2. the freshness record: stale?
-  |     3. write the request: the ETag of the last good file
-  |     4. start fleetmgr-delivery-fetch ---> STAGE ONE, a sandbox
-  |                                             curl, age, a first filter
-  |                                             leaves result and bundle
-  |     5. take the hand-off, with root's checks on the files
-  |     6. fleetmgr-delivery check ........... STAGE TWO: the manifest, floors
-  |     7. is it older than what the host took? ......... exit 24 or 25
-  |     8. signed before the record, nothing newer? ..... exit 20
-  |     9. fleetmgr-delivery mirror ........... config.git and secrets.git
-  |    10. write last.new ................................ exit 0
+  |     3. a file in the inbox? it, and not the registry
+  |     4. write the request: the ETag of the last good file
+  |     5. start fleetmgr-delivery-fetch ---> STAGE ONE, a sandbox
+  |        (fleetmgr-delivery-file for          curl, age, a first filter
+  |        the inbox, with no network)          leaves result and bundle
+  |     6. take the hand-off, with root's checks on the files
+  |     7. fleetmgr-delivery check ........... STAGE TWO: the manifest, floors
+  |     8. is it older than what the host took? ......... exit 24 or 25
+  |     9. signed before the record, nothing newer? ..... exit 20
+  |    10. fleetmgr-delivery mirror ........... config.git and secrets.git
+  |    11. write last.new ................................ exit 0
   |
   |-- the secrets sync, from secrets.git
   |-- the configuration sync, from config.git: signature, rollback record
@@ -561,6 +566,60 @@ that has not had a new manifest by then says so.
 
 Without both mirrors, the step sends no ETag, so a host that lost its mirrors
 downloads its file again.
+
+### The inbox
+
+The inbox is the way in when the registry fails: `fleetmgr host deliver
+--protocol ssh` puts the host's file there, as support over SSH, and starts the
+sync. It is `/var/lib/fleet-sync/delivery/inbox`, `0700 root root`, so only
+root writes there, and whoever can is root already. Nothing else fills it: a
+host's admin has no command for it, and a stick goes into the maintainer's
+machine, never into a running host.
+
+The step looks there after the freshness record, before it writes the
+request. If `inbox/<id>.age` is there, the run takes it instead of asking the
+registry:
+
+- The file must be a regular file of root's, not a link, with one link, of at
+  most `maxBytes`. Anything else is refused: `it is not a file root put there,
+  of at most <maxBytes> bytes`.
+- Stage one is `fleetmgr-delivery-file.service` instead of the download. It has
+  the download's sandbox, as in [Stage one](#stage-one), with three changes:
+  `PrivateNetwork=yes` and `RestrictAddressFamilies=AF_UNIX`, so it has no
+  network at all; `StandardInput=file:<inbox>/<id>.age`, so systemd opens the
+  file, as root, and the unit never needs to read the inbox; and
+  `User=fleetmgr-delivery-fetch`, the download's own dynamic user, so the
+  hand-off keeps its owner. It runs `fleetmgr-delivery fetch --file - --id <id>
+  --host <name> --max-bytes <maxBytes>`.
+- `fetch --file` reads at most `maxBytes` and one byte more, and refuses a
+  larger file with `reason=too-large`. The file's SHA-256 is its ETag, as at a
+  registry. If it is the ETag the request carries, the result is `unchanged`:
+  the host took this very file last. Otherwise the file goes through the end of
+  stage one: the age header, as in step 7, then steps 8 to 10, the decryption,
+  the padding and the first filter. A file from the inbox has no version number.
+- Stage two, the freshness rule and the mirrors are the same as for a
+  download. `last.new` says `source=local`, and the step says `took the
+  delivery signed <time>, from the inbox: ...`.
+- The file is removed when the run ends, whatever became of it, by a trap on
+  the step's exit. A run that ends at the clock gate never looks, so the file
+  waits for the next run.
+
+A file from the inbox that fails a check ends the run with exit 27 and no
+notice. The person who put it there is running `host deliver` and sees why.
+The sync logs `the file in the inbox was refused (<reason>); the next run asks
+the registry`, and fails, so `host check` shows the last sync failed until the
+next good one. Some checks give a file from the inbox an answer of its own:
+
+| The file | From the registry | From the inbox |
+|---|---|---|
+| Fails a check | `delivery-refused` (22) | Exit 27, no notice |
+| Older commits than the host has | `delivery-behind`, then `rollback` | Exit 27: `it holds older commits than this machine has, of <what>`. It does not count toward `rollback` |
+| Its window has ended, the host's has not | Nothing newer (20) | Exit 27, with the window's end |
+| Signed before the record, nothing newer | Nothing newer (20) | The same |
+| The one the host took last | Nothing newer (20) | The same: `the file in the inbox is the one this machine took last` |
+
+A stale host stays stale whatever the inbox holds, unless the file renews its
+window, as for a download.
 
 ### Stage one
 
@@ -662,7 +721,8 @@ The `result` file says one of:
 | `refused` | `reason=<word>` | The file failed a filter. The words are `too-large`, `not-age`, `decrypt`, `padding`, `refs`, `bundle`, `fsck`, `manifest`, `token`, `redirect` and `blob` |
 
 The version number, `seq`, is the manifest's annotation `dev.fleetmgr.seq`, and
-is empty unless it is 1 to 18 digits.
+is empty unless it is 1 to 18 digits. From the inbox it is empty. The
+installer runs the same command, on a download or on a file.
 
 **The artifact.** A delivery is an image manifest with the empty config
 (`application/vnd.oci.empty.v1+json`, which is `{}`) and the one layer. It
@@ -757,6 +817,82 @@ other library. In CI it runs as `host deliver --ci` in the inventory's workflow.
   (`delivery-behind`, then `rollback`).
 - **`host check`** reads the current manifest anonymously and shows its
   digest, size, version and manifest time, with the warning over 8 MiB.
+
+### Delivery over SSH, and to a file
+
+`fleetmgr host deliver --protocol ssh` is the escape hatch when the registry
+fails: it is down, it holds updates back, or the account is gone. `--protocol
+file --out <dir>` writes the files instead. Neither asks a registry, and
+neither starts the workflow. The manifests are signed by the same rules, and
+each file is built, padded and encrypted to the host's bundle key exactly as
+for a registry, so a host checks it the same way. Every host of the run is
+built, since there is no registry's content id to compare. `--all`, `--renew`
+and `--dry-run` work as for `oci`, and `--ci` goes only with `oci`.
+
+**`--protocol file`** writes each host's file to `<out>/<id>.age`, mode 0600,
+by way of a file beside it that is renamed into place. The name is the host's
+random id, so a lost stick names no host.
+
+**`--protocol ssh`**, for each host, in turn:
+
+1. It logs in as `support` at the host's name, with no agent forwarded, as
+   `publish --sync` does.
+2. It sends the file on standard input to
+   `sudo -n sh -c 'test -d <inbox> || exit 3; umask 077; head -c <maxBytes + 1> > <inbox>/.incoming && mv -f <inbox>/.incoming <inbox>/<id>.age'`.
+   Root parses nothing on the way in, and the rename means the step never sees
+   half a file. Exit 3 is a host whose system has no inbox, a release from
+   before delivery over SSH: `<host> has no inbox`. Deliver it through its
+   registry, or have it sync once from there, first.
+3. It starts the host's sync, `sudo -n systemctl start config-auto-update`,
+   and waits for it, as `host sync` does. A sync that fails shows the end of
+   its log.
+4. It reads `/var/lib/fleet-sync/delivery/last`. The host took the file only if
+   its `etag` is this file's SHA-256 and its `source` is `local`; otherwise the
+   run shows the sync's log and says `<host> did not take the file`. A file
+   signed before the host's record, with nothing newer, is such a case: the
+   host has a later delivery already.
+5. It checks that the host runs the configuration commit the manifest names.
+
+A host that fails does not stop the others, and ends the run with exit 1.
+
+**When the forge is down too.** With `ssh` and `file`, a fetch that fails is a
+note, `could not fetch from the inventory's origin (...): this run delivers
+what the checkout has`, and the same for the secrets clone, and the run goes on
+with the commits the clones have. Those are still checked: signed by a key you
+trust, and following the commits you trusted last. A manifest that origin
+cannot take is delivered all the same. The run notes `could not push
+delivery/<host> to origin`, keeps the signed tag as
+`refs/fleet/pending/<host>` in the checkout, and the host's line ends `; its
+manifest is not on origin yet: the next host deliver pushes it`. A push that
+fails because origin's tag changed since the fetch still stops the host.
+
+**A pending manifest.** Every later `host deliver`, of any protocol, looks for
+`refs/fleet/pending/<host>` once it has read origin's tags. It must be signed
+by a key you trust and be the host's manifest, or the host fails with the
+commands to look at it and to drop it. If origin's tag is as new or newer, the
+pending one is dropped with a note. Otherwise the run pushes it first, with a
+lease on origin's tag, and builds on it. If it still cannot be pushed, an `ssh`
+or `file` run goes on with it and keeps it pending. An `oci` run fails the
+host, since CI would build on the older manifest on origin. While a manifest is
+pending, CI keeps building on the older one, which a host takes only for a
+newer commit, as [The freshness record never moves
+back](#the-freshness-record-never-moves-back) says.
+
+Each run builds a host's bundle from `refs/fleet/build/<host>`, which it sets to
+the manifest it delivers with: origin's, the one it just signed, or a pending
+one.
+
+**When the registry is back.** A host that took newer commits over SSH than
+the registry has says `delivery-behind` when its next sync asks the registry,
+then `rollback`, as for any registry that is behind. A plain `host deliver`
+brings the registry up to date. A file that only renewed the window, with the
+same commits, raises nothing: the registry's older file is nothing newer.
+
+**A host moving back to the forge** gets its last delivery over SSH or in a
+file like any other. Removing its manifest once that delivery has run its
+window needs the registry, so `ssh` and `file` skip such a host:
+`its last delivery ran its window; a host deliver through its registry removes
+its manifest`.
 
 ### The hand-off
 
@@ -983,6 +1119,7 @@ newest manifest format the host reads.
 | 24 | `delivery-behind` | The file is older than what the host took, for the first three runs in a row | `fleetmgr host deliver <host>`: the registry serves an old file |
 | 25 | `rollback` | The same, from the fourth run in a row | As for `delivery-behind`, and look at who can write to the package |
 | 26 | `stale` | What the host has is past `not-after`, and no file signed after it passed. Or its first file was already past it | `fleetmgr host deliver --renew` |
+| 27 | none | The file in the inbox failed a check. The sync ends, as failed, and logs why; the next run asks the registry | The `host deliver --protocol ssh` that put it there shows the log |
 
 Any other exit is logged as `the delivery step failed with code <n>` and ends
 the sync without a notice.
@@ -1302,7 +1439,7 @@ that are left.
 | Where | What | How |
 |---|---|---|
 | The host's sync | The step's lines start `fleetmgr-delivery:`, and say what it decided | `journalctl -u config-auto-update` |
-| The host's stage one | curl's and git's messages, and why it refused a file | `journalctl -u fleetmgr-delivery-fetch` |
+| The host's stage one | curl's and git's messages, and why it refused a file | `journalctl -u fleetmgr-delivery-fetch`, or `fleetmgr-delivery-file` for the inbox |
 | The host's notice | `kind`, `since` and the message in words | `cat /var/lib/fleet-sync/status`, or `fleetmgr-sync-status` |
 | The host's delivery state | The freshness record, the last reason and the behind count | `sudo cat /var/lib/fleet-sync/delivery/last`, `reason`, `behind` |
 | The maintainer's run | Each step, each request, and one line for each host | `fleetmgr host deliver`, and with `--dry-run` nothing is signed or sent |
@@ -1325,7 +1462,8 @@ Delivery for a host whose manifest your checkout has, and shows, in this order:
 
 It needs your trusted copy of the keys (`fleetmgr trust signers`). The health
 step beside it shows the freshness record, `delivery format 1, version 3,
-signed <time>, good until <time>`, and fails once that time has passed, and
+signed <time>, good until <time>`, with `delivered over SSH` instead of the
+version for a file from the inbox, and fails once that time has passed, and
 shows the notice with its hint.
 
 **`fleetmgr host deliver`** prints one line for each host, and sets its exit status:
@@ -1337,11 +1475,14 @@ shows the notice with its hint.
 | `desk1: left to the inventory's workflow, started on example-org/inventory` | The registry asked for credentials this run does not have, and the workflow was started to push the bundle. The push is not done yet: `gh run list --workflow deliver.yml` shows whether it was. A host moving back to the forge adds `, for its last delivery: it moves back to the forge` |
 | `desk1: skipped: <reason>` | Not delivered, for a reason `host deliver` decided on, or one that went wrong |
 | `desk1: moved back to the forge, and its manifest delivery/desk1 is removed` | The last delivery ran its window |
+| `desk1: delivered over SSH 66317, and it took it` | `--protocol ssh`: the file, 66,317 bytes, went into the host's inbox, the host's sync ran, and its freshness record names that file |
+| `desk1: written /media/stick/<id>.age 66317` | `--protocol file`: the file was written to `--out` |
+| `...; its manifest is not on origin yet: the next host deliver pushes it` | With `ssh` or `file`, after either line above: the manifest was signed, but origin could not take it |
 | `desk1: <what it would do>` | `--dry-run`: nothing was signed or sent |
 
 | Exit | Means |
 |---|---|
-| 0 | Every host was delivered, unchanged or left to the inventory's workflow |
+| 0 | Every host was delivered, unchanged, left to the inventory's workflow, sent over SSH or written |
 | 2 | A host was skipped. Routine in CI when a manifest is behind: the maintainer's next `host deliver` signs a new one. Not routine when a host's enrollment record names no bundle key |
 | 1 | An error, or a host that failed. Its line still says `skipped:`, with the cause |
 
@@ -1398,8 +1539,8 @@ The table of [The status kinds](#the-status-kinds) says what each notice means
 and what to do. In short, in the order a person meets them:
 
 - **No notice, but the last sync failed:** the registry could not be reached
-  (exit 10), or the step failed with a code it does not know. The sync log says
-  which.
+  (exit 10), the file in the inbox was refused (exit 27), or the step failed
+  with a code it does not know. The sync log says which.
 - **`delivery-missing`:** nothing in the registry for the id. Deliver it.
 - **`delivery-refused`:** read `reason`. Stage one's reasons are about the file's
   form. Stage two's are about the manifest.

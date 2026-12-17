@@ -9,6 +9,10 @@
 # alone, that today's syncs fetch from. The unit is the only part that talks
 # to the registry; root never parses what arrives before git has read it once
 # there.
+#
+# When the registry fails, the maintainer can put the file in the inbox over
+# SSH instead (fleetmgr host deliver --protocol ssh): a second unit reads it
+# there, with no network, and every check is the same.
 {
   config,
   lib,
@@ -33,6 +37,66 @@ let
       --host ${lib.escapeShellArg config.conf.host.name} \
       --max-bytes ${toString d.maxBytes}${lib.optionalString isOci " --blob-hosts ${lib.escapeShellArg (lib.concatStringsSep " " d.blobHosts)}"}
   '';
+  # The same, from the file in the inbox, which the unit gets as its standard
+  # input: systemd opens it, as root, and the unit never needs to read the
+  # inbox.
+  fromFile = pkgs.writeShellScript "fleetmgr-delivery-file" ''
+    exec ${delivery.tool}/bin/fleetmgr-delivery fetch --file - \
+      --id ${lib.escapeShellArg d.id} --host ${lib.escapeShellArg config.conf.host.name} \
+      --max-bytes ${toString d.maxBytes}
+  '';
+
+  # Stage one's sandbox, for the download and for the inbox alike: a user of
+  # its own that exists only while it runs, with nothing of the machine's but
+  # its bundle key (not age.key), given as a credential, and the ETag the sync
+  # asks with. It leaves its result in its state directory,
+  # /var/lib/private/fleetmgr-delivery, which only root can reach once it has
+  # exited.
+  sandbox = {
+    Type = "oneshot";
+    DynamicUser = true;
+    StateDirectory = "fleetmgr-delivery";
+    StateDirectoryMode = "0700";
+    LoadCredential = [
+      "bundle-identity:${config.conf.secrets.statePath}/bundle.key"
+      "request:${delivery.dir}/request"
+    ];
+    PrivateTmp = true;
+    UMask = "0077";
+    # What one file can cost: memory, processes, time (a oneshot's whole
+    # run is its start, so RuntimeMaxSec would not apply), and the size
+    # of any file it writes.
+    MemoryMax = "512M";
+    TasksMax = 64;
+    TimeoutStartSec = "15min";
+    LimitFSIZE = toString (d.maxBytes + 1048576);
+    LimitCORE = "0";
+    NoNewPrivileges = true;
+    ProtectSystem = "strict";
+    ProtectHome = true;
+    PrivateDevices = true;
+    PrivateIPC = true;
+    ProtectKernelTunables = true;
+    ProtectKernelModules = true;
+    ProtectKernelLogs = true;
+    ProtectControlGroups = true;
+    ProtectClock = true;
+    ProtectHostname = true;
+    ProtectProc = "invisible";
+    ProcSubset = "pid";
+    RestrictNamespaces = true;
+    RestrictRealtime = true;
+    RestrictSUIDSGID = true;
+    LockPersonality = true;
+    MemoryDenyWriteExecute = true;
+    SystemCallArchitectures = "native";
+    SystemCallFilter = [
+      "@system-service"
+      "~@privileged"
+    ];
+    CapabilityBoundingSet = "";
+    RemoveIPC = true;
+  };
 in
 {
   config = lib.mkMerge [
@@ -71,67 +135,37 @@ in
     # the same units, whether or not the host syncs after.
     (lib.mkIf (delivery.on && cfg.repo.url != null && config.conf.platform == "nixos") {
       # Stage one: the download, the decryption and a first look at the
-      # bundle, as a user of its own that exists only while it runs, with
-      # nothing of the machine's but its bundle key (not age.key), given as a credential,
-      # and the ETag the sync asks with. It leaves its result in its state
-      # directory, /var/lib/private/fleetmgr-delivery, which only root can
-      # reach once it has exited.
+      # bundle.
       systemd.services.${delivery.unit} = {
         description = "Download and decrypt this machine's delivery, unprivileged";
         documentation = [ "https://github.com/nnishant776/fleet-manager" ];
         # Started by the sync alone, run by run, and never more often than it.
         restartIfChanged = false;
         startLimitIntervalSec = 0;
-        serviceConfig = {
-          Type = "oneshot";
+        serviceConfig = sandbox // {
           ExecStart = fetch;
-          DynamicUser = true;
-          StateDirectory = "fleetmgr-delivery";
-          StateDirectoryMode = "0700";
-          LoadCredential = [
-            "bundle-identity:${config.conf.secrets.statePath}/bundle.key"
-            "request:${delivery.dir}/request"
-          ];
-          PrivateTmp = true;
-          UMask = "0077";
-          # What one file can cost: memory, processes, time (a oneshot's whole
-          # run is its start, so RuntimeMaxSec would not apply), and the size
-          # of any file it writes.
-          MemoryMax = "512M";
-          TasksMax = 64;
-          TimeoutStartSec = "15min";
-          LimitFSIZE = toString (d.maxBytes + 1048576);
-          LimitCORE = "0";
-          NoNewPrivileges = true;
-          ProtectSystem = "strict";
-          ProtectHome = true;
-          PrivateDevices = true;
-          PrivateIPC = true;
-          ProtectKernelTunables = true;
-          ProtectKernelModules = true;
-          ProtectKernelLogs = true;
-          ProtectControlGroups = true;
-          ProtectClock = true;
-          ProtectHostname = true;
-          ProtectProc = "invisible";
-          ProcSubset = "pid";
           RestrictAddressFamilies = [
             "AF_UNIX"
             "AF_INET"
             "AF_INET6"
           ];
-          RestrictNamespaces = true;
-          RestrictRealtime = true;
-          RestrictSUIDSGID = true;
-          LockPersonality = true;
-          MemoryDenyWriteExecute = true;
-          SystemCallArchitectures = "native";
-          SystemCallFilter = [
-            "@system-service"
-            "~@privileged"
-          ];
-          CapabilityBoundingSet = "";
-          RemoveIPC = true;
+        };
+      };
+
+      # Stage one from the inbox: the same, with the file as its standard
+      # input and no network at all. It runs as the download's user, so that
+      # the hand-off keeps its owner.
+      systemd.services.${delivery.fileUnit} = {
+        description = "Decrypt this machine's delivery from its inbox, unprivileged and offline";
+        documentation = [ "https://github.com/nnishant776/fleet-manager" ];
+        restartIfChanged = false;
+        startLimitIntervalSec = 0;
+        serviceConfig = sandbox // {
+          ExecStart = fromFile;
+          User = delivery.unit;
+          StandardInput = "file:${delivery.inboxFile}";
+          PrivateNetwork = true;
+          RestrictAddressFamilies = [ "AF_UNIX" ];
         };
       };
 
@@ -142,8 +176,11 @@ in
       systemd.services.systemd-time-wait-sync.serviceConfig.TimeoutStartSec = lib.mkDefault "5min";
 
       # The mirrors, the freshness record and the work of stage two: root's
-      # alone.
-      systemd.tmpfiles.rules = [ "d ${delivery.dir} 0700 root root -" ];
+      # alone, and the inbox, which only root writes to.
+      systemd.tmpfiles.rules = [
+        "d ${delivery.dir} 0700 root root -"
+        "d ${delivery.inbox} 0700 root root -"
+      ];
     })
 
     (lib.mkIf (delivery.on && enabled && cfg.repo.url != null && config.conf.platform == "nixos") {

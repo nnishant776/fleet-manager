@@ -260,6 +260,10 @@ func describeDelivery(record map[string]string, now time.Time) (string, error) {
 		what += ", version " + seq
 	}
 	what += ", signed " + orUnknownField(record["tagger_date"])
+	// A delivery from the inbox, which fleetmgr host deliver --protocol ssh fills.
+	if record["source"] == "local" {
+		what += ", delivered over SSH"
+	}
 	if !now.Before(notAfter) {
 		return "", fmt.Errorf("the last delivery it took (%s) was good until %s: renew the host's manifest with fleetmgr host deliver --renew", what, record["not_after"])
 	}

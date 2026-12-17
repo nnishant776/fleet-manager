@@ -32,6 +32,7 @@ In this chapter:
 - [The workflow](#the-workflow)
 - [Moving a host to delivery](#moving-a-host-to-delivery)
 - [Delivering and renewing](#delivering-and-renewing)
+- [When the registry is down](#when-the-registry-is-down)
 - [Moving a host back](#moving-a-host-back)
 - [Retiring a host](#retiring-a-host)
 - [What host check shows](#what-host-check-shows)
@@ -441,6 +442,61 @@ WantedBy=timers.target
 systemctl --user enable --now fleetmgr-renew.timer
 ```
 
+## When the registry is down
+
+When the registry cannot be reached, refuses your pushes, or holds back a
+host's file, deliver over SSH instead:
+
+```bash
+fleetmgr host deliver desk1 --protocol ssh --flake inventory --repo secrets
+```
+
+`--all` and `--renew` work as they do for the registry, and `--dry-run` shows
+what would happen. The run signs and pushes the manifests as usual, and
+builds each host's file exactly as for the registry. Then, for each host in
+turn, it:
+
+1. logs in to the host as support, as `fleetmgr host check` does;
+2. copies the file into the host's inbox, `/var/lib/fleet-sync/delivery/inbox`,
+   which only root can write;
+3. starts the host's sync, which takes the file from the inbox instead of
+   asking the registry, with every check it runs on a download, and waits for
+   it;
+4. reads the host's freshness record, which must name this very file;
+5. checks that the host runs the configuration commit the manifest names.
+
+A host that took its file gets the line `desk1: delivered over SSH 66317, and
+it took it`. A host that fails does not stop the others; the run ends with
+exit status 1. The host needs a system with an inbox, which a host has once it
+has synced to a fleet-manager that has delivery over SSH. Until then the run
+says `desk1 has no inbox`: deliver it through its registry first.
+
+To carry a host's file yourself, for an install from a file, write it to a
+directory instead:
+
+```bash
+fleetmgr host deliver laptop3 --protocol file --out /media/stick --flake inventory --repo secrets
+```
+
+It writes `<id>.age`, readable by you alone, and prints `laptop3: written
+<path> <size>`. The file is encrypted to the host's bundle key and padded, so the stick
+shows no more than its name and a rounded size.
+
+**When the forge is down too.** `--protocol ssh` and `file` go on with what
+your clones have: a fetch that fails is a note. A manifest that origin cannot
+take is delivered all the same and kept in your checkout as
+`refs/fleet/pending/desk1`, and the host's line ends `; its manifest is not on
+origin yet: the next host deliver pushes it`. The next `host deliver` does so
+first, whatever its protocol. One through the registry that still cannot push
+it fails the host, since CI would build on the older manifest on origin.
+
+**When the registry is back,** run a plain `fleetmgr host deliver --all --flake
+inventory --repo secrets`, so that the registry holds what the hosts took. Until
+then a host that took newer commits over SSH than the registry has says
+`delivery-behind`, then `rollback`, at its syncs. A host that only had its
+window renewed over SSH says nothing: the registry's older file is nothing
+newer to it, and never shortens the window it has.
+
 ## Moving a host back
 
 Remove `conf.fleet.delivery` from the host's definition (for a host that was
@@ -526,7 +582,9 @@ host whose manifest your checkout has, which is so once `host deliver` or
 
 The health step shows the host's freshness record beside the last sync
 (`delivery format 1, version 3, signed <time>, good until <time>`), and fails
-once that time has passed. It also shows the notice every account at the host
+once that time has passed. A delivery that came over SSH has no version, and
+says so: `delivery format 1, signed <time>, delivered over SSH, good until
+<time>`. It also shows the notice every account at the host
 gets when a sync stops, with what to do:
 
 | Notice | It means | What to do |
@@ -622,6 +680,20 @@ fleet-manager the inventory pins: pin one with bundle keys before
   again. A file refused with `(decrypt)` after `--identity` means the document
   had no bundle key: see [Variants](secrets-runbooks.md#variants) in
   *Secrets runbooks*.
+
+- **`host deliver --protocol ssh` says `desk1 has no inbox`.** The host runs a
+  system from before delivery over SSH. Deliver it through its registry, or
+  have it sync from there once, then try again.
+- **`host deliver --protocol ssh` says `desk1 did not take the file`.** The run
+  shows the end of the host's sync log, which says why. A file refused from the
+  inbox raises no notice at the host; its sync fails, with `the file in the
+  inbox was refused`, and the next one asks the registry again. A file signed
+  before the delivery the host has, with no newer commits, is not taken either:
+  the host has it already. `journalctl -u config-auto-update -u
+  fleetmgr-delivery-file` on the host has the whole story.
+- **A manifest stays pending.** Every `host deliver` tries to push
+  `refs/fleet/pending/desk1` first. If it fails its checks, the host's line
+  gives the commands to look at it and to drop it.
 
 The registry's refusals, the host's notices and their reasons are each listed in
 [Failure modes and debugging](delivery-internals.md#failure-modes-and-debugging).

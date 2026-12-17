@@ -127,6 +127,9 @@ type deliveryRun struct {
 	renew   bool   // sign every manifest anew
 	all     bool   // every host with a registry, and every host with a manifest left
 	fetched bool   // the inventory was fetched
+	// protocol is how the files go: oci, to the registries (the default); ssh,
+	// into each host's inbox; file, to out (deliver_local.go).
+	protocol, out string
 	// publishing: a host publish took for one with a manifest left, which has
 	// none on origin, is no host of the run, rather than skipped.
 	publishing bool
@@ -160,7 +163,11 @@ type deliveryHost struct {
 	seq       int
 	size      int64
 	contentID string
-	upload    bool // its registry holds other content: build and upload
+	upload    bool   // its registry holds other content: build and upload
+	path      string // where --protocol file wrote its file
+	// pending: its manifest was signed, but could not be pushed to origin
+	// (deliver_local.go).
+	pending bool
 	// viaWorkflow: its registry holds other content, and this run has no
 	// credentials to push there: the inventory's workflow does it.
 	viaWorkflow bool
@@ -255,7 +262,10 @@ func (r *deliveryRun) fetchInventory() error {
 	}
 	if _, err := fetchChecked(r.flake, "+refs/heads/main:refs/remotes/origin/main",
 		"+refs/heads/host/*:refs/remotes/origin/host/*", "+refs/tags/delivery/*:refs/fleet/delivery/*").OK("fetched main, the hosts' branches and their manifests").Run(r.x); err != nil {
-		return err
+		if r.oci() || r.x.Context.Err() != nil {
+			return err
+		}
+		r.x.UI.Note("could not fetch from the inventory's origin (" + err.Error() + "): this run delivers what the checkout has.")
 	}
 	r.fetched = true
 	r.findLeaving()
@@ -336,6 +346,10 @@ func (r *deliveryRun) readSecrets() {
 	for _, repo := range repos {
 		hosts := byRepo[repo]
 		_, err := fetchChecked(repo, "+refs/heads/host/*:refs/remotes/origin/host/*", "+refs/heads/user/*:refs/remotes/origin/user/*").OK("fetched the hosts' and the users' branches of " + repo).Run(r.x)
+		if err != nil && !r.oci() && r.x.Context.Err() == nil {
+			r.x.UI.Note("could not fetch from the origin of " + repo + " (" + err.Error() + "): this run delivers what the clone has.")
+			err = nil
+		}
 		addr := ""
 		if err == nil {
 			addr, err = fleetmgr.OriginOf(r.x, repo)
@@ -456,6 +470,11 @@ func (r *deliveryRun) readTags() {
 		h.oldObj = obj
 		h.old = h.tag
 		h.tag = nil
+	}
+	// A manifest an earlier run signed and could not push comes first
+	// (deliver_local.go).
+	for _, h := range r.live() {
+		r.readPending(h)
 	}
 }
 
@@ -652,15 +671,21 @@ func (r *deliveryRun) sign(h *deliveryHost, why string) error {
 	if err != nil {
 		return err
 	}
+	stale := false
 	if _, err := engine.Cmd("git", "-C", r.flake, "push", "--force-with-lease=refs/tags/"+tag+":"+h.oldObj, "origin",
 		"refs/tags/"+tag+":refs/tags/"+tag).
 		Explain(func(res engine.Result) string {
 			if strings.Contains(res.Stderr, "stale info") {
+				stale = true
 				return "origin's " + tag + " changed since this run fetched it: run this again"
 			}
 			return ""
 		}).OK("pushed " + tag).Run(x); err != nil {
-		return err
+		// Over SSH or to a file, the host need not wait for origin.
+		if r.oci() || stale || x.Context.Err() != nil {
+			return err
+		}
+		return r.keepPending(h, obj, err)
 	}
 	if _, err := gitRead(r.flake, "update-ref", "refs/fleet/delivery/"+h.name, obj).OK("noted it as origin's").Run(x); err != nil {
 		return err

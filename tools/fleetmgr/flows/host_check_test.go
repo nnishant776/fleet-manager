@@ -330,6 +330,26 @@ func TestHostCheckShowsWhatADeliveryHostTook(t *testing.T) {
 	}
 }
 
+func TestHostCheckSaysADeliveryCameOverSSH(t *testing.T) {
+	answers := healthyPi()
+	answers["systemctl show -p LoadState"] = "loaded\nsuccess\nSun 2026-10-18 18:21:40 IST\nage 50000000000 100000\n" +
+		"delivery\n" +
+		"delivery etag=\"" + strings.Repeat("cd", 32) + "\"\n" +
+		"delivery seq=\n" +
+		"delivery not_after=2099-03-16T00:00:00Z\n" +
+		"delivery tagger_date=2099-03-02T00:00:00Z\n" +
+		"delivery format=1\n" +
+		"delivery source=local\n"
+	err, _, out := runHostCheck(t, answers)
+	if err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	want := "✓ last sync: succeeded, at Sun 2026-10-18 18:21:40 IST; delivery format 1, signed 2099-03-02T00:00:00Z, delivered over SSH, good until 2099-03-16T00:00:00Z"
+	if !strings.Contains(out, want) {
+		t.Errorf("output lacks %q:\n%s", want, out)
+	}
+}
+
 func TestHostCheckSaysADeliveryHostHasTakenNoneYet(t *testing.T) {
 	answers := healthyPi()
 	answers["systemctl show -p LoadState"] = "loaded\nsuccess\nSun 2026-10-18 18:21:40 IST\nage 50000000000 100000\ndelivery\n"

@@ -24,7 +24,7 @@ no arguments offers these as a menu.
 | [`fleetmgr host adopt`](host-adopt.md) | Take in a running NixOS machine the inventory does not have, or the owner a personal machine made at its first boot |
 | [`fleetmgr host new`](host-new.md) | Write a new host's folder, publish it, print the install line, and set up its secrets from the enrollment file the installer makes |
 | [`fleetmgr inventory publish`](inventory-publish.md) | Cut each host's own files from main into its branch, host/\<name>, signed, and push them |
-| [`fleetmgr host deliver`](host-deliver.md) | Sign each delivery host's manifest, and push its bundle, encrypted to its bundle key, to its registry |
+| [`fleetmgr host deliver`](host-deliver.md) | Sign each delivery host's manifest, and push its bundle, encrypted to its bundle key, to its registry, or send it over SSH |
 | [`fleetmgr install`](install.md) | Install a host from the configuration onto this machine's disks, from the installer |
 | [`fleetmgr install prep`](install-prep.md) | Check the commits a host's install takes, and print the line to run on the installer |
 | [`fleetmgr setup`](setup.md) | Set up this machine as the maintainer's: recovery identity, signing key, both checkouts |

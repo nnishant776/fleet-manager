@@ -31,8 +31,8 @@ import (
 // HostDeliver signs, builds and uploads the delivery hosts' bundles.
 var HostDeliver = &engine.Flow{
 	Path:  []string{"host", "deliver"},
-	Title: "Deliver hosts through their registry",
-	Short: "Sign each delivery host's manifest, and push its bundle, encrypted to its bundle key, to its registry",
+	Title: "Deliver hosts through their registry, or over SSH",
+	Short: "Sign each delivery host's manifest, and push its bundle, encrypted to its bundle key, to its registry, or send it over SSH",
 	Long: "For hosts whose conf.fleet.delivery.url is set, which fetch from an oci:// registry instead of\n" +
 		"the forge. For each, fleetmgr fetches its branch of the inventory, its branch of the\n" +
 		"secrets and its users' branches, checks the manifest, the tag delivery/<host>, and signs\n" +
@@ -59,10 +59,21 @@ var HostDeliver = &engine.Flow{
 		"only when a tip moves, never for time alone; a run that finds it past its window with nothing new\n" +
 		"deletes delivery/<host> on origin, but only once its registry holds the last delivery; if it\n" +
 		"never got there, a new manifest is signed. Later runs skip the host.\n" +
-		"CI pushes the last delivery under that manifest, as for any host, and never signs or deletes one.",
+		"CI pushes the last delivery under that manifest, as for any host, and never signs or deletes one.\n\n" +
+		"--protocol says how the files go. oci, the default, is all of the above. ssh is the escape hatch\n" +
+		"when the registry fails: no registry is asked, and for each host the file is built as for the\n" +
+		"registry, copied as support into the host's inbox (/var/lib/fleet-sync/delivery/inbox), and\n" +
+		"the host's sync started, which reads it with no network and checks it as it checks a download.\n" +
+		"The run then checks that the host took that file. file writes each host's file, <id>.age, to\n" +
+		"--out, for an install from a file, carried on a stick. With ssh and file, a\n" +
+		"fetch that fails uses what the clones have, and a manifest that cannot be pushed to origin is\n" +
+		"delivered anyway and kept as pending: the next host deliver, of any protocol, pushes it first.\n" +
+		"--ci goes only with oci.",
 	Example: "  fleetmgr host deliver desk1 --flake inventory --repo secrets\n" +
 		"  fleetmgr host deliver --all --renew --flake inventory\n" +
-		"  fleetmgr host deliver --all --ci",
+		"  fleetmgr host deliver --all --ci\n" +
+		"  fleetmgr host deliver desk1 --protocol ssh\n" +
+		"  fleetmgr host deliver laptop3 --protocol file --out /media/stick",
 	Args: []string{"host"},
 	Rest: true,
 	Inputs: []engine.Input{
@@ -73,6 +84,11 @@ var HostDeliver = &engine.Flow{
 		{Name: "renew", Prompt: "Sign every manifest anew?", Help: "Sign each manifest anew, with every tip read now, though nothing moved; run it weekly", Bool: true},
 		{Name: "ci", Prompt: "Run as the inventory's CI job?",
 			Help: "Push with the job's GITHUB_TOKEN (for a registry on ghcr.io), never sign a manifest, skip a host whose manifest is behind, and ask nothing", Bool: true},
+		{Name: "protocol", Prompt: "How should the files go?", OneOf: []string{"oci", "ssh", "file"},
+			Help:    "oci: push to the hosts' registries; ssh: copy each into its host's inbox as support, and sync it; file: write each to --out",
+			Default: func(*engine.Ctx) (string, error) { return "oci", nil }},
+		{Name: "out", Prompt: "Directory to write the files to", Optional: true,
+			Help: "With --protocol file, and only with it: the directory each host's file, <id>.age, is written to"},
 		deliveryRepoInput,
 	},
 	Needs:   []string{"git", "nix", "age", "ssh-keygen"},
@@ -108,7 +124,7 @@ var HostDeliver = &engine.Flow{
 			Why: "The tag's manifest names the content id of the version there; the content id names the commits and the bundle key its bundle would be encrypted to. " +
 				"Only the hosts whose version holds something else are built and pushed. " +
 				"A version under a newer manifest than this one is left alone, and the host skipped.",
-			When: deliverHasHosts,
+			When: overRegistry(deliverHasHosts),
 			Do:   engine.Func(func(x *engine.Ctx) error { return runOf(x).checkRegistries() }),
 		},
 		{
@@ -116,13 +132,28 @@ var HostDeliver = &engine.Flow{
 			Why: "In a fresh bare repository: exactly the host's refs, with their full history, bundled and checked, then padded and encrypted with age to the host's bundle key alone. " +
 				"Each push gives the version three annotations: the content id, the manifest's signing time and the next sequence number. " +
 				"A host whose registry asks for credentials this run does not have is left to the inventory's workflow.",
-			When: deliverHasHosts,
+			When: overRegistry(deliverHasHosts),
 			Do:   engine.Func(func(x *engine.Ctx) error { return runOf(x).uploadAll() }),
+		},
+		{
+			Title: "Build and encrypt each host's file, and write it",
+			Why: "As for the registry: exactly the host's refs, with their full history, bundled and checked, then padded and encrypted with age to the host's bundle key alone. " +
+				"Each is written to --out as <id>.age, the host's id, which names no host.",
+			When: byProtocol("file", deliverHasHosts),
+			Do:   engine.Func(func(x *engine.Ctx) error { return runOf(x).writeFiles() }),
+		},
+		{
+			Title: "Build and encrypt each host's file, and send it to the host over SSH",
+			Why: "As for the registry, built and encrypted to the host's bundle key alone. As support, with no agent forwarded: the file goes into the host's inbox, " +
+				"/var/lib/fleet-sync/delivery/inbox, which only root can write to, and the host's sync is started. It reads the file with no network, checks it as it checks a download, " +
+				"and removes it. The run then reads the host's freshness record, to see that it took this file, and what it runs.",
+			When: byProtocol("ssh", deliverHasHosts),
+			Do:   engine.Func(func(x *engine.Ctx) error { return runOf(x).sendAll() }),
 		},
 		deliverWorkflowStep,
 		{
 			Title: "Report",
-			Why:   "One line per host: delivered <seq> <size>, unchanged, left to the inventory's workflow, started on <owner>/<name>, or skipped: <reason>.",
+			Why:   "One line per host: delivered <seq> <size>, unchanged, left to the inventory's workflow, started on <owner>/<name>, delivered over SSH <size>, written <path> <size>, or skipped: <reason>.",
 			Do:    engine.Func(func(x *engine.Ctx) error { return runOf(x).report() }),
 		},
 	},
@@ -171,6 +202,10 @@ func deliverStart(x *engine.Ctx) error {
 	r := runOf(x)
 	r.flake, r.repo = x.Value("flake"), x.Value("repo")
 	r.ci, r.renew, r.all = x.Value("ci") == "true", x.Value("renew") == "true", x.Value("all") == "true"
+	r.protocol, r.out = x.Value("protocol"), x.Value("out")
+	if r.protocol == "" {
+		r.protocol = "oci"
+	}
 	r.now = deliveryNow().UTC().Truncate(time.Second)
 	hosts, all := strings.Fields(x.Value("host")), x.Value("all") == "true"
 	switch {
@@ -180,6 +215,12 @@ func deliverStart(x *engine.Ctx) error {
 		return errors.New("name the hosts to deliver, or give --all")
 	case len(hosts) > 0 && all:
 		return errors.New("name hosts, or give --all, not both")
+	case r.ci && r.protocol != "oci":
+		return errors.New("--ci pushes to the registry: it goes only with --protocol oci")
+	case r.protocol == "file" && r.out == "":
+		return errors.New("--protocol file writes each host's file to a directory: give it with --out")
+	case r.protocol != "file" && r.out != "":
+		return errors.New("--out is where --protocol file writes the files: it goes only with that")
 	}
 	if r.ci {
 		// CI is a job, not a person: nothing to ask.
@@ -343,8 +384,14 @@ func (r *deliveryRun) build(h *deliveryHost) ([]byte, error) {
 			OK("fetched from " + from).Run(x)
 		return err
 	}
+	// The manifest this run delivers with, which is origin's unless this run
+	// signed one it could not push (deliver_local.go), under a ref of its own
+	// to fetch from.
+	if _, err := gitRead(r.flake, "update-ref", "refs/fleet/build/"+h.name, h.tagObj).OK("noted the manifest it is built with").Run(x); err != nil {
+		return nil, err
+	}
 	if err := fetch(inventory, "refs/remotes/origin/host/"+h.name+":"+delivery.ConfigRef,
-		"refs/fleet/delivery/"+h.name+":"+delivery.TagsRef+delivery.TagPrefix+h.name); err != nil {
+		"refs/fleet/build/"+h.name+":"+delivery.TagsRef+delivery.TagPrefix+h.name); err != nil {
 		return nil, err
 	}
 	specs := []string{"refs/remotes/origin/host/" + h.name + ":" + delivery.SecretsRef}
@@ -538,6 +585,18 @@ func (r *deliveryRun) report() error {
 				line += ", for its last delivery: it moves back to the forge"
 			}
 			lines = append(lines, line)
+		case "written":
+			line := fmt.Sprintf("%s: written %s %d", h.name, h.path, h.size)
+			if h.leaving {
+				line += ", its last: it moves back to the forge"
+			}
+			lines = append(lines, line+r.pendingNote(h))
+		case "sent":
+			line := fmt.Sprintf("%s: delivered over SSH %d, and it took it", h.name, h.size)
+			if h.leaving {
+				line += ", its last: it moves back to the forge"
+			}
+			lines = append(lines, line+r.pendingNote(h))
 		case "none":
 		case "moved":
 			lines = append(lines, h.name+": moved back to the forge, and its manifest delivery/"+h.name+" is removed")

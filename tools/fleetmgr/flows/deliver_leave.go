@@ -217,6 +217,10 @@ func userNames(fs []delivery.Floor) []string {
 // is not asked: its last delivery is the maintainer's own.
 func (r *deliveryRun) forgetWhenDelivered(h *deliveryHost) error {
 	m, x := h.old.Manifest, r.x
+	if !r.oci() {
+		r.skip(h, "its last delivery ran its window; a host deliver through its registry removes its manifest")
+		return nil
+	}
 	if !delivery.IsOCI(m.Store) {
 		return r.forgetManifest(h)
 	}

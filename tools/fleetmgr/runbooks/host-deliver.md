@@ -2,7 +2,7 @@
 
 # fleetmgr host deliver
 
-Sign each delivery host's manifest, and push its bundle, encrypted to its bundle key, to its registry.
+Sign each delivery host's manifest, and push its bundle, encrypted to its bundle key, to its registry, or send it over SSH.
 
 For hosts whose conf.fleet.delivery.url is set, which fetch from an oci:// registry instead of
 the forge. For each, fleetmgr fetches its branch of the inventory, its branch of the
@@ -35,12 +35,24 @@ deletes delivery/\<host> on origin, but only once its registry holds the last de
 never got there, a new manifest is signed. Later runs skip the host.
 CI pushes the last delivery under that manifest, as for any host, and never signs or deletes one.
 
+--protocol says how the files go. oci, the default, is all of the above. ssh is the escape hatch
+when the registry fails: no registry is asked, and for each host the file is built as for the
+registry, copied as support into the host's inbox (/var/lib/fleet-sync/delivery/inbox), and
+the host's sync started, which reads it with no network and checks it as it checks a download.
+The run then checks that the host took that file. file writes each host's file, \<id>.age, to
+--out, for an install from a file, carried on a stick. With ssh and file, a
+fetch that fails uses what the clones have, and a manifest that cannot be pushed to origin is
+delivered anyway and kept as pending: the next host deliver, of any protocol, pushes it first.
+--ci goes only with oci.
+
 ```
 fleetmgr host deliver [HOST]... [flags]
 
 fleetmgr host deliver desk1 --flake inventory --repo secrets
 fleetmgr host deliver --all --renew --flake inventory
 fleetmgr host deliver --all --ci
+fleetmgr host deliver desk1 --protocol ssh
+fleetmgr host deliver laptop3 --protocol file --out /media/stick
 ```
 
 ## Flags
@@ -52,6 +64,8 @@ fleetmgr host deliver --all --ci
 | `--all` | Every host whose conf.fleet.delivery.url is set |
 | `--renew` | Sign each manifest anew, with every tip read now, though nothing moved; run it weekly |
 | `--ci` | Push with the job's GITHUB_TOKEN (for a registry on ghcr.io), never sign a manifest, skip a host whose manifest is behind, and ask nothing |
+| `--protocol` | oci: push to the hosts' registries; ssh: copy each into its host's inbox as support, and sync it; file: write each to --out |
+| `--out` | With --protocol file, and only with it: the directory each host's file, \<id>.age, is written to |
 | `--repo` | For hosts that deliver through a registry: your clone of the secrets repository, or its name (fleetmgr repo list); by default the tool's own clone of the hosts' conf.secrets.repo.url, then FLEETMGR_SECRETS_REPO |
 
 Every command also takes `--dry-run` (show every step and command; look, but
@@ -76,8 +90,12 @@ A value that is neither given nor has a default is asked for on a terminal.
 
 8. **Build, encrypt and upload the changed hosts' bundles.** In a fresh bare repository: exactly the host's refs, with their full history, bundled and checked, then padded and encrypted with age to the host's bundle key alone. Each push gives the version three annotations: the content id, the manifest's signing time and the next sequence number. A host whose registry asks for credentials this run does not have is left to the inventory's workflow.
 
-9. **Start the inventory's deliver workflow.** For hosts whose oci:// registry asked for credentials this run does not have, as GitHub's does: the inventory's workflow, deliver.yml, runs fleetmgr host deliver --ci on main with its own GITHUB_TOKEN, and pushes their bundles under the manifests just pushed. It is started with your gh login on the inventory's origin. With FLEETMGR_REGISTRY_USERNAME and FLEETMGR_REGISTRY_PASSWORD set, host deliver pushes itself, and this is not needed.
+9. **Build and encrypt each host's file, and write it.** As for the registry: exactly the host's refs, with their full history, bundled and checked, then padded and encrypted with age to the host's bundle key alone. Each is written to --out as \<id>.age, the host's id, which names no host.
 
-10. **Report.** One line per host: delivered \<seq> \<size>, unchanged, left to the inventory's workflow, started on \<owner>/\<name>, or skipped: \<reason>.
+10. **Build and encrypt each host's file, and send it to the host over SSH.** As for the registry, built and encrypted to the host's bundle key alone. As support, with no agent forwarded: the file goes into the host's inbox, /var/lib/fleet-sync/delivery/inbox, which only root can write to, and the host's sync is started. It reads the file with no network, checks it as it checks a download, and removes it. The run then reads the host's freshness record, to see that it took this file, and what it runs.
+
+11. **Start the inventory's deliver workflow.** For hosts whose oci:// registry asked for credentials this run does not have, as GitHub's does: the inventory's workflow, deliver.yml, runs fleetmgr host deliver --ci on main with its own GITHUB_TOKEN, and pushes their bundles under the manifests just pushed. It is started with your gh login on the inventory's origin. With FLEETMGR_REGISTRY_USERNAME and FLEETMGR_REGISTRY_PASSWORD set, host deliver pushes itself, and this is not needed.
+
+12. **Report.** One line per host: delivered \<seq> \<size>, unchanged, left to the inventory's workflow, started on \<owner>/\<name>, delivered over SSH \<size>, written \<path> \<size>, or skipped: \<reason>.
 
 It needs `git`, `nix`, `age`, `ssh-keygen` on the PATH; `fleetmgr doctor` says where to get them.

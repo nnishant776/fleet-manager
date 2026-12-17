@@ -42,7 +42,12 @@
 # - past its window, with nothing newer, the host is stale, and a file signed
 #   before what it has does not renew its window; a renewed file clears it;
 # - a clock before the signing time of what the host has, and a clock never
-#   synchronized: time.
+#   synchronized: time;
+# - the inbox: a file put there as root is taken with the registry down, by a
+#   unit with no network, and the same file again is nothing newer; the
+#   registry's file, signed before it, then keeps its window; a file of
+#   another id, a damaged one, one whose window has ended, one with older
+#   commits, and a link are refused with no notice, and removed.
 # Run it with `nix build .#checks.x86_64-linux.fleet-delivery`.
 { pkgs, inputs }:
 let
@@ -640,5 +645,85 @@ pkgs.testers.runNixOSTest {
         laptop3.succeed("touch /run/systemd/timesync/synchronized")
         assert sync() == 0, logs()
         laptop3.fail("test -e /var/lib/fleet-sync/status")
+
+    # The inbox: a file fleetmgr puts there over SSH, as root, when the
+    # registry fails. The host has "renewed", signed at T0 + 20 days; the clock
+    # moves on a day, past the files signed after it.
+    clock(T0 + 21 * DAY)
+    INBOX = "/var/lib/fleet-sync/delivery/inbox"
+
+    def inbox(name):
+        laptop3.succeed(f"install -m 0600 ${fx}/files/{name}.age {INBOX}/{ID}.age")
+
+    with subtest("the inbox is root's, and the unit that reads it has no network"):
+        laptop3.succeed(f"test \"$(stat -c '%U %a' {INBOX})\" = 'root 700'")
+
+        def unit(prop):
+            return laptop3.succeed(f"systemctl show -p {prop} --value fleetmgr-delivery-file.service").strip()
+
+        assert unit("PrivateNetwork") == "yes", unit("PrivateNetwork")
+        assert unit("User") == "fleetmgr-delivery-fetch", unit("User")
+        assert unit("DynamicUser") == "yes", unit("DynamicUser")
+
+    with subtest("a delivery through the inbox, with the registry down"):
+        registry.succeed("systemctl stop registry.service")
+        inbox("inbox-renewal")
+        assert sync() == 0, logs()
+        assert records() == taken, records()
+        laptop3.fail(f"test -e {INBOX}/{ID}.age")
+        laptop3.fail("test -e /var/lib/fleet-sync/status")
+        assert last("etag") == etag("inbox-renewal"), last("etag")
+        assert last("source") == "local" and last("seq") == "", (last("source"), last("seq"))
+        assert last("tagger_date") == "2027-03-21T12:00:00Z", last("tagger_date")
+        assert last("not_after") == "2027-04-04T12:00:00Z", last("not_after")
+        assert "taking the file in the inbox instead of asking the registry" in journal("config-auto-update")
+        assert ", from the inbox:" in journal("config-auto-update")
+        assert "from its inbox" in journal("fleetmgr-delivery-file")
+
+    with subtest("the same file again is the one the host took last"):
+        inbox("inbox-renewal")
+        assert sync() == 0, logs()
+        assert "the file in the inbox is the one this machine took last" in journal("config-auto-update")
+        laptop3.fail(f"test -e {INBOX}/{ID}.age")
+
+    with subtest("the registry back, a version behind the inbox's: nothing newer, and the window kept"):
+        registry.succeed("systemctl start registry.service")
+        registry.wait_for_open_port(443)
+        serve("renewed", seq=5)
+        assert sync() == 0, logs()
+        laptop3.fail("test -e /var/lib/fleet-sync/status")
+        assert "the registry's file was signed 2027-03-21T00:00:00Z" in journal("config-auto-update")
+        assert last("etag") == etag("inbox-renewal") and last("source") == "local", (last("etag"), last("source"))
+        assert last("not_after") == "2027-04-04T12:00:00Z", last("not_after")
+
+    # inbox_refused CASE NAME WHY: the file NAME, put in the inbox, is refused
+    # with no notice, the records as they were, and the file gone.
+    def inbox_refused(case, name, why):
+        with subtest(f"refused through the inbox: {case}"):
+            inbox(name)
+            assert sync() != 0
+            laptop3.fail("test -e /var/lib/fleet-sync/status")
+            laptop3.fail(f"test -e {INBOX}/{ID}.age")
+            assert records() == taken, (case, records())
+            assert mirrors() == held, (case, mirrors())
+            assert last("etag") == etag("inbox-renewal"), (case, last("etag"))
+            assert f"the file in the inbox was refused ({why}" in journal("config-auto-update"), (case, why)
+
+    inbox_refused("another host's id", "wrong-id", "its manifest is for another id")
+    inbox_refused("damaged bytes", "truncated", "the file does not decrypt with this machine's bundle key, or it is damaged")
+    inbox_refused("an ended window", "expired", "its manifest's window ended at")
+    inbox_refused("older commits", "inbox-older",
+                  "it holds older commits than this machine has, of the configuration, this machine's secrets, the secrets of dave")
+
+    with subtest("refused through the inbox: a link"):
+        laptop3.succeed(f"ln -s ${fx}/files/inbox-renewal.age {INBOX}/{ID}.age")
+        assert sync() != 0
+        laptop3.fail(f"test -e {INBOX}/{ID}.age || test -L {INBOX}/{ID}.age")
+        assert "the file in the inbox was refused (it is not a file root put there" in journal("config-auto-update")
+        laptop3.fail("test -e /var/lib/fleet-sync/status")
+
+    with subtest("after those, the registry's file again: nothing newer"):
+        assert sync() == 0, logs()
+        assert last("etag") == etag("inbox-renewal"), last("etag")
   '';
 }

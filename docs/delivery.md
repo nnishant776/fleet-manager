@@ -35,6 +35,7 @@ In this chapter:
 - [Who may push](#who-may-push)
 - [What the registry is trusted with](#what-the-registry-is-trusted-with)
 - [On the host](#on-the-host)
+- [When the registry fails](#when-the-registry-fails)
 - [Install, first boot and moving back](#install-first-boot-and-moving-back)
 - [Scaling](#scaling)
 - [Not built yet](#not-built-yet)
@@ -461,6 +462,41 @@ reads the registry anonymously, as a host does. `fleetmgr host check` shows the
 manifest, the registry's newest version beside what the host last accepted, and
 what each notice asks for. See
 [What host check shows](delivery-runbook.md#what-host-check-shows).
+
+## When the registry fails
+
+A hosted registry can go down, hold updates back, or lose the account it
+lives in. Delivery has a way around it that keeps every rule:
+`fleetmgr host deliver --protocol ssh`. It signs the manifests as usual and
+builds each host's file exactly as for the registry, encrypted to the host's
+bundle key. Then, instead of pushing it, it logs in to the host as support,
+puts the file in the host's inbox, `/var/lib/fleet-sync/delivery/inbox`, and
+starts the host's sync. The host reads the file with no network at all, in
+the same kind of sandbox as a download, and runs every check it runs on a
+download: the decryption, the padding, the bundle, the signed manifest, the
+time rules, the floors and the rollback records. The run then checks that the
+host took that very file. Only root can write the inbox; fleetmgr fills it
+over SSH, as support. The host removes the file once it has read it, taken or
+not. One that fails a check raises no notice, since the person who sent it
+sees why.
+
+`--protocol file --out <dir>` writes each host's file, `<id>.age`, to a
+directory instead, for an install from a file.
+
+The escape hatch covers the registry, not the rest of the internet. A file
+carries the configuration and the secrets, not the software, so a host still
+fetches the flake's inputs and the packages from where they live, as it
+always does. When the forge is down too, the run delivers what your clones
+have, and keeps a manifest it could not push as pending, for the next
+`host deliver` to push first.
+
+A host's freshness record never moves back, so the registry's older file does
+not undo a delivery over SSH when the registry returns. If it holds older
+commits than the host took, the host says `delivery-behind`, then `rollback`,
+until a plain `host deliver` brings the registry up to date. How to do it is
+in [When the registry is down](delivery-runbook.md#when-the-registry-is-down),
+and the detail in [The inbox](delivery-internals.md#the-inbox) and [Delivery
+over SSH, and to a file](delivery-internals.md#delivery-over-ssh-and-to-a-file).
 
 ## Install, first boot and moving back
 

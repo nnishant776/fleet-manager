@@ -80,7 +80,8 @@ in
     text = ''
       usage() {
         cat >&2 <<'EOF'
-      usage: fleetmgr-delivery fetch --url REGISTRY --id ID --host H --max-bytes N [--blob-hosts "H..."]
+      usage: fleetmgr-delivery fetch (--url REGISTRY [--blob-hosts "H..."] | --file FILE)
+                                     --id ID --host H --max-bytes N
                                      [--out DIR] [--identity FILE] [--request FILE]
              fleetmgr-delivery check --bundle FILE --repo DIR --host H --id ID --registry URL
                                      --window-days N --signers FILE [--reason FILE] [--now SECONDS]
@@ -93,7 +94,9 @@ in
       REGISTRY is oci://REGISTRY/REPOSITORY, where the file is the layer of the
       manifest tagged ID. --blob-hosts lists the hosts, with an optional
       port, the registry may send the file on to; without it, those
-      conf.fleet.delivery.blobHosts defaults to for the registry.
+      conf.fleet.delivery.blobHosts defaults to for the registry. --file
+      reads the file from FILE instead, or from standard input when FILE is
+      -, and asks nothing of any network: the inbox, and the installer.
 
       check takes a bundle into DIR, a new repository, and checks it and its
       manifest. It prints what the manifest says, and exits with 30 when the
@@ -121,12 +124,13 @@ in
         *) echo "fleetmgr-delivery: unknown command '$1'" >&2; usage ;;
       esac
 
-      url="" host="" max="" out="" identity="" request="" blob_hosts="" blob_hosts_given=0
+      url="" file="" host="" max="" out="" identity="" request="" blob_hosts="" blob_hosts_given=0
       bundle="" repo="" id="" registry="" window="" signers="" reason_file="" now="" dir="" ref=""
       users=()
       while [ $# -gt 0 ]; do
         case "$1" in
           --url)         url="''${2:?--url needs a value}"; shift 2 ;;
+          --file)        file="''${2:?--file needs a value}"; shift 2 ;;
           --blob-hosts)  blob_hosts="''${2?--blob-hosts needs a value}"; blob_hosts_given=1; shift 2 ;;
           --host)        host="''${2:?--host needs a value}"; shift 2 ;;
           --max-bytes)   max="''${2:?--max-bytes needs a value}"; shift 2 ;;
@@ -197,31 +201,37 @@ in
 
       case "$command" in
         fetch)
-          [ -n "$url" ] && [ -n "$id" ] && [ -n "$max" ] || usage
+          [ -n "$id" ] && [ -n "$max" ] || usage
+          if [ -n "$url" ] && [ -n "$file" ] || [ -z "$url$file" ]; then
+            echo "fleetmgr-delivery: fetch takes its file from --url or from --file, one of them" >&2
+            usage
+          fi
           [[ "$max" =~ ^[1-9][0-9]{0,11}$ ]] || fail "not a size: $max"
           [[ "$id" =~ ^[0-9a-f]{32}$ ]] || fail "not an id: $id"
 
           # Where the file comes from: a registry, with the hosts it may send
-          # the file on to.
+          # the file on to, or a file.
           oci_url=${lib.escapeShellArg "^${oci.urlPattern}$"}
           host_port=${lib.escapeShellArg "^${oci.registry}$"}
           https_url='^https://([^/?#@[:space:]]+)([/?][^[:space:]]*)?$'
-          [[ "$url" =~ $oci_url ]] \
-            || fail "not the address of a registry, oci://<registry>/<repository>: $url"
-          where="''${url#oci://}"
-          registry="''${where%%/*}"
-          repository="''${where#*/}"
-          if [ "$blob_hosts_given" -eq 0 ]; then
-            case "$registry" in
-              ${blobHostsCases}
-              *) blob_hosts="" ;;
-            esac
-          fi
           listed=()
-          read -r -a listed <<< "$blob_hosts"
-          for h in "''${listed[@]}"; do
-            [[ "$h" =~ $host_port ]] || fail "not a host with an optional port: $h"
-          done
+          if [ -n "$url" ]; then
+            [[ "$url" =~ $oci_url ]] \
+              || fail "not the address of a registry, oci://<registry>/<repository>: $url"
+            where="''${url#oci://}"
+            registry="''${where%%/*}"
+            repository="''${where#*/}"
+            if [ "$blob_hosts_given" -eq 0 ]; then
+              case "$registry" in
+                ${blobHostsCases}
+                *) blob_hosts="" ;;
+              esac
+            fi
+            read -r -a listed <<< "$blob_hosts"
+            for h in "''${listed[@]}"; do
+              [[ "$h" =~ $host_port ]] || fail "not a host with an optional port: $h"
+            done
+          fi
 
           out="''${out:-''${STATE_DIRECTORY:-}}"
           identity="''${identity:-''${CREDENTIALS_DIRECTORY:-}/bundle-identity}"
@@ -300,6 +310,80 @@ in
             etag="$(sed -n '/^etag=/{s///p;q}' "$request")"
           fi
           [[ "$etag" =~ ^\"[0-9a-f]{64}\"$ ]] || etag=""
+
+          # take: the file in $tmp/file, its SHA-256 sum and the registry's
+          # sequence number seq, wherever it came from. Its checks, and what
+          # it holds handed over.
+          take() {
+            printf 'age-encryption.org/v1\n' > "$tmp/magic"
+            head -c 22 "$tmp/file" | cmp -s - "$tmp/magic" || drop not-age "it is not an age file"
+            if ! age --decrypt -i "$identity" -o "$tmp/plain" "$tmp/file" 2>"$tmp/err"; then
+              cat "$tmp/err" >&2
+              drop decrypt "it does not decrypt with this machine's bundle key, or it is damaged"
+            fi
+            rm -f "$tmp/file"
+
+            # What it holds: a line "fleetmgr-delivery-v1 <length>", the bundle,
+            # exactly that many bytes, then nothing but the zeros it was padded
+            # with.
+            unpad() {  # unpad PLAIN BUNDLE
+              local n line total
+              n="$(head -c 34 "$1" | sed -nE '1s/^fleetmgr-delivery-v1 (0|[1-9][0-9]{0,11})$/\1/p')"
+              [[ "$n" =~ ^(0|[1-9][0-9]{0,11})$ ]] || return 1
+              printf 'fleetmgr-delivery-v1 %s\n' "$n" > "$tmp/line"
+              line="$(stat -c %s "$tmp/line")"
+              head -c "$line" "$1" | cmp -s - "$tmp/line" || return 1
+              total="$(stat -c %s "$1")"
+              [ $((line + n)) -le "$total" ] || return 1
+              dd if="$1" of="$2" iflag=skip_bytes,count_bytes skip="$line" count="$n" bs=1M status=none
+              [ "$(stat -c %s "$2")" -eq "$n" ] || return 1
+              cmp -s -i "$((line + n)):0" -n "$((total - line - n))" "$1" /dev/zero
+            }
+            unpad "$tmp/plain" "$tmp/bundle" \
+              || drop padding "it does not hold a delivery's line, a bundle of the length the line gives, and only zeros after it"
+            rm -f "$tmp/plain"
+
+            # A first filter, so that root never takes a bundle git has not
+            # already read once, here: the header, the refs, and every object
+            # through git's checks.
+            bundle_refs "$tmp/bundle" "$host" > "$tmp/refs" \
+              || drop refs "its bundle does not hold exactly the refs of a delivery"
+            git init -q --bare --template= "$tmp/scratch"
+            s() {
+              git --git-dir="$tmp/scratch" -c fetch.fsckObjects=true -c transfer.fsckObjects=true \
+                -c gpg.format=ssh "$@"
+            }
+            if ! s bundle verify -q "$tmp/bundle" >/dev/null 2>"$tmp/err"; then
+              cat "$tmp/err" >&2
+              drop bundle "its bundle is damaged or not complete"
+            fi
+            s bundle list-heads "$tmp/bundle" | sort > "$tmp/heads"
+            cmp -s "$tmp/refs" "$tmp/heads" || drop refs "its bundle does not hold exactly the refs of a delivery"
+            if ! s fetch -q --no-write-fetch-head "$tmp/bundle" 'refs/*:refs/*' 2>"$tmp/err"; then
+              cat "$tmp/err" >&2
+              drop fsck "git's checks of the objects in its bundle failed"
+            fi
+
+            cp "$tmp/bundle" "$out/bundle.tmp"
+            mv -f "$out/bundle.tmp" "$out/bundle"
+            result new "etag=\"$sum\"" "seq=$seq"
+          }
+
+          # From a file, no network at all: its digest is its ETag, as at a
+          # registry, and it has no sequence number.
+          if [ -n "$file" ]; then
+            if [ "$file" = - ]; then
+              head -c $((max + 1)) > "$tmp/file" || fail "could not read the file from standard input"
+            else
+              head -c $((max + 1)) -- "$file" > "$tmp/file" || fail "could not read $file"
+            fi
+            [ "$(stat -c %s "$tmp/file")" -le "$max" ] || drop too-large "it is larger than $max bytes"
+            sum="$(sha256sum "$tmp/file" | cut -d' ' -f1)" seq=""
+            if [ "\"$sum\"" = "$etag" ]; then
+              result unchanged
+            fi
+            take
+          fi
 
           api="https://$registry/v2/$repository"
           auth=()
@@ -425,58 +509,7 @@ in
           [ "$(sha256sum "$tmp/file" | cut -d' ' -f1)" = "$sum" ] \
             || drop blob "it is not the file its manifest names"
 
-          printf 'age-encryption.org/v1\n' > "$tmp/magic"
-          head -c 22 "$tmp/file" | cmp -s - "$tmp/magic" || drop not-age "it is not an age file"
-          if ! age --decrypt -i "$identity" -o "$tmp/plain" "$tmp/file" 2>"$tmp/err"; then
-            cat "$tmp/err" >&2
-            drop decrypt "it does not decrypt with this machine's bundle key, or it is damaged"
-          fi
-          rm -f "$tmp/file"
-
-          # What it holds: a line "fleetmgr-delivery-v1 <length>", the bundle,
-          # exactly that many bytes, then nothing but the zeros it was padded
-          # with.
-          unpad() {  # unpad PLAIN BUNDLE
-            local n line total
-            n="$(head -c 34 "$1" | sed -nE '1s/^fleetmgr-delivery-v1 (0|[1-9][0-9]{0,11})$/\1/p')"
-            [[ "$n" =~ ^(0|[1-9][0-9]{0,11})$ ]] || return 1
-            printf 'fleetmgr-delivery-v1 %s\n' "$n" > "$tmp/line"
-            line="$(stat -c %s "$tmp/line")"
-            head -c "$line" "$1" | cmp -s - "$tmp/line" || return 1
-            total="$(stat -c %s "$1")"
-            [ $((line + n)) -le "$total" ] || return 1
-            dd if="$1" of="$2" iflag=skip_bytes,count_bytes skip="$line" count="$n" bs=1M status=none
-            [ "$(stat -c %s "$2")" -eq "$n" ] || return 1
-            cmp -s -i "$((line + n)):0" -n "$((total - line - n))" "$1" /dev/zero
-          }
-          unpad "$tmp/plain" "$tmp/bundle" \
-            || drop padding "it does not hold a delivery's line, a bundle of the length the line gives, and only zeros after it"
-          rm -f "$tmp/plain"
-
-          # A first filter, so that root never takes a bundle git has not
-          # already read once, here: the header, the refs, and every object
-          # through git's checks.
-          bundle_refs "$tmp/bundle" "$host" > "$tmp/refs" \
-            || drop refs "its bundle does not hold exactly the refs of a delivery"
-          git init -q --bare --template= "$tmp/scratch"
-          s() {
-            git --git-dir="$tmp/scratch" -c fetch.fsckObjects=true -c transfer.fsckObjects=true \
-              -c gpg.format=ssh "$@"
-          }
-          if ! s bundle verify -q "$tmp/bundle" >/dev/null 2>"$tmp/err"; then
-            cat "$tmp/err" >&2
-            drop bundle "its bundle is damaged or not complete"
-          fi
-          s bundle list-heads "$tmp/bundle" | sort > "$tmp/heads"
-          cmp -s "$tmp/refs" "$tmp/heads" || drop refs "its bundle does not hold exactly the refs of a delivery"
-          if ! s fetch -q --no-write-fetch-head "$tmp/bundle" 'refs/*:refs/*' 2>"$tmp/err"; then
-            cat "$tmp/err" >&2
-            drop fsck "git's checks of the objects in its bundle failed"
-          fi
-
-          cp "$tmp/bundle" "$out/bundle.tmp"
-          mv -f "$out/bundle.tmp" "$out/bundle"
-          result new "etag=\"$sum\"" "seq=$seq"
+          take
           ;;
 
         check)

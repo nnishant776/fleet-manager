@@ -189,9 +189,10 @@ let
       }${lib.optionalString delivery.on ''
 
         # This machine takes its commits from the registry (fleet/delivery.nix):
-        # the delivery step downloads and checks its file, and only then puts
-        # the commits in the mirrors the syncs below fetch from. A run that
-        # finds nothing newer goes on with the mirrors as they are.
+        # the delivery step downloads and checks its file, or the one in its
+        # inbox, and only then puts the commits in the mirrors the syncs below
+        # fetch from. A run that finds nothing newer goes on with the mirrors
+        # as they are.
         rc=0
         ${lib.getExe delivery.step} || rc=$?
         reason="$(cat ${delivery.dir}/reason 2>/dev/null || true)"
@@ -204,6 +205,9 @@ let
           24) stop delivery-behind "The registry holds an older update for this machine than the one it has (of ''${reason:-its commits}), so it is not updating for now. It keeps running its current configuration." ;;
           25) stop rollback "The registry has served this machine an older update than the one it has (of ''${reason:-its commits}) several runs in a row; it could be an attempt to take the machine back. It keeps running its current configuration." ;;
           26) stop stale "The update this machine has from the registry is past the date the maintainer vouched for it until, and no newer one has arrived, so it is not updating. It keeps running its current configuration." ;;
+          # The file in the inbox failed a check: whoever put it there over SSH
+          # sees why, and the next run asks the registry. No notice.
+          27) log "the file in the inbox was refused (''${reason:-a check failed}); the next run asks the registry"; exit 1 ;;
           *) log "the delivery step failed with code $rc"; exit 1 ;;
         esac
 

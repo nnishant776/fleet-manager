@@ -289,6 +289,10 @@ in
         deliver older-ahead config="$C2" secrets="$S2" users="dave:$U3:$U2" at=$(($(t 0) - 43200))
         deliver older-same users="dave:$U3:$U2" at=$(($(t 0) + 43200))
         deliver older-longer at="$(t 1)" window=20
+        # Through the inbox: the commits of "renewed", signed half a day after it;
+        # and the first delivery's, signed a quarter of a day after it.
+        deliver inbox-renewal at=$(($(t 20) + 43200))
+        deliver inbox-older config="$C2" secrets="$S2" users="dave:$U2:$U2" at=$(($(t 20) + 21600))
         # Refused.
         deliver other-host recipient="$desk1_bundle"
         deliver to-age-key recipient="$host"

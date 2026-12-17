@@ -55,7 +55,9 @@ type ociRun struct {
 	ghFails  bool
 	// leaving: the host's definition no longer sets conf.fleet.delivery.url.
 	leaving bool
-	mu      sync.Mutex
+	// wrap, when set, makes the runner of a run from the stub deliver would use.
+	wrap func(ociStub) engine.Runner
+	mu   sync.Mutex
 }
 
 func newOCIRun(t *testing.T) (*dlFixture, *ociRun) {
@@ -92,7 +94,11 @@ func (o *ociRun) deliver(flags map[string]string) error {
 		settings = []byte(o.settings)
 	}
 	x := f.ctx()
-	x.Runner = ociStub{settings: string(settings), mu: &o.mu, gh: &o.gh, ghFails: o.ghFails}
+	stub := ociStub{settings: string(settings), mu: &o.mu, gh: &o.gh, ghFails: o.ghFails}
+	x.Runner = stub
+	if o.wrap != nil {
+		x.Runner = o.wrap(stub)
+	}
 	x.LookPath = func(tool string) (string, error) {
 		if tool == "nix" || tool == "gh" {
 			return "/stub/" + tool, nil
