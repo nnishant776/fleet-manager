@@ -163,7 +163,7 @@
           pkgs = nixpkgs.legacyPackages.x86_64-linux;
           fleetmgr = self.packages.x86_64-linux.fleetmgr;
         };
-        # fleetmgr deliver and publish, end to end, against a stand-in for the store.
+        # fleetmgr host deliver and publish, end to end, against a stand-in for the store.
         fleet-deliver = import ./tests/fleet/deliver.nix {
           pkgs = nixpkgs.legacyPackages.x86_64-linux;
           fleetmgr = self.packages.x86_64-linux.fleetmgr;

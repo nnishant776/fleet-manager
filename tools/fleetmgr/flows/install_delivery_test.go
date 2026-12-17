@@ -83,7 +83,7 @@ func TestPrepRefusesADeliveryLineTheInstallerWouldRefuse(t *testing.T) {
 		if strings.Contains(out, "sh /tmp/bootstrap") {
 			t.Errorf("%s: printed the line anyway", name)
 		}
-		if name != "an old installer" && !strings.Contains(out, "fleetmgr deliver nas") && !strings.Contains(out, "fleetmgr trust signers") {
+		if name != "an old installer" && !strings.Contains(out, "fleetmgr host deliver nas") && !strings.Contains(out, "fleetmgr trust signers") {
 			t.Errorf("%s: does not say what to run", name)
 		}
 	}
@@ -130,7 +130,7 @@ func TestInstallPassesTheStoreOnToOSInstall(t *testing.T) {
 		if strings.Contains(cmds, "nixosConfigurations") {
 			t.Errorf("read the host before it was installed:\n%s", cmds)
 		}
-		if !strings.Contains(out.String(), "fleetmgr deliver nas") {
+		if !strings.Contains(out.String(), "fleetmgr host deliver nas") {
 			t.Errorf("does not say to deliver it:\n%s", out)
 		}
 	}

@@ -634,7 +634,7 @@ func ReadEnrollment() engine.Step {
 func WriteEnrollment() engine.Step {
 	return engine.Step{
 		Title: "Write the enrollment record",
-		Why:   "enroll holds the host's public identity as the host wrote it. Hosts do not read it; fleetmgr deliver encrypts the host's bundles to the bundle key it names, and it records what the branch was made for.",
+		Why:   "enroll holds the host's public identity as the host wrote it. Hosts do not read it; fleetmgr host deliver encrypts the host's bundles to the bundle key it names, and it records what the branch was made for.",
 		Do: engine.Func(func(x *engine.Ctx) error {
 			if x.Options.DryRun {
 				x.UI.Skip("dry run: not written")

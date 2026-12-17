@@ -72,7 +72,7 @@ func deliveryInventory(x *engine.Ctx) (path, arg string) {
 func deliverPushedStep(pushed func(*engine.Ctx) ([]string, string)) engine.Step {
 	return engine.Step{
 		Title: "Deliver the hosts that fetch from a registry",
-		Why: "A host whose conf.fleet.delivery.url is set takes only the secrets commit its manifest names, so fleetmgr deliver signs the manifest anew " +
+		Why: "A host whose conf.fleet.delivery.url is set takes only the secrets commit its manifest names, so fleetmgr host deliver signs the manifest anew " +
 			"and uploads the host's bundle. A host without a registry fetches the branch itself, and is left as it is.",
 		When: func(x *engine.Ctx) (bool, string) {
 			x.Values["deliver_hosts"], x.Values["deliver_inventory"] = "", ""
@@ -84,7 +84,7 @@ func deliverPushedStep(pushed func(*engine.Ctx) ([]string, string)) engine.Step 
 			path, arg := deliveryInventory(x)
 			if path == "" {
 				return false, "no inventory is known to tell whether " + named + " fetches from a registry (--inventory); " +
-					"if one does, run fleetmgr deliver for it now, or it keeps the secrets it has"
+					"if one does, run fleetmgr host deliver for it now, or it keeps the secrets it has"
 			}
 			out, err := engine.Silently(x, nil, "nix", deliveryEvalArgs(path)...)
 			if err != nil {
@@ -127,7 +127,7 @@ func deliverPushedStep(pushed func(*engine.Ctx) ([]string, string)) engine.Step 
 				}
 				inv = arg
 			}
-			args := append(append([]string{"deliver"}, hosts...), "--flake", inv, "--repo", x.Value("repo"))
+			args := append(append([]string{"host", "deliver"}, hosts...), "--flake", inv, "--repo", x.Value("repo"))
 			if x.Options.Yes {
 				args = append(args, "--yes")
 			}
@@ -220,7 +220,7 @@ func checkHostDelivery(x *engine.Ctx) error {
 	m := h.tag.Manifest
 	when := "good until " + delivery.FormatTime(m.NotAfter)
 	if !deliveryNow().Before(m.NotAfter) {
-		x.UI.Fail("its manifest ran out at " + delivery.FormatTime(m.NotAfter) + ": run fleetmgr deliver --renew")
+		x.UI.Fail("its manifest ran out at " + delivery.FormatTime(m.NotAfter) + ": run fleetmgr host deliver --renew")
 	} else {
 		x.UI.OK("its manifest, signed " + delivery.FormatTime(h.tag.Tagger) + ", " + when)
 	}
@@ -270,7 +270,7 @@ func registryNewest(x *engine.Ctx, host string, m delivery.Manifest) (delivery.V
 	case err != nil:
 		return v, fmt.Errorf("asking %s: %w", c.Address.Registry, err)
 	case cur == nil:
-		return v, fmt.Errorf("%s has no version for %s's id: run fleetmgr deliver %s", m.Store, host, host)
+		return v, fmt.Errorf("%s has no version for %s's id: run fleetmgr host deliver %s", m.Store, host, host)
 	}
 	x.UI.OK(fmt.Sprintf("the registry's newest version is %d, %d bytes, under a manifest signed at %s; its digest is %s",
 		cur.Seq, cur.Layer.Size, delivery.FormatTime(cur.ManifestTime), cur.Digest))

@@ -46,7 +46,7 @@ var HostNew = &engine.Flow{
 		"\n" +
 		"With --delivery <registry url>, the host takes its configuration and secrets from that registry instead of the forge:\n" +
 		"conf.nix also sets conf.fleet.delivery, with a new random id, the install line also names the registry, the id and\n" +
-		"the SHA-256 of the signers file you trust, and part 2 ends by running fleetmgr deliver for the host, so that its\n" +
+		"the SHA-256 of the signers file you trust, and part 2 ends by running fleetmgr host deliver for the host, so that its\n" +
 		"file is at the registry. The deploy keys are made and registered all the same.",
 	Example: "  fleetmgr host new desk1 --flake inventory --repo secrets\n" +
 		"  fleetmgr host new desk1 --flake inventory --repo secrets --platform x86_64-linux --role developer \\\n" +

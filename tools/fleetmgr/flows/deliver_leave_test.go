@@ -155,7 +155,7 @@ func TestCISkipsALeavingHostWhoseTipsMoved(t *testing.T) {
 	err := o.deliver(map[string]string{"all": "true", "ci": "true"})
 	var exit *ExitError
 	if !errors.As(err, &exit) || exit.Code != 2 ||
-		!strings.Contains(flat(f.out.String()), "the maintainer's next deliver signs its last delivery") {
+		!strings.Contains(flat(f.out.String()), "the maintainer's next host deliver signs its last delivery") {
 		t.Errorf("%v\n%s", err, f.out)
 	}
 	if tag, _ := f.originTag(); tag != tag1 || len(o.reg.Versions(dlID)) != 1 {
@@ -172,7 +172,7 @@ func TestCISkipsALeavingHostPastItsWindow(t *testing.T) {
 	err := o.deliver(map[string]string{"all": "true", "ci": "true"})
 	var exit *ExitError
 	if !errors.As(err, &exit) || exit.Code != 2 ||
-		!strings.Contains(flat(f.out.String()), "its last delivery ran its window; the maintainer's next deliver removes its manifest") {
+		!strings.Contains(flat(f.out.String()), "its last delivery ran its window; the maintainer's next host deliver removes its manifest") {
 		t.Errorf("%v\n%s", err, f.out)
 	}
 	if tag, _ := f.originTag(); tag != tag1 {

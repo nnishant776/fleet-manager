@@ -348,7 +348,7 @@ the TPM as `os-install` printed.
   before the bundle key**), export again and install again. Any other host
   needs nothing now: `fleetmgr host enroll laptop1 --flake <configuration
   checkout>` updates its record when it moves to a registry.
-- **Enrolled before the bundle key.** `fleetmgr deliver` skips the host, with
+- **Enrolled before the bundle key.** `fleetmgr host deliver` skips the host, with
   "its enrollment record names no bundle key: run fleetmgr host enroll laptop1
   to add one". Once the host runs a fleet-manager that has bundle keys, run
   `fleetmgr host enroll laptop1 --flake <configuration checkout>`. It makes the
@@ -356,7 +356,7 @@ the TPM as `os-install` printed.
   the host's record in a commit of its own, "host-enroll: laptop1, its bundle
   key", and pushes `host/laptop1`. If the deploy keys are not the record's, it
   refuses. Nothing in the secrets is re-encrypted. For a host that takes
-  deliveries, run `fleetmgr deliver laptop1` after it, since the push moved the
+  deliveries, run `fleetmgr host deliver laptop1` after it, since the push moved the
   host's branch. A host that runs an older fleet-manager makes no bundle key:
   `host enroll` stops with "laptop1's own fleetmgr-secrets-sync makes no bundle
   key: sync laptop1 to a fleet-manager that has bundle keys, then run this
@@ -367,7 +367,7 @@ the TPM as `os-install` printed.
   laptop1 --from laptop1.enroll --enroll-sha256 '<the hash shown>'`, which
   checks the file against the hash and changes nothing when they differ. Then
   `git push origin host/laptop1`; for a host that takes deliveries,
-  `fleetmgr deliver laptop1`; add the new deploy key on the forge and
+  `fleetmgr host deliver laptop1`; add the new deploy key on the forge and
   **delete the old one**, then press Enter at the installer.
 
 ## Onboarding a user

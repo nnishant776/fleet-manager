@@ -67,7 +67,7 @@ if [ "$(git -C "$(dirname "$f")" rev-parse --is-inside-work-tree 2>/dev/null)" =
 
 10. **Re-encrypt HOST's files to its new identity.** Its own file and its users' files: the old recipient is replaced by the new one, the recovery recipient stays.
 
-11. **Write the enrollment record.** enroll holds the host's public identity as the host wrote it. Hosts do not read it; fleetmgr deliver encrypts the host's bundles to the bundle key it names, and it records what the branch was made for.
+11. **Write the enrollment record.** enroll holds the host's public identity as the host wrote it. Hosts do not read it; fleetmgr host deliver encrypts the host's bundles to the bundle key it names, and it records what the branch was made for.
 
 12. **Commit.** Signed with your key, if this checkout signs; hosts accept only signed commits. Push the branch afterwards.
 

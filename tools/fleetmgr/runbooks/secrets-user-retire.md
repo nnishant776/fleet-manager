@@ -56,7 +56,7 @@ if [ "$(git -C "$(dirname "$f")" rev-parse --is-inside-work-tree 2>/dev/null)" =
 
 6. **Push the hosts' branches.** A host stops reading the user's branch on its next sync, which checks the commit is signed by an allowed key.
 
-7. **Deliver the hosts that fetch from a registry.** A host whose conf.fleet.delivery.url is set takes only the secrets commit its manifest names, so fleetmgr deliver signs the manifest anew and uploads the host's bundle. A host without a registry fetches the branch itself, and is left as it is.
+7. **Deliver the hosts that fetch from a registry.** A host whose conf.fleet.delivery.url is set takes only the secrets commit its manifest names, so fleetmgr host deliver signs the manifest anew and uploads the host's bundle. A host without a registry fetches the branch itself, and is left as it is.
 
 8. **Show what user/USER held.** The files that go with the branch.
 

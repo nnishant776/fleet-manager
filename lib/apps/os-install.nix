@@ -258,7 +258,7 @@ pkgs.writeShellApplication {
         if $delivery; then
           echo "On the maintainer's machine: fleetmgr host new $host --from <that file> --enroll-sha256 <the hash>, with the flags it was set up with,"
           echo "enrolls it and delivers it. Or: fleetmgr secrets host-enroll $host --from <that file> --enroll-sha256 <the hash>, push host/$host,"
-          echo "and fleetmgr deliver $host. Its deploy key and configuration key are registered read-only as always."
+          echo "and fleetmgr host deliver $host. Its deploy key and configuration key are registered read-only as always."
         else
           echo "On the maintainer's machine: fleetmgr secrets host-enroll $host --from <that file> --enroll-sha256 <the hash>,"
           echo "push host/$host, then register its deploy key read-only on the secrets"
@@ -349,7 +349,7 @@ pkgs.writeShellApplication {
             echo "  run fleetmgr install prep $host again, and its new line here" >&2
             exit 1
           fi
-          why="the registry's file holds $config, not $pinnedRev, the commit the line pins: run fleetmgr deliver $host"
+          why="the registry's file holds $config, not $pinnedRev, the commit the line pins: run fleetmgr host deliver $host"
           return 1
         fi
         if ! g show "$pinnedRev:fleet/allowed_signers" > "$dwork/allowed_signers" 2>/dev/null \
@@ -399,7 +399,7 @@ pkgs.writeShellApplication {
             echo "os-install: the file's manifest was signed after this installer's time: set its clock (date -s), and run this again" >&2
             exit 1
             ;;
-          32) why="its manifest's window has ended: run fleetmgr deliver $host --renew"; return 1 ;;
+          32) why="its manifest's window has ended: run fleetmgr host deliver $host --renew"; return 1 ;;
           *) why="it failed a check: $(cat "$dwork/reason" 2>/dev/null || echo "see above")"; return 1 ;;
         esac
       }

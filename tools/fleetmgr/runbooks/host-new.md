@@ -25,7 +25,7 @@ read-only. Then you press Enter on the installer, which installs.
 
 With --delivery \<registry url>, the host takes its configuration and secrets from that registry instead of the forge:
 conf.nix also sets conf.fleet.delivery, with a new random id, the install line also names the registry, the id and
-the SHA-256 of the signers file you trust, and part 2 ends by running fleetmgr deliver for the host, so that its
+the SHA-256 of the signers file you trust, and part 2 ends by running fleetmgr host deliver for the host, so that its
 file is at the registry. The deploy keys are made and registered all the same.
 
 ```
@@ -140,7 +140,7 @@ if [ "$(git -C "$(dirname "$f")" rev-parse --is-inside-work-tree 2>/dev/null)" =
 
 23. **Register HOST's configuration key, read-only.** Its configuration comes over SSH, from a private repository, and this key is how HOST fetches it. Read-only, like the deploy key.
 
-24. **Deliver HOST through its registry.** fleetmgr deliver signs HOST's manifest, the tag delivery/HOST, which names its branch of the inventory and its branch of the secrets, and pushes its file, encrypted to its bundle key alone, to DELIVERY: from now on that is where it takes them from. At ghcr.io the inventory's workflow pushes the first file a few minutes later. Its deploy keys stay registered, unused by its sync.
+24. **Deliver HOST through its registry.** fleetmgr host deliver signs HOST's manifest, the tag delivery/HOST, which names its branch of the inventory and its branch of the secrets, and pushes its file, encrypted to its bundle key alone, to DELIVERY: from now on that is where it takes them from. At ghcr.io the inventory's workflow pushes the first file a few minutes later. Its deploy keys stay registered, unused by its sync.
 
 25. **Next.** What is left to do on the installer, and after the first boot.
 

@@ -1,7 +1,7 @@
 # What the registry serves in tests/fleet/delivery.nix, made the way the
 # maintainer's tools make it, to the plan's Interfaces: real git, a manifest
 # signed with a key in the host's allowed_signers, the bundle padded as
-# fleetmgr deliver pads it and encrypted with age to the host's bundle key
+# fleetmgr host deliver pads it and encrypted with age to the host's bundle key
 # (not its age.key). Good files and every kind of bad one. The test makes the
 # registry's manifests for them.
 #
@@ -197,7 +197,7 @@ in
           echo "$v=''${!v}"
         done > "$out/commits"
 
-        # seal NAME BUNDLE RECIPIENT PAD: the file, as fleetmgr deliver seals
+        # seal NAME BUNDLE RECIPIENT PAD: the file, as fleetmgr host deliver seals
         # it: a line with the bundle's length, the bundle, and zeros up to
         # the padded size, encrypted. deliver pads to Padmé's size with a
         # floor of 64 KiB; these bundles are far below the floor. PAD makes

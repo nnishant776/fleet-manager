@@ -18,7 +18,7 @@ On a host that is enrolled already, it completes the identity: init makes a key 
 such as its bundle key, and when the enrollment file names a bundle key the record on host/\<host>
 lacks, or another one, the record is updated in a commit of its own and pushed. That needs a host
 whose fleetmgr-secrets-sync makes bundle keys: when it makes none, the run stops, and enrolls
-nothing. For a host that takes deliveries, give --delivery, or run fleetmgr deliver \<host> after it.
+nothing. For a host that takes deliveries, give --delivery, or run fleetmgr host deliver \<host> after it.
 
 The switch is a trial. The host fetches its secrets first, so that the new system has
 support's keys. The new system is activated with a timer armed that brings back the one
@@ -27,7 +27,7 @@ logged in to it as support. A configuration that cuts the host off so undoes its
 
 With --delivery \<registry url>, the host is to take its configuration and secrets from that registry instead of the
 forge. First, delivery.nix beside its definition in the inventory sets conf.fleet.delivery, with a new random
-id; it is committed, pushed and published. Once the host is enrolled, fleetmgr deliver signs its manifest and
+id; it is committed, pushed and published. Once the host is enrolled, fleetmgr host deliver signs its manifest and
 pushes its file (at ghcr.io the inventory's workflow pushes the first one a few minutes later), before the switch or the sync that moves it to the registry. The deploy keys are registered all
 the same. On a host that runs already, this is how it moves to a registry.
 
@@ -100,7 +100,7 @@ A value that is neither given nor has a default is asked for on a terminal.
 
 16. **Register HOST's configuration key, read-only.** Its configuration comes over SSH, from a private repository, and this key is how HOST fetches it. Read-only, like the deploy key.
 
-17. **Deliver HOST through its registry.** fleetmgr deliver signs HOST's manifest, the tag delivery/HOST, which names its branch of the inventory and its branch of the secrets, and pushes its file, encrypted to its bundle key alone, to DELIVERY: from now on that is where it takes them from. At ghcr.io the inventory's workflow pushes the first file a few minutes later. Its deploy keys stay registered, unused by its sync.
+17. **Deliver HOST through its registry.** fleetmgr host deliver signs HOST's manifest, the tag delivery/HOST, which names its branch of the inventory and its branch of the secrets, and pushes its file, encrypted to its bundle key alone, to DELIVERY: from now on that is where it takes them from. At ghcr.io the inventory's workflow pushes the first file a few minutes later. Its deploy keys stay registered, unused by its sync.
 
 18. **Check its configuration fits HOST as it is.** Without a reinstall, the configuration must describe the disks the machine has and boot the way it boots: a root or boot filesystem it does not have, or a UEFI boot loader on a machine without UEFI, would leave it unbootable after the switch.
 

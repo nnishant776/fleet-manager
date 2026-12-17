@@ -66,7 +66,7 @@ if [ "$(git -C "$(dirname "$f")" rev-parse --is-inside-work-tree 2>/dev/null)" =
 
 8. **Create hosts/HOST.yaml.** sops encrypts an empty document to the host and to your recovery recipient.
 
-9. **Write the enrollment record.** enroll holds the host's public identity as the host wrote it. Hosts do not read it; fleetmgr deliver encrypts the host's bundles to the bundle key it names, and it records what the branch was made for.
+9. **Write the enrollment record.** enroll holds the host's public identity as the host wrote it. Hosts do not read it; fleetmgr host deliver encrypts the host's bundles to the bundle key it names, and it records what the branch was made for.
 
 10. **Commit the new branch.** The record and the empty file, in one commit signed with your key, if this checkout signs; hosts accept only signed commits. Push the branch afterwards.
 

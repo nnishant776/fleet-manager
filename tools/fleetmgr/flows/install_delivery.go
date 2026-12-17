@@ -93,7 +93,7 @@ func checkInstallDelivery(x *engine.Ctx, newHost bool) error {
 		return nil
 	}
 	ref := "refs/fleet/delivery/" + host
-	again := ": run fleetmgr deliver " + host + " --flake " + flake + ", then this again"
+	again := ": run fleetmgr host deliver " + host + " --flake " + flake + ", then this again"
 	if _, err := gitRead(flake, "-c", "fetch.fsckObjects=true", "fetch", "-q", "--no-tags", "origin", "+refs/tags/delivery/"+host+":"+ref).
 		OK("fetched its manifest, delivery/" + host).Run(x); err != nil {
 		if x.Options.DryRun {

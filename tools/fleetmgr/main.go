@@ -46,7 +46,7 @@ func main() {
 		fang.WithColorSchemeFunc(scheme),
 		fang.WithErrorHandler(errorHandler),
 	)
-	// A command may end with a status of its own: fleetmgr deliver exits 2
+	// A command may end with a status of its own: fleetmgr host deliver exits 2
 	// when it skipped a host.
 	var coded *flows.ExitError
 	switch {

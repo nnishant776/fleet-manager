@@ -1,5 +1,5 @@
 # Takes a delivery's bundle out of its padding, as a host does, and checks
-# the padding is what fleetmgr deliver writes: the line
+# the padding is what fleetmgr host deliver writes: the line
 # "fleetmgr-delivery-v1 <length>", exactly that many bytes, then zeros only,
 # up to the Padmé size of the line and the bundle, at least 64 KiB.
 #

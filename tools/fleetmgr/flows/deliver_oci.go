@@ -1,9 +1,9 @@
 package flows
 
-// fleetmgr deliver for a host whose conf.fleet.delivery.url is an oci://
+// fleetmgr host deliver for a host whose conf.fleet.delivery.url is an oci://
 // registry (PR 3 of the OCI delivery plan): its bundle is a version of the
 // tag named after its id, in one repository for every host. Who pushes:
-// deliver --ci in the inventory's workflow, with GITHUB_ACTOR and
+// host deliver --ci in the inventory's workflow, with GITHUB_ACTOR and
 // GITHUB_TOKEN for ghcr.io (packages: write); a run with
 // FLEETMGR_REGISTRY_USERNAME and FLEETMGR_REGISTRY_PASSWORD set (a LAN
 // registry); a run without credentials to a registry that asks for none.
@@ -31,7 +31,7 @@ import (
 // to; tests set it.
 var githubRegistry = "ghcr.io"
 
-// deliverWorkflow is the inventory's workflow that runs deliver --ci.
+// deliverWorkflow is the inventory's workflow that runs host deliver --ci.
 const deliverWorkflow = "deliver.yml"
 
 // registryCredentials are what a run pushes to the registry (host[:port])
@@ -186,9 +186,9 @@ func (r *deliveryRun) pushOCI(h *deliveryHost, body []byte) error {
 var deliverWorkflowStep = engine.Step{
 	Title: "Start the inventory's deliver workflow",
 	Why: "For hosts whose oci:// registry asked for credentials this run does not have, as GitHub's does: the inventory's workflow, " + deliverWorkflow +
-		", runs deliver --ci on main with its own GITHUB_TOKEN, and pushes their bundles under the manifests just pushed. " +
+		", runs fleetmgr host deliver --ci on main with its own GITHUB_TOKEN, and pushes their bundles under the manifests just pushed. " +
 		"It is started with your gh login on the inventory's origin. With FLEETMGR_REGISTRY_USERNAME and FLEETMGR_REGISTRY_PASSWORD set, " +
-		"deliver pushes itself, and this is not needed.",
+		"host deliver pushes itself, and this is not needed.",
 	When: func(x *engine.Ctx) (bool, string) {
 		for _, h := range runOf(x).live() {
 			if h.viaWorkflow {

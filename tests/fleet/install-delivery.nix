@@ -3,7 +3,7 @@
 # fleet-manager and secrets repository. The forge also runs a real OCI
 # registry, Distribution (services.dockerRegistry), open to all, with TLS for
 # acme.test from nixpkgs' test certificate; the registry is a repository there,
-# and fleetmgr deliver uploads to it with no credential. The checks:
+# and fleetmgr host deliver uploads to it with no credential. The checks:
 # - host new --delivery, part 1, writes desk1's conf.nix, with its registry and
 #   id, and default.nix, the files the Go tests keep in
 #   tools/fleetmgr/flows/testdata/install-delivery, publishes them, and prints
@@ -11,7 +11,7 @@
 #   names the registry, the id, and the SHA-256 of fleet/allowed_signers;
 # - os-install, given that line, makes desk1's identity in memory and waits
 #   for its file at the registry; host new, part 2, enrolls desk1, registers its
-#   keys and runs fleetmgr deliver; os-install then takes the file, checks it
+#   keys and runs fleetmgr host deliver; os-install then takes the file, checks it
 #   against the line, installs from it, and seeds every record and the
 #   mirrors on the new disk;
 # - desk1 boots, and its first-boot clone takes its delivery as a sync does:

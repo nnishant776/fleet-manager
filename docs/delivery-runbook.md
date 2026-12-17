@@ -117,7 +117,7 @@ package cannot be made private again.
    stays, and is public once the package is, until you delete it in the
    package's settings. Do not set `org.opencontainers.image.source` or any
    label that names a repository: that would link the package page to the
-   private inventory. Instead of this step you can run `fleetmgr deliver` for a
+   private inventory. Instead of this step you can run `fleetmgr host deliver` for a
    host with `FLEETMGR_REGISTRY_USERNAME` and `FLEETMGR_REGISTRY_PASSWORD` set
    to your user name and the token, which makes the package with a real
    delivery.
@@ -159,7 +159,7 @@ The secrets repository's workflows cannot write to the package, unless you add
 it under Manage Actions access.
 
 **A registry of your own.** Set `FLEETMGR_REGISTRY_USERNAME` and
-`FLEETMGR_REGISTRY_PASSWORD` where `fleetmgr deliver` runs, and `deliver`
+`FLEETMGR_REGISTRY_PASSWORD` where `fleetmgr host deliver` runs, and `host deliver`
 uploads to it directly. The credentials are read from the environment only, and
 go to every registry the run pushes to, `ghcr.io` included. Set them only for
 a run whose hosts are all at that registry. The run says
@@ -178,12 +178,12 @@ FLEETMGR_REGISTRY_PASSWORD`. Such a registry needs, in this order:
   is empty for a registry of your own: such a registry that redirects cannot
   install a host until its blob host is in `lib/delivery-oci.nix`.
 - **A way for CI to push, or no CI for its hosts.** The example workflow
-  passes no credentials for it, so `deliver --ci` fails such a host with `no
+  passes no credentials for it, so `host deliver --ci` fails such a host with `no
   credentials to push to <registry>: …`, and the scheduled job fails with exit
   status 1. CI pushes to it only if the workflow passes
   `FLEETMGR_REGISTRY_USERNAME` and `FLEETMGR_REGISTRY_PASSWORD` as secrets and
   its runner can reach it. Otherwise leave such hosts out of CI, and run
-  `fleetmgr deliver` yourself after each push of a user's branch.
+  `fleetmgr host deliver` yourself after each push of a user's branch.
 
 ## GitHub settings for the inventory
 
@@ -211,11 +211,11 @@ shred -u deliver_key deliver_key.pub
 month. The workflow runs every 3 hours, 8 times a day and about 240 times a
 month, and each run, with Nix set up, `fleetmgr` fetched and the uploads made,
 takes a few minutes: at 3 minutes, about 720 of the 2,000. Each
-`fleetmgr deliver` that leaves a push to the workflow starts one more run, a
+`fleetmgr host deliver` that leaves a push to the workflow starts one more run, a
 few minutes each, and so does each weekly renewal. Every 15 minutes would be
 about 2,900 runs, past the allowance on its own. Hosts sync once a day, so 3
 hours of delay loses nothing. For a change that cannot wait, run
-`fleetmgr deliver` yourself, then `fleetmgr host sync desk1`, as in
+`fleetmgr host deliver` yourself, then `fleetmgr host sync desk1`, as in
 [Moving a host to delivery](#moving-a-host-to-delivery). GitHub's billing page
 shows the minutes used.
 
@@ -253,7 +253,7 @@ commit. What it does:
   Nothing else may start it. A scheduled run can be late when GitHub is busy.
 - It has `permissions: contents: read` at the top and, on the one job,
   `packages: write`, which lets the job's own `GITHUB_TOKEN` push to the
-  package. The step that runs `fleetmgr deliver` gets `GITHUB_TOKEN` in its
+  package. The step that runs `fleetmgr host deliver` gets `GITHUB_TOKEN` in its
   environment, and Actions sets `GITHUB_ACTOR`. The checkout also keeps that
   token in `.git/config` for `git fetch origin`, so every later step can read
   it, and it can push to the package: that is one reason every action is
@@ -266,22 +266,22 @@ commit. What it does:
   `BatchMode=yes` and GitHub's published host keys, those of
   `lib/forge-host-keys.nix`. Update them there and here if GitHub changes
   them.
-- It runs `nix run .#fleetmgr -- deliver --all --ci --flake . --repo <the
+- It runs `nix run .#fleetmgr -- host deliver --all --ci --flake . --repo <the
   secrets clone>`: the fleetmgr of your inventory's own pin, so CI runs the
   code the hosts run. It signs nothing and asks nothing.
 - **Exit status 2 does not fail the job.** It means a host was skipped. When
   its manifest names older commits than the branches now have, that is
-  routine after you push a branch: your next `fleetmgr deliver` signs a new
+  routine after you push a branch: your next `fleetmgr host deliver` signs a new
   manifest. When its enrollment record names no bundle key, it is not: see
   [Hosts from before the bundle key](#hosts-from-before-the-bundle-key). The
   job's log has a line for each host skipped, with the reason. Status 1, an
   error, fails the job.
 
-You do not wait for the schedule: `fleetmgr deliver`
+You do not wait for the schedule: `fleetmgr host deliver`
 signs the manifests and pushes their tags. If the registry asks for
 credentials it does not have, as `ghcr.io` does, it starts the workflow itself
 with `gh workflow run deliver.yml`, and the workflow does the upload. So the
-workflow runs every 3 hours, and when your `fleetmgr deliver` starts it. It
+workflow runs every 3 hours, and when your `fleetmgr host deliver` starts it. It
 pushes each delivery host's bundle that changed: after a user's push, or under
 a manifest you just signed, first versions included. This needs `gh`, as under
 [Before you start](#before-you-start). The workflow works from `main` on
@@ -291,7 +291,7 @@ and exits 0: the push is not done yet.
 `gh run list --workflow deliver.yml --repo example-org/inventory` shows whether
 it was. If `gh` is missing or fails, the host is skipped, the run exits with
 status 2, and it says the command to run by hand. At an open registry, or with
-`FLEETMGR_REGISTRY_USERNAME` and `FLEETMGR_REGISTRY_PASSWORD` set, `deliver`
+`FLEETMGR_REGISTRY_USERNAME` and `FLEETMGR_REGISTRY_PASSWORD` set, `host deliver`
 uploads itself.
 
 Run it once by hand: Actions, deliver, Run workflow, on `main`. With no
@@ -338,11 +338,11 @@ Each command in the table:
    pushes `main` and publishes the host's branch;
 2. enrolls the host's secrets and registers its deploy keys, as without
    `--delivery`;
-3. then runs `fleetmgr deliver desk1`, which signs the manifest, the tag
+3. then runs `fleetmgr host deliver desk1`, which signs the manifest, the tag
    `delivery/desk1`, and pushes it. At `ghcr.io` it then starts the workflow,
    which pushes the host's first file a few minutes later: you see
    `desk1: left to the inventory's workflow, started on example-org/inventory`.
-   With a registry of your own and its credentials set, `deliver` pushes the
+   With a registry of your own and its credentials set, `host deliver` pushes the
    file itself, and you see `desk1: delivered 1 66317`: version 1, and its
    size in bytes. Every file is at least 64 KiB, padded.
 
@@ -377,11 +377,11 @@ it the new address with `fleetmgr host enroll desk1 --delivery <oci address>`.
 the host's definition, with an id from `openssl rand -hex 16` that nothing else
 uses, commit it signed, push `main`, and run
 `fleetmgr inventory publish --flake inventory --repo secrets`. Publish pushes the
-host's branch, then does what `deliver` does for every host that has a registry address.
+host's branch, then does what `host deliver` does for every host that has a registry address.
 
 ## Delivering and renewing
 
-`fleetmgr deliver --all --flake inventory --repo secrets` is what publish does
+`fleetmgr host deliver --all --flake inventory --repo secrets` is what publish does
 for the hosts that have a registry address. Run it when you want a host's file brought
 up to date. The commands that push a host's branch of the secrets,
 `fleetmgr host secret`, `fleetmgr secrets user-keys`, `user-enroll` and
@@ -392,7 +392,7 @@ to the inventory's workflow, 2 when any was skipped, and 1 on an error. The
 lines it prints, and what each reason for a skip means, are in
 [The commands that show state](delivery-internals.md#the-commands-that-show-state).
 
-A host skipped also stops the command that ran `deliver` for it: the commands
+A host skipped also stops the command that ran `host deliver` for it: the commands
 named above, and `inventory publish`, `inventory pin`, and `signing-key add`
 and `remove`, end with an error at that step, after they have pushed.
 
@@ -401,11 +401,11 @@ that has run out stops updating, and says `stale`; it keeps running what it has.
 So renew every host's manifest weekly:
 
 ```bash
-fleetmgr deliver --all --renew --flake inventory --repo secrets --yes
+fleetmgr host deliver --all --renew --flake inventory --repo secrets --yes
 ```
 
 `--renew` signs every manifest anew and reads every tip again, which also
-raises the floors. A plain `deliver` signs a new one when less than half the
+raises the floors. A plain `host deliver` signs a new one when less than half the
 window is left, so a week is early enough and a missed week does no harm. Two
 missed weeks do. Each renewal is a new file for every host, which hosts take
 at their next sync.
@@ -424,7 +424,7 @@ Description=Renew the delivery manifests
 [Service]
 Type=oneshot
 Environment=SSH_AUTH_SOCK=<the socket of your agent>
-ExecStart=<path to fleetmgr> deliver --all --renew --flake inventory --repo secrets --yes
+ExecStart=<path to fleetmgr> host deliver --all --renew --flake inventory --repo secrets --yes
 ```
 
 ```ini
@@ -453,7 +453,7 @@ fleetmgr inventory publish desk1 --flake inventory --repo secrets
 
 A delivery host fetches from the registry only, so the commit that unsets the
 address reaches it only in a delivery. For a host that has a manifest and no
-`url` any more, publish, and `fleetmgr deliver desk1`, make it one last
+`url` any more, publish, and `fleetmgr host deliver desk1`, make it one last
 delivery, with the address and the id of its manifest, which the host still has
 until it switches. The host's line in the run says that this is its last
 delivery, and that it moves back to the forge. At `ghcr.io` your run signs the
@@ -466,12 +466,12 @@ it still has. Its records stay as they were. There is no switching by hand.
 The manifest `delivery/desk1` stays while that delivery is inside its window,
 so that a host that is off for a while still finds it, and a change you make in
 the meantime is delivered too. It is signed anew only when a tip moves, never
-for time alone. A later `deliver` or `publish`, once the window has run, asks
+for time alone. A later `host deliver` or `publish`, once the window has run, asks
 and deletes the tag on origin, and says `moved back to the forge, and its
 manifest delivery/desk1 is removed`. After that the host is a host without a
 registry address. Your run removes the manifest only if the registry holds
 that last delivery. If it never got there, your run signs a new manifest
-instead, with a fresh window. `fleetmgr deliver --all` also looks for
+instead, with a fresh window. `fleetmgr host deliver --all` also looks for
 manifests left behind.
 
 A host that was off for longer than the window does not take its last
@@ -500,7 +500,7 @@ In this order, and asking before it deletes:
 4. it lists what to rotate, with one more: the host's last file stays on its
    disk, its bundle key opens it for good, and it holds the host's
    configuration and its users' branches as they were. Remove the host's
-   folder from the inventory and publish, so that no `deliver` asks for it
+   folder from the inventory and publish, so that no `host deliver` asks for it
    again.
 
 A host with no manifest took no deliveries, and none of this is done.
@@ -508,18 +508,18 @@ A host with no manifest took no deliveries, and none of this is done.
 ## What host check shows
 
 `fleetmgr host check desk1 --flake inventory` has a step called Delivery for a
-host whose manifest your checkout has, which is so once `deliver` or
+host whose manifest your checkout has, which is so once `host deliver` or
 `publish` has run in it. It needs your copy of the inventory's keys
 (`fleetmgr trust signers`). It shows:
 
 - the manifest, `its manifest, signed <time>, good until <time>`, or a
-  failure, `its manifest ran out at <time>: run fleetmgr deliver --renew`;
+  failure, `its manifest ran out at <time>: run fleetmgr host deliver --renew`;
 - the registry's newest version,
   `the registry's newest version is 3, 66317 bytes, under a manifest signed at
   <time>; its digest is <digest>`, with a note when it is over 8 MiB, since a
   host takes up to 32 MiB by default; or a failure when the registry has none
   for the host's id: `<address> has no version for desk1's id: run fleetmgr
-  deliver desk1`;
+  host deliver desk1`;
 - what the host last accepted: `desk1 accepted the newest version, good until
   <time>`, or the version it did accept and that its next sync takes the
   newest, or that it has accepted no delivery yet.
@@ -531,10 +531,10 @@ gets when a sync stops, with what to do:
 
 | Notice | It means | What to do |
 |---|---|---|
-| `stale` | What the host has is past its window, and nothing newer passed | `fleetmgr deliver --renew` |
+| `stale` | What the host has is past its window, and nothing newer passed | `fleetmgr host deliver --renew` |
 | `time` | The host's clock is not synchronized, or reads earlier than its last delivery was signed | Look at `timedatectl` on the host |
-| `delivery-behind` | The registry serves a file older than the one the host took, for three runs; then it is `rollback` | `fleetmgr deliver desk1` |
-| `delivery-missing` | The registry has no tag for the host's id | `fleetmgr deliver desk1` |
+| `delivery-behind` | The registry serves a file older than the one the host took, for three runs; then it is `rollback` | `fleetmgr host deliver desk1` |
+| `delivery-missing` | The registry has no tag for the host's id | `fleetmgr host deliver desk1` |
 | `delivery-refused` | Its newest file failed the host's checks, and the notice says which | `journalctl -u config-auto-update -u fleetmgr-delivery-fetch` on the host, then deliver again |
 
 A registry that cannot be reached shows nothing: the host tries again at its
@@ -549,7 +549,7 @@ and shows it as a failure.
 A host's file in the registry is encrypted to its bundle key, which
 `fleetmgr-secrets-sync init` makes and the host's enrollment record names as
 `bundle_recipient`. A host enrolled before fleet-manager had bundle keys has
-neither. `fleetmgr deliver` skips it, with `its enrollment record names no
+neither. `fleetmgr host deliver` skips it, with `its enrollment record names no
 bundle key: run fleetmgr host enroll desk1 to add one`, and exits 2. The
 commands that deliver at their end stop there with an error, after they have
 pushed: `inventory publish`, `inventory pin`, `signing-key add` and `remove`,
@@ -587,8 +587,8 @@ fleet-manager the inventory pins: pin one with bundle keys before
   grant Admin.
 - **A host says `delivery-refused`: "the registry's manifest for this machine
   is not that of a delivery", or "the file does not hold a bundle padded as a
-  delivery's is".** The tag holds something `fleetmgr deliver` did not push, or
-  the file was not made by this release's `deliver`. `fleetmgr deliver` makes
+  delivery's is".** The tag holds something `fleetmgr host deliver` did not push, or
+  the file was not made by this release's `host deliver`. `fleetmgr host deliver` makes
   a new one.
 - **A host says `delivery-refused`: "the registry sent the file on to an
   address this machine does not take it from".** Usually the redirect's host is
@@ -598,21 +598,21 @@ fleet-manager the inventory pins: pin one with bundle keys before
   public? The journal of `fleetmgr-delivery-fetch` says "is it public?" when
   the registry lets no one read it without a credential.
 - **CI skips a host,** and exits 2. If the manifest names older commits than
-  the branches, run `fleetmgr deliver`. If the host's enrollment record names
+  the branches, run `fleetmgr host deliver`. If the host's enrollment record names
   no bundle key, see
   [Hosts from before the bundle key](#hosts-from-before-the-bundle-key).
-- **A host says `delivery-refused`.** Its file failed a check. `deliver` makes
+- **A host says `delivery-refused`.** Its file failed a check. `host deliver` makes
   a new one, which is right unless the cause is on the host. Two causes are
   the bundle key. `the download did not finish in its sandbox`, with a unit
   that cannot load its credential `bundle-identity`, means the host has no
   `bundle.key`. `the file does not decrypt with this machine's bundle key, or
   it is damaged` means the host's record names another bundle key than the
   host has. For both, run `fleetmgr host enroll desk1 --flake inventory`, then
-  `fleetmgr deliver desk1`. On a host whose fleet-manager predates bundle keys,
+  `fleetmgr host deliver desk1`. On a host whose fleet-manager predates bundle keys,
   `host enroll` stops with a message: see
   [Hosts from before the bundle key](#hosts-from-before-the-bundle-key).
 - **Install prep says the manifest names another commit,** is missing or has
-  run out. Run `fleetmgr deliver desk1`, then prep again. If it says
+  run out. Run `fleetmgr host deliver desk1`, then prep again. If it says
   `fleet/allowed_signers` in the pinned commit is not your copy, take the change
   with `fleetmgr trust signers`.
 - **The installer says there is nothing to take yet.** It waits, and says why:

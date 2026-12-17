@@ -39,7 +39,7 @@ var HostEnroll = &engine.Flow{
 		"such as its bundle key, and when the enrollment file names a bundle key the record on host/<host>\n" +
 		"lacks, or another one, the record is updated in a commit of its own and pushed. That needs a host\n" +
 		"whose fleetmgr-secrets-sync makes bundle keys: when it makes none, the run stops, and enrolls\n" +
-		"nothing. For a host that takes deliveries, give --delivery, or run fleetmgr deliver <host> after it.\n" +
+		"nothing. For a host that takes deliveries, give --delivery, or run fleetmgr host deliver <host> after it.\n" +
 		"\n" +
 		"The switch is a trial. The host fetches its secrets first, so that the new system has\n" +
 		"support's keys. The new system is activated with a timer armed that brings back the one\n" +
@@ -48,7 +48,7 @@ var HostEnroll = &engine.Flow{
 		"\n" +
 		"With --delivery <registry url>, the host is to take its configuration and secrets from that registry instead of the\n" +
 		"forge. First, delivery.nix beside its definition in the inventory sets conf.fleet.delivery, with a new random\n" +
-		"id; it is committed, pushed and published. Once the host is enrolled, fleetmgr deliver signs its manifest and\n" +
+		"id; it is committed, pushed and published. Once the host is enrolled, fleetmgr host deliver signs its manifest and\n" +
 		"pushes its file (at ghcr.io the inventory's workflow pushes the first one a few minutes later), before the switch or the sync that moves it to the registry. The deploy keys are registered all\n" +
 		"the same. On a host that runs already, this is how it moves to a registry.",
 	Example: "  fleetmgr host enroll pi1 --key ~/.ssh/admin_key --repo ~/Projects/secrets",

@@ -396,13 +396,13 @@ it with its own `GITHUB_TOKEN`, and the hosts read it without a credential.
 (`--delivery-id` gives one); `host enroll`, whose host the inventory has
 already, adds `delivery.nix` beside its definition, commits, pushes and
 publishes it. Each then enrolls the host as without, registers its keys, and
-runs `fleetmgr deliver` for it once its secrets are pushed. At `ghcr.io` that
+runs `fleetmgr host deliver` for it once its secrets are pushed. At `ghcr.io` that
 starts the workflow, which pushes the host's first file a few minutes later.
 For `host new` the install line names the address too, and the installer takes
 the host's file from it; see [From a registry](installing.md#from-a-registry)
 in *Installing a machine*. Without `--delivery` the three commands do exactly what they did.
 
-**A host needs a bundle key.** `fleetmgr deliver` skips a host whose enrollment
+**A host needs a bundle key.** `fleetmgr host deliver` skips a host whose enrollment
 record names no bundle key, with `its enrollment record names no bundle key:
 run fleetmgr host enroll <host> to add one`, and so do the commands that
 deliver at their end, which then stop with an error. For a host enrolled
@@ -411,9 +411,9 @@ before the bundle key existed, see
 
 **Keeping it current.** `fleetmgr inventory publish` and every
 `fleetmgr secrets` command that pushes a delivery host's branch end by running
-`fleetmgr deliver` for it, which signs a new manifest when a branch moved and
+`fleetmgr host deliver` for it, which signs a new manifest when a branch moved and
 uploads its file. A manifest is good for `conf.fleet.delivery.windowDays`, 14
-days by default: run `fleetmgr deliver --all --renew` weekly.
+days by default: run `fleetmgr host deliver --all --renew` weekly.
 
 **A running host moves to the registry** with
 `fleetmgr host enroll <host> --delivery <oci address>`. Its sync takes the
@@ -433,7 +433,7 @@ at its next sync and fetches from the forge from then on. At `ghcr.io` your
 run signs the last manifest and starts the inventory's workflow, which pushes
 the last delivery under it, as for any host. CI never signs or deletes a
 manifest. The manifest stays while that last delivery is inside its window,
-and a later `deliver` or `publish` then removes `delivery/<host>`, but only if
+and a later `host deliver` or `publish` then removes `delivery/<host>`, but only if
 the registry holds that last delivery; if it never got there, your run signs a
 new manifest instead, with a fresh window. A host that was off for longer than
 that window does not take it: it shows as stale in `fleetmgr host check`.

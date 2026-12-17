@@ -9,12 +9,12 @@
 # the plan's Actions minutes. The paid-plan or public-repository form, with an
 # environment, is described at the job below.
 #
-# It runs every 3 hours, and when your `fleetmgr deliver` starts it. It
+# It runs every 3 hours, and when your `fleetmgr host deliver` starts it. It
 # pushes each delivery host's bundle that changed: after a user's push, or
 # under a manifest you just signed. It fetches the users' branches of the
 # secrets repository, builds the bundles, and uploads them to the registry
 # (oci://) with the job's own GITHUB_TOKEN, which dies with the job. It signs
-# nothing: only your own `fleetmgr deliver` signs manifests, so a host whose
+# nothing: only your own `fleetmgr host deliver` signs manifests, so a host whose
 # manifest is behind is skipped, which is routine (exit status 2). A host
 # whose enrollment record names no bundle key is skipped too, which is not.
 #
@@ -29,7 +29,7 @@ on:
   schedule:
     # Every 3 hours, off the hour, when GitHub's schedule is busiest. Hosts
     # sync once a day, so a later run loses nothing; for an urgent change run
-    # `fleetmgr deliver` yourself. Where minutes are no limit (a public
+    # `fleetmgr host deliver` yourself. Where minutes are no limit (a public
     # repository, or a paid plan) a shorter period is fine: "7,22,37,52 * * * *"
     # is every 15 minutes.
     - cron: "17 */3 * * *"
@@ -107,20 +107,20 @@ jobs:
 
       # The fleetmgr of the inventory's own fleet-manager pin, so CI runs the
       # code the hosts run. Exit status 2 is a host skipped: routine when its
-      # manifest is behind the tips, which your next `fleetmgr deliver` signs
+      # manifest is behind the tips, which your next `fleetmgr host deliver` signs
       # anew; not when its record names no bundle key, which needs
       # `fleetmgr host enroll`. The log says which. Any other status fails the
       # job.
       - name: Deliver the hosts that fetch from a registry
         env:
-          # The registry login for `fleetmgr deliver`; GITHUB_ACTOR is set by
+          # The registry login for `fleetmgr host deliver`; GITHUB_ACTOR is set by
           # Actions.
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           status=0
-          nix run .#fleetmgr -- deliver --all --ci --flake . --repo "$RUNNER_TEMP/secrets" || status=$?
+          nix run .#fleetmgr -- host deliver --all --ci --flake . --repo "$RUNNER_TEMP/secrets" || status=$?
           if [ "$status" -eq 2 ]; then
-            echo "::notice::a host was skipped, and the lines above say why: a manifest behind needs fleetmgr deliver, a record with no bundle key fleetmgr host enroll"
+            echo "::notice::a host was skipped, and the lines above say why: a manifest behind needs fleetmgr host deliver, a record with no bundle key fleetmgr host enroll"
           elif [ "$status" -ne 0 ]; then
             exit "$status"
           fi

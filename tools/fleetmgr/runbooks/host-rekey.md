@@ -105,7 +105,7 @@ if [ "$(git -C "$(dirname "$f")" rev-parse --is-inside-work-tree 2>/dev/null)" =
 
 11. **Push the branches.** The branches of the users whose files were re-encrypted go first, then host/HOST: the host fetches its branch on its next sync, which checks the commits are signed by an allowed key.
 
-12. **Deliver the hosts that fetch from a registry.** A host whose conf.fleet.delivery.url is set takes only the secrets commit its manifest names, so fleetmgr deliver signs the manifest anew and uploads the host's bundle. A host without a registry fetches the branch itself, and is left as it is.
+12. **Deliver the hosts that fetch from a registry.** A host whose conf.fleet.delivery.url is set takes only the secrets commit its manifest names, so fleetmgr host deliver signs the manifest anew and uploads the host's bundle. A host without a registry fetches the branch itself, and is left as it is.
 
 13. **Sync HOST.** As fleetmgr host sync does: the host fetches the re-encrypted files, which it opens with either key, and activates with them.
 

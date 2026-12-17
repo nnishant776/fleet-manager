@@ -221,7 +221,7 @@ var hostConfigStep = engine.Step{
 // deliveryHints says what to do about each problem only a delivery host
 // records (modules/linux/fleet/delivery-step.nix).
 var deliveryHints = map[string]string{
-	"stale":            "Renew the host's manifest: fleetmgr deliver --renew.",
+	"stale":            "Renew the host's manifest: fleetmgr host deliver --renew.",
 	"time":             "The host's clock is not synchronized, or is wrong: see timedatectl on the host.",
 	"delivery-behind":  "The registry serves an older file than the host took; deliver the host again.",
 	"delivery-missing": "The registry has no file for the host's id: deliver the host; at ghcr.io the inventory's workflow pushes it a few minutes after.",
@@ -261,7 +261,7 @@ func describeDelivery(record map[string]string, now time.Time) (string, error) {
 	}
 	what += ", signed " + orUnknownField(record["tagger_date"])
 	if !now.Before(notAfter) {
-		return "", fmt.Errorf("the last delivery it took (%s) was good until %s: renew the host's manifest with fleetmgr deliver --renew", what, record["not_after"])
+		return "", fmt.Errorf("the last delivery it took (%s) was good until %s: renew the host's manifest with fleetmgr host deliver --renew", what, record["not_after"])
 	}
 	return what + ", good until " + record["not_after"], nil
 }

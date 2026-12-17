@@ -6,7 +6,7 @@ package flows
 // enroll, whose host the inventory has already, adds it in a file of its own
 // beside the definition, delivery.nix. Each publishes the host's branch as
 // it does without, enrolls the host's secrets, registers its deploy keys as
-// always, and then runs fleetmgr deliver for it. A registry that takes pushes then
+// always, and then runs fleetmgr host deliver for it. A registry that takes pushes then
 // has its first file before the host looks there; at ghcr.io the inventory's
 // workflow pushes it a few minutes later. Without --delivery none of this runs:
 // the steps are not even listed.
@@ -302,12 +302,12 @@ func writeEnrollDelivery(x *engine.Ctx) error {
 	return nil
 }
 
-// deliverEnrolledStep runs fleetmgr deliver for the host, once its secrets
+// deliverEnrolledStep runs fleetmgr host deliver for the host, once its secrets
 // are enrolled and pushed: its manifest, signed, and its first file at the
 // registry, which the installer or the host's first sync takes.
 var deliverEnrolledStep = withDelivery(engine.Step{
 	Title: "Deliver {{.host}} through its registry",
-	Why: "fleetmgr deliver signs {{.host}}'s manifest, the tag delivery/{{.host}}, which names its branch of the inventory and its branch of the secrets, " +
+	Why: "fleetmgr host deliver signs {{.host}}'s manifest, the tag delivery/{{.host}}, which names its branch of the inventory and its branch of the secrets, " +
 		"and pushes its file, encrypted to its bundle key alone, to {{.delivery}}: from now on that is where it takes them from. At ghcr.io the inventory's workflow pushes the first file a few minutes later. " +
 		"Its deploy keys stay registered, unused by its sync.",
 	Do: engine.Func(deliverEnrolled),
@@ -318,7 +318,7 @@ func deliverEnrolled(x *engine.Ctx) error {
 	if inv == "" {
 		inv = x.Value("flake")
 	}
-	args := []string{"deliver", x.Value("host"), "--flake", inv, "--repo", x.Value("repo")}
+	args := []string{"host", "deliver", x.Value("host"), "--flake", inv, "--repo", x.Value("repo")}
 	if x.Options.Yes {
 		args = append(args, "--yes")
 	}

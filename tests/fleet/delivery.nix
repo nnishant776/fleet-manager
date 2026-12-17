@@ -271,7 +271,7 @@ pkgs.testers.runNixOSTest {
         return '"%s"' % hashlib.sha256(age(name)).hexdigest()
 
     # serve NAME: the registry's manifest for the host's id names the file
-    # NAME, which its blob holds, as fleetmgr deliver uploads it. Each other
+    # NAME, which its blob holds, as fleetmgr host deliver uploads it. Each other
     # argument changes one thing: the blob's content (another file's), the
     # size the layer gives (by so many bytes), the number of layers, the
     # layer's type, the artifact type, an annotation of so many bytes, the

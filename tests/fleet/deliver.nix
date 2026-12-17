@@ -12,7 +12,7 @@
 #   trusted keys and holds exactly the manifest's lines; desk1's bundle key
 #   opens the file, and no other (not its age.key); the bundle holds exactly desk1's four kinds of ref, at the tips, and its
 #   content id is the one the upload named;
-# - alice pushes to her branch; deliver --all --ci, with a fresh state and
+# - alice pushes to her branch; host deliver --all --ci, with a fresh state and
 #   GITHUB_ACTOR and GITHUB_TOKEN, pushes a bundle with her commit, signs
 #   nothing and leaves the manifest as it was; run again, it reads the tag
 #   once and pushes nothing;
@@ -237,7 +237,7 @@ pkgs.runCommand "fleet-deliver"
     # CI: a fresh machine with no state, a token from the stand-in for GitHub.
     ci() {
       XDG_STATE_HOME=$PWD/ci-state FLEETMGR_REGISTRY_USERNAME= FLEETMGR_REGISTRY_PASSWORD= GITHUB_ACTOR=ci-bot GITHUB_TOKEN=ghs-test-job-token \
-        fleetmgr deliver --all --ci --flake inv --repo secrets "$@"
+        fleetmgr host deliver --all --ci --flake inv --repo secrets "$@"
     }
     ci > out2 2>&1 || { cat out2; exit 1; }
     grep -qE "^ *desk1: delivered 2 $(newest size)$" out2 || { echo "CI does not report the delivery"; cat out2; exit 1; }
@@ -320,7 +320,7 @@ pkgs.runCommand "fleet-deliver"
       && git push -q origin host/desk1 && git checkout -q main)
     # The package puts its own gh first on PATH; here the stub must answer, so
     # the unwrapped fleetmgr runs with the package's tools behind the stub.
-    FLEETMGR_REGISTRY_USERNAME= FLEETMGR_REGISTRY_PASSWORD= PATH=$PWD/bin:${pkgs.lib.makeBinPath fleetmgr.tools}:$PATH ${fleetmgr.static}/bin/fleetmgr deliver desk1 --flake inv --repo secrets --yes > out12 2>&1 || { cat out12; exit 1; }
+    FLEETMGR_REGISTRY_USERNAME= FLEETMGR_REGISTRY_PASSWORD= PATH=$PWD/bin:${pkgs.lib.makeBinPath fleetmgr.tools}:$PATH ${fleetmgr.static}/bin/fleetmgr host deliver desk1 --flake inv --repo secrets --yes > out12 2>&1 || { cat out12; exit 1; }
     grep -qE "^ *desk1: left to the inventory's workflow, started on example-org/inventory$" out12 \
       || { echo "deliver does not say the workflow pushes"; cat out12; exit 1; }
     [ "$(cat gh.log)" = "workflow run deliver.yml --repo example-org/inventory --ref main" ] || { echo "gh was asked:"; cat gh.log; exit 1; }

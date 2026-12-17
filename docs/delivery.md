@@ -123,7 +123,7 @@ sequenceDiagram
     participant CI as Inventory CI
     participant S as Registry
     participant H as desk1
-    M->>M: fleetmgr deliver: sign desk1's manifest, build its bundle, encrypt it to desk1's bundle key
+    M->>M: fleetmgr host deliver: sign desk1's manifest, build its bundle, encrypt it to desk1's bundle key
     M->>CI: gh workflow run deliver.yml, or your own run pushes, to a registry of your own
     CI->>S: push the file, tagged with desk1's id
     Note over CI: a user pushed to their branch of the secrets
@@ -136,7 +136,7 @@ sequenceDiagram
 ```
 
 1. **The maintainer** changes the inventory or the secrets and runs
-   `fleetmgr inventory publish`, or `fleetmgr deliver`. For each host that
+   `fleetmgr inventory publish`, or `fleetmgr host deliver`. For each host that
    changed, it signs a *manifest*, builds the host's *bundle*, encrypts it to
    the host's bundle key, and pushes it to the registry, or has CI do so. A
    command that pushes a host's branch of the secrets ends by doing the same for
@@ -192,22 +192,22 @@ not-after: 2026-12-17T09:00:00Z
 - `format` is 1. A host refuses a format it does not know. A parser refuses
   any other key, order, duplicate or form.
 
-**Only the maintainer makes one.** `fleetmgr deliver`, which `inventory
+**Only the maintainer makes one.** `fleetmgr host deliver`, which `inventory
 publish` and the secrets commands that push a host's branch also run, fetches
 both repositories and compares their tips with the manifest. It signs the tag
 again when a tip moved, when the host's id or address changed, when `--renew`
 asks, or when less than half the window is left. A renewal reads every tip
 again, so it raises the floors too. It is never the old text with a new date.
-A user's branch that does not descend from its floor was rewritten. `deliver`
+A user's branch that does not descend from its floor was rewritten. `host deliver`
 then does not raise the floor to it, says so, and leaves that host's manifest
 as it was. The tag is pushed with a force, with a lease on the tag as it was
 fetched, and only that one tag: the one forced push of the design.
 
 **CI cannot make one.** When the maintainer changes a host's branch of the
 secrets, the manifest is behind the tip until the maintainer's next
-`deliver`, and CI skips the host. Every command that pushes a host's branch
+`host deliver`, and CI skips the host. Every command that pushes a host's branch
 ends by running it, so in practice a manifest is not left behind. The window is
-why the maintainer runs `fleetmgr deliver --renew` weekly.
+why the maintainer runs `fleetmgr host deliver --renew` weekly.
 
 ## The bundle
 
@@ -225,12 +225,12 @@ Each ref has its full history. A host needs history back to its recorded
 commits for its rollback check, and a fresh host needs all of it. Git objects
 are named by their content, so one bundle carries both repositories.
 
-`fleetmgr deliver` makes it in a fresh bare repository, fetching with every
+`fleetmgr host deliver` makes it in a fresh bare repository, fetching with every
 object checked, then runs `git bundle verify` and compares the bundle's refs
 with the ones it expects. It refuses a bundle that needs a commit it does not
 carry. Then it encrypts the bundle with `age` to the host's bundle recipient
 alone, as a binary file. The recipient is the host's `bundle_recipient` in its
-`enroll` record on its branch of the secrets. `deliver` also requires the
+`enroll` record on its branch of the secrets. `host deliver` also requires the
 host's `age_recipient` to be one of the recipients its secrets file is
 encrypted to, so a stale record cannot send a file to a key the host no
 longer has. A host whose record has no `bundle_recipient` is skipped, with
@@ -242,7 +242,7 @@ Every bundle has a *content id*: the SHA-256 of its refs and their objects, as
 sorted lines `<ref> <object>`, then the line `recipient <age1…>`, the bundle
 recipient. It does not change when the same commits are encrypted again, which
 gives age new bytes each time. It does change when the host's bundle key
-changes. The registry keeps it in the version's annotations. `deliver` reads
+changes. The registry keeps it in the version's annotations. `host deliver` reads
 each host's tag, whose manifest names the content id, so a run where nothing
 changed uploads nothing.
 
@@ -296,7 +296,7 @@ file is not downloaded. The steps are in
 **Who pushes.** The inventory's workflow does, with the job's own
 `GITHUB_TOKEN` and the permission `packages: write`, which dies with the job.
 No registry credential is stored anywhere, and none is on a host.
-`fleetmgr deliver` signs the manifests and pushes their tags to the inventory.
+`fleetmgr host deliver` signs the manifests and pushes their tags to the inventory.
 When the registry asks for credentials that the run does not have, as
 `ghcr.io` does, it then starts the workflow (`gh workflow run deliver.yml`),
 which uploads.
@@ -310,7 +310,7 @@ push is not done yet. `gh run list --workflow deliver.yml` shows whether it
 was.
 
 To an open registry, or with a user name and password in
-`FLEETMGR_REGISTRY_USERNAME` and `FLEETMGR_REGISTRY_PASSWORD`, `deliver`
+`FLEETMGR_REGISTRY_USERNAME` and `FLEETMGR_REGISTRY_PASSWORD`, `host deliver`
 uploads itself. The credentials come from the environment alone, never from
 Docker's files. The two variables are sent to every registry the run pushes
 to. Set them only for a run whose hosts are all at that registry. With them
@@ -336,7 +336,7 @@ has a neutral name and no link to the private inventory.
 
 ## Who may push
 
-**The maintainer.** `fleetmgr deliver` signs the manifests and pushes their
+**The maintainer.** `fleetmgr host deliver` signs the manifests and pushes their
 tags to the inventory. It uploads to the registry itself only when the
 registry is open or the run has `FLEETMGR_REGISTRY_USERNAME` and
 `FLEETMGR_REGISTRY_PASSWORD`. Otherwise it starts the workflow, as above.
@@ -464,7 +464,7 @@ new`, `host enroll` and `host adopt` take `--delivery <oci address>`, and
 `--delivery-id` if you want to choose the id. They write
 `conf.fleet.delivery` into the host's definition with a new random id, enroll
 the host and register its deploy keys as they always do, and then run
-`fleetmgr deliver` for it. At `ghcr.io` that starts the workflow, which pushes
+`fleetmgr host deliver` for it. At `ghcr.io` that starts the workflow, which pushes
 the host's first file a few minutes later. Nobody makes an id by hand. Without
 `--delivery` they do what they always did.
 
@@ -509,7 +509,7 @@ the forge first, as below, then give it the new address with
 
 **Moving back to the forge** is unsetting `conf.fleet.delivery.url`. A delivery
 host fetches only from the registry, so the commit that unsets it reaches the host
-only in a delivery. `fleetmgr deliver` and `inventory publish` make a host that
+only in a delivery. `fleetmgr host deliver` and `inventory publish` make a host that
 has a manifest and no `url` one last delivery, which carries that commit. At
 `ghcr.io` your run signs the last manifest and starts the inventory's workflow,
 which pushes the last delivery under it, as for any host. CI never signs or
@@ -552,10 +552,10 @@ What is built so that the limits show early and the format can grow:
 
 - **`format: 1`** in every manifest. A host refuses a format it does not know,
   and says which it reads (`delivery_format`).
-- **Sizes.** `fleetmgr deliver` reports each bundle's size, `host check` warns
+- **Sizes.** `fleetmgr host deliver` reports each bundle's size, `host check` warns
   when the registry's newest version for a host is over 8 MiB. Hosts refuse a
   file over 32 MiB by default (`maxBytes`).
-- **The content id.** `deliver` reads each host's tag, and builds and pushes
+- **The content id.** `host deliver` reads each host's tag, and builds and pushes
   only the hosts whose content id differs.
 
 If a limit is reached, these come next, in the order they would be needed.

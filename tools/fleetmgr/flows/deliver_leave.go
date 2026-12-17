@@ -3,7 +3,7 @@ package flows
 // A host moving back from its registry to the forge. It fetches only from the
 // registry, so the inventory commit that unsets its conf.fleet.delivery.url
 // reaches it only in a delivery: when a host has a manifest, delivery/<host>,
-// and its definition no longer sets the url, the maintainer's deliver (and
+// and its definition no longer sets the url, the maintainer's host deliver (and
 // publish, which runs it) makes it one last delivery, with the id and registry of
 // that manifest, which the host still has until it switches, and the tips of
 // now. It takes it at its next sync, switches, and fetches from the forge
@@ -192,9 +192,9 @@ func (r *deliveryRun) ciLeaving(h *deliveryHost) error {
 	}
 	switch {
 	case len(why) > 0:
-		r.skip(h, strings.Join(why, "; ")+"; the maintainer's next deliver signs its last delivery")
+		r.skip(h, strings.Join(why, "; ")+"; the maintainer's next host deliver signs its last delivery")
 	case !r.now.Before(m.NotAfter):
-		r.skip(h, "its last delivery ran its window; the maintainer's next deliver removes its manifest")
+		r.skip(h, "its last delivery ran its window; the maintainer's next host deliver removes its manifest")
 	default:
 		h.tag, h.tagObj, h.signed = h.old, h.oldObj, false
 		r.x.UI.OK(h.name + ": its last delivery's manifest names the tips, good until " + delivery.FormatTime(m.NotAfter))

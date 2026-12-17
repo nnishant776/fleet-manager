@@ -69,7 +69,7 @@ In this chapter: [A](#a) · [B](#b) · [C](#c) · [D](#d) · [E](#e) · [F](#f) 
   [What a NixOS host does at each sync](how-it-works.md#what-a-nixos-host-does-at-each-sync).
 - **content id**: The SHA-256 of what a bundle holds, its refs and their
   commits, and of the host's bundle recipient. The same commits encrypted
-  again have the same content id, so `fleetmgr deliver` uploads only what
+  again have the same content id, so `fleetmgr host deliver` uploads only what
   changed. See [The bundle](delivery.md#the-bundle).
 
 ## D

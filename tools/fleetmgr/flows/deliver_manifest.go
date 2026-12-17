@@ -575,24 +575,24 @@ func (r *deliveryRun) manifestMaintainer(h *deliveryHost) error {
 
 func (r *deliveryRun) manifestCI(h *deliveryHost) {
 	if h.old == nil {
-		r.skip(h, "it has no manifest yet; the maintainer's deliver signs one")
+		r.skip(h, "it has no manifest yet; the maintainer's host deliver signs one")
 		return
 	}
 	m := h.old.Manifest
 	switch {
 	case m.ID != h.settings.ID || m.Store != h.settings.URL:
-		r.skip(h, "its manifest names another id or registry than its configuration; the maintainer's deliver signs a new one")
+		r.skip(h, "its manifest names another id or registry than its configuration; the maintainer's host deliver signs a new one")
 		return
 	case m.Config != h.config:
-		r.skip(h, fmt.Sprintf("its manifest names config %s, but host/%s of the inventory is at %s; the maintainer's deliver signs a new one",
+		r.skip(h, fmt.Sprintf("its manifest names config %s, but host/%s of the inventory is at %s; the maintainer's host deliver signs a new one",
 			fleetmgr.Short(m.Config), h.name, fleetmgr.Short(h.config)))
 		return
 	case m.Secrets != h.secrets:
-		r.skip(h, fmt.Sprintf("its manifest names secrets %s, but host/%s of the secrets is at %s; the maintainer's deliver signs a new one",
+		r.skip(h, fmt.Sprintf("its manifest names secrets %s, but host/%s of the secrets is at %s; the maintainer's host deliver signs a new one",
 			fleetmgr.Short(m.Secrets), h.name, fleetmgr.Short(h.secrets)))
 		return
 	case !r.now.Before(m.NotAfter):
-		r.skip(h, "its manifest ran out at "+delivery.FormatTime(m.NotAfter)+"; the maintainer's deliver --renew signs a new one")
+		r.skip(h, "its manifest ran out at "+delivery.FormatTime(m.NotAfter)+"; the maintainer's host deliver --renew signs a new one")
 		return
 	}
 	var names, listed []string
@@ -603,7 +603,7 @@ func (r *deliveryRun) manifestCI(h *deliveryHost) {
 		listed = append(listed, u.User)
 	}
 	if !slices.Equal(names, listed) {
-		r.skip(h, "its manifest lists other users than hosts/"+h.name+".yaml; the maintainer's deliver signs a new one")
+		r.skip(h, "its manifest lists other users than hosts/"+h.name+".yaml; the maintainer's host deliver signs a new one")
 		return
 	}
 	bad, err := r.rewritten(h, m)
@@ -711,7 +711,7 @@ var deliverPublishedStep = engine.Step{
 	Title: "Deliver the hosts that fetch from a registry",
 	Why: "A host whose conf.fleet.delivery.url is set takes only what a manifest you signed for it names, the tag delivery/<host>: " +
 		"its branch, its branch of the secrets, and its users' branches as they are now or later. " +
-		"As fleetmgr deliver does: a manifest that no longer names the tips, or runs out within half its window, is signed anew and pushed, " +
+		"As fleetmgr host deliver does: a manifest that no longer names the tips, or runs out within half its window, is signed anew and pushed, " +
 		"and each host whose registry holds something else gets its bundle, encrypted to its bundle key alone. " +
 		"A user's branch that was rewritten keeps the manifest as it is, and says so.",
 	Hide: func(x *engine.Ctx) bool {

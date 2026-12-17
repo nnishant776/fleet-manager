@@ -69,7 +69,7 @@ it.
 Before it prints that line, prep checks that the file in the commit it pins
 is your copy, byte for byte, and that the host's manifest, `delivery/<host>`,
 is signed by a key you trust, names that commit, and is inside its window.
-If not, it says to run `fleetmgr deliver <host>` first. A host without a
+If not, it says to run `fleetmgr host deliver <host>` first. A host without a
 registry address gets the line it always had. The install then goes as in
 [From a registry](#from-a-registry) below.
 
@@ -298,10 +298,10 @@ the signers file in that commit.
    enrollment file's SHA-256, as for a private flake.
 2. On your machine, `fleetmgr host new <host> --delivery <oci address> --from <the
    file> --enroll-sha256 '<the hash shown>'`, with the flags the host was set
-   up with, enrolls the host, registers its keys and runs `fleetmgr deliver`
+   up with, enrolls the host, registers its keys and runs `fleetmgr host deliver`
    for it. By hand, that is `fleetmgr secrets host-enroll` with the same
    `--from` and `--enroll-sha256`, pushing `host/<host>`, and
-   `fleetmgr deliver <host>`.
+   `fleetmgr host deliver <host>`.
 3. The installer asks the registry for the host's file, as the host does: a
    unit of its own, which runs as a user that exists only while it runs,
    downloads and decrypts it, and git reads it once. Until there is a file
@@ -309,7 +309,7 @@ the signers file in that commit.
 4. Then, as root and before anything is erased, it checks the file:
    - every object, through git's checks;
    - the configuration in it is the commit the line pins. For an older one
-     the installer waits, and says to run `fleetmgr deliver`; a newer one
+     the installer waits, and says to run `fleetmgr host deliver`; a newer one
      stops the install, and says to run `fleetmgr install prep` again;
    - `fleet/allowed_signers` in that commit has the SHA-256 the line names,
      and a key in it signed the commit;

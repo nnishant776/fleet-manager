@@ -353,8 +353,8 @@ func TestHostCheckReportsAStaleDelivery(t *testing.T) {
 		t.Fatalf("got %v\n%s", err, out)
 	}
 	for _, want := range []string{
-		"✗ last sync: the last delivery it took (delivery format 1, version 3, signed 2020-03-02T00:00:00Z) was good until 2020-03-16T00:00:00Z: renew the host's manifest with fleetmgr deliver --renew",
-		"✗ problems recorded for everyone: stale since 2020-03-16T04:25:00+00:00: The update this machine has from the registry is past the date the maintainer vouched for it until. Renew the host's manifest: fleetmgr deliver --renew. (the host reads delivery format 1)",
+		"✗ last sync: the last delivery it took (delivery format 1, version 3, signed 2020-03-02T00:00:00Z) was good until 2020-03-16T00:00:00Z: renew the host's manifest with fleetmgr host deliver --renew",
+		"✗ problems recorded for everyone: stale since 2020-03-16T04:25:00+00:00: The update this machine has from the registry is past the date the maintainer vouched for it until. Renew the host's manifest: fleetmgr host deliver --renew. (the host reads delivery format 1)",
 	} {
 		if !strings.Contains(out, want) {
 			t.Errorf("output lacks %q:\n%s", want, out)

@@ -332,7 +332,7 @@ func runOSInstall(x *engine.Ctx) error {
 		if x.Value("delivery") != "" {
 			x.UI.Text("When it shows the enrollment file's sha256, copy the file (--enroll-out to a USB stick, or over SSH) and, on the maintainer's machine:")
 			x.Say("  fleetmgr host new {{.host}} --from <the file> --enroll-sha256 <the hash shown>, with the flags it was set up with; or")
-			x.Say("  fleetmgr secrets host-enroll {{.host}} --from <the file> --enroll-sha256 <the hash shown>, push host/{{.host}}, and fleetmgr deliver {{.host}}")
+			x.Say("  fleetmgr secrets host-enroll {{.host}} --from <the file> --enroll-sha256 <the hash shown>, push host/{{.host}}, and fleetmgr host deliver {{.host}}")
 			x.UI.Text("  then press Enter here: it takes the host's file from its registry once it is there")
 		} else {
 			x.UI.Text("When it shows the enrollment file's sha256, copy the file (--enroll-out to a USB stick, or over SSH) and, on the maintainer's machine:")

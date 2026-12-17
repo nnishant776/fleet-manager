@@ -76,7 +76,7 @@ of the users its own file lists.
 | `hosts/<h>.yaml` | `support_password` | `conf.fleet.support.consolePassword = true` | `fleetmgr host secret`, or `sops` by hand |
 | | any `<name>` | a module declares `sops.secrets.<name>` | `fleetmgr host secret`, or `sops` by hand |
 | | `users` | reserved: the users whose branch the host reads (each with `signing_key` and `age_recipient`) | `fleetmgr secrets user-enroll`, `user-retire` |
-| `enroll` | | not read by the host; a record of the identity the branch was made for, from which `fleetmgr deliver` takes the bundle key to encrypt to | `fleetmgr secrets host-enroll`; on `user/<u>`, `fleetmgr secrets user-enroll` |
+| `enroll` | | not read by the host; a record of the identity the branch was made for, from which `fleetmgr host deliver` takes the bundle key to encrypt to | `fleetmgr secrets host-enroll`; on `user/<u>`, `fleetmgr secrets user-enroll` |
 
 `authorized_keys` and `sudo_keys` hold public keys, one per line. On a host
 with secrets they are the only place its login and sudo keys can be: keys in the
@@ -191,7 +191,7 @@ copy until a quantum computer can break X25519. Its recipient starts with
 start. A new enrollment must name one: `secrets host-enroll`, `host-rekey` and
 `user-enroll` refuse a classic key and say how to make a new one.
 A host's bundle key must be post-quantum too, and a key of its own: each
-command that reads an enrollment file, and `fleetmgr deliver`, refuses a
+command that reads an enrollment file, and `fleetmgr host deliver`, refuses a
 `bundle_recipient` that is classic or the same as `age_recipient`. A host
 enrolled with a classic key moves to a post-quantum one with
 `fleetmgr host rekey` (see [Secrets runbooks](secrets-runbooks.md#day-2-runbooks)).

@@ -244,7 +244,7 @@ configuration sets `fleet.support.keysFromSecrets`, `fleetmgr support-key add`,
 secret the configuration declares, reading the sops files without decrypting them.
 Run on a host that is already enrolled, `fleetmgr host enroll` completes its
 identity: it makes a missing bundle key and updates the host's record; for a
-host that takes deliveries, give it `--delivery`, or run `fleetmgr deliver`
+host that takes deliveries, give it `--delivery`, or run `fleetmgr host deliver`
 after it. The host's own `fleetmgr-secrets-sync` makes the key, so the host
 must run a fleet-manager that has bundle keys. If it runs an older one,
 `host enroll` stops with "desk1's own fleetmgr-secrets-sync makes no bundle

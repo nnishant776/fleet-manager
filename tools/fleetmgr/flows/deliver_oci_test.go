@@ -107,7 +107,7 @@ func (o *ociRun) deliver(flags map[string]string) error {
 		x.Options.DryRun = true
 		delete(all, "dry-run")
 	}
-	return engine.RunWith(x, Deliver, all)
+	return engine.RunWith(x, HostDeliver, all)
 }
 
 // githubOrigin makes the inventory's origin a GitHub address, which git

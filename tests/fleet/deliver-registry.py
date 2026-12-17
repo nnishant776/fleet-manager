@@ -1,5 +1,5 @@
 # A stand-in for an OCI registry, for the fleet-deliver check: the subset of
-# the distribution API fleetmgr deliver speaks, for one repository, checking
+# the distribution API fleetmgr host deliver speaks, for one repository, checking
 # each push as a fleetmgr delivery. It poses as ghcr.io and
 # registry.example.org: fleetmgr reaches it as it reaches any https:// host,
 # through HTTPS_PROXY, and it answers CONNECT for those two names alone,

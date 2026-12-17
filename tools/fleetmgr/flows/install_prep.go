@@ -38,7 +38,7 @@ var InstallPrep = &engine.Flow{
 		"host's file from the registry instead, and the line also names the registry, the host's id there, and the\n" +
 		"SHA-256 of fleet/allowed_signers as your copy has it, which the installer checks the file with. fleetmgr\n" +
 		"checks first that the file in the commit it pins is your copy, and that the host's manifest,\n" +
-		"delivery/<host>, names that commit and is inside its window; if not, it says to run fleetmgr deliver.\n" +
+		"delivery/<host>, names that commit and is inside its window; if not, it says to run fleetmgr host deliver.\n" +
 		"A host without a registry gets the line it always had.",
 	Example: "  fleetmgr install prep nas1 --flake ~/Projects/inventory",
 	Args:    []string{"host"},

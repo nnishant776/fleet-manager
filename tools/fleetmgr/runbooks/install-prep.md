@@ -16,7 +16,7 @@ For a host that takes its configuration from a registry (conf.fleet.delivery.url
 host's file from the registry instead, and the line also names the registry, the host's id there, and the
 SHA-256 of fleet/allowed_signers as your copy has it, which the installer checks the file with. fleetmgr
 checks first that the file in the commit it pins is your copy, and that the host's manifest,
-delivery/\<host>, names that commit and is inside its window; if not, it says to run fleetmgr deliver.
+delivery/\<host>, names that commit and is inside its window; if not, it says to run fleetmgr host deliver.
 A host without a registry gets the line it always had.
 
 ```

@@ -1,6 +1,6 @@
 package flows
 
-// fleetmgr deliver, part 3 of delivery through a registry: for each host
+// fleetmgr host deliver, part 3 of delivery through a registry: for each host
 // whose conf.fleet.delivery.url is set, the manifest (deliver_manifest.go),
 // then the bundle of its two branches, its users' branches and the manifest,
 // encrypted to the host's bundle key alone, and the push to its registry
@@ -28,9 +28,9 @@ import (
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/fleetmgr"
 )
 
-// Deliver signs, builds and uploads the delivery hosts' bundles.
-var Deliver = &engine.Flow{
-	Path:  []string{"deliver"},
+// HostDeliver signs, builds and uploads the delivery hosts' bundles.
+var HostDeliver = &engine.Flow{
+	Path:  []string{"host", "deliver"},
 	Title: "Deliver hosts through their registry",
 	Short: "Sign each delivery host's manifest, and push its bundle, encrypted to its bundle key, to its registry",
 	Long: "For hosts whose conf.fleet.delivery.url is set, which fetch from an oci:// registry instead of\n" +
@@ -45,24 +45,24 @@ var Deliver = &engine.Flow{
 		"unchanged or left to the workflow, 2 when any was skipped, and 1 on an error.\n\n" +
 		"--renew signs every manifest anew, reading every tip; run it weekly. --ci is the\n" +
 		"inventory's CI job: it never signs a manifest, skips a host whose manifest does not name\n" +
-		"the tips (the maintainer's next deliver does), and asks nothing.\n\n" +
+		"the tips (the maintainer's next host deliver does), and asks nothing.\n\n" +
 		"CI pushes with GITHUB_ACTOR and GITHUB_TOKEN to ghcr.io, or with\n" +
-		"FLEETMGR_REGISTRY_USERNAME and FLEETMGR_REGISTRY_PASSWORD elsewhere. Your deliver signs\n" +
+		"FLEETMGR_REGISTRY_USERNAME and FLEETMGR_REGISTRY_PASSWORD elsewhere. Your host deliver signs\n" +
 		"and pushes the manifests as always, then pushes the bundles itself, with FLEETMGR_REGISTRY_*\n" +
 		"when set; when the registry asks for credentials it does not have, as GitHub's does, it\n" +
 		"starts the inventory's workflow (gh workflow run deliver.yml), which pushes them with its own\n" +
 		"token, and says so: you need no registry token.\n\n" +
 		"A host whose definition no longer sets conf.fleet.delivery.url, but which has a manifest, is\n" +
-		"moving back to the forge: the commit that unsets it reaches it only in a delivery. Your deliver\n" +
+		"moving back to the forge: the commit that unsets it reaches it only in a delivery. Your host deliver\n" +
 		"(--all, or the host named) makes it a last one, with the registry and the id of its manifest, which it\n" +
 		"still has, and says so. Its manifest stays while that delivery is inside its window, signed anew\n" +
 		"only when a tip moves, never for time alone; a run that finds it past its window with nothing new\n" +
 		"deletes delivery/<host> on origin, but only once its registry holds the last delivery; if it\n" +
 		"never got there, a new manifest is signed. Later runs skip the host.\n" +
 		"CI pushes the last delivery under that manifest, as for any host, and never signs or deletes one.",
-	Example: "  fleetmgr deliver desk1 --flake inventory --repo secrets\n" +
-		"  fleetmgr deliver --all --renew --flake inventory\n" +
-		"  fleetmgr deliver --all --ci",
+	Example: "  fleetmgr host deliver desk1 --flake inventory --repo secrets\n" +
+		"  fleetmgr host deliver --all --renew --flake inventory\n" +
+		"  fleetmgr host deliver --all --ci",
 	Args: []string{"host"},
 	Rest: true,
 	Inputs: []engine.Input{
