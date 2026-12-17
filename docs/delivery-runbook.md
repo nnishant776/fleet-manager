@@ -480,7 +480,9 @@ fleetmgr host deliver laptop3 --protocol file --out /media/stick --flake invento
 
 It writes `<id>.age`, readable by you alone, and prints `laptop3: written
 <path> <size>`. The file is encrypted to the host's bundle key and padded, so the stick
-shows no more than its name and a rounded size.
+shows no more than its name and a rounded size. On the installer, add
+`--delivery-file <path to the file>` to the install line; see
+[From a file](installing.md#from-a-file).
 
 **When the forge is down too.** `--protocol ssh` and `file` go on with what
 your clones have: a fetch that fails is a note. A manifest that origin cannot

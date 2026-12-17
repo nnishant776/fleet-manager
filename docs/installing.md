@@ -71,7 +71,9 @@ is your copy, byte for byte, and that the host's manifest, `delivery/<host>`,
 is signed by a key you trust, names that commit, and is inside its window.
 If not, it says to run `fleetmgr host deliver <host>` first. A host without a
 registry address gets the line it always had. The install then goes as in
-[From a registry](#from-a-registry) below.
+[From a registry](#from-a-registry) below. To install while the registry is
+down, add `--delivery-file <path>` to the line, as in
+[From a file](#from-a-file).
 
 ## On a Mac
 
@@ -208,6 +210,7 @@ they decrypt. These flags control the step:
 | `--enroll-out PATH` | Also copy the enrollment file to `PATH`, for example a mounted USB stick |
 | `--flake git+ssh://…` | A private flake, which the host reads with its own configuration key: the identity is made first, the install waits until its keys are registered, then clones the flake and installs from it. With `?rev=<commit>`, as `fleetmgr install prep` gives it, it installs exactly that commit, and stops if the repository does not have it. See [A private fleet](private-fleet.md) |
 | `--delivery URL`, `--delivery-id ID`, `--signers-sha256 HEX` | A host that takes its configuration from a registry: the install takes its file from there, checked against these, instead of the configuration from the forge. It does not go with `--no-enroll`: the file is made once the host is enrolled. See [From a registry](#from-a-registry) |
+| `--delivery-file PATH` | With `--delivery`: take the host's file from `PATH` instead of the registry, checked the same way. See [From a file](#from-a-file) |
 
 What moves where when a host is installed from the stock ISO and enrolled. The
 numbers name the flows in the table below the diagram.
@@ -334,6 +337,38 @@ and the sync. The flake check `fleet-install-delivery` runs this from start
 to end, against a real registry on the forge VM, through to a second
 delivery reaching the host. Run it with
 `nix build .#checks.x86_64-linux.fleet-install-delivery`.
+
+### From a file
+
+When the registry is down, the installer can take the host's file from a path
+instead: a USB stick, or a file copied to the installer over SSH. Add
+`--delivery-file <path>` to the line `fleetmgr install prep` printed, for
+example `--delivery-file /media/stick/<id>.age`. The path need not be there
+yet, since the file can only be made once the host is enrolled.
+
+1. `os-install` makes the host's identity and shows the enrollment file's
+   SHA-256, as above, and waits, saying `there is no file at <path> yet`.
+2. On your machine, enroll the host as in step 2 above. `host new` ends with a
+   delivery through the registry, which fails while the registry is down; it
+   says so after it has pushed everything, the host's manifest included.
+3. `fleetmgr host deliver <host> --protocol file --out <dir> --flake inventory
+   --repo secrets` writes the host's file as `<dir>/<id>.age`, readable by you
+   alone. It is the file the registry would hold, encrypted to the host's
+   bundle key.
+4. Put it at the path on the installer, and press Enter. The installer opens
+   it as root and hands it to the same kind of unit as a download, with no
+   network. Every check in step 4 above is the same; a file that fails one is
+   refused, and the installer waits for another.
+5. The install and the records go as above. The delivery's record has the
+   file's own SHA-256, no version, and `source=local`.
+6. At the first boot the host asks the registry as each sync does. If the
+   registry still cannot be reached, it goes on with the delivery the
+   installer took. Once the registry is back, the host takes its file there,
+   which holds the same manifest, at its next sync.
+
+The flake check `fleet-install-delivery-file` runs this from start to end, with
+the registry down for the first boot. Run it with
+`nix build .#checks.x86_64-linux.fleet-install-delivery-file`.
 
 <!-- book:bottom -->
 ---

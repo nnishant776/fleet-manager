@@ -297,6 +297,13 @@
           inherit self inputs;
           pkgs = nixpkgs.legacyPackages.x86_64-linux;
         };
+        # The same, with the host's file taken from a path, --delivery-file, as
+        # from a USB stick: written by fleetmgr host deliver --protocol file.
+        fleet-install-delivery-file = import ./tests/fleet/install-delivery.nix {
+          inherit self inputs;
+          pkgs = nixpkgs.legacyPackages.x86_64-linux;
+          fromFile = true;
+        };
         # conf.host.stateVersion sets the system's stateVersion and its homes',
         # and defaults to lib/state-version.nix. A system.stateVersion the host
         # sets directly wins, and its homes follow that.

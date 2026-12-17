@@ -481,7 +481,8 @@ not. One that fails a check raises no notice, since the person who sent it
 sees why.
 
 `--protocol file --out <dir>` writes each host's file, `<id>.age`, to a
-directory instead, for an install from a file.
+directory instead, for the installer's `--delivery-file`: see [From a
+file](installing.md#from-a-file).
 
 The escape hatch covers the registry, not the rest of the internet. A file
 carries the configuration and the secrets, not the software, so a host still
@@ -520,13 +521,17 @@ key opens, and checks it against the line before it erases anything: the
 commit is the pinned one, the signers file has the hash, and the manifest is
 the host's and is current. It installs from that commit, and writes every record
 the host's first sync compares with, so that the host starts with a rollback
-record, as one installed from the forge does.
+record, as one installed from the forge does. With `--delivery-file <path>`
+added to the line, the installer takes the file from that path instead, one
+that `fleetmgr host deliver --protocol file` wrote, and checks it the same way.
 
 **First boot.** The first-boot clone takes the host's delivery as each sync
 does: the clock, the registry, every check, the two mirrors. It clones
 `/etc/nixos` from the mirror, at the commit the system was built from, and
 takes nothing the manifest does not name. With the records the installer wrote, the registry's
-answer is that nothing is newer.
+answer is that nothing is newer. If the registry cannot be reached, the first
+boot goes on with the delivery the installer took and recorded, as a sync keeps
+what it has.
 
 **A host already running** is moved with
 `fleetmgr host enroll <host> --delivery <oci address>`. Its sync takes the

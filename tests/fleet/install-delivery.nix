@@ -24,10 +24,23 @@
 # - a secret stored for desk1 is delivered again by fleetmgr host secret, and
 #   desk1 takes it at its next sync.
 # Run it with `nix build .#checks.x86_64-linux.fleet-install-delivery`.
+#
+# With fromFile, fleet-install-delivery-file, os-install takes desk1's file
+# from a path instead, --delivery-file, as from a USB stick:
+# - while it waits, a file there that is not a delivery is refused;
+# - after host new, the maintainer writes desk1's file with fleetmgr host
+#   deliver --protocol file, and it is copied to that path;
+# - os-install takes it, checks it as a download, and seeds the records with
+#   the file's own digest, no version, and source=local;
+# - desk1 boots with the registry down, and its first boot goes on with the
+#   delivery the installer took;
+# - with the registry back, its sync takes the registry's file, the same
+#   manifest encrypted anew, and the rest is as above.
 {
   pkgs,
   self,
   inputs,
+  fromFile ? false,
 }:
 let
   lib = pkgs.lib;
@@ -332,7 +345,7 @@ let
   '';
 in
 pkgs.testers.runNixOSTest {
-  name = "fleet-install-delivery";
+  name = if fromFile then "fleet-install-delivery-file" else "fleet-install-delivery";
 
   passthru = { inherit fixtures desk1; };
 
@@ -421,6 +434,10 @@ pkgs.testers.runNixOSTest {
     import json
     import re
 
+    # With --delivery-file: where the installer takes desk1's file from.
+    from_file = ${if fromFile then "True" else "False"}
+    stick = "/tmp/stick/${id}.age"
+
     for name, want, got in [("desk1", "${addresses.desk1}", "${nodes.desk1.networking.primaryIPAddress}"),
                             ("desk1", "${addresses.desk1v6}", "${nodes.desk1.networking.primaryIPv6Address}"),
                             ("forge", "${addresses.forge}", "${nodes.forge.networking.primaryIPAddress}")]:
@@ -488,9 +505,17 @@ pkgs.testers.runNixOSTest {
 
     with subtest("os-install makes desk1's identity and waits for its file at the registry"):
         installer.wait_for_unit("multi-user.target")
-        installer.succeed(f"systemd-run --unit os-install --setenv=PATH=/run/current-system/sw/bin ${runOsInstall} '{flake}' '{flags}'")
+        given = flags + (f" --delivery-file {stick}" if from_file else "")
+        installer.succeed(f"systemd-run --unit os-install --setenv=PATH=/run/current-system/sw/bin ${runOsInstall} '{flake}' '{given}'")
         os_install_shows("press Enter to try again", 300)
-        installer.succeed("grep -qF 'the registry has no file for desk1 yet' /tmp/os-install.log")
+        if from_file:
+            installer.succeed(f"grep -qF 'there is no file at {stick} yet' /tmp/os-install.log")
+            # A file there that is not a delivery is refused, and it waits on.
+            installer.succeed(f"mkdir -p /tmp/stick && echo 'not a delivery' > {stick}", "echo >> /tmp/os-install.in")
+            os_install_shows(f"the file at {stick} was refused (not-age)", 120)
+            installer.succeed(f"rm {stick}")
+        else:
+            installer.succeed("grep -qF 'the registry has no file for desk1 yet' /tmp/os-install.log")
         enrollment = installer.succeed("cat /tmp/desk1.enroll")
         # The hash the installer's screen shows, as the maintainer reads it off.
         shown = installer.succeed("grep -o '^sha256: .*' /tmp/os-install.log | head -n 1 | tr -d '\\r'").strip()
@@ -511,6 +536,17 @@ pkgs.testers.runNixOSTest {
         assert f"config: {published}" in manifest and "store: ${registryUrl}" in manifest and "id: ${id}" in manifest, manifest
         secrets = git("/var/lib/forge/secrets.git", "rev-parse", "host/desk1")
 
+    if from_file:
+        with subtest("host deliver --protocol file writes desk1's file, which goes to the installer"):
+            forge.succeed("su git -c 'mkdir -p /home/git/out'")
+            status, out = maintainer("fleetmgr host deliver desk1 --protocol file --out /home/git/out --flake /home/git/inv --repo /home/git/secrets --yes")
+            assert status == 0 and re.search(r"desk1: written /home/git/out/${id}\.age \d+", out), "host deliver did not write desk1's file"
+            assert stored() == (etag, seq), "host deliver --protocol file changed the registry"
+            forge.copy_from_machine("/home/git/out/${id}.age", "stick")
+            installer.copy_from_host(str(forge.out_dir / "stick" / "${id}.age"), stick)
+            file_etag = '"%s"' % installer.succeed(f"sha256sum {stick}").split()[0]
+            assert file_etag != etag, "the file is the registry's, byte for byte"
+
     with subtest("os-install takes desk1's file, checks it, installs from it, and seeds the records"):
         installer.succeed("echo >> /tmp/os-install.in")
         os_install_shows("Passphrase for the encrypted disks", 900)
@@ -522,8 +558,9 @@ pkgs.testers.runNixOSTest {
         installed = installer.succeed("cat /tmp/os-install.log")
         print(installed)
         assert installer.succeed("cat /tmp/os-install.rc").strip() == "0", "os-install failed"
-        for want in ["took desk1's file from ${registryUrl}, version 1", f": {published}",
-                     "secrets in place, and the records of what it took from the registry", "Installed desk1."]:
+        took = ([f"took desk1's file from {stick}, signed", "the records of what it took from the file"] if from_file else
+                ["took desk1's file from ${registryUrl}, version 1", "the records of what it took from the registry"])
+        for want in took + [f": {published}", "secrets in place, ", "Installed desk1."]:
             assert want in installed, f"os-install's output lacks {want!r}"
         assert "fetched ssh://" not in installed, "os-install fetched from the forge"
         for path, want in [("/mnt/var/lib/fleet-sync/accepted", published),
@@ -536,7 +573,10 @@ pkgs.testers.runNixOSTest {
                 got = installer.succeed(f"cat {path}").strip()
                 assert got == want, f"{path}: {got}, not {want}"
         last = installer.succeed("cat /mnt/var/lib/fleet-sync/delivery/last")
-        assert f"etag={etag}\nseq=1\n" in last and "format=1" in last, last
+        if from_file:
+            assert f"etag={file_etag}\nseq=\n" in last and "format=1\nsource=local\n" in last, last
+        else:
+            assert f"etag={etag}\nseq=1\n" in last and "format=1\nsource=registry\n" in last, last
         refs = installer.succeed("git --git-dir=/mnt/var/lib/fleet-sync/delivery/config.git for-each-ref --format='%(refname) %(objectname)'"
                                  " && git --git-dir=/mnt/var/lib/fleet-sync/delivery/secrets.git for-each-ref --format='%(refname) %(objectname)'")
         assert refs.split("\n")[:2] == [f"refs/heads/host/desk1 {published}", f"refs/heads/host/desk1 {secrets}"], refs
@@ -544,6 +584,9 @@ pkgs.testers.runNixOSTest {
         installer.shutdown()
 
     with subtest("desk1 boots from its disk, with the passphrase"):
+        if from_file:
+            # The registry is down for the first boot.
+            forge.succeed("systemctl stop docker-registry.service")
         desk1.state_dir = installer.state_dir
         desk1.start()
         desk1.wait_for_console_text("passphrase for")
@@ -554,14 +597,19 @@ pkgs.testers.runNixOSTest {
         desk1.wait_until_succeeds("test -d /etc/nixos/.git", timeout=600)
         boot = desk1.succeed("journalctl -u fleetmgr-bootstrap -o cat")
         print(boot)
-        assert "the registry has nothing newer than the delivery this machine has" in boot, "the first boot did not ask the registry"
+        if from_file:
+            # It goes on with the file the installer took, as a sync keeps what it has.
+            assert "the registry could not be reached; going on with the delivery the installer took" in boot, "the first boot waited for the registry"
+            assert "source=local\n" in desk1.succeed("cat /var/lib/fleet-sync/delivery/last")
+        else:
+            assert "the registry has nothing newer than the delivery this machine has" in boot, "the first boot did not ask the registry"
         assert desk1.succeed("git -C /etc/nixos rev-parse HEAD").strip() == published
         assert desk1.succeed("git -C /etc/nixos remote get-url origin").strip() == "file:///var/lib/fleet-sync/delivery/config.git"
         assert desk1.succeed("cat /etc/org/revision").strip() == published
         assert desk1.succeed("cat /var/lib/fleet-sync/accepted").strip() == published
         assert desk1.succeed("cat /var/lib/fleet-sync/accepted.url").strip() == "${inventoryUrl}"
         assert desk1.succeed("cat /var/lib/fleet/accepted/host").strip() == secrets
-        assert f"etag={etag}\n" in desk1.succeed("cat /var/lib/fleet-sync/delivery/last")
+        assert f"etag={file_etag if from_file else etag}\n" in desk1.succeed("cat /var/lib/fleet-sync/delivery/last")
 
     with subtest("its secrets are in place, each account's its own"):
         for user in ["alice", "support"]:
@@ -575,6 +623,16 @@ pkgs.testers.runNixOSTest {
 
     with subtest("its sync finds it running its configuration, with nothing new at the registry"):
         system = desk1.succeed("readlink -f /run/current-system").strip()
+        if from_file:
+            # The registry is back. Its file holds the same manifest, encrypted
+            # anew: as new as what the installer took, so the sync takes it.
+            forge.succeed("systemctl start docker-registry.service")
+            forge.wait_for_open_port(443)
+            desk1.succeed("systemctl start config-auto-update.service")
+            synced = desk1.succeed("journalctl -u config-auto-update.service -o cat")
+            assert re.search(rf"took the delivery signed [^,]+, version 1: configuration {published}", synced), "the sync did not take the registry's file"
+            last = desk1.succeed("cat /var/lib/fleet-sync/delivery/last")
+            assert f"etag={etag}\nseq=1\n" in last and "source=registry\n" in last, last
         desk1.succeed("systemctl start config-auto-update.service", "systemctl start config-auto-update.service")
         desk1.succeed(f"journalctl -u config-auto-update.service | grep -F 'already running the configuration at {published}'")
         assert desk1.succeed("readlink -f /run/current-system").strip() == system

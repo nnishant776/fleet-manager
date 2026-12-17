@@ -27,7 +27,10 @@ var Install = &engine.Flow{
 		"identity when it fetches secrets. Afterwards it checks the new disk and lists\n" +
 		"what follows the first boot. The flags are os-install's. A host that takes its configuration\n" +
 		"from a registry, which fleetmgr install prep's line names with --delivery, is installed from its file there:\n" +
-		"os-install waits until the file is there and opens, and checks it with the line before it erases anything.",
+		"os-install waits until the file is there and opens, and checks it with the line before it erases anything.\n" +
+		"With --delivery-file <path> added to that line, it takes the host's file from the path instead, one\n" +
+		"fleetmgr host deliver --protocol file wrote, for example on a USB stick: for an install while the\n" +
+		"registry is down. It is checked the same way.",
 	Example: "  fleetmgr install\n" +
 		"  fleetmgr install -H laptop1 -d /dev/nvme0n1\n" +
 		"  fleetmgr install -H nas1 -d main=/dev/nvme0n1 -d data=/dev/sda --enroll-out /media/usb/nas1.enroll",
@@ -52,6 +55,8 @@ var Install = &engine.Flow{
 			Help: "From the same line: the host's id at its registry"},
 		{Name: "signers-sha256", Prompt: "SHA-256 of the signers file", Optional: true, Pattern: `^[0-9a-f]{64}$`,
 			Help: "From the same line: the SHA-256 of fleet/allowed_signers in the pinned commit, which the host's file is checked with"},
+		{Name: "delivery-file", Prompt: "Take the host's file from", Optional: true,
+			Help: "With --delivery: a path to the host's file, written by fleetmgr host deliver --protocol file, taken instead of the registry's and checked the same way"},
 	},
 	Needs: []string{"nix"},
 	Steps: []engine.Step{
@@ -328,8 +333,16 @@ func runOSInstall(x *engine.Ctx) error {
 	if v := x.Value("delivery"); v != "" {
 		args = append(args, "--delivery", v, "--delivery-id", x.Value("delivery-id"), "--signers-sha256", x.Value("signers-sha256"))
 	}
+	if v := x.Value("delivery-file"); v != "" {
+		args = append(args, "--delivery-file", v)
+	}
 	if x.Value("state_path") != "" && x.Value("identity") == "" && x.Value("no-enroll") != "true" {
-		if x.Value("delivery") != "" {
+		if file := x.Value("delivery-file"); file != "" {
+			x.UI.Text("When it shows the enrollment file's sha256, copy the file (--enroll-out to a USB stick, or over SSH) and, on the maintainer's machine:")
+			x.Say("  fleetmgr host new {{.host}} --from <the file> --enroll-sha256 <the hash shown>, with the flags it was set up with, or fleetmgr secrets host-enroll and push host/{{.host}}; then")
+			x.Say("  fleetmgr host deliver {{.host}} --protocol file --out <a directory>, which writes <id>.age there")
+			x.UI.Text("  put that file at " + file + ", then press Enter here: it takes the host's file from there")
+		} else if x.Value("delivery") != "" {
 			x.UI.Text("When it shows the enrollment file's sha256, copy the file (--enroll-out to a USB stick, or over SSH) and, on the maintainer's machine:")
 			x.Say("  fleetmgr host new {{.host}} --from <the file> --enroll-sha256 <the hash shown>, with the flags it was set up with; or")
 			x.Say("  fleetmgr secrets host-enroll {{.host}} --from <the file> --enroll-sha256 <the hash shown>, push host/{{.host}}, and fleetmgr host deliver {{.host}}")

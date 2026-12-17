@@ -174,3 +174,31 @@ func TestInstallRunsOnlyOnTheInstaller(t *testing.T) {
 		t.Errorf("ran %s off the installer", fake.Ran[0])
 	}
 }
+
+// With --delivery-file os-install is given the path besides the line's
+// flags, and the guide says how to write the file there.
+func TestInstallFromADeliveryFile(t *testing.T) {
+	x, fake, out := newFakeCtx(installer(t, true))
+	flake := "git+ssh://git@github.com/example-org/inventory?ref=host/nas&rev=" + pinnedINV
+	id, sum := strings.Repeat("ab", 16), strings.Repeat("cd", 32)
+	err := engine.RunWith(x, Install, map[string]string{"flake": flake, "rev": pinnedFM, "host": "nas", "disk": "main=/dev/vda",
+		"delivery": "oci://ghcr.io/example-org/fleet-delivery", "delivery-id": id, "signers-sha256": sum,
+		"delivery-file": "/media/usb/" + id + ".age"})
+	if err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	want := " --delivery oci://ghcr.io/example-org/fleet-delivery --delivery-id " + id + " --signers-sha256 " + sum +
+		" --delivery-file /media/usb/" + id + ".age"
+	if cmds := strings.Join(fake.Commands(), "\n"); !strings.Contains(cmds, want) {
+		t.Errorf("os-install was not given\n  %s\nbut:\n%s", want, cmds)
+	}
+	for _, w := range []string{"fleetmgr host deliver nas --protocol file --out <a directory>",
+		"put that file at /media/usb/" + id + ".age, then press Enter here"} {
+		if !strings.Contains(out.String(), w) {
+			t.Errorf("output lacks %q:\n%s", w, out)
+		}
+	}
+	if strings.Contains(out.String(), "from its registry once it is there") {
+		t.Errorf("the guide says the registry:\n%s", out)
+	}
+}

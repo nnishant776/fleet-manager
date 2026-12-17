@@ -26,7 +26,10 @@
 # The registry is an OCI one (oci://); it may send
 # the file on only to the hosts lib/delivery-oci.nix lists for it, the
 # default of conf.fleet.delivery.blobHosts, since the host's configuration
-# is not known before its file is taken.
+# is not known before its file is taken. With --delivery-file it takes the
+# file from a path instead, one fleetmgr host deliver --protocol file wrote,
+# and checks it the same way: for an install while the registry is down, or
+# with the file carried on a stick.
 { pkgs, self }:
 let
   secretsSync = import ../secrets-sync.nix { inherit pkgs; };
@@ -61,7 +64,8 @@ pkgs.writeShellApplication {
       cat >&2 <<'EOF'
     usage: os-install [-H HOST] [-d [NAME=]DEVICE]... [--flake REF] [--yes]
                       [--identity FILE] [--no-enroll] [--enroll-out PATH]
-                      [--delivery URL --delivery-id ID --signers-sha256 HEX]
+                      [--delivery URL --delivery-id ID --signers-sha256 HEX
+                       [--delivery-file PATH]]
 
       -H, --host HOST        host to install (a directory under hosts/)
       -d, --disk [NAME=]DEV  physical device for a disk in the host's layout;
@@ -87,6 +91,11 @@ pkgs.writeShellApplication {
           --signers-sha256 HEX
                              with --delivery: the SHA-256 of fleet/allowed_signers
                              in that commit, which the file is checked with
+          --delivery-file PATH
+                             with --delivery: take the host's file from PATH,
+                             written by fleetmgr host deliver --protocol file,
+                             instead of from the registry; it is checked the
+                             same way, and waited for until it is there
 
     Anything not given as a flag is chosen from a list, when run in a terminal.
     A host with an encrypted layout asks for one passphrase, used for every
@@ -142,6 +151,7 @@ pkgs.writeShellApplication {
     deliveryUrl=""
     deliveryId=""
     signersSha256=""
+    deliveryFile=""
 
     while [ $# -gt 0 ]; do
       case "$1" in
@@ -160,6 +170,7 @@ pkgs.writeShellApplication {
         --delivery) deliveryUrl="''${2:?--delivery needs a value}"; shift 2 ;;
         --delivery-id) deliveryId="''${2:?--delivery-id needs a value}"; shift 2 ;;
         --signers-sha256) signersSha256="''${2:?--signers-sha256 needs a value}"; shift 2 ;;
+        --delivery-file) deliveryFile="''${2:?--delivery-file needs a value}"; shift 2 ;;
         -h|--help)  usage 0 ;;
         *)          echo "os-install: unknown argument '$1'" >&2; usage ;;
       esac
@@ -223,6 +234,19 @@ pkgs.writeShellApplication {
         exit 1
       fi
       deliveryMax=33554432
+      # Where the file comes from, for the messages; the path is made absolute,
+      # since the init step below runs from another directory, and need not
+      # be there yet: the stick may come later.
+      from="$deliveryUrl" source=registry theFile="the registry's file" taking="the download"
+      once="Once it is enrolled and delivered" fromWhat="the registry"
+      if [ -n "$deliveryFile" ]; then
+        deliveryFile="$(realpath -m -- "$deliveryFile")"
+        from="$deliveryFile" source=local theFile="the file at $deliveryFile" taking="reading the file"
+        once="Once it is enrolled and its file written there" fromWhat="the file"
+      fi
+    elif [ -n "$deliveryFile" ]; then
+      echo "os-install: --delivery-file goes with --delivery, --delivery-id and --signers-sha256, from fleetmgr install prep's line" >&2
+      exit 1
     fi
 
     # A private flake, git+ssh://, can only be read with the
@@ -274,7 +298,8 @@ pkgs.writeShellApplication {
       dwork="$ramState/delivery"
       deliveryClone="" deliveryWindow="" deliveryEtag="" deliverySeq="" why=""
 
-      # take_delivery takes the host's file from the registry and checks it, as
+      # take_delivery takes the host's file from the registry, or from
+      # --delivery-file, and checks it, as
       # the host checks each one, with what the line pins: 0 when it passed
       # every check, 1 when there is none to take yet, why in $why. A line
       # that cannot be right ends the install.
@@ -284,15 +309,34 @@ pkgs.writeShellApplication {
         rm -rf "$dwork"
         install -d -m 0700 "$dwork"
         # Stage one, as on the host: the download, the decryption and a first
-        # look, as a user of its own with nothing but the bundle key.
+        # look, as a user of its own with nothing but the bundle key. A file
+        # given by path is opened here, by root, and read by that user from
+        # standard input, with no network, as the host reads its inbox.
+        local fetch=(--url "$deliveryUrl") input=/dev/null network=()
+        if [ -n "$deliveryFile" ]; then
+          local info
+          if ! info="$(stat -L -c '%F|%s' -- "$deliveryFile" 2>/dev/null)"; then
+            why="there is no file at $deliveryFile yet"
+            return 1
+          fi
+          if ! [[ "$info" =~ ^regular\ (empty\ )?file\|([0-9]+)$ ]]; then
+            why="$deliveryFile is not a file"
+            return 1
+          fi
+          if [ "''${BASH_REMATCH[2]}" -gt "$deliveryMax" ]; then
+            why="$deliveryFile is larger than $deliveryMax bytes, which no host's file is"
+            return 1
+          fi
+          fetch=(--file -) input="$deliveryFile" network=(-p PrivateNetwork=yes)
+        fi
         if ! systemd-run --quiet --wait --collect --pipe --unit=os-install-delivery \
             -p DynamicUser=yes -p StateDirectory=os-install-delivery -p StateDirectoryMode=0700 \
             -p "LoadCredential=bundle-identity:$ramState/bundle.key" -p PrivateTmp=yes -p NoNewPrivileges=yes \
             -p ProtectSystem=strict -p ProtectHome=yes -p UMask=0077 -p MemoryMax=512M \
-            -p "LimitFSIZE=$((deliveryMax + 1048576))" \
-            ${delivery}/bin/fleetmgr-delivery fetch --url "$deliveryUrl" --id "$deliveryId" --host "$host" \
-            --max-bytes "$deliveryMax" --request /dev/null </dev/null; then
-          why="the download did not finish (journalctl -u os-install-delivery)"
+            -p "LimitFSIZE=$((deliveryMax + 1048576))" "''${network[@]}" \
+            ${delivery}/bin/fleetmgr-delivery fetch "''${fetch[@]}" --id "$deliveryId" --host "$host" \
+            --max-bytes "$deliveryMax" --request /dev/null <"$input"; then
+          why="$taking did not finish (journalctl -u os-install-delivery)"
           return 1
         fi
         # Root takes only regular files of the download's own user.
@@ -313,7 +357,7 @@ pkgs.writeShellApplication {
           missing) why="the registry has no file for $host yet"; return 1 ;;
           unreachable) why="the registry could not be reached"; return 1 ;;
           refused)
-            why="the registry's file was refused ($(sed -n '/^reason=/{s///p;q}' "$handoff/result")); before it is enrolled, a host's file is not for this identity"
+            why="$theFile was refused ($(sed -n '/^reason=/{s///p;q}' "$handoff/result")); before it is enrolled, a host's file is not for this identity"
             return 1
             ;;
           *) why="the download left a result this installer does not know"; return 1 ;;
@@ -345,11 +389,11 @@ pkgs.writeShellApplication {
         fi
         if [ "$config" != "$pinnedRev" ]; then
           if g merge-base --is-ancestor "$pinnedRev" "$config" 2>/dev/null; then
-            echo "os-install: the registry's file holds $config, which is newer than $pinnedRev, the commit the line pins:" >&2
+            echo "os-install: $theFile holds $config, which is newer than $pinnedRev, the commit the line pins:" >&2
             echo "  run fleetmgr install prep $host again, and its new line here" >&2
             exit 1
           fi
-          why="the registry's file holds $config, not $pinnedRev, the commit the line pins: run fleetmgr host deliver $host"
+          why="$theFile holds $config, not $pinnedRev, the commit the line pins: run fleetmgr host deliver $host"
           return 1
         fi
         if ! g show "$pinnedRev:fleet/allowed_signers" > "$dwork/allowed_signers" 2>/dev/null \
@@ -408,18 +452,18 @@ pkgs.writeShellApplication {
       until take_delivery; do
         attempt=$((attempt + 1))
         if $interactive; then
-          read -r -p "Nothing to take for $host from $deliveryUrl yet: $why. Once it is enrolled and delivered, press Enter to try again (Ctrl-D stops) " _ \
+          read -r -p "Nothing to take for $host from $from yet: $why. $once, press Enter to try again (Ctrl-D stops) " _ \
             || { echo; echo "os-install: stopped; nothing was changed" >&2; exit 1; }
         elif [ "$attempt" -ge 60 ]; then
-          echo "os-install: nothing to take for $host from $deliveryUrl for 30 minutes ($why); nothing was changed" >&2
+          echo "os-install: nothing to take for $host from $from for 30 minutes ($why); nothing was changed" >&2
           exit 1
         else
-          echo "os-install: nothing to take for $host from $deliveryUrl yet ($why); trying again in 30 seconds" >&2
+          echo "os-install: nothing to take for $host from $from yet ($why); trying again in 30 seconds" >&2
           sleep 30
         fi
       done
       flake="git+file://$deliveryClone"
-      echo "os-install: took $host's file from $deliveryUrl, version ''${deliverySeq:-unknown}, signed $(sed -n 's/^tagger_date=//p' "$dwork/manifest"): $pinnedRev"
+      echo "os-install: took $host's file from $from''${deliverySeq:+, version $deliverySeq}, signed $(sed -n 's/^tagger_date=//p' "$dwork/manifest"): $pinnedRev"
     elif $private; then
       # git+ssh://git@github.com/o/r?ref=x&rev=y is what git clones, a branch,
       # and the commit to install, which fleetmgr install prep checked; without
@@ -682,9 +726,10 @@ pkgs.writeShellApplication {
             printf 'not_after=%s\n' "$(sed -n 's/^not_after=//p' "$dwork/manifest")"
             printf 'tagger_date=%s\n' "$(sed -n 's/^tagger_date=//p' "$dwork/manifest")"
             printf 'format=1\n'
+            printf 'source=%s\n' "$source"
           } > "$fleetSync/delivery/last"
           chmod 0600 "$fleetSync/delivery/last"
-          echo "os-install: secrets in place, and the records of what it took from the registry"
+          echo "os-install: secrets in place, and the records of what it took from $fromWhat"
         else
           rm -rf "$fleetSync/delivery" "$state/accepted"
           rm -f "$fleetSync/accepted" "$fleetSync/accepted.url"

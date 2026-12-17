@@ -57,6 +57,17 @@ let
     ${lib.getExe delivery.step} || rc=$?
     case "$rc" in
       0 | 20) ;;
+      10)
+        # The registry could not be reached. A machine whose installer took
+        # its file, checked it, and recorded it, from the registry or from a
+        # file while the registry was down, goes on with it, as a sync keeps
+        # what it has; one with no delivery yet waits for the registry.
+        if [ ! -f ${delivery.dir}/last ]; then
+          echo "fleetmgr-bootstrap: the registry could not be reached, and this machine has no delivery yet; retrying"
+          exit 1
+        fi
+        echo "fleetmgr-bootstrap: the registry could not be reached; going on with the delivery the installer took"
+        ;;
       *)
         echo "fleetmgr-bootstrap: the delivery step ended with code $rc: $(cat ${delivery.dir}/reason 2>/dev/null || true); retrying"
         exit 1

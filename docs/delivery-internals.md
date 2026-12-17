@@ -44,7 +44,7 @@ In this chapter:
 | The host's sync | Each delivery host | `config-auto-update.service`, daily at 04:00 by default. On a delivery host its first step is the delivery step |
 | Stage one | The host | `fleetmgr-delivery-fetch.service`. Downloads the host's file and decrypts it, as a user that exists only while it runs |
 | Stage two | The host | `fleetmgr-delivery-step`, as root. Checks the bundle and its manifest, and fills the two mirrors |
-| The installer | The machine booted from the NixOS installer | `os-install`, given `--delivery`. Takes the host's first file from the registry and checks it against the install line |
+| The installer | The machine booted from the NixOS installer | `os-install`, given `--delivery`. Takes the host's first file from the registry, or from a path with `--delivery-file`, and checks it against the install line |
 | The first-boot clone | The host, at its first boot | `fleetmgr-bootstrap.service`. Takes the host's delivery as a sync does, and clones `/etc/nixos` from the mirror |
 
 ### What each part holds
@@ -55,7 +55,7 @@ In this chapter:
 | The CI job | The secrets repository's read-only deploy key, the secret `SECRETS_DEPLOY_KEY`: a repository secret on GitHub's free plan, where a private repository has no environments, or a secret of the Actions environment `delivery`, which only `main` may use, where environments are available | The job's own `GITHUB_TOKEN`, with `contents: read` and `packages: write`, which reads the inventory, pushes to the package, and dies with the job | The runner, which is gone after the run |
 | The registry | None | The package is public, so it holds no secret for reads. The workflow's token pushes with the Write role, never Admin | The versions in the package. They are ciphertext |
 | A delivery host | Its age identity, `<conf.secrets.statePath>/age.key`, which is `/var/lib/fleet/age.key` by default, and its bundle key, `bundle.key` beside it. Its deploy keys, which it does not use to sync | None | `/var/lib/fleet-sync/delivery/`, and the records of the syncs |
-| The installer | The host's new identity, in memory under `/run` until it is written to the new disk | None | The downloaded file, in memory under `/run` |
+| The installer | The host's new identity, in memory under `/run` until it is written to the new disk | None | The host's file, downloaded or given with `--delivery-file`, in memory under `/run` |
 
 ### The components
 
@@ -1258,7 +1258,25 @@ kind: a dynamic user, its own state directory and `/tmp`,
 size. It is given the new bundle key alone, as its credential
 `bundle-identity`. A try that cannot go on says why and waits. On a terminal it
 waits for Enter. Otherwise it tries every 30 seconds, 60 times, and then stops
-with nothing changed. The checks, in order:
+with nothing changed.
+
+**From a file.** With `--delivery-file <path>`, which goes only with
+`--delivery`, each try takes the file at the path instead of asking the
+registry, for an install while the registry is down. Root looks at the path
+first, following links: it must be a regular file of at most 32 MiB. If not,
+the try says `there is no file at <path> yet`, `<path> is not a file` or that
+it is too large, and waits. Root then opens the file and hands it to the same
+unit on standard input, for `fleetmgr-delivery fetch --file -`, with
+`PrivateNetwork=yes` added, as the host reads its inbox. Everything after that
+is a download's, and the file is left where it is. The path need not exist
+when `os-install` starts, since the file can only be made once the host is
+enrolled: then `fleetmgr host deliver <host> --protocol file --out <dir>`
+writes it as `<dir>/<id>.age`, and it goes to the path on a stick or over SSH.
+`host new` ends with a delivery through the registry, which fails while the
+registry is down; it says so after it has pushed, and the manifest it signed
+is on origin for `--protocol file` to use.
+
+The checks, in order:
 
 1. Every object of the file passes git's checks, in a scratch repository.
 2. `refs/config/host` is the pinned commit. If the file holds an older one,
@@ -1283,7 +1301,8 @@ pinned commit. After the install it seeds `/mnt`:
   writes the secrets' records, `accepted/host` and `accepted/user-<name>`;
 - `/var/lib/fleet-sync/accepted`, the pinned commit, and `accepted.url`, which
   is `conf.fleet.repo.url` as on the forge path;
-- `delivery/last`, with the file's digest, version and times, mode 0600.
+- `delivery/last`, with the file's digest, version and times, and its
+  `source`: `registry`, or `local` for a file, which has no version. Mode 0600.
 
 If the secrets sync does not succeed, for instance because the host is not
 enrolled yet, it writes none of these, and removes what it made. The first
@@ -1297,8 +1316,14 @@ every 60 seconds when it fails. On a delivery host it does not touch the
 forge:
 
 1. `fleetmgr-secrets-sync init`: the identity.
-2. `fleetmgr-delivery-step`, which must end 0 or 20. Anything else is a retry.
-   With the records the installer seeded, the answer is 20: nothing newer.
+2. `fleetmgr-delivery-step`, which must end 0 or 20, or 10 when `last` exists.
+   Anything else is a retry. With the records the installer seeded, the answer
+   is 20: nothing newer. 10 is a registry that could not be reached: a host
+   whose installer took and recorded its file goes on with that delivery, as a
+   sync keeps what it has, and one with no record waits for the registry. A
+   host installed from a file is offered the registry's file of the same
+   manifest, encrypted anew, at its first boot or a later sync. It is as new
+   as the one the host has, so it is taken, and the record then names it.
 3. The secrets sync, from the secrets mirror, `--ref host/<name>`.
 4. `git clone --single-branch --branch <conf.fleet.repo.ref>` of the
    configuration mirror, into a temporary directory beside `/etc/nixos`.
@@ -1565,7 +1590,12 @@ registry are `the registry has no file for <host> yet`, `the registry could not
 be reached`, `the registry's file was refused (<reason>); before it is
 enrolled, a host's file is not for this identity`, and, when the file holds
 another commit than the line pins, `the registry's file holds <commit>, not
-<commit>, the commit the line pins: run fleetmgr host deliver <host>`.
+<commit>, the commit the line pins: run fleetmgr host deliver <host>`. With
+`--delivery-file` they are `there is no file at <path> yet`, `<path> is not a
+file`, `<path> is larger than 33554432 bytes, which no host's file is`, and the
+refusal and the commit messages name `the file at <path>` instead of the
+registry's file. The first boot, with the registry down, says `the registry
+could not be reached; going on with the delivery the installer took`.
 
 ## Scaling and evolution
 

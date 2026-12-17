@@ -40,9 +40,10 @@ when the registry fails: no registry is asked, and for each host the file is bui
 registry, copied as support into the host's inbox (/var/lib/fleet-sync/delivery/inbox), and
 the host's sync started, which reads it with no network and checks it as it checks a download.
 The run then checks that the host took that file. file writes each host's file, \<id>.age, to
---out, for an install from a file, carried on a stick. With ssh and file, a
-fetch that fails uses what the clones have, and a manifest that cannot be pushed to origin is
-delivered anyway and kept as pending: the next host deliver, of any protocol, pushes it first.
+--out, for an install from a file, carried on a stick: add --delivery-file \<path> to install
+prep's line. With ssh and file, a fetch that fails uses what the clones have, and a manifest
+that cannot be pushed to origin is delivered anyway and kept as pending: the next host deliver,
+of any protocol, pushes it first.
 --ci goes only with oci.
 
 ```

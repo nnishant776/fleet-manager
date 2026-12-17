@@ -65,9 +65,10 @@ var HostDeliver = &engine.Flow{
 		"registry, copied as support into the host's inbox (/var/lib/fleet-sync/delivery/inbox), and\n" +
 		"the host's sync started, which reads it with no network and checks it as it checks a download.\n" +
 		"The run then checks that the host took that file. file writes each host's file, <id>.age, to\n" +
-		"--out, for an install from a file, carried on a stick. With ssh and file, a\n" +
-		"fetch that fails uses what the clones have, and a manifest that cannot be pushed to origin is\n" +
-		"delivered anyway and kept as pending: the next host deliver, of any protocol, pushes it first.\n" +
+		"--out, for an install from a file, carried on a stick: add --delivery-file <path> to install\n" +
+		"prep's line. With ssh and file, a fetch that fails uses what the clones have, and a manifest\n" +
+		"that cannot be pushed to origin is delivered anyway and kept as pending: the next host deliver,\n" +
+		"of any protocol, pushes it first.\n" +
 		"--ci goes only with oci.",
 	Example: "  fleetmgr host deliver desk1 --flake inventory --repo secrets\n" +
 		"  fleetmgr host deliver --all --renew --flake inventory\n" +
