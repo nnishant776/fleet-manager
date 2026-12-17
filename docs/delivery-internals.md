@@ -255,7 +255,7 @@ configuration says otherwise. A host checks, against its own clock:
 | Rule | If it fails | The host says |
 |---|---|---|
 | The tagger date is not after now | The manifest is signed in the host's future: the clock is behind | `time` |
-| `not-after` is after now | The window has ended | `stale`, or `delivery-refused`, as [The status kinds](#the-status-kinds) say |
+| `not-after` is after now | The window has ended | `stale` when the host's own window has ended too, or it has none; otherwise nothing, since the file is older than what the host has, as [The freshness record never moves back](#the-freshness-record-never-moves-back) says |
 | `not-after` is at most twice `windowDays` after the tagger date | The window is too long: a slip of the date, or a stolen key used once, cannot make a host fresh for years | `delivery-refused` |
 
 **When the maintainer signs a new one.** `fleetmgr host deliver` reads the current
@@ -465,8 +465,10 @@ format=1
 `etag` is the SHA-256 of the file the record came from, in quotes, which is
 the layer's digest in the registry's manifest. `seq` is the manifest's
 `dev.fleetmgr.seq` for it. `not_after` and
-`tagger_date` are the manifest's. `format` is the manifest format. `fleetmgr
-host check` reads this file.
+`tagger_date` are the manifest's, or the record's own when the file was signed
+before it: see [The freshness record never moves
+back](#the-freshness-record-never-moves-back). `format` is the manifest
+format. `fleetmgr host check` reads this file.
 
 **`result`**, in the hand-off directory, is what stage one tells root. Its
 first line is `result=<word>`. A new file adds `etag="<64 hex>"` and
@@ -517,8 +519,9 @@ config-auto-update.service, as root
   |     5. take the hand-off, with root's checks on the files
   |     6. fleetmgr-delivery check ........... STAGE TWO: the manifest, floors
   |     7. is it older than what the host took? ......... exit 24 or 25
-  |     8. fleetmgr-delivery mirror ........... config.git and secrets.git
-  |     9. write last.new ................................ exit 0
+  |     8. signed before the record, nothing newer? ..... exit 20
+  |     9. fleetmgr-delivery mirror ........... config.git and secrets.git
+  |    10. write last.new ................................ exit 0
   |
   |-- the secrets sync, from secrets.git
   |-- the configuration sync, from config.git: signature, rollback record
@@ -546,7 +549,7 @@ the record's `not_after`, the run is **stale**.
 
 A stale run does not stop. It asks the registry, since a newer file clears it. But
 whatever it learns, it ends as `stale` (exit 26), except for a clock problem
-and except for a new file that passes every check.
+and except for a new file, signed after the record, that passes every check.
 
 This is checked before the registry is asked, and an unchanged digest does not
 clear it, because it only says nothing newer exists. A registry that stopped
@@ -819,9 +822,11 @@ tagger_date=2026-12-03T09:00:00Z
 user=alice <40 hex>
 ```
 
-The step maps the exit status. 31 is exit 23, `time`. 32 is exit 26, `stale`,
-when the host has no record (its first file is already past its window), and
-otherwise a refusal, since an old file was served again. Any other is a refusal
+The step maps the exit status. 31 is exit 23, `time`. 32 is exit 20, nothing
+newer, while the host's own record is inside its window, as [The freshness
+record never moves back](#the-freshness-record-never-moves-back) explains. It
+is exit 26, `stale`, when the host has no record (its first file is already
+past its window) or its record is past its window too. Any other is a refusal
 with the reason from `delivery/reason`.
 
 ### A registry that is behind
@@ -841,11 +846,66 @@ and the delivered tip is a proper ancestor of it, the file is older.
   step counts the runs in a row in `delivery/behind`.
 - Past the third run in a row it is `rollback` (exit 25), the same notice as for
   a configuration that goes back.
-- A run that is not behind, and a run that finds nothing changed, removes the
-  count.
+- A run whose file is not behind, and a run that finds nothing changed,
+  removes the count. A run whose file's window has ended leaves it as it was,
+  since the step does not compare that file's commits.
 
-A file that is neither older nor newer than the record, a diverging history,
-passes the step. The syncs refuse it through their own records.
+A file signed after the record that is neither older nor newer than it, a
+diverging history, passes the step. The syncs refuse it through their own
+records.
+
+### The freshness record never moves back
+
+The record's `tagger_date` and `not_after` say how recently the maintainer
+vouched for what the host runs, and until when. No file moves them back. Two
+kinds of file were signed before the record. While the host's own window is
+open, neither makes it say anything, and only the second can bring it a
+commit.
+
+**A file whose window has ended.** Stage two exits 32 for it, after it has
+checked the signature and that the manifest is this host's. While the host's
+own record is inside its window, the file was signed before the delivery the
+host has: a registry that has not caught up with a delivery that reached the
+host another way, or an old file served again. The step says `the registry's
+file is past its window; the delivery this machine has is good until <time>`,
+removes the reason, and exits 20. There is no notice, and nothing changes: the
+host's own window still says when it is stale, and an old file cannot make
+the host say `delivery-refused` while it is fresh. When the host has no
+record, or its record is past its window too, the run is `stale` (exit 26).
+
+**A file signed before the record**, inside its window and not behind. Its
+manifest's tagger date is earlier than the record's `tagger_date`. Such a file
+passes every check of stage two, and without this rule its earlier `not_after`
+and `tagger_date` would become the record's. The host would then be stale
+sooner than the maintainer signed for, and the clock gate would compare with
+an earlier time. This happens when CI delivers a user's push under the
+manifest the registry has, while the host already took a manifest signed
+later, from a delivery that reached it another way or that CI's push replaced.
+The step looks, in the repository it has the mirrors' branches in, for a
+commit that follows a record: for the configuration, the host's secrets and
+each listed user, the delivered tip is not the record's commit, and the
+record's commit is its ancestor.
+
+- With none, the file holds nothing newer. The step says `the registry's file
+  was signed <time>, before the delivery this machine has (<time>), and holds
+  nothing newer`, and exits 20 with nothing recorded. The ETag it sends next is
+  still the record's, so the host downloads this file again at each run until
+  the registry serves another.
+- With one, the step takes the file as it takes any file that passes: the
+  mirrors get its commits and the syncs check them. `last.new` gets the file's
+  `etag` and `seq`, since they name the file the host took, but keeps the
+  record's `not_after` and `tagger_date`. The step says `took the delivery
+  signed <time>, version <n>, for its newer commits of <what>: configuration
+  <commit>, secrets <commit>; the window stays that of the delivery signed
+  <time>`.
+- A host that is stale takes neither. Only a manifest signed after the record
+  renews a window. The step says the file `does not renew its window`, and the
+  run is `stale` (exit 26).
+
+The check for older commits comes first. A file that holds an older commit
+than a record is `delivery-behind`, whenever it was signed. A diverging
+history in a file signed before the record is not a commit that follows it,
+so it is nothing newer.
 
 ### The mirrors, and when anything is recorded
 
@@ -865,13 +925,15 @@ It sets each mirror's `HEAD` to its first branch and deletes every other ref.
 
 The step then writes `last.new`, by writing a temporary file and moving it,
 removes `work`, says `took the delivery signed <time>, version <n>:
-configuration <commit>, secrets <commit>`, and exits 0.
+configuration <commit>, secrets <commit>`, and exits 0. For a file signed
+before the record, `last.new` and the words are those of [The freshness
+record never moves back](#the-freshness-record-never-moves-back).
 
 What is recorded, and when:
 
 | Record | Written | By |
 |---|---|---|
-| The mirrors | After stage two and the check for an older file | The step |
+| The mirrors | After stage two, the check for an older file, and the check of a file signed before the record | The step |
 | `delivery/last.new` | At the same point | The step |
 | `<statePath>/accepted/host`, and `accepted/user-<u>` | After the secrets sync has checked signatures and rollback | The secrets sync |
 | `/var/lib/fleet-sync/accepted`, and `accepted.url` | After the configuration sync has checked the signature of the tip and the rollback record | The sync |
@@ -913,14 +975,14 @@ newest manifest format the host reads.
 | Exit | Notice | Means | What to do |
 |---|---|---|---|
 | 0 | none | A new delivery passed. The mirrors hold it | |
-| 20 | none | The registry has nothing newer. The mirrors hold what was taken last | |
+| 20 | none | The registry has nothing newer: the file the host took, a file signed before it with no newer commit, or a file past its window while the host's own is open. The mirrors hold what was taken last | |
 | 10 | none | The registry could not be reached. The sync ends, as failed, without a notice, and tries again at its next run | If it lasts, read the manifest as under "The read path", below |
 | 21 | `delivery-missing` | The registry has no tag for the host's id | `fleetmgr host deliver <host>` |
 | 22 | `delivery-refused` | The file failed a check, and the notice names it | Read the reason, below. Usually `fleetmgr host deliver <host>` makes a new file |
 | 23 | `time` | The clock is not synchronized, or is earlier than the last delivery was signed, or the manifest in the file was signed in the host's future | `timedatectl` on the host |
 | 24 | `delivery-behind` | The file is older than what the host took, for the first three runs in a row | `fleetmgr host deliver <host>`: the registry serves an old file |
 | 25 | `rollback` | The same, from the fourth run in a row | As for `delivery-behind`, and look at who can write to the package |
-| 26 | `stale` | What the host has is past `not-after`, and nothing newer passed. Or its first file was already past it | `fleetmgr host deliver --renew` |
+| 26 | `stale` | What the host has is past `not-after`, and no file signed after it passed. Or its first file was already past it | `fleetmgr host deliver --renew` |
 
 Any other exit is logged as `the delivery step failed with code <n>` and ends
 the sync without a notice.
@@ -940,7 +1002,6 @@ The reason in a `delivery-refused` notice, one line, from `delivery/reason`:
 | `its manifest is not signed by a trusted key` | Stage two | The signer is not in the host's signers file. A new signing key must first be added in a commit that an old key signed, and taken by the host, as for commits |
 | `its manifest is not in the form of format 1`, `its manifest is not of format 1, the only one this machine reads` | Stage two | A manifest of another form or format |
 | `its manifest is the tag of another host`, `... for another host`, `... for another id`, `its manifest names another registry` | Stage two | The file is another host's, or the host's `conf.fleet.delivery` is not what was signed. Deliver again |
-| `its manifest's window ended at <time>` | Stage two | An old file was served again |
 | `its manifest's window is longer than twice the fleet's` | Stage two | `windowDays` was lowered, or the manifest's date is wrong. `fleetmgr host deliver` signs a new one |
 | `its manifest names another configuration commit than its bundle holds`, `... another secrets commit ...`, `its users are not the ones its manifest lists` | Stage two | The bundle and its manifest disagree |
 | `the branch of <user> is older than the commit its manifest sets as its floor, or was rewritten` | Stage two | A user's branch went back, or the floor is not in its history |
@@ -1173,7 +1234,7 @@ new is delivered to it.
 | Party | Can | Cannot |
 |---|---|---|
 | Anyone on the Internet | Download the newest file of an id they know, which is ciphertext for one host, and list the tags of a public package, which are the ids | Read a file, or write |
-| A registry writer: whoever can push to the package, or the registry's own operator | Serve junk, which hosts refuse. Hold updates back, which hosts notice after `not-after` as `stale`. Serve an older file, which the records refuse, and inside the window the floors and `delivery-behind` cover. Delete or damage versions, which a new `host deliver` makes again. See the sizes and times of every id | Make a host run anything the maintainer did not sign for it, recently. Decrypt a file, since it holds no host's identity. Sign a manifest |
+| A registry writer: whoever can push to the package, or the registry's own operator | Serve junk, which hosts refuse. Hold updates back, which hosts notice after `not-after` as `stale`. Serve an older file, which the records refuse, and inside the window the floors and `delivery-behind` cover. A file signed before what a host has moves none of its records back. Delete or damage versions, which a new `host deliver` makes again. See the sizes and times of every id | Make a host run anything the maintainer did not sign for it, recently. Decrypt a file, since it holds no host's identity. Sign a manifest |
 | CI: the job, or someone who can run code in it | Push a version for a tag, with `packages: write`. Read the inventory with `GITHUB_TOKEN`, and the whole secrets repository with its deploy key, which holds ciphertext, with key names, recipients and listed users in clear | Delete a version. Make a bundle hosts accept that the maintainer's manifest does not name: the manifest, the signed commits and the floors decide. Sign a manifest |
 | A user with a branch of their own | Reach the hosts that list them, through CI, with each push, by the floor rule | Change a manifest, another user's branch, a host's branch, or the package. The package gives the Write role to the inventory's workflows only, so a workflow in the secrets repository has no write access to it |
 | Root on a delivery host | Everything that root on a host could always do. Read the host's own file, and fetch the whole inventory and secrets repository with the host's deploy keys | Decrypt another host's file, which is encrypted to that host's bundle key |
@@ -1185,7 +1246,8 @@ new is delivered to it.
 The registry is trusted with **history and availability**, and with nothing else. It
 is not trusted with integrity: a host checks the signed manifest, the signed
 commits and its own records, whatever arrives. It is not trusted with
-freshness: that is the manifest's `not-after`. It is not trusted with
+freshness: that is the manifest's `not-after`, and a host's record of it never
+moves back. It is not trusted with
 confidentiality: a file is encrypted to its host, and the maintainer's
 recovery recipient is not added. What anyone who can see the registry learns is how
 many ids there are, their sizes, and when they change.

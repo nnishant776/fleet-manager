@@ -214,12 +214,18 @@ let
         0) ;;
         31) exit 23 ;;
         # A window that has ended: stale when this machine has nothing newer
-        # either, otherwise an old file served again.
+        # either. While what this machine has is still good, the file is an
+        # older one than it took, a registry behind a delivery that came
+        # another way: nothing newer, and no notice, since the window of what
+        # it has still says when it is stale.
         32)
-          if [ -z "$not_after" ]; then
-            exit 26
+          if [ -n "$not_after" ] && [ "$stale" -eq 0 ]; then
+            log "the registry's file is past its window; the delivery this machine has is good until $(record not_after)"
+            rm -f "$dir/reason"
+            rm -rf "$work"
+            exit 20
           fi
-          end 22
+          exit 26
           ;;
         *)
           [ -s "$dir/reason" ] || say "the file failed a check"
@@ -282,6 +288,40 @@ let
       fi
       rm -f "$dir/behind"
 
+      # The freshness record never moves back. A file signed before the
+      # delivery this machine has is newer only for a commit that follows one
+      # the records name, as when CI delivered a user's push under the older
+      # manifest. Without one it is nothing newer; with one its commits are
+      # taken, and the record keeps the window of the later manifest. Such a
+      # file never renews a window that has ended: only a later signature
+      # does.
+      later=0
+      file_signed="$(seconds "$(manifest tagger_date)")"
+      if [ -n "$signed" ] && [ -n "$file_signed" ] && [ "$file_signed" -lt "$signed" ]; then
+        if [ "$stale" -eq 1 ]; then
+          log "the registry's file was signed $(manifest tagger_date), before the delivery this machine has ($(record tagger_date)), so it does not renew its window"
+          rm -rf "$work"
+          exit 26
+        fi
+        newer() {  # newer RECORD TIP: TIP follows RECORD
+          [ -n "$1" ] && [ "$1" != "$2" ] && w cat-file -e "$1^{commit}" 2>/dev/null \
+            && w merge-base --is-ancestor "$1" "$2"
+        }
+        ahead=()
+        if newer "$(r /var/lib/fleet-sync/accepted)" "$config"; then ahead+=("the configuration"); fi
+        if newer "$secrets_record" "$secrets"; then ahead+=("this machine's secrets"); fi
+        for line in "''${users[@]}"; do
+          u="''${line%% *}"
+          if newer "$(r "$state/accepted/user-$u")" "''${line#* }"; then ahead+=("the secrets of $u"); fi
+        done
+        if [ "''${#ahead[@]}" -eq 0 ]; then
+          log "the registry's file was signed $(manifest tagger_date), before the delivery this machine has ($(record tagger_date)), and holds nothing newer"
+          rm -rf "$work"
+          exit 20
+        fi
+        later=1
+      fi
+
       # Every check has passed: the mirrors take the commits, and keep no
       # other ref (lib/delivery.nix, which the installer runs too).
       mine=()
@@ -291,16 +331,25 @@ let
       fleetmgr-delivery mirror --repo "$work/repo" --dir "$dir" --host "$host" --ref "$ref" "''${mine[@]}"
 
       # The freshness record of this delivery, which the sync makes the
-      # record once the syncs have taken its commits.
+      # record once the syncs have taken its commits. Its window is that of
+      # the later manifest.
+      window_end="$(manifest not_after)" window_signed="$(manifest tagger_date)"
+      if [ "$later" -eq 1 ]; then
+        window_end="$(record not_after)" window_signed="$(record tagger_date)"
+      fi
       {
         printf 'etag=%s\n' "$new_etag"
         printf 'seq=%s\n' "$seq"
-        printf 'not_after=%s\n' "$(manifest not_after)"
-        printf 'tagger_date=%s\n' "$(manifest tagger_date)"
+        printf 'not_after=%s\n' "$window_end"
+        printf 'tagger_date=%s\n' "$window_signed"
         printf 'format=1\n'
       } > "$dir/last.new.tmp"
       mv -f "$dir/last.new.tmp" "$dir/last.new"
-      log "took the delivery signed $(manifest tagger_date)''${seq:+, version $seq}: configuration $config, secrets $secrets"
+      if [ "$later" -eq 1 ]; then
+        log "took the delivery signed $(manifest tagger_date)''${seq:+, version $seq}, for its newer commits of ''${ahead[*]}: configuration $config, secrets $secrets; the window stays that of the delivery signed $window_signed"
+      else
+        log "took the delivery signed $(manifest tagger_date)''${seq:+, version $seq}: configuration $config, secrets $secrets"
+      fi
       rm -rf "$work"
       exit 0
     '';

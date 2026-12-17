@@ -13,20 +13,24 @@
 #   reads the repository and nothing else, and the blob host never gets it;
 # - a second run finds the digest it has and fetches nothing; a delivery with
 #   a user ahead of the floor is taken, straight from the registry;
+# - the freshness record never moves back: a file signed before what the host
+#   has is taken only for commits that follow the records', and the record
+#   keeps the later window; such a file with nothing newer, and an old file
+#   whose window has ended while the host's is good, are nothing newer, with
+#   no notice;
 # - refused, each with the records and the mirrors left as they were:
 #   another host's file; a file signed by a stranger and encrypted to the
 #   host; a manifest for another host, id or registry; a manifest whose commits
 #   are not the bundle's; another host's branch and manifest relabelled as
 #   this host's; a user branch below its floor, and one rewritten; a bundle
 #   with an extra ref; a truncated, an oversized and a non-age file; a commit
-#   with no author line; a window longer than twice the fleet's; an old file
-#   whose window has ended; a manifest signed after the host's time; the
-#   registry's manifest over 64 KiB (with and without a length), with two
-#   layers, a layer of another type, of another artifact type; a file longer
-#   or shorter than the manifest says, or another file; a redirect to
-#   http://, to a host not listed, a second one; a token service elsewhere,
-#   or over http://; a bundle not padded, with another line, a length past
-#   the end, padding that is not zeros;
+#   with no author line; a window longer than twice the fleet's; a manifest
+#   signed after the host's time; the registry's manifest over 64 KiB (with
+#   and without a length), with two layers, a layer of another type, of
+#   another artifact type; a file longer or shorter than the manifest says,
+#   or another file; a redirect to http://, to a host not listed, a second
+#   one; a token service elsewhere, or over http://; a bundle not padded,
+#   with another line, a length past the end, padding that is not zeros;
 # - after those, the host still finds the digest of the last file that
 #   passed, and fetches nothing;
 # - root takes no symlink from the download's directory, and a git
@@ -35,8 +39,8 @@
 # - the registry a version behind: delivery-behind for three runs, then
 #   rollback; the registry down: the run fails and records nothing; the tag
 #   gone: delivery-missing;
-# - past its window, with nothing newer, the host is stale; a renewed file
-#   clears it;
+# - past its window, with nothing newer, the host is stale, and a file signed
+#   before what it has does not renew its window; a renewed file clears it;
 # - a clock before the signing time of what the host has, and a clock never
 #   synchronized: time.
 # Run it with `nix build .#checks.x86_64-linux.fleet-delivery`.
@@ -418,6 +422,16 @@ pkgs.testers.runNixOSTest {
         assert "the registry has nothing newer" in journal("config-auto-update")
         assert records() == (C2, S2, U2), records()
 
+    with subtest("a file signed before what the host has, with dave ahead: his commits, and the window kept"):
+        serve("older-ahead", seq=6)
+        assert sync() == 0, logs()
+        assert records() == (C2, S2, U3), records()
+        laptop3.fail("test -e /var/lib/fleet-sync/status")
+        assert "for its newer commits of the secrets of dave" in journal("config-auto-update")
+        assert last("etag") == etag("older-ahead") and last("seq") == "6", (last("etag"), last("seq"))
+        assert last("tagger_date") == "2027-03-01T00:00:00Z", last("tagger_date")
+        assert last("not_after") == "2027-03-15T00:00:00Z", last("not_after")
+
     clock(T0 + 2 * DAY)
 
     with subtest("a delivery with dave ahead of his floor is taken, straight from the registry"):
@@ -430,6 +444,17 @@ pkgs.testers.runNixOSTest {
 
     taken = records()
     held = mirrors()
+
+    with subtest("a file signed before what the host has, with nothing newer: nothing taken, and no notice"):
+        serve("older-same", seq=8)
+        assert sync() == 0, logs()
+        assert "holds nothing newer" in journal("config-auto-update")
+        assert records() == taken, records()
+        assert mirrors() == held, mirrors()
+        assert last("etag") == etag("ahead"), last("etag")
+        assert last("tagger_date") == "2027-03-02T00:00:00Z", last("tagger_date")
+        assert last("not_after") == "2027-03-16T00:00:00Z", last("not_after")
+        laptop3.fail("test -e /var/lib/fleet-sync/status")
 
     # refused CASE KIND [WHY]: the file NAME (CASE when not given), served
     # with serve's changes, is refused; the blob is fetched or not.
@@ -463,8 +488,16 @@ pkgs.testers.runNixOSTest {
     refused("not-age", "delivery-refused", "not encrypted with age")
     refused("no-author", "delivery-refused", "git's checks of the objects")
     refused("long-window", "delivery-refused", "longer than twice the fleet's")
-    refused("expired", "delivery-refused", "window ended")
     refused("future", "time")
+
+    with subtest("an old file whose window has ended, while the host's is good: nothing taken, and no notice"):
+        serve("expired", seq=9)
+        assert sync() == 0, logs()
+        assert "past its window" in journal("config-auto-update")
+        assert records() == taken, records()
+        assert mirrors() == held, mirrors()
+        assert last("etag") == etag("ahead"), last("etag")
+        laptop3.fail("test -e /var/lib/fleet-sync/status")
 
     # The registry's part: its manifest, the file it sends, where it sends it
     # on to, and where it sends the host for a token. "again" is a good file
@@ -573,6 +606,14 @@ pkgs.testers.runNixOSTest {
         assert fetches() == before, requests()[-4:]
         assert field("kind") == "stale", field("kind")
         assert records() == taken
+
+    with subtest("a file signed before what the host has does not renew its window"):
+        serve("older-longer", seq=7)
+        assert sync() != 0
+        assert field("kind") == "stale", field("kind")
+        assert "does not renew its window" in journal("config-auto-update")
+        assert records() == taken
+        assert last("etag") == etag("again"), last("etag")
 
     with subtest("a renewed file clears it"):
         clock(T0 + 20 * DAY + 3600)

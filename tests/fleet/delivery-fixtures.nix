@@ -280,6 +280,15 @@ in
         deliver ahead users="dave:$U3:$U2"
         deliver again at=$(($(t 1) + 3600))
         deliver renewed at="$(t 20)"
+        # Signed before what the host has: the first delivery's commits with
+        # dave ahead, signed half a day before it, as CI delivers a user's push
+        # under a manifest older than one the host took another way; the next
+        # delivery's commits, signed half a day before it; and the commits of
+        # "again", signed an hour before it for 20 days, so that its window is
+        # still open when that of "again" has ended.
+        deliver older-ahead config="$C2" secrets="$S2" users="dave:$U3:$U2" at=$(($(t 0) - 43200))
+        deliver older-same users="dave:$U3:$U2" at=$(($(t 0) + 43200))
+        deliver older-longer at="$(t 1)" window=20
         # Refused.
         deliver other-host recipient="$desk1_bundle"
         deliver to-age-key recipient="$host"

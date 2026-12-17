@@ -435,8 +435,13 @@ have taken the commits. The delivery path sets `fetch.fsckObjects` and
 
 **What a host says.** A file older than what the host took, though signed and
 inside its window, is a registry a little behind, which happens. That is a
-`delivery-behind` notice for three runs, then `rollback`. A file past its
-window is refused. The notices a delivery host records, besides `rollback`:
+`delivery-behind` notice for three runs, then `rollback`. The host's
+freshness record never moves back. A file signed before the delivery the host
+has is taken only for a commit that follows the host's records, such as a
+user's push that CI delivered under an older manifest, and the host keeps the
+later window. Without one it is nothing newer, as is a file past its window
+while the host's own window is still open: no notice, and nothing changes. The
+notices a delivery host records, besides `rollback`:
 
 | Notice | It means |
 |---|---|
