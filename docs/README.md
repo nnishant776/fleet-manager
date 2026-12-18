@@ -169,6 +169,7 @@ written from the command itself.
   - [Scaling and evolution](delivery-internals.md#scaling-and-evolution)
 - [12. The fleetmgr tool](fleetmgr.md)
   - [Installing it](fleetmgr.md#installing-it)
+  - [A first run from the menu](fleetmgr.md#a-first-run-from-the-menu)
   - [The menu](fleetmgr.md#the-menu)
   - [Without prompts](fleetmgr.md#without-prompts)
   - [How fleetmgr writes a host's files](fleetmgr.md#how-fleetmgr-writes-a-hosts-files)

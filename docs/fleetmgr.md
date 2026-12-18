@@ -10,7 +10,8 @@ what it does and why, shows the exact command, asks before it changes
 anything, and checks the result. `fleetmgr` alone shows a menu, and
 `fleetmgr <command> --help` explains a command.
 
-This chapter covers installing it, the menu, running it without prompts, what
+This chapter covers installing it, a first run from the menu, the menu in
+full, running it without prompts, what
 a run that stops leaves behind, using a key on a security key, and how the
 installer gets it. Each command has a page of its own in the
 [runbooks](../tools/fleetmgr/runbooks/README.md).
@@ -19,6 +20,7 @@ installer gets it. Each command has a page of its own in the
 In this chapter:
 
 - [Installing it](#installing-it)
+- [A first run from the menu](#a-first-run-from-the-menu)
 - [The menu](#the-menu)
 - [Without prompts](#without-prompts)
 - [How fleetmgr writes a host's files](#how-fleetmgr-writes-a-hosts-files)
@@ -49,6 +51,62 @@ is such a checkout: its sync checks every commit before checking it out. In a
 checkout of your own, run `git verify-commit HEAD` first. For the same reason,
 fleetmgr reads hosts only from `--flake`, this directory's flake or `/etc/nixos`,
 and asks for `--flake` when there is none.
+
+## A first run from the menu
+
+This section follows one task through the menu: syncing a host, with
+`fleetmgr host sync`. `fleetmgr docs` draws the pictures from the menu
+itself, with example hosts, so they show it as it is. They follow your theme,
+dark or light.
+
+Run `fleetmgr` alone. The menu opens with its tasks on the left, under
+headings such as Hosts and Secrets, and a guide to the highlighted row on the
+right. A group's guide lists its commands, each with what it does and the
+command under it.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="screens/menu-dark.svg">
+  <img src="screens/menu-light.svg" alt="The fleetmgr menu. On the left, its tasks under the headings Hosts, This machine, Secrets, Your own account and More, with Work on a host highlighted. On the right, the commands Work on a host holds, such as Check a host and Sync a host now, each with its command, such as fleetmgr host sync.">
+</picture>
+
+↑ and ↓ move, and Enter opens a group. You can also search: `/` and a few
+letters keep only the rows that match, here `sync`. For a command, the guide
+shows how to type it, examples, what it does and its steps.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="screens/menu-search-dark.svg">
+  <img src="screens/menu-search-light.svg" alt="The menu searched for sync. Sync a host now is highlighted, and the guide on the right shows how to type it, fleetmgr host sync [HOST], its examples, what it does and the first of its steps.">
+</picture>
+
+Enter opens the command's options, one row for each flag. A star marks the
+rows the command needs. The configuration comes first, here `/etc/nixos`. The
+host has no value yet: Enter on its row lists the hosts the configuration
+defines.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="screens/host-sync-hosts-dark.svg">
+  <img src="screens/host-sync-hosts-light.svg" alt="The options of fleetmgr host sync, with the list of hosts open: desk1, laptop3 and pi1. On the right, what the host option is. At the bottom, the command so far: fleetmgr host sync --flake /etc/nixos.">
+</picture>
+
+Choosing desk1 fills in the rest: the address is the host's name and the
+account is support, both by default. The line at the bottom is the command
+the options make, the one you would type for the same run.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="screens/host-sync-dark.svg">
+  <img src="screens/host-sync-light.svg" alt="The options of fleetmgr host sync filled in: the configuration /etc/nixos, the host desk1, and by default the address desk1 and the account support; under them the switches every command takes, all off. At the bottom, the command they make: fleetmgr host sync desk1 --flake /etc/nixos.">
+</picture>
+
+`r` runs it, but first shows the command again, with the steps the run will
+take. Run starts it, and Back goes back to the options. The run then shows
+each step's command as it goes, and asks before it changes anything.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="screens/host-sync-run-dark.svg">
+  <img src="screens/host-sync-run-light.svg" alt="Before the run: the command, fleetmgr host sync desk1 --flake /etc/nixos, and its eight steps, from comparing the checkout's keys with the ones you trust, through reaching and syncing desk1, to its secrets and health. At the bottom, the buttons Run and Back.">
+</picture>
+
+The next section describes every part of the menu.
 
 ## The menu
 
