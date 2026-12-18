@@ -47,9 +47,15 @@ type userHostPlan struct {
 	UserFile  bool   // user/<user> holds it
 }
 
-func loadPlan(x *engine.Ctx) (plan []userHostPlan) {
-	_ = json.Unmarshal([]byte(x.Value("plan")), &plan)
-	return plan
+// loadPlan is the plan the planning step kept; none when it kept none.
+func loadPlan(x *engine.Ctx) ([]userHostPlan, error) {
+	var plan []userHostPlan
+	if raw := x.Value("plan"); raw != "" {
+		if err := json.Unmarshal([]byte(raw), &plan); err != nil {
+			return nil, fmt.Errorf("the plan this run worked out cannot be read: %w", err)
+		}
+	}
+	return plan, nil
 }
 
 func userFilePath(user, host string) string { return "users/" + user + "/" + host + ".yaml" }
@@ -304,7 +310,11 @@ func planUserHosts(x *engine.Ctx) error {
 // writeUserBranch makes the commit on user/<user>: the enrollment file, and
 // the user's file for each host that lacks one there.
 func writeUserBranch(x *engine.Ctx) error {
-	user, plan := x.Value("user"), loadPlan(x)
+	user := x.Value("user")
+	plan, err := loadPlan(x)
+	if err != nil {
+		return err
+	}
 	known := x.Value("known") == "true"
 	need := !known
 	for _, e := range plan {
@@ -407,8 +417,12 @@ func moveUserFile(x *engine.Ctx, e userHostPlan, rel string) error {
 // host's file and the removal of the user's file.
 func listOnHosts(x *engine.Ctx) error {
 	user := x.Value("user")
+	plan, err := loadPlan(x)
+	if err != nil {
+		return err
+	}
 	var committed []string
-	for _, e := range loadPlan(x) {
+	for _, e := range plan {
 		if e.Listed && !e.HasFile {
 			continue
 		}
