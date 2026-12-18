@@ -5,7 +5,10 @@
 # VM. The test checks that both boot and answer under the confinement, that
 # each VM's QEMU, state directory, tap and macvtap belong to its own user, and
 # that `a`'s user can neither read `b`'s disk, nor open its macvtap, nor attach
-# to its tap. The guests run under nested KVM.
+# to its tap. The guests run under QEMU's emulation (TCG), not KVM: on CI's
+# runners the test VM is itself in a VM, and KVM a level further down never
+# boots. The confinement lets each QEMU open /dev/kvm all the same, which the
+# test reads from its unit, as no guest opens it here.
 # Run it with `nix build .#checks.x86_64-linux.pi-gw-vm-users`.
 { pkgs, inputs }:
 let
@@ -40,6 +43,7 @@ let
       vhost,
       lan ? false,
     }:
+    { config, ... }:
     {
       imports = [ ../../hosts/pi-gw/vms/host-user.nix ];
       system.stateVersion = "26.05";
@@ -48,6 +52,21 @@ let
         hypervisor = "qemu";
         inherit vcpu;
         mem = 512;
+        # Emulated (TCG). A CPU model drops microvm.nix's -enable-kvm. Its
+        # machine options for x86_64 say accel=kvm:tcg, which takes KVM
+        # whenever /dev/kvm is there, so they are given here, with
+        # accel=tcg, and with the PIT and the PIC, which microvm.nix turns
+        # off, for the guest's timer.
+        cpu = "max";
+        qemu.machineOpts = {
+          accel = "tcg";
+          mem-merge = "on";
+          acpi = "on";
+          pit = "on";
+          pic = "on";
+          pcie = if config.microvm.shares != [ ] then "on" else "off";
+          usb = "off";
+        };
         interfaces = [
           {
             type = "tap";
@@ -73,6 +92,12 @@ let
           }
         ];
       };
+
+      # Without KVM's clock the guest's kernel cannot measure its TSC: it
+      # finds no PIT it can calibrate against, and no HPET or ACPI PM timer,
+      # marks the TSC unstable and stops. The rate is given instead; it need
+      # only be near, since the guest keeps time by it for minutes.
+      boot.kernelParams = [ "tsc_early_khz=2500000" ];
 
       networking.useNetworkd = true;
       networking.useDHCP = false;
@@ -136,8 +161,9 @@ pkgs.testers.runNixOSTest {
     host.wait_for_unit("microvm@b.service")
 
     with subtest("both VMs boot and answer on their links, confined"):
-        host.wait_until_succeeds("ping -c1 -W1 10.10.1.2", timeout=300)
-        host.wait_until_succeeds("ping -c1 -W1 10.10.2.2", timeout=300)
+        # Emulated guests boot in minutes, not seconds.
+        host.wait_until_succeeds("ping -c1 -W1 10.10.1.2", timeout=1200)
+        host.wait_until_succeeds("ping -c1 -W1 10.10.2.2", timeout=1200)
 
     with subtest("each VM's QEMU and resources belong to its own user"):
         for vm in ["a", "b"]:
@@ -153,6 +179,11 @@ pkgs.testers.runNixOSTest {
         host.succeed(
             'test "$(stat -c %U /dev/tap$(cat /sys/class/net/vm-b-lan/ifindex))" = guest-b'
         )
+
+    with subtest("each VM's confinement lets its QEMU open /dev/kvm"):
+        # The guests here are emulated, so none opens it: the unit says.
+        for vm in ["a", "b"]:
+            host.succeed(f"systemctl show -P DeviceAllow microvm@{vm} | grep -qF '/dev/kvm rw'")
 
     with subtest("a's user cannot reach b's disk, macvtap or tap"):
         host.fail("runuser -u guest-a -- head -c1 /var/lib/microvms/b/var.img")

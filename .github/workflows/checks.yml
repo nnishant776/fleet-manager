@@ -1,5 +1,5 @@
 # The flake checks, each in a job of its own on GitHub's runners, side by
-# side: all but one, listed below, which no machine runs until it is fixed.
+# side, but for those SKIP names below.
 #
 # Each push to a pull request runs the quick checks: those that evaluate,
 # format and build without starting a machine. The VM tests, the checks whose
@@ -49,11 +49,6 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - uses: cachix/install-nix-action@3dc140bfc76c49fbd4dd958429132e3746bcb086 # v31.11.5
-      # One check is left out, and runs nowhere for now: pi-gw-vm-users runs
-      # VMs inside its test VM, a third level of KVM under the runner's own
-      # VM, where its guests never boot. Its guests are to run under QEMU's
-      # emulation instead; until they boot there, it stays out.
-      #
       # A check is a VM test when its derivation needs the kvm or nixos-test
       # system feature. A NixOS test (pkgs.testers.runNixOSTest) hides its
       # derivation's attributes behind lib.lazyDerivation; its
@@ -68,7 +63,8 @@ jobs:
       - name: List the checks
         id: list
         env:
-          SKIP: pi-gw-vm-users
+          # The checks to leave out, by name, separated by spaces.
+          SKIP: ""
           # The VM tests as well: on a run by hand, or for a pull request with
           # the label, the one just added among them.
           VM_TESTS: ${{ github.event_name == 'workflow_dispatch' || github.event.label.name == 'vm-tests' || contains(github.event.pull_request.labels.*.name, 'vm-tests') }}
@@ -88,7 +84,7 @@ jobs:
             kind=quick
             echo "The VM tests do not run: the pull request has no vm-tests label."
           fi
-          # The checks of that kind, the one left out aside.
+          # The checks of that kind, but for those SKIP names.
           checks=$(jq -c --arg skip "$SKIP" --arg kind "$kind" '($skip | split(" ")) as $s
             | to_entries | map(select(.value == $kind and (.key as $n | $s | index($n) | not)) | .key)' <<<"$kinds")
           echo "Checks: $checks"
