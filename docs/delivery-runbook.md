@@ -341,7 +341,8 @@ Each command in the table:
    registered: `host new` and `host adopt` make none, and the register steps
    say `it has no deploy key: it takes its secrets from its deliveries` and
    `it has no configuration key: it takes its configuration from its
-   deliveries`. A running host that has its keys keeps them, still registered;
+   deliveries`. A running host that has its keys keeps them registered until
+   the end of the run, below;
 3. then runs `fleetmgr host deliver desk1`, which signs the manifest, the tag
    `delivery/desk1`, and pushes it. At `ghcr.io` it then starts the workflow,
    which pushes the host's first file a few minutes later: you see
@@ -359,9 +360,13 @@ Then:
   `host new` asks for with the file, and takes the host's file from the
   registry once `host new` has enrolled the host and delivered it. See
   [Installing a machine](installing.md).
-- **A running host** takes the change at its next sync, over the forge as
-  before. `fleetmgr host sync desk1 --flake inventory` hurries it. From the sync
-  after that it asks the registry only.
+- **A running host** takes the change at the sync `host enroll` runs at its
+  end, over the forge as before, since it still runs its configuration from
+  there. From the sync after that it asks the registry only. A host that has
+  deploy keys then loses them, as described next. With `--sync false` the run
+  ends before that, and the keys stay: `fleetmgr host sync desk1 --flake
+  inventory` hurries the change, and a later `fleetmgr host enroll desk1`
+  proves it and removes the keys.
 
 Check it: `fleetmgr host sync desk1`, then
 `fleetmgr host check desk1 --flake inventory`.
@@ -370,6 +375,62 @@ The host's records of what it accepted stay as they are, since the commits are
 the same ones. A user who pushes to their branch of the secrets repository is
 delivered by CI within 3 hours; the host takes it at its next
 sync.
+
+**Its deploy keys.** A running host that fetched from the forge has two deploy
+keys, which still work once it takes deliveries: root on it could fetch the
+whole inventory and every branch of the secrets repository with them. So the
+last steps of `host enroll --delivery` and `host adopt --delivery` remove them,
+once the host is shown to take its deliveries. Until then they stay, so that
+it can still go back to the forge.
+
+The step `Prove desk1 takes its deliveries` reads the host as support. It
+checks that `/etc/nixos` fetches from the host's delivery mirror; that the
+delivery it took last is the one `delivery/desk1` names, and, from the
+registry, the registry's newest file; that its syncs took that delivery's
+commits; that its sync has no notice; and that its `fleetmgr-secrets-sync` runs
+without deploy keys. [The proof, and the removal](delivery-internals.md#the-proof-and-the-removal)
+says what each check reads.
+
+At `ghcr.io` the file comes a few minutes after the manifest, from the
+inventory's workflow. Until the registry has it, the step asks every 30
+seconds, for up to 20 minutes, with a line each time, such as `after 30
+seconds: no version yet`. Once the file is there, it syncs the host once and
+looks again. Whatever still does not hold is listed, and the run stops:
+`the deploy keys stay until desk1 has taken a delivery: run fleetmgr host
+enroll desk1 again`. Nothing is removed. `fleetmgr host check desk1` shows a
+notice the host has. Mend what is wrong, then run the same command again: the
+steps that are done are skipped, so it goes straight to the proof. A host whose
+own fleetmgr-secrets-sync is too old to run without keys stops the run with
+`sync desk1 to a fleet-manager that runs without deploy keys, then run this
+again`.
+
+The step `Remove desk1's deploy keys` lists the keys by fingerprint and asks
+first, unless `--yes` is given. Then, in this order:
+
+1. it deletes each key where it is registered: on the secrets repository, and
+   on the configuration repository when the host reaches it over SSH. With
+   `gh`, it finds the key by the key itself, deletes it with `gh repo
+   deploy-key delete <id> --repo <owner/repo>`, and checks it is gone. Without
+   `gh`, it names the repository and the key's fingerprint, for you to delete
+   it under Settings → Deploy keys, and waits for you. This is what ends the
+   keys' access;
+2. it deletes `/var/lib/fleet/secrets_deploy_key` and `config_deploy_key`, and
+   their `.pub` files, on the host;
+3. it runs `fleetmgr-secrets-sync init` on the host without `--deploy-keys`,
+   which writes the enrollment file without them, copies it here, checks its
+   SHA-256 on both ends, and checks it names the same age key and bundle key
+   as before;
+4. `fleetmgr secrets host-enroll` updates the record on `host/desk1`, in a
+   commit of its own, `host-enroll: desk1, its deploy keys removed`, and it is
+   pushed;
+5. `fleetmgr host deliver desk1` delivers the host again, since its secrets
+   branch moved. The host takes that delivery at its next sync, without keys.
+
+A run that stops halfway is finished by the next: each part is skipped when it
+is done. `fleetmgr host check desk1` notes deploy key files left on a host that
+takes deliveries, and names `host enroll` to remove them. Once a host's
+definition has a registry, `host enroll` takes it from there, so
+`fleetmgr host enroll desk1` needs no `--delivery`.
 
 A host cannot move straight from one address to another. It fetches only from
 the address it has, and refuses a manifest that names another. Move it back to
@@ -526,7 +587,8 @@ records stay as they were. There is no switching by hand.
 
 This needs the host's deploy keys, and works only for a host that still has
 them. A host that takes deliveries and has none, such as one set up with `host
-new --delivery`, has no way back to the forge yet: removing
+new --delivery`, or one whose keys `host enroll` removed, has no way back to
+the forge yet: removing
 `conf.fleet.delivery` would leave it with nothing to fetch with, and fleetmgr
 has no command yet that makes and registers its keys. Leave such a host on its
 registry.
@@ -590,7 +652,12 @@ host whose manifest your checkout has, which is so once `host deliver` or
   host deliver desk1`;
 - what the host last accepted: `desk1 accepted the newest version, good until
   <time>`, or the version it did accept and that its next sync takes the
-  newest, or that it has accepted no delivery yet.
+  newest, or that it has accepted no delivery yet;
+- deploy keys left on the host, which it does not need: `desk1 still has
+  deploy keys (/var/lib/fleet/secrets_deploy_key, …), which a host that takes
+  deliveries does not need: fleetmgr host enroll desk1 removes them, and their
+  registrations on the forge, once it shows that desk1 takes its deliveries`.
+  It looks at the files on the host only.
 
 The health step shows the host's freshness record beside the last sync
 (`delivery format 1, version 3, signed <time>, good until <time>`), and fails

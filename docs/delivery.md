@@ -108,8 +108,10 @@ set up for deliveries gets none: `host new --delivery`, `host enroll
 --delivery`, `host adopt --delivery`, `os-install --delivery` and its first boot
 make none. It has one source and no fallback from one to the other at run time,
 so it does not use them to sync even when it has them. A host that already runs
-and has the keys keeps them, still registered, when it is moved to delivery. On
-such a host root can still fetch the whole inventory and the whole secrets
+and has the keys loses them when it is moved to delivery: the last steps of
+`host enroll --delivery` and `host adopt --delivery` remove them, on the forge
+and on the host, once the host is shown to take its deliveries. Until then
+root on such a host can still fetch the whole inventory and the whole secrets
 repository with those keys; on a host that has none, it cannot.
 
 **A host without `url` is untouched.** Its syncs, records, assertions and
@@ -631,8 +633,6 @@ Where each limit shows, and what each later option would change, is in
 
 ## Not built yet
 
-- **Removing the deploy keys** from a delivery host that has them. A host that
-  already has them keeps them, still registered.
 - **Moving a host without deploy keys back to the forge.** It would need its
   keys made and registered first, and no command does that yet.
 - **The later options for growth**, in the order given under Scaling.

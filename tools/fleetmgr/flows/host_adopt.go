@@ -87,7 +87,7 @@ var HostAdopt = &engine.Flow{
 	Needs:   []string{"git", "nix", "tar", "ssh", "ssh-agent", "ssh-add", "ssh-keyscan", "sops", "age", "ssh-keygen"},
 	Cleanup: fleetmgr.StopAgent,
 	Steps: joinSteps(forCase("owner", ownerAdoptSteps),
-		forCase("machine", joinSteps(machineSteps, machineSwitchSteps, []engine.Step{machineNextStep}))),
+		forCase("machine", joinSteps(machineSteps, machineSwitchSteps, deployKeysRemovalSteps, []engine.Step{machineNextStep}))),
 }
 
 // ownerAdoptSteps are the steps of the owner case.

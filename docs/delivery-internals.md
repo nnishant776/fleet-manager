@@ -1457,12 +1457,57 @@ adopt` register only those. A host set up for deliveries gets none: `host new
 --delivery` and its first boot pass no `--deploy-keys`. A host with none has
 nothing to fetch the whole inventory or the other hosts' branches with.
 
-A host that already has its keys keeps them, also when it moves to delivery, and
-they stay registered. A delivery host does not use them to sync, but delivery
-changes where the sync reads from, not what the keys can read. So root on such a
+A host that already has its keys keeps them when it moves to delivery, until
+it is shown to take its deliveries. It does not use them to sync, but delivery
+changes where the sync reads from, not what the keys can read: root on such a
 host can still fetch the whole inventory, with every host's definition, and
-every other host's branch of the secrets repository, as it could on any host.
-Removing the keys from a host that has them is not built yet.
+every other host's branch of the secrets repository. So the last steps of `host
+enroll --delivery` and `host adopt --delivery` remove them, once the proof
+below holds. Until then they stay, so that the host can still go back to the
+forge.
+
+### The proof, and the removal
+
+The proof reads the host as support, the manifest `delivery/<host>` in your
+checkout, checked against your copy of the inventory's keys, and the registry,
+anonymously. It holds when:
+
+1. the origin of `/etc/nixos` is the delivery mirror,
+   `file:///var/lib/fleet-sync/delivery/config.git`, which a sync makes it on
+   the first delivery it takes;
+2. `/var/lib/fleet-sync/delivery/last`, the freshness record, has a
+   `tagger_date` no earlier than the manifest's, and, when its `source` is
+   `registry`, an `etag` that is the layer digest of the registry's newest
+   version for the host's id. A delivery taken from the inbox has no registry
+   digest to compare;
+3. `/var/lib/fleet-sync/accepted` is the configuration commit the manifest
+   names, and `/var/lib/fleet/accepted/host` the secrets commit: its syncs took
+   the delivery's commits, which is when the record moves from `last.new` to
+   `last`;
+4. `/var/lib/fleet-sync/status` has no `kind=`, so the sync has no notice;
+5. the host's `fleetmgr-secrets-sync --help` names `--deploy-keys`. An older
+   one makes the keys at every `init`, and would make them again.
+
+When the registry's newest version is under an older manifest, or there is
+none, the step asks again every 30 seconds until it has the file, and then
+syncs the host once. After 20 minutes without it, the run stops with nothing
+removed. When the registry has the file and the host has not taken it, the
+step syncs the host once straight away. Then it looks again; whatever still
+does not hold is listed, and the run stops with nothing removed. One delivery taken
+after the switch is enough: the delivery made after the record changes is the
+host's next sync's, and `host check` shows it.
+
+The removal then lists the keys by fingerprint, asks, and goes in an order in
+which a run that stops can be repeated: each key's registration on the forge
+first (`gh repo deploy-key delete`, found by the key itself, or the forge's
+page), since that ends the key's access; then the key files on the host; then
+`init` without `--deploy-keys`, whose enrollment file names no deploy keys,
+copied and checked on both ends; then the record, `host-enroll: <host>, its
+deploy keys removed`, pushed; and last `host deliver`, since the host's
+secrets branch moved. A run that stopped after `init` finds the record out of
+step with the enrollment file, and updates it in its enrollment steps, as for a
+new bundle key. `host check` notes key files left on a host that takes
+deliveries.
 
 ## Failure modes and debugging
 

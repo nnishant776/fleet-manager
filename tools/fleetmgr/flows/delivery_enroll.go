@@ -38,7 +38,7 @@ const deliveryURLPattern = `^` + delivery.OCIPattern + `$`
 var (
 	deliveryRegistryInput = engine.Input{Name: "delivery", Prompt: "Registry it takes its configuration from", Optional: true, Pattern: deliveryURLPattern,
 		Help: "The oci://<registry>/<repository> of a registry: the host takes its configuration and secrets from it, as one file " +
-			"encrypted to it, instead of from the forge (conf.fleet.delivery.url), and needs no deploy keys: it makes none, and keeps any it has. " +
+			"encrypted to it, instead of from the forge (conf.fleet.delivery.url), and needs no deploy keys: it makes none, and host enroll and host adopt remove any it has at the end, once it has taken a delivery. " +
 			"Without it, the host fetches from the forge as before, with deploy keys made and registered for it"}
 	deliveryIDInput = engine.Input{Name: "delivery-id", Prompt: "Its id at the registry", Optional: true, Pattern: `^[0-9a-f]{32}$`,
 		Help: "With --delivery: the host's id at the registry, 32 hexadecimal digits; by default a new random one"}
@@ -292,7 +292,7 @@ func writeEnrollDelivery(x *engine.Ctx) error {
 	x.UI.OK(host + " takes its configuration from " + url + ", as id " + id)
 	x.Values["imp_subject"] = "feat(hosts): " + host + " takes its configuration from its registry"
 	x.Values["imp_body"] = "Written by fleetmgr host enroll --delivery: " + host + " fetches its configuration and secrets from " + url +
-		" as one file encrypted to it, instead of from the forge. Any deploy keys it has stay registered."
+		" as one file encrypted to it, instead of from the forge. Any deploy keys it has stay until it has taken a delivery."
 	if _, err := engine.Cmd("git", "-C", "{{.flake}}", "commit", "-q", "-m", "{{.imp_subject}}", "-m", "{{.imp_body}}", "--", rel+"/delivery.nix").
 		OK("committed: {{.imp_subject}}").Run(x); err != nil {
 		return err
@@ -310,7 +310,7 @@ var deliverEnrolledStep = withDelivery(engine.Step{
 	Title: "Deliver {{.host}} through its registry",
 	Why: "fleetmgr host deliver signs {{.host}}'s manifest, the tag delivery/{{.host}}, which names its branch of the inventory and its branch of the secrets, " +
 		"and pushes its file, encrypted to its bundle key alone, to {{.delivery}}: from now on that is where it takes them from. At ghcr.io the inventory's workflow pushes the first file a few minutes later. " +
-		"Any deploy keys it has stay registered, unused by its sync.",
+		"Any deploy keys it has stay registered, unused by its sync, until the end of the run.",
 	Do: engine.Func(deliverEnrolled),
 })
 

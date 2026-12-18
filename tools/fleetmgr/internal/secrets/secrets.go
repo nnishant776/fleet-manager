@@ -351,7 +351,7 @@ func HostRecipient(x *engine.Ctx, ref, host, recovery string) (string, error) {
 func EnrollTarget() engine.Step {
 	return engine.Step{
 		Title: "Look up host/{{.host}}",
-		Why:   "A host's branch is host/<name>; a host that has one is enrolled. A branch of another identity is re-keyed, not enrolled over. A branch of this identity whose record names no bundle key, or another one, has only its record updated.",
+		Why:   "A host's branch is host/<name>; a host that has one is enrolled. A branch of another identity is re-keyed, not enrolled over. A branch of this identity whose record names no bundle key, or another one, or deploy keys the host no longer has, has only its record updated.",
 		Do: engine.Func(func(x *engine.Ctx) error {
 			host := x.Value("host")
 			ref := BranchRef(x, host)
@@ -380,7 +380,7 @@ func EnrollTarget() engine.Step {
 					return err
 				}
 				x.Values["update"] = "true"
-				x.UI.OK("host/" + host + " holds this identity already; its record gets the host's bundle key")
+				x.UI.OK("host/" + host + " holds this identity already; its record is updated: " + x.Value("record_change"))
 				return nil
 			}
 			x.Values["done"] = "true"
@@ -392,16 +392,19 @@ func EnrollTarget() engine.Step {
 
 // RecordUpdate says whether the enrollment file taken in (the values
 // bundle_recipient, deploy_key and config_key) updates the record on ref, a
-// branch that holds this identity already: when the deploy keys are the
-// record's and the file's bundle_recipient is new or different (a record
-// from before configuration keys may lack one). Different
-// deploy keys are refused, as they need a re-enroll. A branch without a record
-// takes the file's as it is.
+// branch that holds this identity already, and sets record_change to what
+// changes, for the commit's subject: the file's bundle_recipient is new or
+// different, or the file names no deploy keys and the record names some (a
+// host that takes deliveries, whose keys were removed once it took one), or
+// both. Otherwise the deploy keys must be the record's (a record from before
+// configuration keys may lack one): other deploy keys are refused, as they
+// need a re-enroll. A branch without a record takes the file's as it is.
 func RecordUpdate(x *engine.Ctx, ref string) (bool, error) {
 	bundle := x.Value("bundle_recipient")
 	if bundle == "" {
 		return false, nil
 	}
+	x.Values["record_change"] = "its bundle key"
 	doc, err := repoCmd("git", "show", ref+":enroll").RunQuiet(x)
 	if err != nil {
 		x.UI.Note(ref + " has no enrollment record; the file's becomes its record")
@@ -411,13 +414,22 @@ func RecordUpdate(x *engine.Ctx, ref string) (bool, error) {
 	if err != nil {
 		return false, fmt.Errorf("enroll on %s: %w", ref, err)
 	}
-	if was.BundleRecipient == bundle {
+	deploy, config := x.Value("deploy_key"), x.Value("config_key")
+	removed := deploy == "" && config == "" && (was.DeployKey != "" || was.ConfigKey != "")
+	newBundle := was.BundleRecipient != bundle
+	if !newBundle && !removed {
 		return false, nil
 	}
 	// A record from before hosts had a configuration key names none.
-	if was.DeployKey != x.Value("deploy_key") || (was.ConfigKey != "" && was.ConfigKey != x.Value("config_key")) {
+	if !removed && (was.DeployKey != deploy || (was.ConfigKey != "" && was.ConfigKey != config)) {
 		return false, fmt.Errorf("the deploy keys in the enrollment file are not the ones the record on %s names, "+
-			"though the age key is: only a new bundle key updates a record, so look at the host before going on", ref)
+			"though the age key is: only a new bundle key, or their removal, updates a record, so look at the host before going on", ref)
+	}
+	switch {
+	case newBundle && removed:
+		x.Values["record_change"] = "its bundle key, and its deploy keys removed"
+	case removed:
+		x.Values["record_change"] = "its deploy keys removed"
 	}
 	return true, nil
 }

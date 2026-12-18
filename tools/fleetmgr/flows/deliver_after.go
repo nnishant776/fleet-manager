@@ -178,14 +178,15 @@ func pushedHostsCommitted(x *engine.Ctx) ([]string, string) {
 }
 
 // hostDeliveryStep is host check's look at a host that fetches from a registry:
-// the registry's newest version for it, beside what the host last accepted, and
-// a warning when that version is over 8 MiB. It is left out for a host the
+// the registry's newest version for it, beside what the host last accepted, a
+// warning when that version is over 8 MiB, and a note when it still has deploy
+// keys. It is left out for a host the
 // checkout has no manifest of, delivery/<host>, which every host with a registry
 // has once publish or deliver ran: no host without one is looked at, and
 // nothing is evaluated.
 var hostDeliveryStep = engine.Step{
 	Title: "Delivery",
-	Why:   "{{.host}} fetches from a registry: its manifest, the newest version there for it, read as anyone may, and what the host last accepted.",
+	Why:   "{{.host}} fetches from a registry: its manifest, the newest version there for it, read as anyone may, what the host last accepted, and whether it still has deploy keys, which it does not need.",
 	Hide: func(x *engine.Ctx) bool {
 		// A fact of this machine's checkout, read without the runner: a
 		// check of a host without a registry runs only what it ran before,
@@ -231,16 +232,33 @@ func checkHostDelivery(x *engine.Ctx) error {
 	if v.Size > eightMiB {
 		x.UI.Note(fmt.Sprintf("%s's newest version is %d bytes, over 8 MiB: hosts take up to 32 MiB by default, so watch its growth.", host, v.Size))
 	}
-	res, err := fleetmgr.OnHost(`sudo -n cat /var/lib/fleet-sync/delivery/last 2>/dev/null || echo none`).RunQuiet(x)
+	res, err := fleetmgr.OnHost(`sudo -n cat /var/lib/fleet-sync/delivery/last 2>/dev/null || echo none
+for k in secrets_deploy_key config_deploy_key; do
+  if sudo -n test -e /var/lib/fleet/$k; then echo "deploy_key_file=$k"; fi
+done`).RunQuiet(x)
 	if err != nil {
 		return err
 	}
 	last := map[string]string{}
+	var keyFiles []string
 	for _, line := range strings.Split(res.Stdout, "\n") {
-		if k, v, ok := strings.Cut(strings.TrimSpace(line), "="); ok {
+		k, v, ok := strings.Cut(strings.TrimSpace(line), "=")
+		switch {
+		case !ok:
+		case k == "deploy_key_file":
+			keyFiles = append(keyFiles, "/var/lib/fleet/"+v)
+		default:
 			last[k] = v
 		}
 	}
+	defer func() {
+		// Keys left from the time it fetched from the forge: they still work
+		// there, and it no longer needs them.
+		if len(keyFiles) > 0 {
+			x.UI.Note(host + " still has deploy keys (" + strings.Join(keyFiles, ", ") + "), which a host that takes deliveries does not need: " +
+				"fleetmgr host enroll " + host + " removes them, and their registrations on the forge, once it shows that " + host + " takes its deliveries.")
+		}
+	}()
 	switch {
 	case last["etag"] == "":
 		x.UI.Note(host + " has accepted no delivery yet.")

@@ -384,8 +384,9 @@ signed for it. It checks all of it before it takes any (see
 [A host that takes deliveries](how-it-works.md#a-host-that-takes-deliveries)
 in *How it works*). It is opt-in, per host, with `conf.fleet.delivery.url`; a
 host without it fetches from the forge as before. A host that takes
-deliveries needs no deploy keys and is set up with none; a host that already
-has them keeps them, registered, and does not use them to sync.
+deliveries needs no deploy keys and is set up with none. A running host that
+has them from the forge loses them when it is moved to delivery, once
+`fleetmgr host enroll --delivery` has shown that it takes its deliveries.
 
 **The registry.** It is a public package on GitHub's `ghcr.io`, with
 the address `oci://ghcr.io/example-org/fleet-delivery`, or a registry of

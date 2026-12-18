@@ -70,12 +70,13 @@ fleetmgr host adopt laptop1 --from ann.enroll --flake inventory --repo secrets
 | `--secrets-address` | conf.secrets.repo.url for the host; by default the one the inventory's hosts share |
 | `--state-version` | For a skeleton: the NixOS release it was installed with, such as 24.11; read from the configuration it was built from when not given |
 | `--keep-previous` | Keep its /etc/nixos in previous/ even when that is more than 50 files or 1 MiB |
-| `--delivery` | The oci://\<registry>/\<repository> of a registry: the host takes its configuration and secrets from it, as one file encrypted to it, instead of from the forge (conf.fleet.delivery.url), and needs no deploy keys: it makes none, and keeps any it has. Without it, the host fetches from the forge as before, with deploy keys made and registered for it |
+| `--delivery` | The oci://\<registry>/\<repository> of a registry: the host takes its configuration and secrets from it, as one file encrypted to it, instead of from the forge (conf.fleet.delivery.url), and needs no deploy keys: it makes none, and host enroll and host adopt remove any it has at the end, once it has taken a delivery. Without it, the host fetches from the forge as before, with deploy keys made and registered for it |
 | `--delivery-id` | With --delivery: the host's id at the registry, 32 hexadecimal digits; by default a new random one |
 | `--support-keys` | SSH public keys, one per line, that log in to the support account on the host once it runs the fleet's configuration; needed unless host/\<host> of the secrets repository holds them already |
 | `--trial-minutes` | After the switch, fleetmgr must log in to the new system as support within this time, or the host goes back to the system it ran before; 5 by default. A fraction is fine: 0.5 is thirty seconds |
 | `--switch-to` | A flake reference; by default the commit of the inventory fleetmgr install prep would install |
 | `--register-with` | Run with each public key on stdin, instead of gh or the web page; mostly for tests |
+| `--deregister-with` | Run with each public key on stdin, instead of gh or the web page, when a host that takes deliveries loses its deploy keys; mostly for tests |
 | `--sync` | Sync the host at the end and run fleetmgr host check (default true) |
 | `--repo` | Your clone of the secrets repository, left on main, or the name of a repository (fleetmgr repo list), which means the tool's own clone of it; defaults to FLEETMGR_SECRETS_REPO, then this directory |
 | `--recovery` | Your passphrase-encrypted age identity (age -p). Empty: sops uses SOPS_AGE_KEY_FILE or SOPS_AGE_KEY |
@@ -201,7 +202,7 @@ if [ "$(git -C "$(dirname "$f")" rev-parse --is-inside-work-tree 2>/dev/null)" =
 
 39. **Push the secrets.** HOST fetches them before its switch, and accepts the commits only if a key it trusts signed them. What the steps above left unpushed goes now.
 
-40. **Deliver HOST through its registry.** fleetmgr host deliver signs HOST's manifest, the tag delivery/HOST, which names its branch of the inventory and its branch of the secrets, and pushes its file, encrypted to its bundle key alone, to DELIVERY: from now on that is where it takes them from. At ghcr.io the inventory's workflow pushes the first file a few minutes later. Any deploy keys it has stay registered, unused by its sync.
+40. **Deliver HOST through its registry.** fleetmgr host deliver signs HOST's manifest, the tag delivery/HOST, which names its branch of the inventory and its branch of the secrets, and pushes its file, encrypted to its bundle key alone, to DELIVERY: from now on that is where it takes them from. At ghcr.io the inventory's workflow pushes the first file a few minutes later. Any deploy keys it has stay registered, unused by its sync, until the end of the run.
 
 41. **Check its configuration fits HOST as it is.** Without a reinstall, the configuration must describe the disks the machine has and boot the way it boots: a root or boot filesystem it does not have, or a UEFI boot loader on a machine without UEFI, would leave it unbootable after the switch.
 
@@ -235,6 +236,20 @@ if [ "$(git -C "$(dirname "$f")" rev-parse --is-inside-work-tree 2>/dev/null)" =
    $ fleetmgr host check HOST --address ADDRESS --flake FLAKE
    ```
 
-53. **Next.** What HOST is now, and what is left to you.
+53. **Prove HOST takes its deliveries.** Its deploy keys go only once it is shown to take its configuration and secrets from its registry: /etc/nixos fetches from its delivery mirror; the delivery it took last is the one delivery/HOST names, and, from the registry, the registry's newest file; its syncs took that delivery's commits; its sync has no notice; and its fleetmgr-secrets-sync runs without deploy keys. At ghcr.io the first file comes a few minutes after the manifest, from the inventory's workflow: until the registry has it, this asks every 30 seconds, for up to 20 minutes. Then it syncs the host once and looks again. When something still does not hold, the run stops here, and the keys stay.
+
+54. **Remove HOST's deploy keys.** Asked first. Their registrations on the forge go first, as that is what ends their access, matched by the key itself; then the key files on the host; then init makes its enrollment file again, without them, and it is copied here and checked.
+
+55. **Update its record on host/HOST.** fleetmgr secrets host-enroll updates the record alone, in a commit of its own, host-enroll: HOST, its deploy keys removed.
+
+56. **Push host/HOST.** The record is part of the branch HOST takes its secrets from.
+
+   ```
+   $ cd REPO && git push origin host/HOST
+   ```
+
+57. **Deliver HOST again.** Its secrets branch moved, and it takes only the commit its manifest names: fleetmgr host deliver signs the manifest anew and sends its file.
+
+58. **Next.** What HOST is now, and what is left to you.
 
 It needs `git`, `nix`, `tar`, `ssh`, `ssh-agent`, `ssh-add`, `ssh-keyscan`, `sops`, `age`, `ssh-keygen` on the PATH; `fleetmgr doctor` says where to get them.

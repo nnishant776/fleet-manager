@@ -31,6 +31,7 @@ var machineSwitchInputs = []engine.Input{
 		Help: "A flake reference; by default the commit of the inventory fleetmgr install prep would install"},
 	{Name: "register-with", Prompt: "Command that registers the deploy keys", Optional: true, Skip: onlyFor("machine"),
 		Help: "Run with each public key on stdin, instead of gh or the web page; mostly for tests"},
+	{Name: deregisterWithInput.Name, Prompt: deregisterWithInput.Prompt, Optional: true, Skip: onlyFor("machine"), Help: deregisterWithInput.Help},
 	{Name: "sync", Prompt: "Sync the host at the end and check it?", Bool: true, Skip: onlyFor("machine"),
 		Help:    "Sync the host at the end and run fleetmgr host check (default true)",
 		Default: func(*engine.Ctx) (string, error) { return "true", nil }},

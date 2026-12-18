@@ -227,6 +227,12 @@
           inherit inputs self;
           pkgs = nixpkgs.legacyPackages.x86_64-linux;
         };
+        # fleetmgr host enroll --delivery on a host that fetched from the forge:
+        # the proof that it takes its deliveries, then its deploy keys removed.
+        fleet-deploy-keys = import ./tests/fleet/deploy-keys.nix {
+          inherit inputs self;
+          pkgs = nixpkgs.legacyPackages.x86_64-linux;
+        };
         # fleetmgr support-key add and remove on a host that takes support's
         # keys from its secrets, with a post-quantum key, checking which key
         # each login got in with.

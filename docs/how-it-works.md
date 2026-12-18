@@ -456,10 +456,11 @@ delivery is, the manifest and the registry are in
 
 A delivery whose commits are older than what the host took, though signed
 and inside its window, is a registry a little behind. That is a
-`delivery-behind` notice for three runs, then `rollback`. A host that has
-deploy keys keeps them, unused by the sync, so unsetting `delivery.url` moves
-it back to the forge, once it has taken one last delivery that carries that
-change. A host that has none cannot move back yet. At
+`delivery-behind` notice for three runs, then `rollback`. Unsetting
+`delivery.url` moves a host back to the forge, once it has taken one last
+delivery that carries that change, if it still has its deploy keys: the sync
+does not use them, and `fleetmgr host enroll` removes them once the host is
+shown to take its deliveries. A host that has none cannot move back yet. At
 `ghcr.io` your run signs that last manifest and starts the inventory's
 workflow, which pushes the delivery under it. A host without it syncs exactly
 as above.

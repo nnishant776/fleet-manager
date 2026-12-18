@@ -51,8 +51,15 @@ var HostEnroll = &engine.Flow{
 		"forge. First, delivery.nix beside its definition in the inventory sets conf.fleet.delivery, with a new random\n" +
 		"id; it is committed, pushed and published. Once the host is enrolled, fleetmgr host deliver signs its manifest and\n" +
 		"pushes its file (at ghcr.io the inventory's workflow pushes the first one a few minutes later), before the switch or the sync that moves it to the registry. Such a host\n" +
-		"needs no deploy keys: its init makes none, and one that has them keeps them, still registered. On a host that\n" +
-		"runs already, this is how it moves to a registry.",
+		"needs no deploy keys: its init makes none. On a host that runs already, this is how it moves to a registry.\n" +
+		"\n" +
+		"A host that takes deliveries and still has deploy keys, from the time it fetched from the forge, loses them at the end,\n" +
+		"once it is proven to take its deliveries: /etc/nixos fetches from its delivery mirror, it took the delivery its manifest\n" +
+		"names (and the registry's newest file), its syncs took that delivery's commits, its sync has no notice, and its\n" +
+		"fleetmgr-secrets-sync runs without deploy keys. At ghcr.io this waits up to 20 minutes for the workflow's file, then syncs\n" +
+		"the host once. Then, once you confirm, the keys are deleted on the forge (with gh, or on the web page) and on the host,\n" +
+		"its record is updated and pushed, and the host is delivered again. Until the proof holds, the keys stay, and the run\n" +
+		"stops: run it again later. A host whose definition gives it a registry takes deliveries without --delivery too.",
 	Example: "  fleetmgr host enroll pi1 --key ~/.ssh/admin_key --repo ~/Projects/secrets",
 	Args:    []string{"host"},
 	Inputs: []engine.Input{
@@ -86,6 +93,7 @@ var HostEnroll = &engine.Flow{
 		{Name: "register-with", Prompt: "Command that registers the deploy key",
 			Help:     "Run with the public key on stdin, instead of gh or the web page; mostly for tests",
 			Optional: true, Default: func(*engine.Ctx) (string, error) { return "", nil }},
+		deregisterWithInput,
 		{Name: "sync", Prompt: "Sync the host at the end and check it?",
 			Help: "Sync the host at the end and run fleetmgr host check (default true)", Bool: true,
 			Default: func(*engine.Ctx) (string, error) { return "true", nil }},
@@ -93,7 +101,7 @@ var HostEnroll = &engine.Flow{
 	Needs:   []string{"ssh", "ssh-agent", "ssh-add", "ssh-keygen", "ssh-keyscan", "git", "sops", "age"},
 	Cleanup: fleetmgr.StopAgent,
 	Steps: joinSteps(enrollDeliverySteps, []engine.Step{knowHostKeyStep, enrollAgentStep, adminSudoStep}, enrollIdentitySteps,
-		[]engine.Step{deliverEnrolledStep}, enrollChecksSteps, trialSwitchSteps(needsSwitch), enrollFinishSteps),
+		[]engine.Step{deliverEnrolledStep}, enrollChecksSteps, trialSwitchSteps(needsSwitch), enrollFinishSteps, deployKeysRemovalSteps),
 }
 
 var enrollAgentStep = engine.Step{
@@ -187,7 +195,8 @@ var (
 )
 
 // takesDeliveries says whether this run sets the host up to take deliveries
-// from a registry: --delivery, or the address its definition has already.
+// from a registry: --delivery, or the address its definition has already
+// (lookAtHost reads it).
 func takesDeliveries(x *engine.Ctx) bool {
 	return x.Value("delivery_url") != "" || x.Value("delivery") != ""
 }
@@ -318,6 +327,14 @@ id support >/dev/null 2>&1 && echo has_support=true || echo has_support=false`).
 	// Where the configuration says the host syncs from, if the flake can tell.
 	if url, err := engine.Silently(x, nil, "nix", "eval", "--raw", x.Value("flake")+"#nixosConfigurations."+x.Value("host")+".config.conf.fleet.repo.url"); err == nil {
 		x.Values["config_url"] = url
+	}
+	// Without --delivery, the registry its definition gives it, if any: such a
+	// host takes deliveries all the same (takesDeliveries).
+	if x.Value("delivery_url") == "" {
+		if url, err := engine.Silently(x, nil, "nix", "eval", "--raw", x.Value("flake")+"#nixosConfigurations."+x.Value("host")+".config.conf.fleet.delivery.url"); err == nil && url != "" {
+			x.Values["delivery_url"] = url
+			x.UI.OK("its definition gives it a registry, " + url + ": it takes its deliveries from there")
+		}
 	}
 	return nil
 }
@@ -624,8 +641,12 @@ func signedUpstreamMain(x *engine.Ctx) (string, error) {
 	return rev, nil
 }
 
-func copyEnrollment(x *engine.Ctx) error {
-	res, err := fleetmgr.OnAdmin(`sudo -n cat /var/lib/fleet/{{.host}}.enroll && sudo -n sha256sum /var/lib/fleet/{{.host}}.enroll`).
+func copyEnrollment(x *engine.Ctx) error { return copyEnrollmentWith(x, fleetmgr.OnAdmin) }
+
+// copyEnrollmentWith copies the host's enrollment file here and checks it,
+// logged in by on: as the admin account, or as support after the switch.
+func copyEnrollmentWith(x *engine.Ctx, on func(string) *engine.Command) error {
+	res, err := on(`sudo -n cat /var/lib/fleet/{{.host}}.enroll && sudo -n sha256sum /var/lib/fleet/{{.host}}.enroll`).
 		RunQuiet(x)
 	if err != nil {
 		return err
@@ -750,6 +771,13 @@ func runHostEnroll(x *engine.Ctx) error {
 // lacks, or origin has none.
 func aheadOfUpstream(x *engine.Ctx) (bool, string) {
 	branch := "host/" + x.Value("host")
+	// A clone made after the host was enrolled has the branch on origin only,
+	// until a change to it makes it here too.
+	if !x.Options.DryRun {
+		if _, err := engine.Silently(x, nil, "git", "-C", x.Value("repo"), "rev-parse", "-q", "--verify", "refs/heads/"+branch); err != nil {
+			return false, "your clone has no " + branch + " of its own: nothing to push"
+		}
+	}
 	out, err := engine.Silently(x, nil, "git", "-C", x.Value("repo"), "rev-list", "--count",
 		"refs/remotes/origin/"+branch+"..refs/heads/"+branch)
 	if err == nil && out == "0" {
@@ -849,6 +877,7 @@ func registerKey(x *engine.Ctx, keyValue, remote, what string) error {
 }
 
 type deployKey struct {
+	ID       int64  `json:"id"`
 	Title    string `json:"title"`
 	Key      string `json:"key"`
 	ReadOnly bool   `json:"read_only"`

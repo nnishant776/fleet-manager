@@ -63,7 +63,9 @@ in
           its bundle key, holding its branches and a manifest the
           maintainer signed for it. It checks the manifest before it takes
           anything, then syncs as before. It needs no deploy keys: its
-          identity is made without them, and one that has them keeps them.
+          identity is made without them, and a host that has them from the
+          forge loses them once `fleetmgr host enroll` has shown that it
+          takes its deliveries.
           Unsetting this moves the host back to the forge, which needs its
           deploy keys made and registered first. Needs `id`,
           `conf.secrets.repo.url` (the identity) and `conf.fleet.repo.url`

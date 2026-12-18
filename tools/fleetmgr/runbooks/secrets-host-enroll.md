@@ -9,7 +9,9 @@ your recovery recipient, and the enrollment file as a record; commits, and shows
 register. First it checks the file against the SHA-256 the installer showed (--enroll-sha256), and
 changes nothing when they differ. A host that has its branch with this identity already is left as
 it is, except that its record is updated, in a commit of its own, when the file names a bundle key
-and the record names none or another one (the deploy keys must be the record's). Push the branch after.
+and the record names none or another one (the deploy keys must be the record's), or when the file
+names no deploy keys and the record names some, as for a host whose keys were removed once it took
+deliveries. Push the branch after.
 A new host's age recipient must be post-quantum (age1pq1…), as fleetmgr-secrets-sync init makes.
 To enroll a running host, use fleetmgr host enroll, which does this and the steps on the host.
 
@@ -54,7 +56,7 @@ if [ "$(git -C "$(dirname "$f")" rev-parse --is-inside-work-tree 2>/dev/null)" =
 
 4. **Check the enrollment file against the installer's hash.** The file may come on a USB stick or as a copy over SSH. The SHA-256 the installer shows on its own screen proves it is the file the host made; if they differ, nothing is changed.
 
-5. **Look up host/HOST.** A host's branch is host/\<name>; a host that has one is enrolled. A branch of another identity is re-keyed, not enrolled over. A branch of this identity whose record names no bundle key, or another one, has only its record updated.
+5. **Look up host/HOST.** A host's branch is host/\<name>; a host that has one is enrolled. A branch of another identity is re-keyed, not enrolled over. A branch of this identity whose record names no bundle key, or another one, or deploy keys the host no longer has, has only its record updated.
 
 6. **Unlock your recovery identity.** Decrypted into this run's memory only, for the sops commands below. age asks for its passphrase.
 
@@ -70,7 +72,7 @@ if [ "$(git -C "$(dirname "$f")" rev-parse --is-inside-work-tree 2>/dev/null)" =
 
 10. **Commit the new branch.** The record and the empty file, in one commit signed with your key, if this checkout signs; hosts accept only signed commits. Push the branch afterwards.
 
-11. **Commit the updated record.** Only for a host enrolled with this identity whose record names no bundle key, or another: the record alone, as host-enroll: HOST, its bundle key. Push the branch afterwards.
+11. **Commit the updated record.** Only for a host enrolled with this identity whose record names no bundle key, or another, or deploy keys its file no longer names: the record alone, as host-enroll: HOST, its bundle key, or host-enroll: HOST, its deploy keys removed. Push the branch afterwards.
 
 12. **Remove the worktree.** It was only for this change; the commit is on BRANCH in your clone.
 
