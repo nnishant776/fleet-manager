@@ -14,6 +14,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/appdirs"
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/delivery"
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/engine"
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/fleetmgr"
@@ -44,7 +45,7 @@ func deliveryInventory(x *engine.Ctx) (path, arg string) {
 		return v, v
 	}
 	f, err := engine.Silently(x, nil, "git", "-C", x.Value("repo"), "config", "--get", "gpg.ssh.allowedSignersFile")
-	state, serr := fleetmgr.StateDir()
+	state, serr := appdirs.State()
 	if err != nil || f == "" || serr != nil {
 		return "", ""
 	}

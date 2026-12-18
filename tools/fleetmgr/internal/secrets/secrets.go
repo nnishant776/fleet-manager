@@ -23,6 +23,7 @@ import (
 	"regexp"
 	"strings"
 
+	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/appdirs"
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/engine"
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/fleetmgr"
 )
@@ -103,7 +104,7 @@ func cmd(name string, args ...string) *engine.Command {
 // RecoveryCache is the file fleetmgr setup keeps the maintainer's recovery
 // recipient in: $XDG_STATE_HOME/fleet/recovery.pub.
 func RecoveryCache() (string, error) {
-	dir, err := fleetmgr.StateDir()
+	dir, err := appdirs.State()
 	if err != nil {
 		return "", err
 	}

@@ -11,6 +11,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/appdirs"
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/engine"
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/fleetmgr"
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/ui"
@@ -329,7 +330,7 @@ func TestSupportKeyRotationOnAHostWithKeysFromSecrets(t *testing.T) {
 // shared state folder, keeping the rest of it.
 func forgetTrusted(t *testing.T) {
 	t.Helper()
-	dir, err := fleetmgr.StateDir()
+	dir, err := appdirs.State()
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -13,26 +13,14 @@ import (
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/ui"
 )
 
-func TestDataDirAndClonePath(t *testing.T) {
+func TestClonePathIsUnderTheDataFolder(t *testing.T) {
 	t.Setenv("XDG_DATA_HOME", "/data")
-	if d, err := DataDir(); err != nil || d != "/data/fleet" {
-		t.Errorf("DataDir = %q, %v", d, err)
-	}
 	p, err := ClonePath("git@github.com:example-org/inventory.git")
 	if err != nil || p != "/data/fleet/repos/github.com/example-org/inventory" {
 		t.Errorf("ClonePath = %q, %v", p, err)
 	}
 	if _, err := ClonePath("nonsense"); err == nil {
 		t.Error("ClonePath of a non-address succeeded")
-	}
-	// Unset, or not absolute: under the home folder.
-	home := t.TempDir()
-	t.Setenv("HOME", home)
-	for _, v := range []string{"", "relative"} {
-		t.Setenv("XDG_DATA_HOME", v)
-		if d, _ := DataDir(); d != filepath.Join(home, ".local", "share", "fleet") {
-			t.Errorf("XDG_DATA_HOME=%q: DataDir = %q", v, d)
-		}
 	}
 }
 

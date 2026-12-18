@@ -26,6 +26,7 @@ import (
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/delivery"
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/engine"
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/fleetmgr"
+	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/fsx"
 )
 
 // hostInbox is where a host takes a file from before it asks its registry;
@@ -75,7 +76,7 @@ func (r *deliveryRun) writeFiles() error {
 	for _, h := range r.live() {
 		body, err := r.build(h)
 		if err == nil {
-			err = writeDeliveryFile(filepath.Join(r.out, h.settings.ID+".age"), body)
+			err = fsx.WriteFile(filepath.Join(r.out, h.settings.ID+".age"), body, 0o600)
 		}
 		if err != nil {
 			if x.Context.Err() != nil || errors.Is(err, engine.ErrStopped) {
@@ -88,32 +89,6 @@ func (r *deliveryRun) writeFiles() error {
 		x.UI.OK(fmt.Sprintf("%s: wrote %s, %d bytes", h.name, h.path, h.size))
 	}
 	return nil
-}
-
-// writeDeliveryFile writes body to path, readable by its owner alone, by way
-// of a file beside it, so that a file at path is always a whole one.
-func writeDeliveryFile(path string, body []byte) error {
-	tmp, err := os.CreateTemp(filepath.Dir(path), ".fleetmgr-delivery-*")
-	if err != nil {
-		return err
-	}
-	defer os.Remove(tmp.Name())
-	if err := tmp.Chmod(0o600); err != nil {
-		tmp.Close()
-		return err
-	}
-	if _, err := tmp.Write(body); err != nil {
-		tmp.Close()
-		return err
-	}
-	if err := tmp.Sync(); err != nil {
-		tmp.Close()
-		return err
-	}
-	if err := tmp.Close(); err != nil {
-		return err
-	}
-	return os.Rename(tmp.Name(), path)
 }
 
 // sendAll builds each host's file, sends it into the host's inbox, and has

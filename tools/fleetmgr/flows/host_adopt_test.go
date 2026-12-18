@@ -8,8 +8,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/appdirs"
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/engine"
-	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/fleetmgr"
 )
 
 const (
@@ -48,7 +48,7 @@ func newAdoptEnv(t *testing.T) *adoptEnv {
 	e := newImportEnv(t)
 	// The recovery recipient fleetmgr setup caches, in the state folder the
 	// environment made.
-	state, err := fleetmgr.StateDir()
+	state, err := appdirs.State()
 	if err != nil {
 		t.Fatal(err)
 	}

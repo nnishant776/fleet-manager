@@ -19,21 +19,10 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/appdirs"
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/engine"
+	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/fsx"
 )
-
-// DataDir is $XDG_DATA_HOME/fleet, or ~/.local/share/fleet when it is unset
-// or not absolute, on macOS as on Linux.
-func DataDir() (string, error) {
-	if d := os.Getenv("XDG_DATA_HOME"); filepath.IsAbs(d) {
-		return filepath.Join(d, "fleet"), nil
-	}
-	home, err := os.UserHomeDir()
-	if err != nil {
-		return "", err
-	}
-	return filepath.Join(home, ".local", "share", "fleet"), nil
-}
 
 // ClonePath is where the tools' clone of the repository at address lives.
 func ClonePath(address string) (string, error) {
@@ -46,7 +35,7 @@ func ClonePath(address string) (string, error) {
 
 // ClonePathOfID is the same for a repository known by its id.
 func ClonePathOfID(id string) (string, error) {
-	dir, err := DataDir()
+	dir, err := appdirs.Data()
 	if err != nil {
 		return "", err
 	}
@@ -59,7 +48,7 @@ const NamePattern = `^[a-z0-9][a-z0-9._-]*$`
 var nameRe = regexp.MustCompile(NamePattern)
 
 func namesPath() (string, error) {
-	dir, err := StateDir()
+	dir, err := appdirs.State()
 	if err != nil {
 		return "", err
 	}
@@ -129,11 +118,7 @@ func SetName(name, id string) error {
 	if err := os.MkdirAll(filepath.Dir(p), 0o700); err != nil {
 		return err
 	}
-	tmp := p + ".tmp"
-	if err := os.WriteFile(tmp, []byte(b.String()), 0o600); err != nil {
-		return err
-	}
-	return os.Rename(tmp, p)
+	return fsx.WriteFile(p, []byte(b.String()), 0o600)
 }
 
 // NameOf is the name of the repository with the id, or "".
@@ -313,7 +298,7 @@ func syncBranches(x *engine.Ctx, dir string) error {
 // Records are the trusted commits kept for the repository with the id,
 // branch to commit.
 func Records(id string) (map[string]string, error) {
-	dir, err := StateDir()
+	dir, err := appdirs.State()
 	if err != nil {
 		return nil, err
 	}
@@ -346,7 +331,7 @@ func Records(id string) (map[string]string, error) {
 // KnownIDs are the repositories that have trusted commits or a copy of their
 // signers kept, sorted.
 func KnownIDs() ([]string, error) {
-	dir, err := StateDir()
+	dir, err := appdirs.State()
 	if err != nil {
 		return nil, err
 	}

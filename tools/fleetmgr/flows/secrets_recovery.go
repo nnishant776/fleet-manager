@@ -4,12 +4,12 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
 
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/engine"
+	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/fsx"
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/secrets"
 )
 
@@ -722,11 +722,11 @@ func placeNewRecovery(x *engine.Ctx) error {
 		return err
 	}
 	if !fileExists(prevCache) {
-		if err := replaceFile(prevCache, x.Value("old_recipient")+"\n"); err != nil {
+		if err := fsx.WriteFile(prevCache, []byte(x.Value("old_recipient")+"\n"), 0o644); err != nil {
 			return err
 		}
 	}
-	if err := replaceFile(cache, x.Value("new_recipient")+"\n"); err != nil {
+	if err := fsx.WriteFile(cache, []byte(x.Value("new_recipient")+"\n"), 0o644); err != nil {
 		return err
 	}
 	x.UI.OK("cached the new recipient, and the previous one until finish")
@@ -744,29 +744,6 @@ func placeNewRecovery(x *engine.Ctx) error {
 	}
 	x.UI.OK(recovery + " is the new identity")
 	return nil
-}
-
-// replaceFile writes content to path through a temporary file beside it and a
-// rename, so that a run stopped half way leaves the old file whole, and a
-// read-only file is replaced like any other.
-func replaceFile(path, content string) error {
-	tmp, err := os.CreateTemp(filepath.Dir(path), "."+filepath.Base(path)+"-*")
-	if err != nil {
-		return err
-	}
-	defer os.Remove(tmp.Name())
-	if _, err := tmp.WriteString(content); err != nil {
-		tmp.Close()
-		return err
-	}
-	if err := tmp.Chmod(0o644); err != nil {
-		tmp.Close()
-		return err
-	}
-	if err := tmp.Close(); err != nil {
-		return err
-	}
-	return os.Rename(tmp.Name(), path)
 }
 
 // endRecoveryMove forgets the previous key, and says the file of the

@@ -5,6 +5,9 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+
+	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/appdirs"
+	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/fsx"
 )
 
 // MenuPrefs are how the menu was last laid out: the commands panel's width,
@@ -16,15 +19,11 @@ type MenuPrefs struct {
 }
 
 func menuPrefsPath() string {
-	dir := os.Getenv("XDG_STATE_HOME")
-	if !filepath.IsAbs(dir) {
-		home, err := os.UserHomeDir()
-		if err != nil {
-			return ""
-		}
-		dir = filepath.Join(home, ".local", "state")
+	dir, err := appdirs.State()
+	if err != nil {
+		return ""
 	}
-	return filepath.Join(dir, "fleet", "menu")
+	return filepath.Join(dir, "menu")
 }
 
 // LoadMenuPrefs reads the kept layout; anything missing or unreadable is the
@@ -71,8 +70,5 @@ func (p MenuPrefs) Save() {
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return
 	}
-	tmp := path + ".tmp"
-	if os.WriteFile(tmp, []byte(data), 0o600) == nil {
-		_ = os.Rename(tmp, path)
-	}
+	_ = fsx.WriteFile(path, []byte(data), 0o600)
 }

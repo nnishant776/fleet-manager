@@ -6,8 +6,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/appdirs"
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/engine"
-	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/fleetmgr"
 )
 
 // secretInfo is sops.secrets."wifi/home", declared once a file of the
@@ -27,7 +27,7 @@ func runSecretInInventory(t *testing.T, def string, flags map[string]string) (*h
 	})
 	// The recovery recipient fleetmgr setup caches, in the state folder the
 	// environment made.
-	state, err := fleetmgr.StateDir()
+	state, err := appdirs.State()
 	if err != nil {
 		t.Fatal(err)
 	}

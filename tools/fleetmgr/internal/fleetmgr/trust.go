@@ -20,20 +20,10 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
-)
 
-// StateDir is $XDG_STATE_HOME/fleet, or ~/.local/state/fleet when it is
-// unset, on macOS as on Linux.
-func StateDir() (string, error) {
-	if d := os.Getenv("XDG_STATE_HOME"); filepath.IsAbs(d) {
-		return filepath.Join(d, "fleet"), nil
-	}
-	home, err := os.UserHomeDir()
-	if err != nil {
-		return "", err
-	}
-	return filepath.Join(home, ".local", "state", "fleet"), nil
-}
+	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/appdirs"
+	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/fsx"
+)
 
 var scpLike = regexp.MustCompile(`^(?:[^@/:]+@)?([^/:]+):(.+)$`)
 
@@ -74,7 +64,7 @@ func SignersCopy(address string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	dir, err := StateDir()
+	dir, err := appdirs.State()
 	if err != nil {
 		return "", err
 	}
@@ -86,11 +76,7 @@ func WriteSignersCopy(path string, data []byte) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return err
 	}
-	tmp := path + ".tmp"
-	if err := os.WriteFile(tmp, data, 0o644); err != nil {
-		return err
-	}
-	return os.Rename(tmp, path)
+	return fsx.WriteFile(path, data, 0o644)
 }
 
 // SignerKey is one line of an allowed_signers file.

@@ -10,6 +10,9 @@ import (
 	"sort"
 	"strings"
 	"time"
+
+	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/appdirs"
+	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/fsx"
 )
 
 // A run that stops before its end leaves two things for the next one: a
@@ -20,17 +23,14 @@ import (
 // always do. Secret answers, and anything read from standard input, are
 // neither printed nor kept.
 
-// runsDir is where unfinished runs' answers are kept:
-// $XDG_STATE_HOME/fleet/runs, or ~/.local/state/fleet/runs.
+// runsDir is where unfinished runs' answers are kept: runs in the state
+// folder (appdirs.State).
 func runsDir() (string, error) {
-	if d := os.Getenv("XDG_STATE_HOME"); filepath.IsAbs(d) {
-		return filepath.Join(d, "fleet", "runs"), nil
-	}
-	home, err := os.UserHomeDir()
+	dir, err := appdirs.State()
 	if err != nil {
 		return "", err
 	}
-	return filepath.Join(home, ".local", "state", "fleet", "runs"), nil
+	return filepath.Join(dir, "runs"), nil
 }
 
 // RunMaxAge is how long an unfinished run's answers are offered; older ones
@@ -202,11 +202,7 @@ func saveUnfinished(path string, u Unfinished) error {
 	if err != nil {
 		return err
 	}
-	tmp := path + ".tmp"
-	if err := os.WriteFile(tmp, append(b, '\n'), 0o600); err != nil {
-		return err
-	}
-	return os.Rename(tmp, path)
+	return fsx.WriteFile(path, append(b, '\n'), 0o600)
 }
 
 // ListUnfinished are the kept runs, newest first, for the menu.

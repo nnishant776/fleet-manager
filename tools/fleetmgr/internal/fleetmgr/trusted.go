@@ -21,7 +21,9 @@ import (
 	"regexp"
 	"strings"
 
+	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/appdirs"
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/engine"
+	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/fsx"
 )
 
 // TrustedPath is where the trusted commit of a branch of the repository at
@@ -36,7 +38,7 @@ func TrustedPath(address, branch string) (string, error) {
 			return "", fmt.Errorf("%q is not a branch name", branch)
 		}
 	}
-	dir, err := StateDir()
+	dir, err := appdirs.State()
 	if err != nil {
 		return "", err
 	}
@@ -78,11 +80,7 @@ func WriteTrusted(address, branch, commit string) error {
 	if err := os.MkdirAll(filepath.Dir(p), 0o700); err != nil {
 		return err
 	}
-	tmp := p + ".tmp"
-	if err := os.WriteFile(tmp, []byte(commit+"\n"), 0o600); err != nil {
-		return err
-	}
-	return os.Rename(tmp, p)
+	return fsx.WriteFile(p, []byte(commit+"\n"), 0o600)
 }
 
 // RemoveTrusted drops the record of a branch, as the branch goes away. A
