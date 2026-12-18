@@ -45,7 +45,7 @@ func runMenu(cmd *cobra.Command, flows []*Flow, groups Groups, menu []Section, o
 		ctx, stop := context.WithCancel(cmd.Context())
 		tree, entries := menuTree(flows, groups, menu, ListUnfinished(time.Now()))
 		attachForms(ctx, entries, *opts)
-		choice, err := u.Menu("What do you want to do?", tree, place)
+		choice, err := u.Menu(menuTitle, tree, place)
 		stop()
 		if errors.Is(err, ui.ErrCancelled) {
 			return nil

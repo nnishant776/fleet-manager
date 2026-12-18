@@ -131,33 +131,6 @@ func formTree(ff *fakeForm) []*MenuNode {
 	return []*MenuNode{host}
 }
 
-// drive presses keys and lets what they start run to its end, as the
-// program would: the values worked out, a chooser's list.
-func drive(m *menuModel, keys ...string) {
-	for _, k := range keys {
-		feed(m, key(k))
-	}
-}
-
-func feed(m *menuModel, msg tea.Msg) {
-	_, cmd := m.Update(msg)
-	runCmd(m, cmd)
-}
-
-func runCmd(m *menuModel, cmd tea.Cmd) {
-	if cmd == nil {
-		return
-	}
-	switch msg := cmd().(type) {
-	case workedMsg, choicesMsg, planMsg:
-		feed(m, msg)
-	case tea.BatchMsg:
-		for _, c := range msg {
-			runCmd(m, c)
-		}
-	}
-}
-
 func typeIn(m *menuModel, s string) {
 	for _, r := range s {
 		drive(m, string(r))
