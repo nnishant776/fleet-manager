@@ -302,7 +302,7 @@ flowchart TB
 | A newer fleet-manager | `fleetmgr inventory pin --publish` | the pin in the inventory's `flake.lock`, then each host's branch | every commit since the last pin signed and trusted; then publish's own checks | [A newer fleet-manager, CI and releases](#a-newer-fleet-manager-ci-and-releases) |
 | The weekly flake update | CI, every Monday | a pull request that updates fleet-manager's `flake.lock` | `check-purity`; the commit is not signed | [A newer fleet-manager, CI and releases](#a-newer-fleet-manager-ci-and-releases) |
 | The tool's releases | CI, on a push to main that changes the tool | static `fleetmgr` binaries | `SHA256SUMS` and attestations | [A newer fleet-manager, CI and releases](#a-newer-fleet-manager-ci-and-releases) |
-| The tests | CI: the quick checks on each push to a pull request; the VM tests once it has the `vm-tests` label, or by hand (`gh workflow run checks --ref <branch>`); two checks only on the maintainer's machine, with `nix flake check` | nothing leaves the machine | the checks themselves | [A newer fleet-manager, CI and releases](#a-newer-fleet-manager-ci-and-releases) |
+| The tests | CI: the quick checks on each push to a pull request; the VM tests once it has the `vm-tests` label, or by hand (`gh workflow run checks --ref <branch>`) | nothing leaves the machine | the checks themselves | [A newer fleet-manager, CI and releases](#a-newer-fleet-manager-ci-and-releases) |
 | Homes | a system switch; `home-switch` for a self-managed home | a home generation | none; a notice when a home falls behind | [Homes](#homes) |
 | Logs and audit | journald, auditd and Grafana Alloy, on the host | the journal and audit records, to the log server | none in the module | [Logs and audit](#logs-and-audit) |
 | Notices | the sync, when it stops | why, to everyone at the machine | none | [Things to know about the sync](#things-to-know-about-the-sync) |
@@ -877,10 +877,8 @@ the pull request has the `vm-tests` label
 it. A run by hand, `gh workflow run checks --ref <branch>`, runs them all. A
 push to `main` does not run them again: a merge moves `main` to the commit
 its pull request already tested. The runners give KVM; a job without it fails
-at once. Every check runs there but one, `pi-gw-vm-users`, which runs nowhere
-for now: its test VM runs VMs of its own, under KVM, and the runners' own VMs
-can't nest KVM a level further. It is to run them under QEMU's emulation
-instead, once they boot that way. Locally, `nix flake check` runs them all,
+at once. A check the workflow names in `SKIP` runs in no job. Locally,
+`nix flake check` runs them all,
 or `nix build .#checks.x86_64-linux.<check>` one. The VM tests build their
 hosts from a constant revision, so a commit that changes nothing a test builds
 leaves its result cached. `nix run .#secrets-harness` stands in for the
