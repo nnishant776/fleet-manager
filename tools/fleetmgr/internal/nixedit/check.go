@@ -58,15 +58,6 @@ func (e *NixError) Error() string {
 	return e.File + ": Nix cannot read it: " + e.Message
 }
 
-// NixParseFile is Nix's reading of a file where it is.
-func (t *Tools) NixParseFile(path string) (string, error) {
-	out, errb, err := t.run(nil, "nix-instantiate", "--parse", path)
-	if err != nil {
-		return "", &NixError{File: path, Message: nixMessage(errb, err)}
-	}
-	return string(out), nil
-}
-
 // nixParse is Nix's reading of src, in the scratch directory.
 func (t *Tools) nixParse(name string, src []byte) (string, error) {
 	dir, err := t.scratch()
@@ -297,13 +288,4 @@ func (t *Tools) Finish(name string, changed []byte) ([]byte, error) {
 		return nil, err
 	}
 	return out, nil
-}
-
-// Formatted says whether src is as nixfmt lays it out.
-func (t *Tools) Formatted(name string, src []byte) (bool, error) {
-	out, err := t.Format(name, src)
-	if err != nil {
-		return false, err
-	}
-	return bytes.Equal(out, src), nil
 }

@@ -140,23 +140,6 @@ func (f *File) ListRemove(list Node, item any) ([]Edit, error) {
 	return edits, nil
 }
 
-// ListItems are the decoded elements of a list written out, with ok false
-// when one is not written out in full.
-func ListItems(list Node) (items []any, ok bool) {
-	list = list.Unparen()
-	if list.Kind() != "list_expression" {
-		return nil, false
-	}
-	for _, e := range list.Fields("element") {
-		v, err := Decode(e)
-		if err != nil {
-			return nil, false
-		}
-		items = append(items, v)
-	}
-	return items, true
-}
-
 // Describe is a spot as a person reads it: its line and its text, cut to
 // one line.
 func Describe(file string, s Spot) string {

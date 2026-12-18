@@ -51,12 +51,6 @@ func ContentID(refs map[string]string, recipient string) string {
 	return hex.EncodeToString(h.Sum(nil))
 }
 
-// SHA256 is the lowercase hex SHA-256 of data.
-func SHA256(data []byte) string {
-	sum := sha256.Sum256(data)
-	return hex.EncodeToString(sum[:])
-}
-
 // The form of a SHA-256 in lowercase hex.
 var hash64Re = regexp.MustCompile(`^[0-9a-f]{64}$`)
 

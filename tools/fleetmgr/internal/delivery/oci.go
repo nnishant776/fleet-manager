@@ -255,9 +255,6 @@ func NewRegistry(client *http.Client, address string, creds *Credentials) (*Regi
 	return r, nil
 }
 
-// CanPush says whether the client has credentials to push with.
-func (r *Registry) CanPush() bool { return r.creds != nil }
-
 // RegistryError is an answer the client did not expect.
 type RegistryError struct {
 	What   string // the request, without credentials: "GET <url>"
