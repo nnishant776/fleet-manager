@@ -1,7 +1,7 @@
 package flows
 
 import (
-	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/engine"
+	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/cli"
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/termsvg"
 )
 
@@ -36,7 +36,7 @@ var screens = []screen{
 
 // screenExample is what the pictures show where the menu would read this
 // machine: the configuration in /etc/nixos, holding three hosts.
-var screenExample = engine.Example{
+var screenExample = cli.Example{
 	Values:  map[string]string{"flake": "/etc/nixos"},
 	Choices: map[string][]string{"host": {"desk1", "laptop3", "pi1"}},
 }
@@ -57,7 +57,7 @@ func screenShots() []shot {
 	var out []shot
 	for _, s := range screens {
 		for _, p := range []termsvg.Palette{termsvg.Dark, termsvg.Light} {
-			frame := engine.MenuScreen(All(), Groups, Menu, screenExample, p.Name == "dark", screenWidth, s.height, s.keys)
+			frame := cli.MenuScreen(All(), Groups, Menu, screenExample, p.Name == "dark", screenWidth, s.height, s.keys)
 			out = append(out, shot{file: s.name + "-" + p.Name + ".svg", title: s.title, frame: frame, palette: p})
 		}
 	}

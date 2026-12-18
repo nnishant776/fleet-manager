@@ -1,4 +1,4 @@
-package engine
+package cli
 
 import (
 	"context"
@@ -12,6 +12,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/engine"
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/ui"
 )
 
@@ -37,13 +38,13 @@ var globalFields = []ui.Field{
 
 // flowForm is a flow's options.
 type flowForm struct {
-	flow  *Flow
-	opts  Options           // what fleetmgr itself was given, such as --dry-run
+	flow  *engine.Flow
+	opts  engine.Options    // what fleetmgr itself was given, such as --dry-run
 	start map[string]string // values given when the screen opens
 	ctx   context.Context
-	// runner runs what a default or a list runs; Exec unless a test has
+	// runner runs what a default or a list runs; engine.Exec unless a test has
 	// another.
-	runner Runner
+	runner engine.Runner
 
 	// One thing is worked out at a time, and what was worked out is kept,
 	// by what it was worked out from (remember).
@@ -51,21 +52,21 @@ type flowForm struct {
 	memo map[string]memoEntry
 }
 
-func newFlowForm(ctx context.Context, f *Flow, opts Options, start map[string]string, runner Runner) *flowForm {
+func newFlowForm(ctx context.Context, f *engine.Flow, opts engine.Options, start map[string]string, runner engine.Runner) *flowForm {
 	if runner == nil {
-		runner = Exec{}
+		runner = engine.Exec{}
 	}
 	return &flowForm{flow: f, opts: opts, start: start, ctx: ctx, runner: runner, memo: map[string]memoEntry{}}
 }
 
 // quiet is a context to work values out in: nothing it says is shown, and
 // it asks nothing.
-func (ff *flowForm) quiet() *Ctx {
-	return &Ctx{
+func (ff *flowForm) quiet() *engine.Ctx {
+	return &engine.Ctx{
 		Context:  ff.ctx,
 		UI:       ui.NewWith(io.Discard, nil),
 		Runner:   ff.runner,
-		Options:  Options{Menu: true, DryRun: ff.opts.DryRun},
+		Options:  engine.Options{Menu: true, DryRun: ff.opts.DryRun},
 		Values:   map[string]string{},
 		Stdin:    strings.NewReader(""),
 		LookPath: exec.LookPath,
@@ -79,7 +80,7 @@ func (ff *flowForm) Fields() []ui.Field {
 		if in.Secret {
 			continue
 		}
-		fd := ui.Field{Name: in.Name, Flag: flagName(in), Prompt: DocText(in.Prompt), Help: DocText(in.Help),
+		fd := ui.Field{Name: in.Name, Flag: flagName(in), Prompt: engine.DocText(in.Prompt), Help: engine.DocText(in.Help),
 			Required: !in.Optional && !in.Bool, Other: in.Other}
 		set := fixedSet(in)
 		switch {
@@ -103,7 +104,7 @@ func (ff *flowForm) Fields() []ui.Field {
 	return append(out, globalFields...)
 }
 
-func flagName(in Input) string {
+func flagName(in engine.Input) string {
 	if in.Short != "" {
 		return "-" + in.Short + ", --" + in.Name
 	}
@@ -144,7 +145,7 @@ func (ff *flowForm) Work(given map[string]string) []ui.FieldState {
 // pass works out the inputs in order, as a run resolves them, up to the one
 // named stop if it is given: whether each applies, its default, and whether
 // its value will do. The values go into x as a run's would.
-func (ff *flowForm) pass(x *Ctx, given map[string]string, stop string) map[string]ui.FieldState {
+func (ff *flowForm) pass(x *engine.Ctx, given map[string]string, stop string) map[string]ui.FieldState {
 	states := map[string]ui.FieldState{}
 	for _, in := range ff.flow.Inputs {
 		if in.Name == stop {
@@ -159,7 +160,7 @@ func (ff *flowForm) pass(x *Ctx, given map[string]string, stop string) map[strin
 			x.Values[in.Name] = ""
 			continue
 		}
-		st := ui.FieldState{Prompt: FillIn(x.Values, in.Prompt), Help: FillIn(x.Values, in.Help)}
+		st := ui.FieldState{Prompt: engine.FillIn(x.Values, in.Prompt), Help: engine.FillIn(x.Values, in.Help)}
 		v, isGiven := given[in.Name]
 		var defErr error
 		if in.Default != nil {
@@ -212,25 +213,25 @@ func (ff *flowForm) Plan(given map[string]string) ui.Plan {
 	var p ui.Plan
 	for _, in := range ff.flow.Inputs {
 		if in.Secret && !in.Optional && !states[in.Name].Hidden {
-			p.Asks = append(p.Asks, FillIn(x.Values, in.Prompt))
+			p.Asks = append(p.Asks, engine.FillIn(x.Values, in.Prompt))
 		}
 	}
 	for i, s := range ff.flow.Steps {
 		if s.Hide != nil && ff.remember(x, fmt.Sprintf("hide %d", i), func() memoEntry { return memoEntry{b: s.Hide(x)} }).b {
 			continue
 		}
-		p.Steps = append(p.Steps, FillIn(x.Values, s.Title))
+		p.Steps = append(p.Steps, engine.FillIn(x.Values, s.Title))
 	}
 	return p
 }
 
-func (ff *flowForm) input(name string) (Input, bool) {
+func (ff *flowForm) input(name string) (engine.Input, bool) {
 	for _, in := range ff.flow.Inputs {
 		if in.Name == name {
 			return in, true
 		}
 	}
-	return Input{}, false
+	return engine.Input{}, false
 }
 
 func (ff *flowForm) Check(name, value string) error {
@@ -277,14 +278,14 @@ func (ff *flowForm) Choices(name string, given map[string]string) ([]string, err
 // then the flags, then the switches every command takes.
 func (ff *flowForm) Line(answers map[string]string) string {
 	flags, opts := splitAnswers(answers)
-	return GoOnLine(ff.flow, flags, opts)
+	return engine.GoOnLine(ff.flow, flags, opts)
 }
 
 // splitAnswers parts the answers into the flow's flags and the switches
 // every command takes.
-func splitAnswers(answers map[string]string) (map[string]string, Options) {
+func splitAnswers(answers map[string]string) (map[string]string, engine.Options) {
 	flags := map[string]string{}
-	var opts Options
+	var opts engine.Options
 	for k, v := range answers {
 		switch k {
 		case "dry-run":
@@ -315,7 +316,7 @@ type memoEntry struct {
 // a default that runs nix eval, for instance, runs again only when a value
 // before it changes, not when one after it does. A panic in it is an error,
 // so that a bad default cannot take the screen down.
-func (ff *flowForm) remember(x *Ctx, what string, work func() memoEntry) memoEntry {
+func (ff *flowForm) remember(x *engine.Ctx, what string, work func() memoEntry) memoEntry {
 	key := what + "\x00" + snapshot(x.Values)
 	if e, ok := ff.memo[key]; ok {
 		maps.Copy(x.Values, e.set)
@@ -355,7 +356,7 @@ func snapshot(values map[string]string) string {
 // fixedSet is the values an input may take when they are a fixed set: its
 // OneOf, or the words of a pattern that is nothing but a list of them, such
 // as ^(hardware|software)$, which a form shows as radio buttons all the same.
-func fixedSet(in Input) []string {
+func fixedSet(in engine.Input) []string {
 	if len(in.OneOf) > 0 {
 		return in.OneOf
 	}

@@ -1,4 +1,9 @@
-package engine
+// Package cli puts flows in front of a person: a command for each on the
+// command line (Mount), and the menu that fleetmgr shows when run alone on a
+// terminal, with a guide and an options screen for each command. What it
+// shows of a flow comes from the flow's description (engine.Describe); the
+// run itself is the engine's.
+package cli
 
 import (
 	"context"
@@ -9,30 +14,23 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/engine"
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/ui"
 )
-
-// Group describes an intermediate command, such as "host". Title names it
-// in the menu as a task, short enough for a row; About says what its
-// commands are for, in the menu's guide and in --help.
-type Group struct{ Title, About string }
-
-// Groups describes the intermediate commands by name.
-type Groups map[string]Group
 
 // Mount adds a command for every flow under root, creating the intermediate
 // commands from groups, and makes root itself offer the menu when it runs
 // without arguments on a terminal.
-func Mount(root *cobra.Command, flows []*Flow, groups Groups, menu []Section) {
+func Mount(root *cobra.Command, flows []*engine.Flow, groups engine.Groups, menu []engine.Section) {
 	mount(root, flows, groups, menu, runFlow)
 }
 
 // runFunc is what a command does with the flow it names and the values its
 // line gives: run it, or, in a test, keep them.
-type runFunc func(ctx context.Context, f *Flow, opts Options, given map[string]string) error
+type runFunc func(ctx context.Context, f *engine.Flow, opts engine.Options, given map[string]string) error
 
-func mount(root *cobra.Command, flows []*Flow, groups Groups, menu []Section, run runFunc) {
-	opts := &Options{}
+func mount(root *cobra.Command, flows []*engine.Flow, groups engine.Groups, menu []engine.Section, run runFunc) {
+	opts := &engine.Options{}
 	root.PersistentFlags().BoolVarP(&opts.Yes, "yes", "y", false, helpYes)
 	root.PersistentFlags().BoolVar(&opts.DryRun, "dry-run", false, helpDryRun)
 	root.PersistentFlags().BoolVar(&opts.Verbose, "verbose", false, helpVerbose)
@@ -63,7 +61,7 @@ func child(parent *cobra.Command, name, short string) *cobra.Command {
 	return c
 }
 
-func command(f *Flow, opts *Options, run runFunc) *cobra.Command {
+func command(f *engine.Flow, opts *engine.Options, run runFunc) *cobra.Command {
 	use := f.Path[len(f.Path)-1]
 	for _, a := range f.Args {
 		use += " [" + strings.ToUpper(a) + "]"
@@ -152,47 +150,21 @@ func command(f *Flow, opts *Options, run runFunc) *cobra.Command {
 	return cmd
 }
 
-func runFlow(ctx context.Context, f *Flow, opts Options, flags map[string]string) error {
-	x := &Ctx{
+func runFlow(ctx context.Context, f *engine.Flow, opts engine.Options, flags map[string]string) error {
+	x := &engine.Ctx{
 		Context: ctx,
 		UI:      ui.New(),
-		Runner:  Exec{},
+		Runner:  engine.Exec{},
 		Options: opts,
 		Values:  map[string]string{},
 		Stdin:   os.Stdin,
-		flags:   flags,
 		// A fleetmgr command a flow runs is part of that flow's run.
-		Resumable: os.Getenv(SubrunEnv) == "",
+		Resumable: os.Getenv(engine.SubrunEnv) == "",
 	}
 	x.UI.Bind(ctx)
-	err := Run(x, f)
-	if errors.Is(err, ErrStopped) || errors.Is(err, ui.ErrCancelled) {
+	err := engine.RunWith(x, f, flags)
+	if errors.Is(err, engine.ErrStopped) || errors.Is(err, ui.ErrCancelled) {
 		return nil
 	}
 	return err
-}
-
-// RunWith runs a flow with an explicit runner and UI, for tests.
-func RunWith(x *Ctx, f *Flow, flags map[string]string) error {
-	x.flags = flags
-	return Run(x, f)
-}
-
-// FlagHelp is what a flag says about its value: its help, else its prompt.
-// The flag says what the value is; prompts are questions.
-func (in Input) FlagHelp() string {
-	if in.Help != "" {
-		return in.Help
-	}
-	return in.Prompt
-}
-
-// RestArg is the name of the last positional argument when the flow lets it
-// take every word that remains (Flow.Rest), such as the hosts of
-// fleetmgr user password [HOST]...; otherwise empty.
-func (f *Flow) RestArg() string {
-	if !f.Rest || len(f.Args) == 0 {
-		return ""
-	}
-	return f.Args[len(f.Args)-1]
 }

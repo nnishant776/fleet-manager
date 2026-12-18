@@ -1,4 +1,4 @@
-package engine_test
+package cli_test
 
 import (
 	"maps"
@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/flows"
+	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/cli"
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/engine"
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/ui"
 )
@@ -14,7 +15,7 @@ import (
 // The menu reaches every command, each where its path says, and every group
 // on the way says what it is for.
 func TestMenuReachesEveryFlow(t *testing.T) {
-	tree, runs := engine.MenuTree(flows.All(), flows.Groups, flows.Menu)
+	tree, runs := cli.MenuTree(flows.All(), flows.Groups, flows.Menu)
 	found := map[*engine.Flow]int{}
 	var walk func(nodes []*ui.MenuNode, above []string)
 	walk = func(nodes []*ui.MenuNode, above []string) {
@@ -186,7 +187,7 @@ func TestFormLineRoundTripsThroughTheCommandLine(t *testing.T) {
 	for _, f := range flows.All() {
 		cmd := strings.Join(f.Path, " ")
 		for _, r := range rounds {
-			form := engine.NewForm(f, &engine.Fake{})
+			form := cli.NewForm(f, &engine.Fake{})
 			answers := fill(t, f, form, r.tricky, r.keep, r.on)
 			line := form.Line(answers)
 			words := shellWords(t, line)
@@ -194,7 +195,7 @@ func TestFormLineRoundTripsThroughTheCommandLine(t *testing.T) {
 				t.Errorf("%s (%s): the line is %s", cmd, r.name, line)
 				continue
 			}
-			got, given, opts, err := engine.Parse(flows.All(), flows.Groups, words[1:])
+			got, given, opts, err := cli.Parse(flows.All(), flows.Groups, words[1:])
 			if err != nil {
 				t.Errorf("%s (%s): %s: %v", cmd, r.name, line, err)
 				continue
@@ -225,7 +226,7 @@ func TestFormLineRoundTripsThroughTheCommandLine(t *testing.T) {
 func TestFormHasEveryOption(t *testing.T) {
 	for _, f := range flows.All() {
 		cmd := strings.Join(f.Path, " ")
-		fields := engine.NewForm(f, &engine.Fake{}).Fields()
+		fields := cli.NewForm(f, &engine.Fake{}).Fields()
 		byName := map[string]ui.Field{}
 		var names []string
 		for _, fd := range fields {
@@ -245,7 +246,7 @@ func TestFormHasEveryOption(t *testing.T) {
 				kind = ui.SwitchField
 			case in.Many:
 				kind = ui.ManyField
-			case len(engine.FixedSet(in)) > 0:
+			case len(cli.FixedSet(in)) > 0:
 				kind = ui.RadioField
 			case in.Choices != nil:
 				kind = ui.ChooseField
@@ -280,7 +281,7 @@ func TestFormOfHostRekeyAndUserRemove(t *testing.T) {
 		return out
 	}
 
-	rekey := engine.NewForm(flows.HostRekey, &engine.Fake{})
+	rekey := cli.NewForm(flows.HostRekey, &engine.Fake{})
 	s := state(rekey, map[string]string{"host": "pi1"})
 	if s["address"].Default != "pi1" || s["user"].Default != "support" {
 		t.Errorf("host rekey works out address %q and user %q", s["address"].Default, s["user"].Default)
@@ -295,7 +296,7 @@ func TestFormOfHostRekeyAndUserRemove(t *testing.T) {
 		t.Errorf("host rekey's line is %s, want %s", got, want)
 	}
 
-	remove := engine.NewForm(flows.SecretsUserRemove, &engine.Fake{})
+	remove := cli.NewForm(flows.SecretsUserRemove, &engine.Fake{})
 	s = state(remove, given)
 	if s["address"].Default != "pi1" || s["login"].Default != "support" {
 		t.Errorf("secrets user-remove works out address %q and login %q", s["address"].Default, s["login"].Default)

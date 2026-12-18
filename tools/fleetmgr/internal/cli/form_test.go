@@ -1,4 +1,4 @@
-package engine
+package cli
 
 import (
 	"context"
@@ -7,36 +7,37 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/engine"
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/ui"
 )
 
-func formFlow(calls map[string]int) *Flow {
-	return &Flow{
+func formFlow(calls map[string]int) *engine.Flow {
+	return &engine.Flow{
 		Path: []string{"host", "check"}, Title: "Check a host", Args: []string{"host"},
-		Inputs: []Input{
+		Inputs: []engine.Input{
 			{Name: "flake", Prompt: "Configuration", Other: "Another",
-				Default: func(*Ctx) (string, error) { return "/etc/nixos", nil },
-				Choices: func(x *Ctx) ([]string, error) { calls["choices"]++; return []string{"inventory"}, nil },
-				Ask:     func(x *Ctx) bool { return x.Options.Menu }},
+				Default: func(*engine.Ctx) (string, error) { return "/etc/nixos", nil },
+				Choices: func(x *engine.Ctx) ([]string, error) { calls["choices"]++; return []string{"inventory"}, nil },
+				Ask:     func(x *engine.Ctx) bool { return x.Options.Menu }},
 			{Name: "host", Prompt: "Which host?", Pattern: `^[a-z0-9-]+$`, Short: "H"},
-			{Name: "address", Prompt: "Address of {{.host}}", Default: func(x *Ctx) (string, error) {
+			{Name: "address", Prompt: "Address of {{.host}}", Default: func(x *engine.Ctx) (string, error) {
 				calls["address"]++
 				return x.Value("host"), nil
 			}},
-			{Name: "kind", Prompt: "Kind", Pattern: `^(hardware|software)$`, Default: func(*Ctx) (string, error) { return "hardware", nil }},
+			{Name: "kind", Prompt: "Kind", Pattern: `^(hardware|software)$`, Default: func(*engine.Ctx) (string, error) { return "hardware", nil }},
 			{Name: "role", Prompt: "Role", OneOf: []string{"server", "desktop"}, Optional: true},
 			{Name: "pin", Prompt: "PIN", Secret: true},
-			{Name: "pin-file", Prompt: "PIN file", Optional: true, Skip: func(x *Ctx) bool { return x.Value("kind") != "software" }},
+			{Name: "pin-file", Prompt: "PIN file", Optional: true, Skip: func(x *engine.Ctx) bool { return x.Value("kind") != "software" }},
 			{Name: "disk", Prompt: "Disks", Many: true, Optional: true},
 			{Name: "sync", Prompt: "Sync?", Bool: true},
-			{Name: "repo", Prompt: "Repository", Default: func(*Ctx) (string, error) { return "", errors.New("no checkout here") }},
+			{Name: "repo", Prompt: "Repository", Default: func(*engine.Ctx) (string, error) { return "", errors.New("no checkout here") }},
 		},
-		Steps: []Step{{Title: "Reach {{.host}}"}},
+		Steps: []engine.Step{{Title: "Reach {{.host}}"}},
 	}
 }
 
 func TestFormFieldsFollowTheInputs(t *testing.T) {
-	ff := newFlowForm(context.Background(), formFlow(map[string]int{}), Options{}, nil, &Fake{})
+	ff := newFlowForm(context.Background(), formFlow(map[string]int{}), engine.Options{}, nil, &engine.Fake{})
 	type row struct {
 		name     string
 		kind     ui.FieldKind
@@ -74,7 +75,7 @@ func TestFormFieldsFollowTheInputs(t *testing.T) {
 }
 
 func TestFormWorksOutTheValues(t *testing.T) {
-	ff := newFlowForm(context.Background(), formFlow(map[string]int{}), Options{}, nil, &Fake{})
+	ff := newFlowForm(context.Background(), formFlow(map[string]int{}), engine.Options{}, nil, &engine.Fake{})
 	byName := func(given map[string]string) map[string]ui.FieldState {
 		out := map[string]ui.FieldState{}
 		for i, st := range ff.Work(given) {
@@ -116,7 +117,7 @@ func TestFormWorksOutTheValues(t *testing.T) {
 // before it changes: not for a value after it, not for the same values.
 func TestFormRemembersWhatItWorkedOut(t *testing.T) {
 	calls := map[string]int{}
-	ff := newFlowForm(context.Background(), formFlow(calls), Options{}, nil, &Fake{})
+	ff := newFlowForm(context.Background(), formFlow(calls), engine.Options{}, nil, &engine.Fake{})
 	ff.Work(map[string]string{"host": "pi1"})
 	ff.Work(map[string]string{"host": "pi1"})
 	ff.Work(map[string]string{"host": "pi1", "sync": "true", "disk": "a\nb"})
@@ -139,7 +140,7 @@ func TestFormRemembersWhatItWorkedOut(t *testing.T) {
 	// What it added to the values comes back with it: a case worked out once
 	// by the first input's Skip, which the next ones read.
 	cases := 0
-	kase := func(x *Ctx) string {
+	kase := func(x *engine.Ctx) string {
 		if c := x.Value("case"); c != "" {
 			return c
 		}
@@ -147,13 +148,13 @@ func TestFormRemembersWhatItWorkedOut(t *testing.T) {
 		x.Values["case"] = "machine"
 		return "machine"
 	}
-	f := &Flow{Path: []string{"t"}, Inputs: []Input{
+	f := &engine.Flow{Path: []string{"t"}, Inputs: []engine.Input{
 		{Name: "host"},
-		{Name: "admin", Skip: func(x *Ctx) bool { return kase(x) != "machine" }},
-		{Name: "key", Skip: func(x *Ctx) bool { return kase(x) != "machine" }},
+		{Name: "admin", Skip: func(x *engine.Ctx) bool { return kase(x) != "machine" }},
+		{Name: "key", Skip: func(x *engine.Ctx) bool { return kase(x) != "machine" }},
 		{Name: "later", Optional: true},
 	}}
-	ff = newFlowForm(context.Background(), f, Options{}, nil, &Fake{})
+	ff = newFlowForm(context.Background(), f, engine.Options{}, nil, &engine.Fake{})
 	ff.Work(map[string]string{"host": "a"})
 	ff.Work(map[string]string{"host": "a", "later": "x"})
 	if cases != 1 {
@@ -163,17 +164,17 @@ func TestFormRemembersWhatItWorkedOut(t *testing.T) {
 
 // A default that panics marks its field; it does not take the screen down.
 func TestFormSurvivesAPanic(t *testing.T) {
-	f := &Flow{Path: []string{"t"}, Inputs: []Input{
-		{Name: "x", Default: func(*Ctx) (string, error) { panic("boom") }},
+	f := &engine.Flow{Path: []string{"t"}, Inputs: []engine.Input{
+		{Name: "x", Default: func(*engine.Ctx) (string, error) { panic("boom") }},
 	}}
-	st := newFlowForm(context.Background(), f, Options{}, nil, &Fake{}).Work(nil)
+	st := newFlowForm(context.Background(), f, engine.Options{}, nil, &engine.Fake{}).Work(nil)
 	if !strings.Contains(st[0].Err, "boom") {
 		t.Errorf("got %+v", st[0])
 	}
 }
 
 func TestFormLineAndStart(t *testing.T) {
-	ff := newFlowForm(context.Background(), formFlow(map[string]int{}), Options{DryRun: true, Verbose: true}, map[string]string{"host": "pi1"}, &Fake{})
+	ff := newFlowForm(context.Background(), formFlow(map[string]int{}), engine.Options{DryRun: true, Verbose: true}, map[string]string{"host": "pi1"}, &engine.Fake{})
 	if got := ff.Start(); !reflect.DeepEqual(got, map[string]string{"host": "pi1", "dry-run": "true", "verbose": "true"}) {
 		t.Errorf("start %v", got)
 	}
@@ -190,16 +191,16 @@ func TestFormLineAndStart(t *testing.T) {
 
 func TestFixedSet(t *testing.T) {
 	for _, tc := range []struct {
-		in   Input
+		in   engine.Input
 		want []string
 	}{
-		{Input{OneOf: []string{"a", "b"}}, []string{"a", "b"}},
-		{Input{Pattern: `^(hardware|software)$`}, []string{"hardware", "software"}},
-		{Input{Pattern: `^(x86_64-linux|aarch64-linux)$`}, []string{"x86_64-linux", "aarch64-linux"}},
-		{Input{Pattern: `^(a|b.*)$`}, nil},
-		{Input{Pattern: `^[a-z]+$`}, nil},
-		{Input{Pattern: `^(only)$`}, nil},
-		{Input{}, nil},
+		{engine.Input{OneOf: []string{"a", "b"}}, []string{"a", "b"}},
+		{engine.Input{Pattern: `^(hardware|software)$`}, []string{"hardware", "software"}},
+		{engine.Input{Pattern: `^(x86_64-linux|aarch64-linux)$`}, []string{"x86_64-linux", "aarch64-linux"}},
+		{engine.Input{Pattern: `^(a|b.*)$`}, nil},
+		{engine.Input{Pattern: `^[a-z]+$`}, nil},
+		{engine.Input{Pattern: `^(only)$`}, nil},
+		{engine.Input{}, nil},
 	} {
 		if got := fixedSet(tc.in); !reflect.DeepEqual(got, tc.want) {
 			t.Errorf("%+v: got %q", tc.in, got)
@@ -211,19 +212,19 @@ func TestFixedSet(t *testing.T) {
 // it hides left out, and the secrets it will ask for.
 func TestFormPlan(t *testing.T) {
 	hides := 0
-	f := &Flow{Path: []string{"t"}, Inputs: []Input{
+	f := &engine.Flow{Path: []string{"t"}, Inputs: []engine.Input{
 		{Name: "host"},
 		{Name: "password", Prompt: "Password for {{.host}}", Secret: true},
 		{Name: "admin-password", Prompt: "Sudo password", Secret: true, Optional: true},
-		{Name: "pin", Prompt: "PIN", Secret: true, Skip: func(x *Ctx) bool { return x.Value("host") != "pi9" }},
+		{Name: "pin", Prompt: "PIN", Secret: true, Skip: func(x *engine.Ctx) bool { return x.Value("host") != "pi9" }},
 		{Name: "sync", Bool: true},
-	}, Steps: []Step{
+	}, Steps: []engine.Step{
 		{Title: "Reach {{.host}}"},
-		{Title: "Sync it", Hide: func(x *Ctx) bool { hides++; return x.Value("sync") != "true" }},
+		{Title: "Sync it", Hide: func(x *engine.Ctx) bool { hides++; return x.Value("sync") != "true" }},
 		{Title: "Write {{.host}}'s folder in {{.where}}"},
-		{Title: "Only in a dry run", Hide: func(x *Ctx) bool { return !x.Options.DryRun }},
+		{Title: "Only in a dry run", Hide: func(x *engine.Ctx) bool { return !x.Options.DryRun }},
 	}}
-	ff := newFlowForm(context.Background(), f, Options{}, nil, &Fake{})
+	ff := newFlowForm(context.Background(), f, engine.Options{}, nil, &engine.Fake{})
 	p := ff.Plan(map[string]string{"host": "pi1"})
 	want := ui.Plan{Steps: []string{"Reach pi1", "Write pi1's folder in WHERE"}, Asks: []string{"Password for pi1"}}
 	if !reflect.DeepEqual(p, want) {

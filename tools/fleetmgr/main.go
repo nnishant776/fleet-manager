@@ -19,6 +19,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/flows"
+	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/cli"
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/engine"
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/ui"
 )
@@ -37,7 +38,7 @@ func main() {
 			"skips the confirmations, and --dry-run shows every command and changes nothing.",
 		SilenceUsage: true,
 	}
-	engine.Mount(root, flows.All(), flows.Groups, flows.Menu)
+	cli.Mount(root, flows.All(), flows.Groups, flows.Menu)
 
 	ctx, stop := interruptible()
 	defer stop()

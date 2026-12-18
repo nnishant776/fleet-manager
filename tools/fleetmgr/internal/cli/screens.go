@@ -1,10 +1,11 @@
-package engine
+package cli
 
 import (
 	"context"
 	"errors"
 	"slices"
 
+	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/engine"
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/ui"
 )
 
@@ -25,10 +26,10 @@ type Example struct {
 // ui.Screen). Nothing is read from this machine: there are no unfinished
 // runs, nothing runs to work out a value, and the values and lists ex gives
 // stand in for those that would.
-func MenuScreen(flows []*Flow, groups Groups, menu []Section, ex Example, dark bool, width, height int, keys []string) string {
+func MenuScreen(flows []*engine.Flow, groups engine.Groups, menu []engine.Section, ex Example, dark bool, width, height int, keys []string) string {
 	tree, entries := menuTree(flows, groups, menu, nil)
 	for n, e := range entries {
-		n.Form = newFlowForm(context.Background(), exampleFlow(e.flow, ex), Options{}, nil, noRunner{})
+		n.Form = newFlowForm(context.Background(), exampleFlow(e.flow, ex), engine.Options{}, nil, noRunner{})
 	}
 	look := ui.Look{Theme: "light"}
 	if dark {
@@ -41,20 +42,20 @@ func MenuScreen(flows []*Flow, groups Groups, menu []Section, ex Example, dark b
 // ex gives a value is not resolved, and is asked for each time from the menu
 // when it would be with nothing in the environment, such as FLEETMGR_FLAKE,
 // naming it.
-func exampleFlow(f *Flow, ex Example) *Flow {
+func exampleFlow(f *engine.Flow, ex Example) *engine.Flow {
 	g := *f
 	g.Inputs = slices.Clone(f.Inputs)
 	for i := range g.Inputs {
 		in := &g.Inputs[i]
 		if v, ok := ex.Values[in.Name]; ok {
-			in.Default = func(*Ctx) (string, error) { return v, nil }
+			in.Default = func(*engine.Ctx) (string, error) { return v, nil }
 			in.Resolve = nil
 			if in.Ask != nil {
-				in.Ask = func(x *Ctx) bool { return x.Options.Menu }
+				in.Ask = func(x *engine.Ctx) bool { return x.Options.Menu }
 			}
 		}
 		if list, ok := ex.Choices[in.Name]; ok {
-			in.Choices = func(*Ctx) ([]string, error) { return list, nil }
+			in.Choices = func(*engine.Ctx) ([]string, error) { return list, nil }
 		}
 	}
 	return &g
@@ -64,6 +65,6 @@ func exampleFlow(f *Flow, ex Example) *Flow {
 // out for the book's pictures.
 type noRunner struct{}
 
-func (noRunner) Run(context.Context, Spec) (Result, error) {
-	return Result{}, errors.New("nothing runs for the book's pictures")
+func (noRunner) Run(context.Context, engine.Spec) (engine.Result, error) {
+	return engine.Result{}, errors.New("nothing runs for the book's pictures")
 }

@@ -3,8 +3,6 @@ package engine
 import (
 	"fmt"
 	"strings"
-
-	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/ui"
 )
 
 // The runbooks: every flow as a Markdown page, written from its definition,
@@ -103,33 +101,6 @@ func Runbook(f *Flow) string {
 		b.WriteString("It needs `" + strings.Join(d.Needs, "`, `") + "` on the PATH; `fleetmgr doctor` says where to get them.\n")
 	}
 	return b.String()
-}
-
-// guideOf is what the menu shows of a flow beside the list, from the same
-// text as its runbook: the usage line, the examples, what it is for, the steps
-// with their reasons (not their commands: --dry-run shows those), the flags.
-// It is plain text, so no prose escaping.
-func guideOf(f *Flow) ui.Guide {
-	d := Describe(f)
-	g := ui.Guide{Usage: "fleetmgr " + d.Usage, Needs: d.Needs}
-	if d.Example != "" {
-		g.Examples = strings.Split(d.Example, "\n")
-	}
-	g.About = append(g.About, d.Short+".")
-	if d.Long != "" {
-		g.About = append(g.About, strings.Split(d.Long, "\n\n")...)
-	}
-	for _, s := range d.Steps {
-		g.Steps = append(g.Steps, ui.GuideItem{Name: DocText(s.Title), Text: DocText(s.Why)})
-	}
-	for _, fl := range d.Flags {
-		flag := fl.Long
-		if fl.Short != "" {
-			flag = "-" + fl.Short + ", " + flag
-		}
-		g.Flags = append(g.Flags, ui.GuideItem{Name: flag, Text: DocText(fl.Help)})
-	}
-	return g
 }
 
 // cell keeps text inside one table cell.

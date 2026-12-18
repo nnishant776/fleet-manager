@@ -253,74 +253,6 @@ func TestOfferUnfinished(t *testing.T) {
 	}
 }
 
-func TestMenuTreePutsUnfinishedRunsFirst(t *testing.T) {
-	t.Setenv("XDG_STATE_HOME", t.TempDir())
-	f := failFlow()
-	other := &Flow{Path: []string{"host", "list"}, Title: "List"}
-	keep(t, f, "nas", time.Now(), map[string]string{"host": "nas"})
-	if err := saveUnfinished(mustPath(t, []string{"gone", "flow"}, "x"), Unfinished{
-		Flow: "gone flow", Subject: "x", When: time.Now(), Answers: map[string]string{}}); err != nil {
-		t.Fatal(err)
-	}
-
-	tree, entries := menuTree([]*Flow{f, other}, Groups{"host": {About: "Hosts"}},
-		[]Section{{Name: "Hosts", Flows: []*Flow{f, other}}}, ListUnfinished(time.Now()))
-	if len(tree) != 2 {
-		t.Fatalf("root %+v", tree)
-	}
-	first := tree[0]
-	if first.Section != "Unfinished" || first.Label != "Go on: Check, nas" || !first.Shortcut || first.Path != "host check" {
-		t.Errorf("first row %+v", first)
-	}
-	if e := entries[first]; e.flow != f || e.unfinished == nil || e.unfinished.Subject != "nas" {
-		t.Errorf("first entry %+v", e)
-	}
-	if !strings.HasPrefix(first.Guide.About[0], "An earlier run failed at step 2 of 3, two, on ") {
-		t.Errorf("guide %q", first.Guide.About)
-	}
-	host := tree[1]
-	if host.Section != "Hosts" || host.Name != "host" || len(host.Children) != 2 {
-		t.Fatalf("second row %+v", host)
-	}
-	if e := entries[host.Children[0]]; e.flow != f || e.unfinished != nil {
-		t.Errorf("host check's entry %+v", e)
-	}
-}
-
-// An unfinished run's row can be forgotten from the menu: Do drops the kept
-// answers and says what it did.
-func TestMenuTreeRowsForgetTheirRun(t *testing.T) {
-	t.Setenv("XDG_STATE_HOME", t.TempDir())
-	f := failFlow()
-	path := keep(t, f, "nas", time.Now(), map[string]string{"host": "nas"})
-	tree, entries := menuTree([]*Flow{f}, Groups{"host": {About: "Hosts"}},
-		[]Section{{Name: "Hosts", Flows: []*Flow{f}}}, ListUnfinished(time.Now()))
-	first := tree[0]
-	if first.Forget == nil || first.Forget.Ask == "" {
-		t.Fatalf("no Forget on %+v", first)
-	}
-	if !strings.HasSuffix(first.Guide.About[0], "x forgets the answers it kept.") {
-		t.Errorf("guide %q", first.Guide.About[0])
-	}
-	if entries[tree[1].Children[0]].unfinished != nil || tree[1].Children[0].Forget != nil {
-		t.Error("host check's own row can be forgotten")
-	}
-	said, err := first.Forget.Do()
-	if err != nil || said != "Forgot the answers kept for Check, nas." {
-		t.Fatalf("Do: %q, %v", said, err)
-	}
-	if _, err := os.Stat(path); !os.IsNotExist(err) {
-		t.Errorf("still kept: %v", err)
-	}
-	// Gone already, it is forgotten all the same.
-	if _, err := first.Forget.Do(); err != nil {
-		t.Errorf("again: %v", err)
-	}
-	if len(ListUnfinished(time.Now())) != 0 {
-		t.Error("still listed")
-	}
-}
-
 // A kept run is named after its file, which is what fleetmgr unfinished
 // forget takes.
 func TestKeptRunsHaveNames(t *testing.T) {
@@ -354,15 +286,6 @@ func TestAFlowThatKeepsNothing(t *testing.T) {
 	if _, err := os.Stat(dir + "/fleet"); !os.IsNotExist(err) {
 		t.Errorf("state written: %v", err)
 	}
-}
-
-func mustPath(t *testing.T, flow []string, subject string) string {
-	t.Helper()
-	p, err := runFile(flow, subject)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return p
 }
 
 // The test binary stands in for fleetmgr: Exec runs os.Executable for it.

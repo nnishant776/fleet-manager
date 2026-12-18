@@ -1,4 +1,4 @@
-package engine
+package cli
 
 import (
 	"context"
@@ -10,20 +10,15 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/engine"
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/ui"
 )
-
-// Section is one part of the menu `fleetmgr` shows when run alone.
-type Section struct {
-	Name  string
-	Flows []*Flow
-}
 
 // menuEntry is what a command of the menu runs: a flow, and for a row that
 // goes on with an unfinished run, that run.
 type menuEntry struct {
-	flow       *Flow
-	unfinished *Unfinished
+	flow       *engine.Flow
+	unfinished *engine.Unfinished
 }
 
 // runMenu is fleetmgr run alone on a terminal: walk down the command tree,
@@ -31,7 +26,7 @@ type menuEntry struct {
 // until the person quits. The command runs as the line its options make
 // would, typed: the values are its flags, and nothing kept from an earlier
 // run is taken unless it asks, as typed it would.
-func runMenu(cmd *cobra.Command, flows []*Flow, groups Groups, menu []Section, opts *Options) error {
+func runMenu(cmd *cobra.Command, flows []*engine.Flow, groups engine.Groups, menu []engine.Section, opts *engine.Options) error {
 	u := ui.New()
 	u.Bind(cmd.Context())
 	if !u.Interactive() {
@@ -43,7 +38,7 @@ func runMenu(cmd *cobra.Command, flows []*Flow, groups Groups, menu []Section, o
 		// an unfinished one. Its options work their values out until the menu
 		// is left.
 		ctx, stop := context.WithCancel(cmd.Context())
-		tree, entries := menuTree(flows, groups, menu, ListUnfinished(time.Now()))
+		tree, entries := menuTree(flows, groups, menu, engine.ListUnfinished(time.Now()))
 		attachForms(ctx, entries, *opts)
 		choice, err := u.Menu(menuTitle, tree, place)
 		stop()
@@ -78,9 +73,9 @@ func runMenu(cmd *cobra.Command, flows []*Flow, groups Groups, menu []Section, o
 // first command; flows that are not on the menu come last. A command that is
 // also a group, such as install with install prep under it, is its group's
 // first row. The unfinished runs come first, in a section of their own.
-func menuTree(flows []*Flow, groups Groups, menu []Section, unfinished []Unfinished) ([]*ui.MenuNode, map[*ui.MenuNode]menuEntry) {
+func menuTree(flows []*engine.Flow, groups engine.Groups, menu []engine.Section, unfinished []engine.Unfinished) ([]*ui.MenuNode, map[*ui.MenuNode]menuEntry) {
 	entries := map[*ui.MenuNode]menuEntry{}
-	byPath := map[string]*Flow{}
+	byPath := map[string]*engine.Flow{}
 	for _, f := range flows {
 		byPath[strings.Join(f.Path, " ")] = f
 	}
@@ -116,10 +111,10 @@ func menuTree(flows []*Flow, groups Groups, menu []Section, unfinished []Unfinis
 
 	type placed struct {
 		section string
-		flow    *Flow
+		flow    *engine.Flow
 	}
 	var order []placed
-	seen := map[*Flow]bool{}
+	seen := map[*engine.Flow]bool{}
 	for _, s := range menu {
 		for _, f := range s.Flows {
 			if !seen[f] {
@@ -201,7 +196,7 @@ func menuTree(flows []*Flow, groups Groups, menu []Section, unfinished []Unfinis
 
 // attachForms gives each command of the menu its options: an unfinished
 // run's start with the answers it kept.
-func attachForms(ctx context.Context, entries map[*ui.MenuNode]menuEntry, opts Options) {
+func attachForms(ctx context.Context, entries map[*ui.MenuNode]menuEntry, opts engine.Options) {
 	for n, e := range entries {
 		var start map[string]string
 		if e.unfinished != nil {

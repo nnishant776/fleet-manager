@@ -1,4 +1,4 @@
-package engine
+package cli
 
 import (
 	"context"
@@ -6,6 +6,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/engine"
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/ui"
 )
 
@@ -13,9 +14,9 @@ import (
 // package since the flows import it.
 
 // MenuTree is the menu of the flows, and the flow each command runs.
-func MenuTree(flows []*Flow, groups Groups, menu []Section) ([]*ui.MenuNode, map[*ui.MenuNode]*Flow) {
+func MenuTree(flows []*engine.Flow, groups engine.Groups, menu []engine.Section) ([]*ui.MenuNode, map[*ui.MenuNode]*engine.Flow) {
 	tree, entries := menuTree(flows, groups, menu, nil)
-	runs := map[*ui.MenuNode]*Flow{}
+	runs := map[*ui.MenuNode]*engine.Flow{}
 	for n, e := range entries {
 		runs[n] = e.flow
 	}
@@ -24,23 +25,23 @@ func MenuTree(flows []*Flow, groups Groups, menu []Section) ([]*ui.MenuNode, map
 
 // NewForm is a flow's options screen, which runs what it works out with
 // runner.
-func NewForm(f *Flow, runner Runner) ui.Form {
-	return newFlowForm(context.Background(), f, Options{}, nil, runner)
+func NewForm(f *engine.Flow, runner engine.Runner) ui.Form {
+	return newFlowForm(context.Background(), f, engine.Options{}, nil, runner)
 }
 
 // Parse reads a command line, without "fleetmgr", the way fleetmgr does,
 // and gives the flow it names with the values and switches it gives,
 // running nothing.
-func Parse(flows []*Flow, groups Groups, args []string) (*Flow, map[string]string, Options, error) {
+func Parse(flows []*engine.Flow, groups engine.Groups, args []string) (*engine.Flow, map[string]string, engine.Options, error) {
 	root := &cobra.Command{Use: "fleetmgr", SilenceUsage: true, SilenceErrors: true}
 	root.SetOut(io.Discard)
 	root.SetErr(io.Discard)
 	var (
-		got   *Flow
+		got   *engine.Flow
 		given map[string]string
-		opts  Options
+		opts  engine.Options
 	)
-	mount(root, flows, groups, nil, func(_ context.Context, f *Flow, o Options, g map[string]string) error {
+	mount(root, flows, groups, nil, func(_ context.Context, f *engine.Flow, o engine.Options, g map[string]string) error {
 		got, given, opts = f, g, o
 		return nil
 	})

@@ -28,8 +28,12 @@ var layers = map[string]int{
 	"internal/delivery":         0,
 	"internal/delivery/ocitest": 0,
 
-	"internal/ui":       1,
-	"internal/engine":   2,
+	// The engine and the terminal UI share a layer, so neither imports the
+	// other: a run speaks to a report.Frontend, and cli joins the two.
+	"internal/ui":     1,
+	"internal/engine": 1,
+	"internal/cli":    2,
+
 	"internal/fleetmgr": 3,
 	"internal/secrets":  4,
 	"flows":             5,

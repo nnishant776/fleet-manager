@@ -235,6 +235,13 @@ func (c *Ctx) Expand(s string) (string, error) {
 // of its own.
 var ErrStopped = errors.New("stopped")
 
+// RunWith runs a flow with the values its command line gave, by input name,
+// such as host, or key-stdin for a secret read from standard input.
+func RunWith(x *Ctx, f *Flow, flags map[string]string) error {
+	x.flags = flags
+	return Run(x, f)
+}
+
 // Run resolves the inputs, then runs the steps in order and stops at the
 // first that fails. A run that stops before its end puts back what it
 // changed here (see undo.go); cleanup runs however it ends.
