@@ -19,6 +19,7 @@ const module = "github.com/nnishant776/fleet-manager/tools/fleetmgr"
 var layers = map[string]int{
 	// Libraries that know nothing of the rest of the module.
 	"internal/run":              0,
+	"internal/report":           0,
 	"internal/appdirs":          0,
 	"internal/fsx":              0,
 	"internal/nixedit":          0,

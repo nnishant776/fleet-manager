@@ -18,7 +18,7 @@ import (
 	"strings"
 	"text/template"
 
-	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/ui"
+	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/report"
 )
 
 // Input is one value a flow needs.
@@ -116,7 +116,7 @@ type Options struct {
 // Ctx is a flow while it runs.
 type Ctx struct {
 	context.Context
-	UI      *ui.UI
+	UI      report.Frontend
 	Runner  Runner
 	Options Options
 	Values  map[string]string
@@ -354,7 +354,7 @@ func Run(c *Ctx, f *Flow) (err error) {
 				c.UI.StepEnd("interrupted")
 				c.UI.Blank()
 				return &StepError{N: c.n, Title: title, Err: ErrInterrupted}
-			case errors.Is(err, ErrStopped) || errors.Is(err, ui.ErrCancelled):
+			case errors.Is(err, ErrStopped) || errors.Is(err, report.ErrCancelled):
 				c.UI.Skip("stopped here; nothing after this step was run")
 				c.UI.StepEnd("stopped")
 				c.UI.Blank()
@@ -394,7 +394,7 @@ func outcomeOf(err error) string {
 		return "done"
 	case errors.Is(err, ErrInterrupted):
 		return "interrupted"
-	case errors.Is(err, ErrStopped) || errors.Is(err, ui.ErrCancelled):
+	case errors.Is(err, ErrStopped) || errors.Is(err, report.ErrCancelled):
 		return "stopped"
 	}
 	return "failed"

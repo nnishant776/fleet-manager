@@ -19,13 +19,18 @@ import (
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 	"github.com/charmbracelet/x/term"
+
+	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/report"
 )
 
-// ErrNoTerminal is returned by a prompt when there is no terminal to ask on.
-var ErrNoTerminal = errors.New("no terminal to ask on")
+// ErrNoTerminal and ErrCancelled are report's, which every Frontend returns.
+var (
+	ErrNoTerminal = report.ErrNoTerminal
+	ErrCancelled  = report.ErrCancelled
+)
 
-// ErrCancelled is returned by a prompt left with Ctrl+C.
-var ErrCancelled = errors.New("cancelled")
+// A UI is a report.Frontend.
+var _ report.Frontend = (*UI)(nil)
 
 // Indent lines up everything under a step with the step's title.
 const Indent = "      "
