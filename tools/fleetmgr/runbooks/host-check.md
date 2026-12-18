@@ -13,7 +13,7 @@ It changes nothing, so it never asks.
 fleetmgr host check [HOST] [flags]
 
 fleetmgr host check pi1
-fleetmgr host check pi-gw --address 192.168.0.9
+fleetmgr host check pi-gw --address 192.0.2.9
 ```
 
 ## Flags

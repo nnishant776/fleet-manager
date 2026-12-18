@@ -53,7 +53,7 @@ their uid, files and password: NixOS keeps an existing account's ids when it bec
 ```
 fleetmgr host adopt [HOST] [flags]
 
-fleetmgr host adopt laptop3 --address 192.168.1.20 --admin alice --skeleton --flake inventory --repo secrets
+fleetmgr host adopt laptop3 --address 192.0.2.20 --admin alice --skeleton --flake inventory --repo secrets
 fleetmgr host adopt laptop1 --flake inventory --repo secrets
 fleetmgr host adopt laptop1 --from ann.enroll --flake inventory --repo secrets
 ```

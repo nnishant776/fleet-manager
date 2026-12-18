@@ -16,7 +16,7 @@ It stops at the first step that fails.
 fleetmgr host sync [HOST] [flags]
 
 fleetmgr host sync pi1
-fleetmgr host sync pi-gw --address 192.168.0.9
+fleetmgr host sync pi-gw --address 192.0.2.9
 ```
 
 ## Flags

@@ -264,7 +264,7 @@ yet. Bring a Pi in once it runs, as in the next section.
 configuration, one command does all of it:
 
 ```bash
-fleetmgr host adopt laptop1 --address 192.168.1.20 --admin alice --skeleton \
+fleetmgr host adopt laptop1 --address 192.0.2.20 --admin alice --skeleton \
   --support-keys support.pub --flake inventory --repo secrets
 ```
 
