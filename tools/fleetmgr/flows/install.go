@@ -62,7 +62,7 @@ var Install = &engine.Flow{
 	Steps: []engine.Step{
 		{
 			Title: "Check this is the NixOS installer",
-			Why:   "An install erases disks. Anywhere but a machine booted from the installer, a typo, or an older fleetmgr that takes a subcommand for a host name, would start one on the machine you are on.",
+			Why:   "An install erases disks. Anywhere but on a machine booted from the installer, a typo would start one on the machine you are on.",
 			Do:    engine.Func(checkInstaller),
 		},
 		{

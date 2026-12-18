@@ -75,7 +75,7 @@ var HostRekey = &engine.Flow{
 		"The host's files are re-encrypted to the new key, as fleetmgr secrets\n" +
 		"host-rekey does, with the recovery recipient kept; the commit is signed and\n" +
 		"the host's branch pushed after you confirm. The deploy keys and the bundle key\n" +
-		"do not change, though a host that has no bundle key yet gets one. The\n" +
+		"do not change, though a host that has no bundle key gets one. The\n" +
 		"host syncs, a new support login and sudo are tested, and the host shows that\n" +
 		"every file opens with the new key alone. The sync keeps the snapshot of the\n" +
 		"secrets the host last started with, to go back to, so the host must also have\n" +

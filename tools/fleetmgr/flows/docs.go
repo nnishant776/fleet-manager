@@ -33,8 +33,7 @@ var Docs = &engine.Flow{
 		ScreenDir + "/, from the menu itself, with example hosts: each as SVG,\n" +
 		"once for a dark background and once for a light one.\n\n" +
 		"Run it after changing a flow or the guide, and commit the pages with the\n" +
-		"change; the tests fail while the runbooks are out of date, and --check fails\n" +
-		"while any page is, or a link leads nowhere.",
+		"change. --check fails while any page is out of date, or a link leads nowhere.",
 	Example: "  fleetmgr docs\n  fleetmgr docs --check\n  fleetmgr docs --out /tmp/runbooks --guide /tmp/docs",
 	Inputs: []engine.Input{
 		{Name: "out", Prompt: "Directory for the pages", Help: "Where the pages go; " + RunbookDir + " in the checkout this is run in by default",

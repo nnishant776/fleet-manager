@@ -17,8 +17,7 @@ docs/screens/, from the menu itself, with example hosts: each as SVG,
 once for a dark background and once for a light one.
 
 Run it after changing a flow or the guide, and commit the pages with the
-change; the tests fail while the runbooks are out of date, and --check fails
-while any page is, or a link leads nowhere.
+change. --check fails while any page is out of date, or a link leads nowhere.
 
 ```
 fleetmgr docs [flags]

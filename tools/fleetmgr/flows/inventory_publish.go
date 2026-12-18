@@ -46,7 +46,7 @@ var InventoryPublish = &engine.Flow{
 		fleetmgr.FlakeInput,
 		{Name: "host", Prompt: "Hosts to publish", Help: "A host to publish; give --host more than once for several; all of them by default",
 			Many: true, Optional: true},
-		{Name: "no-check", Prompt: "Skip evaluating each branch?", Help: "Do not evaluate each branch before publishing it; for tests without Nix", Bool: true},
+		{Name: "no-check", Prompt: "Skip evaluating each branch?", Help: "Do not evaluate each branch before publishing it, as on a machine without Nix", Bool: true},
 		syncInput,
 		deliveryRepoInput,
 	},

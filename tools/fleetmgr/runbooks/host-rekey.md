@@ -15,7 +15,7 @@ which is copied here over SSH and checked against the hash the host printed.
 The host's files are re-encrypted to the new key, as fleetmgr secrets
 host-rekey does, with the recovery recipient kept; the commit is signed and
 the host's branch pushed after you confirm. The deploy keys and the bundle key
-do not change, though a host that has no bundle key yet gets one. The
+do not change, though a host that has no bundle key gets one. The
 host syncs, a new support login and sudo are tested, and the host shows that
 every file opens with the new key alone. The sync keeps the snapshot of the
 secrets the host last started with, to go back to, so the host must also have

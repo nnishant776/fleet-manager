@@ -50,7 +50,7 @@ A value that is neither given nor has a default is asked for on a terminal.
 
 2. **Compare the checkout's keys with the ones you trust.** Commits are checked against your own copy of each repository's keys, not against the checkout's fleet/allowed_signers. A difference means the keys changed since you trusted them: expected if you changed them, worth a look if not.
 
-3. **Check this is the NixOS installer.** An install erases disks. Anywhere but a machine booted from the installer, a typo, or an older fleetmgr that takes a subcommand for a host name, would start one on the machine you are on.
+3. **Check this is the NixOS installer.** An install erases disks. Anywhere but on a machine booted from the installer, a typo would start one on the machine you are on.
 
 4. **Check what is installed.** An install should run, and install, only commits whose signatures were checked on your machine: fleetmgr install prep there checks them and prints the line that pins them. Otherwise it takes what main has now, which anyone who can push could have changed.
 

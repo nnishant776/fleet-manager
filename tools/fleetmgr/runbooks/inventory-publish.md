@@ -34,7 +34,7 @@ fleetmgr inventory publish --flake ~/Projects/inventory --sync
 |---|---|
 | `--flake` | A checkout or a flake reference, or the name of a repository (fleetmgr repo list), which means the tool's own clone of it; defaults to this directory's flake, then /etc/nixos |
 | `--host` | A host to publish; give --host more than once for several; all of them by default; may be given more than once |
-| `--no-check` | Do not evaluate each branch before publishing it; for tests without Nix |
+| `--no-check` | Do not evaluate each branch before publishing it, as on a machine without Nix |
 | `--sync` | Sync each host whose branch changed, once it is pushed |
 | `--repo` | For hosts that deliver through a registry: your clone of the secrets repository, or its name (fleetmgr repo list); by default the tool's own clone of the hosts' conf.secrets.repo.url, then FLEETMGR_SECRETS_REPO |
 

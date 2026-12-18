@@ -86,8 +86,8 @@ fleetmgr host adopt laptop1 --from ann.enroll --flake inventory --repo secrets
 | `--support-keys` | SSH public keys, one per line, that log in to the support account on the host once it runs the fleet's configuration; needed unless host/\<host> of the secrets repository holds them already |
 | `--trial-minutes` | After the switch, fleetmgr must log in to the new system as support within this time, or the host goes back to the system it ran before; 5 by default. A fraction is fine: 0.5 is thirty seconds |
 | `--switch-to` | A flake reference; by default the commit of the inventory fleetmgr install prep would install |
-| `--register-with` | Run with each public key on stdin, instead of gh or the web page; mostly for tests |
-| `--deregister-with` | Run with each public key on stdin, instead of gh or the web page, when a host that takes deliveries loses its deploy keys; mostly for tests |
+| `--register-with` | Run with each public key on stdin, instead of gh or the web page; for scripts |
+| `--deregister-with` | Run with each public key on stdin, instead of gh or the web page, when a host that takes deliveries loses its deploy keys; for scripts |
 | `--sync` | Sync the host at the end and run fleetmgr host check (default true) |
 | `--repo` | Your clone of the secrets repository, left on main, or the name of a repository (fleetmgr repo list), which means the tool's own clone of it; defaults to FLEETMGR_SECRETS_REPO, then this directory |
 | `--recovery` | Your passphrase-encrypted age identity (age -p). Empty: sops uses SOPS_AGE_KEY_FILE or SOPS_AGE_KEY |
