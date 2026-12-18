@@ -412,6 +412,10 @@ func writeNewHostFolder(x *engine.Ctx) error {
 	return nil
 }
 
+// askMore is the question that opens the other settings, which a run with
+// --yes does not ask.
+var askMore = engine.Question{SkipWithYes: true}
+
 // newHostExtras says whether other settings are to be asked for or set.
 func newHostExtras(x *engine.Ctx) (bool, string) {
 	switch {
@@ -419,7 +423,7 @@ func newHostExtras(x *engine.Ctx) (bool, string) {
 		return false, "it is in the inventory already"
 	case x.Options.DryRun:
 		return false, "dry run: the folder is not written, so nothing can be set in it"
-	case x.Value("set") == "" && (!x.UI.Interactive() || x.Options.Yes):
+	case x.Value("set") == "" && !x.CanAsk(askMore):
 		return false, "--set gives none"
 	}
 	return true, ""
@@ -441,7 +445,7 @@ func setNewHostExtras(x *engine.Ctx) error {
 	if err := setGiven(x, h); err != nil {
 		return err
 	}
-	if x.UI.Interactive() && !x.Options.Yes {
+	if x.CanAsk(askMore) {
 		if err := askSettings(x, h, "Set any other conf.* setting on "+x.Value("host")+"?"); err != nil {
 			return err
 		}
@@ -484,12 +488,13 @@ func takeNewHostEnrollment(x *engine.Ctx) error {
 	if from == "" {
 		from = filepath.Join(x.Value("repo"), x.Value("host")+".enroll")
 		if !fileExists(from) {
-			if !x.UI.Interactive() || x.Options.Yes {
+			there := engine.Question{Prompt: "Is the file at " + from + "?", SkipWithYes: true}
+			if !x.CanAsk(there) {
 				return fmt.Errorf("the installer shows the SHA-256 of %s's enrollment file once it has made the host's identity: copy the file here and run this again with --from <file> --enroll-sha256 <the hash shown>", x.Value("host"))
 			}
 			x.Say("Once the installer shows the SHA-256 of {{.host}}'s enrollment file, copy the file to " + from +
 				" (it holds public keys only; the secrets checkout's .gitignore keeps *.enroll out), and keep the hash at hand: it is asked for next.")
-			if err := engine.WaitFor(x, "Is the file at "+from+"?"); err != nil {
+			if err := engine.WaitFor(x, there.Prompt); err != nil {
 				return err
 			}
 			if !fileExists(from) {
@@ -627,12 +632,13 @@ func showNewHostNext(x *engine.Ctx) error {
 func takeEnrollSum(x *engine.Ctx, doc string) error {
 	given := x.Value("enroll-sha256")
 	if given == "" {
-		if !x.UI.Interactive() || x.Options.Yes {
-			return errors.New("enroll-sha256 is needed: give --enroll-sha256 with the hash the installer shows for the enrollment file")
-		}
 		var err error
-		given, err = x.UI.Input(secrets.EnrollSumInput.Prompt, secrets.EnrollSumInput.Help, "", func(v string) error {
-			return secrets.CheckEnrollmentSum(doc, v)
+		given, err = x.Ask(engine.Question{
+			Prompt:      secrets.EnrollSumInput.Prompt,
+			Help:        secrets.EnrollSumInput.Help,
+			Check:       func(v string) error { return secrets.CheckEnrollmentSum(doc, v) },
+			Otherwise:   "enroll-sha256 is needed: give --enroll-sha256 with the hash the installer shows for the enrollment file",
+			SkipWithYes: true,
 		})
 		if err != nil {
 			return err

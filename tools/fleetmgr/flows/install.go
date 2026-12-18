@@ -137,11 +137,16 @@ func checkNetwork(x *engine.Ctx) error {
 			x.UI.Text(`  Wi-Fi: sudo systemctl start wpa_supplicant, then in wpa_cli:`)
 			x.UI.Text(`    add_network, set_network 0 ssid "NAME", set_network 0 psk "PASSPHRASE", enable_network 0`)
 		}
-		if x.Options.Yes || x.Options.DryRun || !x.UI.Interactive() {
-			return errors.New("no network: connect, then run fleetmgr install again")
+		const noNetwork = "no network: connect, then run fleetmgr install again"
+		if x.Options.DryRun {
+			return errors.New(noNetwork)
 		}
-		if err := engine.WaitFor(x, "Connected? Try again"); err != nil {
+		ok, err := x.Agree(engine.Question{Prompt: "Connected? Try again", Default: "yes", Otherwise: noNetwork, SkipWithYes: true})
+		if err != nil {
 			return err
+		}
+		if !ok {
+			return engine.ErrStopped
 		}
 	}
 }
@@ -154,10 +159,8 @@ func chooseHost(x *engine.Ctx) error {
 	if err != nil {
 		return err
 	}
-	if !x.UI.Interactive() {
-		return errors.New("no host given: give -H HOST, one of " + strings.Join(hosts, ", "))
-	}
-	host, err := x.UI.Choose("Which host?", "hosts/<name> in "+x.Value("flake"), hosts)
+	host, err := x.Ask(engine.Question{Prompt: "Which host?", Help: "hosts/<name> in " + x.Value("flake"), Choices: hosts,
+		Otherwise: "no host given: give -H HOST, one of " + strings.Join(hosts, ", ")})
 	if err != nil {
 		return err
 	}
@@ -256,7 +259,8 @@ func chooseDisks(x *engine.Ctx) error {
 		if chosen[name] != "" {
 			continue
 		}
-		if !x.UI.Interactive() {
+		q := engine.Question{Prompt: "Device for disk '" + name + "' of " + x.Value("host"), Help: "Everything on it is erased."}
+		if !x.CanAsk(q) {
 			if x.Options.DryRun {
 				chosen[name] = "<device for " + name + ">"
 				continue
@@ -278,7 +282,8 @@ func chooseDisks(x *engine.Ctx) error {
 		if len(options) == 0 {
 			return fmt.Errorf("no disk left for %q", name)
 		}
-		choice, err := x.UI.Choose("Device for disk '"+name+"' of "+x.Value("host"), "Everything on it is erased.", options)
+		q.Choices = options
+		choice, err := x.Ask(q)
 		if err != nil {
 			return err
 		}
@@ -318,7 +323,7 @@ func runOSInstall(x *engine.Ctx) error {
 			args = append(args, "-d", d)
 		}
 	}
-	if x.Options.Yes {
+	if x.AgreesToAll() {
 		args = append(args, "--yes")
 	}
 	if v := x.Value("identity"); v != "" {

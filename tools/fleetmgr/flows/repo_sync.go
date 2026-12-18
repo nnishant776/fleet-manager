@@ -504,15 +504,12 @@ func (p *syncRepo) confirmUnsigned(x *engine.Ctx, b *syncBranch, file string) bo
 	}
 	x.UI.Note(fmt.Sprintf("%d of the new commits on %s are not signed by a key you trust, so the signature on its newest commit does not vouch for them:", len(bad), b.name))
 	x.UI.Text("  " + strings.Join(bad, "\n  "))
-	switch {
-	case x.Options.DryRun:
+	if x.Options.DryRun {
 		x.UI.Skip("dry run: you would be asked to type " + b.name)
 		return true
-	case x.Options.Yes || !x.UI.Interactive():
-		p.fail(x, b.name+" has commits not signed by a key you trust")
-		return false
 	}
-	ok, err := x.UI.Typed("Accept the unsigned commits on "+b.name+"?", b.name)
+	ok, err := x.Agree(engine.Question{Prompt: "Accept the unsigned commits on " + b.name + "?", Word: b.name,
+		Otherwise: b.name + " has commits not signed by a key you trust", SkipWithYes: true})
 	if err != nil {
 		p.fail(x, err.Error())
 		return false
@@ -537,15 +534,12 @@ func (p *syncRepo) confirmRewrite(x *engine.Ctx, b *syncBranch, file string) boo
 		x.UI.Note("The commit you trusted, " + fleetmgr.Short(b.rec) + ", is not in the clone, so what was dropped cannot be shown. The branch's newest commit:")
 		p.show(x, file, "-1", b.tip)
 	}
-	switch {
-	case x.Options.DryRun:
+	if x.Options.DryRun {
 		x.UI.Skip("dry run: you would be asked to type " + b.name)
 		return true
-	case !x.UI.Interactive():
-		p.fail(x, "--accept-rewrite needs you at a terminal to type the branch's name")
-		return false
 	}
-	ok, err := x.UI.Typed("Accept the rewrite of "+b.name+"?", b.name)
+	ok, err := x.Agree(engine.Question{Prompt: "Accept the rewrite of " + b.name + "?", Word: b.name,
+		Otherwise: "--accept-rewrite needs you at a terminal to type the branch's name"})
 	if err != nil {
 		p.fail(x, err.Error())
 		return false

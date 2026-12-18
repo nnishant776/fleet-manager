@@ -380,11 +380,13 @@ func chooseSignersFrom(x *engine.Ctx, names map[string]string) (string, error) {
 		return "", fmt.Errorf("%s has no fleet/allowed_signers, so its commits are checked against the keys of another repository, "+
 			"and none is added yet: add that one first (fleetmgr repo add ADDRESS), then this one with --signers-from NAME. %s", id, signersFromWhy)
 	}
-	if !x.UI.Interactive() {
-		return "", fmt.Errorf("%s has no fleet/allowed_signers, so its commits are checked against the keys of another repository: "+
-			"give --signers-from NAME, one of: %s. %s", id, strings.Join(choices, ", "), signersFromWhy)
-	}
-	from, err := x.UI.Choose("Whose keys sign the commits of "+id+"?", "It has no fleet/allowed_signers of its own. "+signersFromWhy, choices)
+	from, err := x.Ask(engine.Question{
+		Prompt:  "Whose keys sign the commits of " + id + "?",
+		Help:    "It has no fleet/allowed_signers of its own. " + signersFromWhy,
+		Choices: choices,
+		Otherwise: fmt.Sprintf("%s has no fleet/allowed_signers, so its commits are checked against the keys of another repository: "+
+			"give --signers-from NAME, one of: %s. %s", id, strings.Join(choices, ", "), signersFromWhy),
+	})
 	if err != nil {
 		return "", err
 	}

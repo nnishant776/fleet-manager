@@ -640,7 +640,8 @@ func (h *hostNix) agree(x *engine.Ctx, r editReq, info optionInfo, spots []locat
 	if x.Value("override") == "true" {
 		return true
 	}
-	if !x.UI.Interactive() || x.Options.DryRun {
+	q := engine.Question{Prompt: "Override it with lib.mkForce?"}
+	if x.Options.DryRun || !x.CanAsk(q) {
 		return false
 	}
 	text := nixedit.PathString(r.path) + ": " + why + ".\n" + h.where(info, spots) +
@@ -649,7 +650,7 @@ func (h *hostNix) agree(x *engine.Ctx, r editReq, info optionInfo, spots []locat
 		text += "\n" + warn
 	}
 	x.UI.Text(text)
-	ok, err := x.UI.Confirm("Override it with lib.mkForce?", false)
+	ok, err := x.Agree(q)
 	return err == nil && ok
 }
 

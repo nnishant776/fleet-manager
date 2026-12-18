@@ -314,7 +314,10 @@ func (c *Ctx) endRun(f *Flow, err error) {
 		return
 	}
 	c.UI.Blank()
-	c.UI.Text("To go on from here, run:\n  " + GoOnLine(f, c.answers, c.Options))
+	// A run that agreed to every change goes on the same way.
+	opts := c.Options
+	opts.Yes = c.AgreesToAll()
+	c.UI.Text("To go on from here, run:\n  " + GoOnLine(f, c.answers, opts))
 	if c.Options.DryRun || perr != nil {
 		return
 	}

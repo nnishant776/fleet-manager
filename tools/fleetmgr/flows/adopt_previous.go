@@ -334,10 +334,11 @@ func readPrevious(x *engine.Ctx, f *machineFacts, kind string) error {
 		x.UI.Skip("left out " + p + " of its /etc/nixos: it looks like a secret, which does not belong in the inventory")
 	}
 	if large := previousTooLarge(f.Previous); large != "" && x.Value("keep-previous") != "true" {
-		if !x.UI.Interactive() || x.Options.Yes {
-			return fmt.Errorf("%s's /etc/nixos would put %s into previous/: tidy it, or give --keep-previous to keep it all", f.Host, large)
-		}
-		ok, err := x.UI.Confirm(fmt.Sprintf("Its /etc/nixos would put %s into previous/. Keep them all?", large), false)
+		ok, err := x.Agree(engine.Question{
+			Prompt:      fmt.Sprintf("Its /etc/nixos would put %s into previous/. Keep them all?", large),
+			Otherwise:   fmt.Sprintf("%s's /etc/nixos would put %s into previous/: tidy it, or give --keep-previous to keep it all", f.Host, large),
+			SkipWithYes: true,
+		})
 		if err != nil {
 			return err
 		}

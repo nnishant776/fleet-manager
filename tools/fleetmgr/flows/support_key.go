@@ -210,7 +210,7 @@ func setSupportKeys(x *engine.Ctx, adding bool) error {
 	}
 	x.UI.Text("Keys listed in conf.fleet.support.sshKeys stay accepted besides these.")
 	args := []string{"secrets", "user-keys", "support", "{{.host}}", flag, file, "--repo", "{{.repo}}", "--recovery", "{{.recovery}}"}
-	if x.Options.Yes {
+	if x.AgreesToAll() {
 		args = append(args, "--yes")
 	}
 	_, err := engine.Cmd("fleetmgr", args...).ReadOnly().Interactive().OK("support's keys are changed in the secrets and pushed").Run(x)

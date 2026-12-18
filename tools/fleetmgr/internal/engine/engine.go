@@ -139,6 +139,7 @@ type Ctx struct {
 	undos   []undo // see undo.go
 	kept    []note
 	undoing bool // putting back: commands run without asking
+	agreed  bool // every change is agreed to, as with --yes (AgreeToAll, ApproveAll)
 
 	running bool  // within Run
 	ends    []end // see AtEnd
@@ -582,30 +583,6 @@ func (e *StepError) Error() string {
 	return fmt.Sprintf("stopped at step %d, %s", e.N, e.Title)
 }
 func (e *StepError) Unwrap() error { return e.Err }
-
-// Approve asks before a change that Go code makes itself, such as writing a
-// file, the way a command step asks "Run it?". It returns false without
-// asking in a dry run, after saying so.
-func (c *Ctx) Approve(question string) (bool, error) {
-	if c.Options.DryRun {
-		c.UI.Skip("dry run: not done")
-		return false, nil
-	}
-	if c.Options.Yes {
-		return true, nil
-	}
-	if !c.UI.Interactive() {
-		return false, errors.New("this step changes things: run on a terminal to be asked, or give --yes")
-	}
-	ok, err := c.UI.Confirm(question, true)
-	if err != nil {
-		return false, err
-	}
-	if !ok {
-		return false, ErrStopped
-	}
-	return true, nil
-}
 
 // hyphenated matches {{.a-b}}, a value whose name has a hyphen.
 var hyphenated = regexp.MustCompile(`\{\{\s*\.([A-Za-z0-9_]+(?:-[A-Za-z0-9_]+)+)\s*\}\}`)

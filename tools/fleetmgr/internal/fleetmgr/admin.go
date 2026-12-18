@@ -147,10 +147,12 @@ func KnowHostKey(x *engine.Ctx) error {
 	case x.Options.DryRun:
 		x.UI.Skip("dry run: not recorded, so the steps that log in will not reach it")
 		return nil
-	case x.Options.Yes || !x.UI.Interactive():
-		return errors.New("compare it with the console, then give it with --host-key " + got + "; --yes alone does not trust a key")
 	default:
-		ok, err := x.UI.Confirm("Does "+x.Value("host")+"'s console show the same fingerprint?", false)
+		ok, err := x.Agree(engine.Question{
+			Prompt:      "Does " + x.Value("host") + "'s console show the same fingerprint?",
+			Otherwise:   "compare it with the console, then give it with --host-key " + got + "; --yes alone does not trust a key",
+			SkipWithYes: true,
+		})
 		if err != nil {
 			return err
 		}
@@ -222,11 +224,16 @@ func AdminSudo(x *engine.Ctx) error {
 	}
 	pw := x.Value("admin-password")
 	if pw == "" {
-		if x.Options.DryRun || !x.UI.Interactive() {
-			return fmt.Errorf("%s's sudo asks for its password: give it with --admin-password-stdin, or run on a terminal to be asked", x.Value("admin"))
+		need := fmt.Sprintf("%s's sudo asks for its password: give it with --admin-password-stdin, or run on a terminal to be asked", x.Value("admin"))
+		if x.Options.DryRun {
+			return errors.New(need)
 		}
-		if pw, err = x.UI.Secret("Sudo password of "+x.Value("admin")+" on "+x.Value("host"),
-			"Asked once, kept in this run's memory only, and passed to sudo on the host on stdin", nil); err != nil {
+		if pw, err = x.Ask(engine.Question{
+			Prompt:    "Sudo password of " + x.Value("admin") + " on " + x.Value("host"),
+			Help:      "Asked once, kept in this run's memory only, and passed to sudo on the host on stdin",
+			Secret:    true,
+			Otherwise: need,
+		}); err != nil {
 			return err
 		}
 	}

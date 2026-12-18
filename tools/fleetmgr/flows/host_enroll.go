@@ -785,7 +785,7 @@ func runHostEnroll(x *engine.Ctx) error {
 			x.Value("host"), other[:12], x.Value("host"), x.Value("from"), x.Value("enroll-sha256"))
 	}
 	args := []string{"secrets", "host-enroll", "{{.host}}", "--from", "{{.from}}", "--enroll-sha256", "{{.enroll-sha256}}", "--repo", "{{.repo}}", "--recovery", "{{.recovery}}"}
-	if x.Options.Yes {
+	if x.AgreesToAll() {
 		args = append(args, "--yes")
 	}
 	_, err := engine.Cmd("fleetmgr", args...).ReadOnly().Interactive().OK("enrolled").Run(x)

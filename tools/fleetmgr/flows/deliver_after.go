@@ -129,7 +129,7 @@ func deliverPushedStep(pushed func(*engine.Ctx) ([]string, string)) engine.Step 
 				inv = arg
 			}
 			args := append(append([]string{"host", "deliver"}, hosts...), "--flake", inv, "--repo", x.Value("repo"))
-			if x.Options.Yes {
+			if x.AgreesToAll() {
 				args = append(args, "--yes")
 			}
 			if x.Options.DryRun {

@@ -526,41 +526,37 @@ func changeFiles(x *engine.Ctx, plan []planned, total int, question, message str
 	if total == 0 {
 		return nil
 	}
-	ok, err := x.Approve(question)
-	if err != nil || !ok {
-		return err
-	}
 	// One question for the whole change, not one per command.
-	defer func(yes bool) { x.Options.Yes = yes }(x.Options.Yes)
-	x.Options.Yes = true
-	for _, p := range plan {
-		if len(p.files) == 0 {
-			continue
-		}
-		branch := p.branch.Name
-		dir, err := secrets.WorktreeAt(x, branch, p.branch.Ref)
-		if err != nil {
-			return err
-		}
-		x.Values["work"] = dir
-		for _, f := range p.files {
-			a := append(append([]string{"rotate", "-i"}, args...), f)
-			if _, err := engine.Cmd("sops", a...).In("{{.work}}").OK(f).Run(x); err != nil {
+	return x.ApproveAll(question, func() error {
+		for _, p := range plan {
+			if len(p.files) == 0 {
+				continue
+			}
+			branch := p.branch.Name
+			dir, err := secrets.WorktreeAt(x, branch, p.branch.Ref)
+			if err != nil {
+				return err
+			}
+			x.Values["work"] = dir
+			for _, f := range p.files {
+				a := append(append([]string{"rotate", "-i"}, args...), f)
+				if _, err := engine.Cmd("sops", a...).In("{{.work}}").OK(f).Run(x); err != nil {
+					return err
+				}
+			}
+			if _, err := engine.Cmd("git", append([]string{"add", "--"}, p.files...)...).In("{{.work}}").Quiet().Run(x); err != nil {
+				return err
+			}
+			if _, err := engine.Cmd("git", "commit", "-q", "-m", message).In("{{.work}}").OK("committed on " + branch + ": " + message).Run(x); err != nil {
+				return err
+			}
+			x.Kept("push "+branch, "the commit “"+message+"” on "+branch+" in {{.repo}}, not pushed yet (git -C {{.repo}} push origin "+branch+")")
+			if err := secrets.CloseWorktree(x, branch, dir); err != nil {
 				return err
 			}
 		}
-		if _, err := engine.Cmd("git", append([]string{"add", "--"}, p.files...)...).In("{{.work}}").Quiet().Run(x); err != nil {
-			return err
-		}
-		if _, err := engine.Cmd("git", "commit", "-q", "-m", message).In("{{.work}}").OK("committed on " + branch + ": " + message).Run(x); err != nil {
-			return err
-		}
-		x.Kept("push "+branch, "the commit “"+message+"” on "+branch+" in {{.repo}}, not pushed yet (git -C {{.repo}} push origin "+branch+")")
-		if err := secrets.CloseWorktree(x, branch, dir); err != nil {
-			return err
-		}
-	}
-	return nil
+		return nil
+	})
 }
 
 func addNewRecoveryKey(x *engine.Ctx) error {

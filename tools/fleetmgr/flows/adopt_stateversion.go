@@ -185,22 +185,27 @@ func settleStateVersion(x *engine.Ctx, f *machineFacts, kind string) error {
 	if len(evidence) > 0 {
 		what += ": " + strings.Join(evidence, ", and ")
 	}
-	if !x.UI.Interactive() || x.Options.Yes {
-		hint := "give --state-version with the release it was installed with"
-		if suggest != "" {
-			hint = "give --state-version " + suggest + " if that is the release it was installed with"
-		}
-		return fmt.Errorf("%s. A configuration brought over from an older machine keeps its older release, so fleetmgr does not take a guess: %s", what, hint)
+	hint := "give --state-version with the release it was installed with"
+	if suggest != "" {
+		hint = "give --state-version " + suggest + " if that is the release it was installed with"
 	}
-	x.UI.Note(what + ". A configuration brought over from an older machine keeps its older release.")
-	v, err := x.UI.Input("system.stateVersion for "+f.Host,
-		"The NixOS release it was installed with, such as 24.11; services keep their data in the formats it chooses",
-		suggest, func(v string) error {
+	q := engine.Question{
+		Prompt:  "system.stateVersion for " + f.Host,
+		Help:    "The NixOS release it was installed with, such as 24.11; services keep their data in the formats it chooses",
+		Default: suggest,
+		Check: func(v string) error {
 			if !adoptRelease.MatchString(v) {
 				return fmt.Errorf("%q is not a release such as 24.11", v)
 			}
 			return nil
-		})
+		},
+		Otherwise:   fmt.Sprintf("%s. A configuration brought over from an older machine keeps its older release, so fleetmgr does not take a guess: %s", what, hint),
+		SkipWithYes: true,
+	}
+	if x.CanAsk(q) {
+		x.UI.Note(what + ". A configuration brought over from an older machine keeps its older release.")
+	}
+	v, err := x.Ask(q)
 	if err != nil {
 		return err
 	}

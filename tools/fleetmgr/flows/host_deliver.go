@@ -237,7 +237,7 @@ func deliverStart(x *engine.Ctx) error {
 	}
 	if r.ci {
 		// CI is a job, not a person: nothing to ask.
-		x.Options.Yes = true
+		x.AgreeToAll()
 	}
 	settings, err := readDeliverySettings(x, r.flake)
 	if err != nil {

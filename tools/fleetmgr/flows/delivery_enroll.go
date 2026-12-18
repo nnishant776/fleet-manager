@@ -381,7 +381,7 @@ func deliverEnrolled(x *engine.Ctx) error {
 		inv = x.Value("flake")
 	}
 	args := []string{"host", "deliver", x.Value("host"), "--flake", inv, "--repo", x.Value("repo")}
-	if x.Options.Yes {
+	if x.AgreesToAll() {
 		args = append(args, "--yes")
 	}
 	if x.Options.DryRun {

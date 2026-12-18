@@ -564,13 +564,14 @@ func chooseAdoptStart(x *engine.Ctx) error {
 		x.UI.Note(map[string]string{"flake": "Its /etc/nixos is a flake, whose inputs are not the inventory's, so it cannot be copied as it is",
 			"none": "Its /etc/nixos holds nothing to build from"}[etc] + ": the folder starts from a skeleton, with what of /etc/nixos is its own kept in previous/ for reference.")
 		choice = "skeleton"
-	case !x.UI.Interactive():
-		return errors.New("give --copy-config, to copy its configuration as it is, or --skeleton, to start from a minimal one")
 	default:
 		const copyIt, skel = "Copy its configuration as it is", "Start from a minimal skeleton"
-		got, err := x.UI.Choose("How does "+x.Value("host")+"'s folder start?",
-			"A copy keeps everything its configuration does; a skeleton keeps only what fleetmgr read, and the fleet's roles do the rest.",
-			[]string{copyIt, skel})
+		got, err := x.Ask(engine.Question{
+			Prompt:    "How does " + x.Value("host") + "'s folder start?",
+			Help:      "A copy keeps everything its configuration does; a skeleton keeps only what fleetmgr read, and the fleet's roles do the rest.",
+			Choices:   []string{copyIt, skel},
+			Otherwise: "give --copy-config, to copy its configuration as it is, or --skeleton, to start from a minimal one",
+		})
 		if err != nil {
 			return err
 		}
@@ -597,10 +598,12 @@ func chooseAdoptStart(x *engine.Ctx) error {
 		{"machine-type", f.MachineType, adoptMachineTypes, &f.MachineType, "machine type"},
 	} {
 		v := x.Value(p.input)
-		if v == "" && x.UI.Interactive() && !x.Options.Yes {
+		if v == "" {
+			// With no one to ask, nothing is chosen, and the guess is taken.
 			opts := append([]string{p.guess}, slices.DeleteFunc(slices.Clone(p.values), func(s string) bool { return s == p.guess })...)
 			var err error
-			if v, err = x.UI.Choose("Its "+p.what+"?", "fleetmgr guesses "+p.guess+" from what the machine runs.", opts); err != nil {
+			if v, err = x.Ask(engine.Question{Prompt: "Its " + p.what + "?", Help: "fleetmgr guesses " + p.guess + " from what the machine runs.",
+				Choices: opts, SkipWithYes: true}); err != nil {
 				return err
 			}
 		}

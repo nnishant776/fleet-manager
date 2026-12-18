@@ -1,0 +1,114 @@
+package engine
+
+import "errors"
+
+// A Question is what a step asks a person, as a value: what it asks, the
+// answer it takes, and what happens when no one can answer it. Ask and Agree
+// put it under one policy for every flow: on a terminal it is asked; with no
+// one to ask, it fails with Otherwise, or takes Default.
+type Question struct {
+	Prompt string
+	Help   string
+	// The answer it takes, for Ask: one of Choices when they are given, even
+	// none; a value never shown when Secret; otherwise a value typed, which
+	// Check checks. For Agree: Word typed, when there is one; otherwise yes or no.
+	Choices []string
+	Secret  bool
+	Word    string
+	Check   func(string) error
+	// Default is offered first, and taken when no one can answer and
+	// Otherwise is empty. For Agree, "yes" or empty, for no.
+	Default string
+	// Otherwise is the error when no one can answer: it says how to give the
+	// answer instead, such as the flag that gives it.
+	Otherwise string
+	// SkipWithYes: under --yes no one answers it either, since the run asks
+	// nothing then, or since --yes must not answer it, as for trusting a key.
+	// Without it, --yes does not stop a question for a value, as it does not
+	// stop the question for a missing input.
+	SkipWithYes bool
+}
+
+// CanAsk is whether a person can answer q now: on a terminal, and not under
+// --yes when q SkipWithYes. A step that says something before it asks, or
+// asks several things, checks it first.
+func (c *Ctx) CanAsk(q Question) bool {
+	return c.UI.Interactive() && !(q.SkipWithYes && c.AgreesToAll())
+}
+
+// Ask asks q for a value.
+func (c *Ctx) Ask(q Question) (string, error) {
+	if !c.CanAsk(q) {
+		if q.Otherwise != "" {
+			return "", errors.New(q.Otherwise)
+		}
+		return q.Default, nil
+	}
+	switch {
+	case q.Choices != nil:
+		return c.UI.Choose(q.Prompt, q.Help, q.Choices)
+	case q.Secret:
+		return c.UI.Secret(q.Prompt, q.Help, q.Check)
+	default:
+		return c.UI.Input(q.Prompt, q.Help, q.Default, q.Check)
+	}
+}
+
+// Agree asks q for yes or no, or for its Word to be typed.
+func (c *Ctx) Agree(q Question) (bool, error) {
+	if !c.CanAsk(q) {
+		if q.Otherwise != "" {
+			return false, errors.New(q.Otherwise)
+		}
+		return q.Default == "yes", nil
+	}
+	if q.Word != "" {
+		return c.UI.Typed(q.Prompt, q.Word)
+	}
+	return c.UI.Confirm(q.Prompt, q.Default == "yes")
+}
+
+// Approve asks before a change that Go code makes itself, such as writing a
+// file, the way a command step asks "Run it?". It returns false without
+// asking in a dry run, after saying so, and true without asking when the run
+// agrees to every change.
+func (c *Ctx) Approve(question string) (bool, error) {
+	if c.Options.DryRun {
+		c.UI.Skip("dry run: not done")
+		return false, nil
+	}
+	if c.AgreesToAll() {
+		return true, nil
+	}
+	if !c.UI.Interactive() {
+		return false, errors.New("this step changes things: run on a terminal to be asked, or give --yes")
+	}
+	ok, err := c.UI.Confirm(question, true)
+	if err != nil {
+		return false, err
+	}
+	if !ok {
+		return false, ErrStopped
+	}
+	return true, nil
+}
+
+// ApproveAll asks question once for everything do changes: the commands it
+// runs are not asked about again.
+func (c *Ctx) ApproveAll(question string, do func() error) error {
+	ok, err := c.Approve(question)
+	if err != nil || !ok {
+		return err
+	}
+	defer func(was bool) { c.agreed = was }(c.agreed)
+	c.agreed = true
+	return do()
+}
+
+// AgreeToAll makes the rest of the run take every change without asking, as
+// --yes does: for a run that a job makes, not a person.
+func (c *Ctx) AgreeToAll() { c.agreed = true }
+
+// AgreesToAll is whether the run takes every change without asking: under
+// --yes, or once it agreed to all (AgreeToAll, ApproveAll).
+func (c *Ctx) AgreesToAll() bool { return c.Options.Yes || c.agreed }

@@ -236,16 +236,9 @@ func (c *Command) exec(x *Ctx, asQuietCheck bool) (Result, error) {
 	}
 	// Putting back what this run changed asks nothing: it is what the person
 	// agreed to, undone.
-	if !c.readOnly && !x.Options.Yes && !x.undoing {
-		if !x.UI.Interactive() {
-			return Result{}, errors.New("this step changes things: run on a terminal to be asked, or give --yes")
-		}
-		ok, err := x.UI.Confirm("Run it?", true)
-		if err != nil {
+	if !c.readOnly && !x.undoing {
+		if _, err := x.Approve("Run it?"); err != nil {
 			return Result{}, err
-		}
-		if !ok {
-			return Result{}, ErrStopped
 		}
 	}
 	if c.before != nil {
@@ -433,7 +426,7 @@ func (w wait) run(x *Ctx) error {
 	if err != nil {
 		return err
 	}
-	if x.Options.DryRun || x.Options.Yes {
+	if x.Options.DryRun || x.AgreesToAll() {
 		x.UI.Skip(q + " (not waiting: " + map[bool]string{true: "dry run", false: "--yes"}[x.Options.DryRun] + ")")
 		return nil
 	}
