@@ -122,8 +122,7 @@ In this chapter:
 - In the code: [`lib/secrets-sync.nix`](../lib/secrets-sync.nix),
   `fleetmgr-secrets-sync` and `fleetmgr-identity`;
   [`modules/linux/secrets/`](../modules/linux/secrets/), sops and the users'
-  secrets; [`lib/apps/fleetmgr-secrets.nix`](../lib/apps/fleetmgr-secrets.nix), the
-  old name of `fleetmgr secrets`; [`tests/fleet/secrets-e2e.nix`](../tests/fleet/secrets-e2e.nix),
+  secrets; [`tests/fleet/secrets-e2e.nix`](../tests/fleet/secrets-e2e.nix),
   its end-to-end check; [`tests/secrets/`](../tests/secrets/), with the local stand-in
   for the secrets repository.
 

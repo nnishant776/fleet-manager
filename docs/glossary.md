@@ -111,9 +111,6 @@ In this chapter: [A](#a) · [B](#b) · [C](#c) · [D](#d) · [E](#e) · [F](#f) 
 - **`fleetmgr-delivery`**: The host's tool for deliveries, a shell program with
   three commands: `fetch`, which is stage one, `check`, which is stage two, and
   `mirror`. See [The host's side](delivery-internals.md#the-hosts-side).
-- **`fleetmgr-secrets`**: Another name for `fleetmgr secrets …`, the maintainer's
-  tool for the secrets repository, kept for what still runs
-  `nix run .#fleetmgr-secrets`. See [The tools](secrets.md#the-tools).
 - **`fleetmgr-identity`**: The host's command that prints its enrollment file,
   the file's SHA-256 (`--sum`), or its identity for a reinstall (`--export`).
   See [The tools](secrets.md#the-tools).

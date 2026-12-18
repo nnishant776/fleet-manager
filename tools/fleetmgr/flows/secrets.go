@@ -12,8 +12,7 @@ import (
 
 // The maintainer's secrets commands, as guided steps: hosts and users each have
 // a branch, host/<name> and user/<name>, and a command works in a temporary
-// worktree of it. `nix run .#fleetmgr-secrets` (lib/apps/fleetmgr-secrets.nix)
-// runs them under their old name.
+// worktree of it.
 
 // enrolledHosts are the hosts that have a branch, in the clone or fetched
 // from origin.

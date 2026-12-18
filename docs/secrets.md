@@ -419,10 +419,7 @@ test without a hosting service, `nix run .#secrets-harness` stands in for the
 secrets repository and the configuration upstream; see
 [`tests/secrets/README.md`](../tests/secrets/README.md).
 
-`nix run .#fleetmgr-secrets` is kept as another name for `fleetmgr secrets`, for
-what still runs it. It takes `--repo` and `--recovery` before the command, as it
-always did, and runs `fleetmgr secrets` with them after it, saying so in one
-line. `fleetmgr secrets` asks before it changes anything unless it gets `--yes`,
+`fleetmgr secrets` asks before it changes anything unless it gets `--yes`,
 and takes a password from its own prompt or from `--password-stdin`. The
 runbooks use `fleetmgr secrets`.
 

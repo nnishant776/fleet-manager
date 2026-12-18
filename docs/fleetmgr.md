@@ -292,8 +292,7 @@ names, else the folder you run them from, and refuse a folder that holds a
 `flake.nix`, such as an inventory, since that is not the secrets repository.
 `secrets host-enroll` and `host-rekey` are only the secrets half of
 `fleetmgr host enroll` and `host rekey`. See
-[Secrets](secrets.md). `nix run .#fleetmgr-secrets` is kept as
-another name for it, for what ran it before. The commands that a user with a branch
+[Secrets](secrets.md). The commands that a user with a branch
 of their own runs for themselves are `fleetmgr user init`, `password`, `keys` and
 `secret set|unset`. On a host whose
 configuration sets `fleet.support.keysFromSecrets`, `fleetmgr support-key add`,
