@@ -50,7 +50,7 @@ systemd-networkd are refused.
 
 Hosts with containers, VMs or a hotspot deny forwarded traffic unless it is
 allowed. Containers and VMs still reach the network and published ports still
-work. But the machine no longer routes between its other networks, which NixOS
+work. But the machine does not route between its other networks, which NixOS
 with Docker would otherwise do.
 
 ## Interface names from the MAC
@@ -72,7 +72,7 @@ the adapter is plugged in, or read the MAC printed on the adapter.
 
 Virtual interfaces (bridges, VLANs, VPNs, container networks), interfaces a
 program names itself, and adapters without a fixed MAC keep their names. This
-relies on the systemd initrd, the only one since NixOS 26.11.
+relies on the systemd initrd, which NixOS uses.
 
 ## Wi-Fi networks with networkd
 
@@ -161,9 +161,6 @@ on channels 100 to 128.
 For other hostapd settings, use `settings` and `extraConfig`. They are added
 last, so they win. Do not set `interface` or `ctrl_interface`. Do not put
 secrets in them, as they end up in the Nix store.
-
-`nix flake check` checks every host that has a declared hotspot that is off
-(`<host>-hotspot-ready`), so turning it on stays a one-line change.
 
 <!-- book:bottom -->
 ---

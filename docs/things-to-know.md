@@ -39,7 +39,7 @@ configuration lives outside the flake.
 **A Linux-only toggle set on a Mac does nothing.** The `conf.*` vocabulary is
 declared on both platforms; a platform implements what it can and ignores the
 rest. `conf.desktop`, `conf.sharing`, `conf.networking`, `conf.flatpak` and
-`conf.fleet` have no Darwin implementation today.
+`conf.fleet` have no Darwin implementation.
 
 ## Hardening and auditing
 
@@ -58,13 +58,12 @@ privileged users join automatically and others join with
 on; desktops run CUPS and Avahi for printer discovery, which opens UDP 5353 but
 advertises nothing; core dumps are logged but not stored.
 
-A Mac gets none of this yet. `modules/darwin/baseline.nix` holds what
+A Mac gets none of this. `modules/darwin/baseline.nix` holds what
 nix-darwin can set, all as `lib.mkDefault`: the application firewall in stealth
 mode, admitting signed software; no guest account; macOS updates installed
-automatically; and sandboxed Nix builds. It is commented out until its
-behaviour on a Mac that MDM manages is confirmed, since MDM may manage the same
-settings. FileVault, Gatekeeper, SIP and the screen lock stay with MDM;
-nix-darwin can set the screen lock for one user only.
+automatically; and sandboxed Nix builds. The file is commented out, since MDM
+may manage the same settings. FileVault, Gatekeeper, SIP and the screen lock
+stay with MDM; nix-darwin can set the screen lock for one user only.
 
 **Every Linux host audits.** `auditd` records commands run as root by a
 logged-in person, and writes to the configuration checkout, the system

@@ -29,7 +29,7 @@ In this chapter:
 - [Install and first boot](#install-and-first-boot)
 - [Trust and threats](#trust-and-threats)
 - [Failure modes and debugging](#failure-modes-and-debugging)
-- [Scaling and evolution](#scaling-and-evolution)
+- [Scaling](#scaling)
 <!-- /book:sections -->
 
 ## The parts
@@ -242,7 +242,7 @@ What each part binds:
 | `format` | The manifest format. A host refuses one it does not read. It is 1 |
 | `host` | The host's name. It must be the host's own `conf.host.name` |
 | `id` | The host's delivery id. It must be the host's own `conf.fleet.delivery.id` |
-| `store` | The registry address. It must equal the host's own `conf.fleet.delivery.url`, character for character. The line keeps its old name, `store`, because it is a signed key: renaming it would change what a manifest says |
+| `store` | The registry address. It must equal the host's own `conf.fleet.delivery.url`, character for character |
 | `config` | The inventory's `host/<name>` tip. It must be exactly what the bundle holds in `refs/config/host` |
 | `secrets` | The secrets repository's `host/<name>` tip. It must be exactly what the bundle holds in `refs/secrets/host` |
 | `user` | A user the host's secrets file lists, and that user's `user/<name>` tip as the maintainer saw it, the user's **floor**. The host takes the user's branch at the floor or at a commit that descends from it, and exactly the users the manifest lists |
@@ -393,16 +393,18 @@ the other: a new bundle key changes the content id and nothing in the secrets.
 `fleetmgr-identity --export` carries it as `bundle_key`. No command replaces a
 bundle key alone.
 
-A host enrolled before the bundle key existed has no `bundle_recipient`, and
-`host deliver` skips it. Once the host runs a fleet-manager that has bundle keys,
-`fleetmgr host enroll <host>` makes the missing key on the host and updates
-the record, in a commit of `enroll` alone, `host-enroll: <host>, its bundle
-key`; on an older one it stops with `<host>'s own fleetmgr-secrets-sync makes
-no bundle key: sync <host> to a fleet-manager that has bundle keys, then run
-this again`, and enrolls nothing. Then `fleetmgr host deliver <host>` delivers,
-or `host enroll` does it, for a host that takes deliveries. A host that took
-deliveries from a store before the bundle key moves back to the forge first: see
-[Hosts from before the bundle key](delivery-runbook.md#hosts-from-before-the-bundle-key).
+A host whose enrollment record names no bundle key is skipped by `host
+deliver`. To give it one, sync the host to the inventory's pin (`fleetmgr host
+sync <host>`), then run `fleetmgr host enroll <host>`: its
+`fleetmgr-secrets-sync init` makes the key on the host, and the run writes it
+into the record, in a commit of `enroll` alone, `host-enroll: <host>, its
+bundle key`. If the enrollment file it copies from
+the host names no bundle key, `host enroll` stops with `the enrollment file
+from <host> names no bundle key: sync <host> to the inventory's pin (fleetmgr
+host sync <host>), then run this again`, and enrolls nothing. Then
+`fleetmgr host deliver <host>` delivers, or `host enroll` does it, for a host
+that takes deliveries. See [A host without a bundle
+key](delivery-runbook.md#a-host-without-a-bundle-key).
 
 **The padding is inside the encryption.** age refuses bytes after its last
 chunk, so the padding cannot be added to the file. What age encrypts is:
@@ -426,13 +428,8 @@ make the bundle smaller`. Stage one reads the line, takes exactly
 that many bytes as the bundle, and refuses the file unless everything after
 them is zero (`reason=padding`). The content id is over the refs and the
 recipient, so padding does not change it. This is the form of every file.
-Sizes no longer tell hosts apart, which matters most in a public package,
+Sizes do not tell hosts apart, which matters most in a public package,
 where anyone can list the files.
-
-A host built before padding existed reads the decrypted text as a bundle, and
-refuses it (`reason=refs` or `bundle`). It never gets the configuration that
-would teach it the padding. Move such a host back to the forge with the
-fleetmgr you have now, before you upgrade, or reach it over SSH.
 
 ### The host's files
 
@@ -471,8 +468,7 @@ the layer's digest in the registry's manifest. `seq` is the manifest's
 before it: see [The freshness record never moves
 back](#the-freshness-record-never-moves-back). `format` is the manifest
 format. `source` is `registry`, or `local` for a file from the inbox, which
-has no `seq`. A record from before the inbox has no `source`, which means
-`registry`. `fleetmgr host check` reads this file.
+has no `seq`. `fleetmgr host check` reads this file.
 
 **`result`**, in the hand-off directory, is what stage one tells root. Its
 first line is `result=<word>`. A new file adds `etag="<64 hex>"` and
@@ -783,7 +779,7 @@ other library. In CI it runs as `host deliver --ci` in the inventory's workflow.
   503; trying again in 2s (2 of 4)`, and ends at once if the run is
   cancelled. When the tries run out, the error says `after 4 tries`. Nothing
   else is tried again: not a `400`, `403` or `404`, and not the `401`, which
-  gets its one new token or password as before. Every request is safe to
+  gets its one new token or password. Every request is safe to
   repeat. One can still fail on a repeat: the `PUT` that ends an upload, when
   the registry took it but its answer was lost. The registry has closed that
   upload, so the repeat gets a `404` and the run ends with that error; the
@@ -793,7 +789,7 @@ other library. In CI it runs as `host deliver --ci` in the inventory's workflow.
 - **Without credentials,** the maintainer's `host deliver` signs the manifests,
   pushes the tags to the inventory's origin, and starts the workflow, and says
   so. It never needs a registry token. With `FLEETMGR_REGISTRY_*` set it
-  uploads itself. That is for a registry of your own, and for the tests.
+  uploads itself. That is for a registry of your own.
   Starting the workflow runs `gh workflow run deliver.yml --repo
   <owner>/<name> --ref main`, with your `gh` login, on the inventory's origin,
   which must be on `github.com`. The workflow checks out `main` on origin, so
@@ -836,11 +832,9 @@ random id, so a lost stick names no host.
 1. It logs in as `support` at the host's name, with no agent forwarded, as
    `publish --sync` does.
 2. It sends the file on standard input to
-   `sudo -n sh -c 'test -d <inbox> || exit 3; umask 077; head -c <maxBytes + 1> > <inbox>/.incoming && mv -f <inbox>/.incoming <inbox>/<id>.age'`.
+   `sudo -n sh -c 'umask 077; head -c <maxBytes + 1> > <inbox>/.incoming && mv -f <inbox>/.incoming <inbox>/<id>.age'`.
    Root parses nothing on the way in, and the rename means the step never sees
-   half a file. Exit 3 is a host whose system has no inbox, a release from
-   before delivery over SSH: `<host> has no inbox`. Deliver it through its
-   registry, or have it sync once from there, first.
+   half a file.
 3. It starts the host's sync, `sudo -n systemctl start config-auto-update`,
    and waits for it, as `host sync` does. A sync that fails shows the end of
    its log.
@@ -1080,7 +1074,7 @@ since the ETag sent is still that of the last file that passed.
 
 ### How the existing syncs read the mirrors
 
-Besides the step, a delivery host's sync is today's code with three
+Besides the step, a delivery host's sync is the forge sync with three
 differences:
 
 - **Where it fetches from.** `git remote set-url origin
@@ -1093,7 +1087,7 @@ differences:
   the configuration's `accepted` record is written.
 - **The freshness record.** `last.new` becomes `last` when `accepted` is written.
 
-The rest is as it always was: the signature of every tip against the signers
+The rest is the forge sync's own: the signature of every tip against the signers
 file the host runs, the configuration's rollback record, the host's secrets
 and each user's, the users' own signatures, the snapshot, the build and the
 switch. The `accepted.url` record keeps `conf.fleet.repo.url`, which is why
@@ -1144,14 +1138,14 @@ The reason in a `delivery-refused` notice, one line, from `delivery/reason`:
 | `the registry asks for a token elsewhere than from itself, or for more than reading` | Stage one | The registry's token service is on another host or port, or asks for more than reading |
 | `the registry sent the file on to an address this machine does not take it from` | Stage one | The blob host is not in `blobHosts` |
 | `the file the registry sent is not the one its manifest names` | Stage one | The registry served another file, or a damaged one |
-| `the file does not hold a bundle padded as a delivery's is` | Stage one | The file was not made by this release's `host deliver` |
+| `the file does not hold a bundle padded as a delivery's is` | Stage one | The file was not made by `host deliver` |
 
 
 ## Install and first boot
 
 A delivery host is installed from its file in the registry, and takes its first
 delivery at its first boot as a sync does. Neither has a rollback record to
-compare with yet, so what they rely on is pinned in the install line and in
+compare with, so what they rely on is pinned in the install line and in
 the manifest.
 
 ### How a host gets its address
@@ -1250,8 +1244,8 @@ An `https://` address is refused in three places. `fleetmgr` says
 oci://<registry>/<repository>, a lower-case registry host with an optional port
 and a repository path as OCI defines it: the host downloads its file over HTTPS
 only.` The installer says `os-install: --delivery must be
-oci://<registry>/<repository>: <address>`. This release takes no such
-address.
+oci://<registry>/<repository>: <address>`. A delivery takes only an
+`oci://` address.
 
 Each then enrolls the host's secrets, registers the deploy keys it has (none
 for a host set up for deliveries; with `--forge` it has them), and, unless
@@ -1292,7 +1286,7 @@ Before it prints the line, prep checks, and stops with what to run if any of
 this is wrong:
 
 1. The host's `conf.fleet.delivery` is read with `nix eval`. A host with no
-   `url`, its own or the fleet's, gets the line it always had. If the read
+   `url`, its own or the fleet's, gets the line without the three words. If the read
    fails, prep says so and prints that line.
 2. `fleet/allowed_signers` in the commit the line pins is your trusted copy,
    byte for byte. If the keys changed on purpose, take the change with `fleetmgr
@@ -1494,8 +1488,8 @@ them before the last delivery, for a host that has none, and records them on
 added`. `host deliver` has a
 guard for the rest: it skips a leaving host whose enrollment record names no
 deploy key, since the host would have nothing to fetch from the forge with, and
-CI skips it too. Its records stay as they were, since `accepted.url` was always
-`conf.fleet.repo.url`.
+CI skips it too. Its records stay, since `accepted.url` is `conf.fleet.repo.url`
+throughout.
 
 The manifest is kept while the last delivery is inside its window, so a host
 that is off for a while still finds it, and a change made meanwhile is
@@ -1555,9 +1549,9 @@ new is delivered to it.
 | A registry writer: whoever can push to the package, or the registry's own operator | Serve junk, which hosts refuse. Hold updates back, which hosts notice after `not-after` as `stale`. Serve an older file, which the records refuse, and inside the window the floors and `delivery-behind` cover. A file signed before what a host has moves none of its records back. Delete or damage versions, which a new `host deliver` makes again. See the sizes and times of every id | Make a host run anything the maintainer did not sign for it, recently. Decrypt a file, since it holds no host's identity. Sign a manifest |
 | CI: the job, or someone who can run code in it | Push a version for a tag, with `packages: write`. Read the inventory with `GITHUB_TOKEN`, and the whole secrets repository with its deploy key, which holds ciphertext, with key names, recipients and listed users in clear | Delete a version. Make a bundle hosts accept that the maintainer's manifest does not name: the manifest, the signed commits and the floors decide. Sign a manifest |
 | A user with a branch of their own | Reach the hosts that list them, through CI, with each push, by the floor rule | Change a manifest, another user's branch, a host's branch, or the package. The package gives the Write role to the inventory's workflows only, so a workflow in the secrets repository has no write access to it |
-| Root on a delivery host | Everything that root on a host could always do. Read the host's own file, and fetch the whole inventory and secrets repository with the host's deploy keys, if it has any | Decrypt another host's file, which is encrypted to that host's bundle key |
+| Root on a delivery host | Everything that root on a host can do. Read the host's own file, and fetch the whole inventory and secrets repository with the host's deploy keys, if it has any | Decrypt another host's file, which is encrypted to that host's bundle key |
 | Whoever takes over stage one, through a flaw in curl, age or git | Read what the host's bundles hold: its configuration, and its secrets as ciphertext. Keep its bundle key | Decrypt the host's secrets: no secrets file is encrypted to the bundle key. Make root take a file that fails stage two's checks |
-| Whoever holds the maintainer's signing key | Everything the maintainer can: sign commits and manifests | This is the root of trust, as it was before delivery |
+| Whoever holds the maintainer's signing key | Everything the maintainer can: sign commits and manifests | This is the root of trust |
 
 ### What the registry is trusted with
 
@@ -1637,9 +1631,7 @@ anonymously. It holds when:
    names, and `/var/lib/fleet/accepted/host` the secrets commit: its syncs took
    the delivery's commits, which is when the record moves from `last.new` to
    `last`;
-4. `/var/lib/fleet-sync/status` has no `kind=`, so the sync has no notice;
-5. the host's `fleetmgr-secrets-sync --help` names `--deploy-keys`. An older
-   one makes the keys at every `init`, and would make them again.
+4. `/var/lib/fleet-sync/status` has no `kind=`, so the sync has no notice.
 
 When the registry's newest version is under an older manifest, or there is
 none, the step asks again every 30 seconds until it has the file, and then
@@ -1727,7 +1719,7 @@ The reason after `skipped:` says which of these it is:
 | `origin has no host/<h> of the secrets: enroll it first` | The host is not enrolled |
 | `no clone of its secrets repository … add one with fleetmgr repo add, or give --repo` | |
 | `the recipient of enroll on host/<h>, <age1…>, is not one hosts/<h>.yaml is encrypted to: re-key or re-enroll the host first` | The record's `age_recipient` is not the host's key in its secrets file. The record is stale, and its `bundle_recipient` may name a key the host no longer has |
-| `its enrollment record names no bundle key: run fleetmgr host enroll <h> to add one` | Enrolled before hosts had a bundle key. See [Hosts from before the bundle key](delivery-runbook.md#hosts-from-before-the-bundle-key) |
+| `its enrollment record names no bundle key: run fleetmgr host enroll <h> to add one` | The record names no bundle key. Run `fleetmgr host sync <h>`, then `fleetmgr host enroll <h>`. See [A host without a bundle key](delivery-runbook.md#a-host-without-a-bundle-key) |
 | `enroll on host/<h> of the secrets: the enrollment file names a classic bundle key, <age1…>; a bundle key is post-quantum, age1pq1…`, `… malformed bundle_recipient in the enrollment file`, `… bundle_recipient in the enrollment file is the same as age_recipient; the bundle key is a key of its own` | The record's `bundle_recipient` is not one `init` makes. The host fails, and `host deliver` exits 1 |
 | `<dir> is a shallow clone, and a bundle needs the full history` | `git fetch --unshallow` there |
 | `delivery/<h> on origin is not a manifest you can build on: …` | The tag is not signed by a trusted key, or not this host's. The message says how to delete it and start afresh |
@@ -1802,14 +1794,13 @@ refusal and the commit messages name `the file at <path>` instead of the
 registry's file. The first boot, with the registry down, says `the registry
 could not be reached; going on with the delivery the installer took`.
 
-## Scaling and evolution
+## Scaling
 
 ### Sizes
 
-A host's file is one host's slice and nothing of the others. In a measurement on
-real repositories it came to about 50 KB after a few weeks of commits, and grew
-by about 1.5 KB for each commit more, since sops encrypts each value on its own
-and git packs the rest. The three axes:
+A host's file is one host's slice and nothing of the others. It is about 50
+KB after a few weeks of commits, and grows by about 1.5 KB with each commit,
+since sops encrypts each value on its own and git packs the rest. The three axes:
 
 - **More hosts** make no file bigger. The registry and CI do more work in proportion.
 - **More time** makes a file bigger slowly: about half a megabyte after five
@@ -1836,34 +1827,7 @@ The limits show early:
 Every manifest says `format: 1`, and a host refuses any other. Each notice a
 delivery host records says `delivery_format=1`, the newest format it reads, and
 `host check` shows it. There is only format 1, and `host deliver` does not read
-that field. It is there for a later change: `host deliver` would make a newer format
-for a host only once the host reports that it reads it. That is not built.
-
-### Later, if a limit is reached
-
-None of these is built. They come in this order, and each keeps every check a
-host makes.
-
-1. **Per-user parts.** A file for each host's own branches, and one for each
-   user, shared by every host that lists the user and encrypted to all of them.
-   The manifest names each part beside the floor. A user's push then sends one
-   small file, and CI uploads once for a push and not once for each host.
-2. **Epochs.** `publish` starts a host's branches again from one signed commit,
-   and the manifest says so. A host accepts a break in history only from a
-   validly signed manifest with a higher epoch, and resets its records to the
-   new root. A user's branch cannot be restarted by the maintainer, so floors
-   cover those.
-3. **Incremental bundles.** A periodic full bundle and small increments after
-   it. A host that has version N asks for what follows it, and falls back to the
-   full bundle when the chain is broken or long. The uploader builds the
-   increments, since the registry cannot decrypt, and root keeps a persistent
-   checked repository instead of a fresh one each run.
-4. **A signed fleet manifest.** One signature over a tree of all the hosts'
-   entries, for thousands of hosts or a signing key that needs a touch each
-   time. Each bundle carries its entry and the proof, and the leaves are hashes,
-   so no host learns about another.
-5. **Reads from a CDN in front of a registry of your own.** A change of
-   `blobHosts`, and of `lib/delivery-oci.nix` for the installer.
+that field.
 
 <!-- book:bottom -->
 ---

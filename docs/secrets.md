@@ -199,13 +199,13 @@ start. A new enrollment must name one: `secrets host-enroll`, `host-rekey` and
 `user-enroll` refuse a classic key and say how to make a new one.
 A host's bundle key must be post-quantum too, and a key of its own: each
 command that reads an enrollment file, and `fleetmgr host deliver`, refuses a
-`bundle_recipient` that is classic or the same as `age_recipient`. A host
-enrolled with a classic key moves to a post-quantum one with
-`fleetmgr host rekey` (see [Secrets runbooks](secrets-runbooks.md#day-2-runbooks)).
-`fleetmgr host check` notes every file of a host that still names a classic
-key, the host's own or another, and a bundle key that is classic. A recovery
-identity made before is classic.
-`fleetmgr secrets recovery rotate`, then `finish`, move it to a post-quantum one
+`bundle_recipient` that is classic or the same as `age_recipient`.
+`fleetmgr host rekey` replaces a classic host key with a post-quantum one (see
+[Secrets runbooks](secrets-runbooks.md#day-2-runbooks)).
+`fleetmgr host check` notes every file of a host that names a classic
+key, the host's own or another, and a bundle key that is classic.
+`fleetmgr secrets recovery rotate`, then `finish`, replace a classic recovery
+identity with a post-quantum one
 (see [Rotating the recovery key](secrets-runbooks.md#rotating-the-recovery-key)).
 
 ## On the host
@@ -409,15 +409,12 @@ since the state directory is root's. `sudo fleetmgr-identity --export` prints
 the private identity document for a planned reinstall: `version`, `host`, and
 the private keys as `age_key`, `bundle_key`, `secrets_deploy_key` and
 `config_deploy_key`, each only if the host has it. A host that has no bundle key
-yet exports none, and a host that has no deploy keys exports none of them.
+exports none, and a host that has no deploy keys exports none of them.
 `os-install --identity` restores what the document holds, and makes a key it
 lacks, such as the bundle key, anew; the deploy keys only for a host that is
 not installed with `--delivery`, since a host that takes deliveries has none.
 The identity is the document's: a deploy key the state directory has and the
-document lacks is not kept. It refuses a `bundle_key` that is not an age key. For a local
-test without a hosting service, `nix run .#secrets-harness` stands in for the
-secrets repository and the configuration upstream; see
-[`tests/secrets/README.md`](../tests/secrets/README.md).
+document lacks is not kept. It refuses a `bundle_key` that is not an age key.
 
 `fleetmgr secrets` asks before it changes anything unless it gets `--yes`,
 and takes a password from its own prompt or from `--password-stdin`. The

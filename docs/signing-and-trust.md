@@ -132,7 +132,7 @@ default), and gives it a name. You never edit it by hand. `--flake <name>` and `
 <name>` then mean that clone, and every command that is given a name first
 fetches it, takes `main`'s newest commit only if a key you trust signed it and
 it follows the commit you trusted last, and leaves the clone there. A path
-still works as before, and is not fetched. `fleetmgr repo list` shows the names,
+works too, and is not fetched. `fleetmgr repo list` shows the names,
 and the commits you trust.
 
 Run `fleetmgr repo add` three times. Each time it says which repository it adds
@@ -152,9 +152,9 @@ commits are checked against your inventory's keys, as the hosts check them.
 When `fleetmgr repo add` asks for the secrets repository itself, it takes the
 inventory's name. With an address you give, `--signers-from` names the
 inventory (or fleet-manager, if its own hosts use the secrets), and on a
-terminal you are asked if you leave it out. Edit in a checkout of your own, as
-before. In the clone only the tools work: they fetch it, and the secrets
-commands commit there and push from there, as they do in a checkout. A commit
+terminal you are asked if you leave it out. Edit in a checkout of your own. In
+the clone only the tools work: they fetch it, and the secrets commands commit
+there and push from there, as they do in a checkout. A commit
 a command does not push stays in the clone, and the command says how to push
 it.
 

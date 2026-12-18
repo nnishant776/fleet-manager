@@ -30,10 +30,9 @@ In this chapter:
 
 ## Setting one up
 
-The hosts in fleet-manager's `hosts/` are examples and test hosts, and they
-keep working as they are. A real fleet can keep its hosts and users in a
-private repository instead. That repository pins fleet-manager and builds its
-hosts with `lib.mkFleet`:
+The hosts in fleet-manager's `hosts/` are examples and test hosts. A real
+fleet can keep its hosts and users in a private repository instead. That
+repository pins fleet-manager and builds its hosts with `lib.mkFleet`:
 
 ```nix
 {
@@ -145,8 +144,8 @@ It cuts each host's branch from that commit without touching the checkout, and
 checks that each host builds from its branch alone. Then it adds a signed
 commit to every branch whose files changed, and pushes them once you approve.
 A host that needs a file outside its folder fails that check; list the file in
-`shared`. Each branch has a history of its own, so a host's protection against
-older commits works as before. One limit remains: root on a host can still use
+`shared`. Each branch has a history of its own, so a host still refuses older
+commits. One limit remains: root on a host can still use
 its configuration key to fetch the other branches, since GitHub's deploy keys
 cannot be limited to a branch.
 
@@ -255,8 +254,8 @@ file at the registry instead, and has no deploy keys to register: see
 The whole flow, step by step, is under
 [Onboarding a machine](secrets-runbooks.md#onboarding-a-machine) in *Secrets runbooks*.
 
-The Raspberry Pi card (`rpi-image`) does not set a private host up by itself
-yet. Bring a Pi in once it runs, as in the next section.
+The Raspberry Pi card (`rpi-image`) does not set a private host up by itself.
+Bring a Pi in once it runs, as in the next section.
 
 ## Bringing in a running NixOS machine
 
@@ -449,9 +448,8 @@ is refused, with `change conf.fleet.delivery in <folder> by hand`.
 **A host needs a bundle key.** `fleetmgr host deliver` skips a host whose enrollment
 record names no bundle key, with `its enrollment record names no bundle key:
 run fleetmgr host enroll <host> to add one`, and so do the commands that
-deliver at their end, which then stop with an error. For a host enrolled
-before the bundle key existed, see
-[Hosts from before the bundle key](delivery-runbook.md#hosts-from-before-the-bundle-key).
+deliver at their end, which then stop with an error. The steps are under
+[A host without a bundle key](delivery-runbook.md#a-host-without-a-bundle-key).
 
 **Keeping it current.** `fleetmgr inventory publish` and every
 `fleetmgr secrets` command that pushes a delivery host's branch end by running
@@ -462,11 +460,9 @@ days by default: run `fleetmgr host deliver --all --renew` weekly.
 **A running host moves to the registry** with `fleetmgr host enroll <host>`,
 which takes the fleet's `deliveryUrl`. A running forge host that you want to
 keep on the forge needs `--forge`. Its sync takes the change from the forge,
-switches, and from then on fetches only from the registry. Its records stay those of `conf.fleet.repo.url`, so this is not a move
-of repository. A host on a release from before bundle keys needs an order:
-pin a fleet-manager that has them and sync the host first, or `host enroll`
-stops and says so. The run then makes the host's bundle key too. The steps
-are under
+switches, and from then on fetches only from the registry. Its records stay those of
+`conf.fleet.repo.url`, so this is not a move of repository. A host without a
+bundle key gets one from the run. The steps are under
 [Moving a host to delivery](delivery-runbook.md#moving-a-host-to-delivery).
 
 **A host moves to another registry** with

@@ -70,8 +70,8 @@ Before it prints that line, prep checks that the file in the commit it pins
 is your copy, byte for byte, and that the host's manifest, `delivery/<host>`,
 is signed by a key you trust, names that commit, and is inside its window.
 If not, it says to run `fleetmgr host deliver <host>` first. A host without a
-registry address gets the line it always had. The install then goes as in
-[From a registry](#from-a-registry) below. To install while the registry is
+registry address gets the line without those three words. The install then
+goes as in [From a registry](#from-a-registry) below. To install while the registry is
 down, add `--delivery-file <path>` to the line, as in
 [From a file](#from-a-file).
 
@@ -205,7 +205,7 @@ they decrypt. These flags control the step:
 
 | Flag | Effect |
 |---|---|
-| `--identity FILE` | Restore a host identity exported by `fleetmgr-identity --export` instead of generating one; no enrollment is needed. A document without a `bundle_key` line, exported before the host had a bundle key, gets a new one, which the host's record does not name: see [Variants](secrets-runbooks.md#variants) |
+| `--identity FILE` | Restore a host identity exported by `fleetmgr-identity --export` instead of generating one; no enrollment is needed. A document without a `bundle_key` line gets a new bundle key at install, which the host's record does not name: see [Variants](secrets-runbooks.md#variants) |
 | `--no-enroll` | Do not wait for enrollment; the host boots with locked accounts and retries the secrets fetch until it is enrolled |
 | `--enroll-out PATH` | Also copy the enrollment file to `PATH`, for example a mounted USB stick |
 | `--flake git+ssh://…` | A private flake, which the host reads with its own configuration key: the identity is made first, the install waits until its keys are registered, then clones the flake and installs from it. With `?rev=<commit>`, as `fleetmgr install prep` gives it, it installs exactly that commit, and stops if the repository does not have it. See [A private fleet](private-fleet.md) |
@@ -289,12 +289,6 @@ the first boot. A private one can't be read until the host is enrolled, so
 deploy keys to be registered, then clones the configuration, installs, and
 writes the identity onto the new disk.
 
-The flake check `fleet-install` runs the private case from start to end in
-VMs: a host set up by `fleetmgr host new --forge`, installed by `os-install`
-on an encrypted disk while it is enrolled, then booted from that disk. It checks the
-first-boot clone, the secrets, support's login, `fleetmgr host check` and the
-sync. Run it with `nix build .#checks.x86_64-linux.fleet-install`.
-
 ## From a registry
 
 A host with a `conf.fleet.delivery.id` takes its configuration and secrets
@@ -347,11 +341,7 @@ the signers file in that commit.
    install, the registry's answer is that nothing is newer.
 
 The host has no deploy keys: `os-install --delivery` says `It has no deploy
-keys: it takes its configuration and secrets from its file only.` The flake
-check `fleet-install-delivery` runs this from start
-to end, against a real registry on the forge VM, through to a second
-delivery reaching the host. Run it with
-`nix build .#checks.x86_64-linux.fleet-install-delivery`.
+keys: it takes its configuration and secrets from its file only.`
 
 ### From a file
 
@@ -380,10 +370,6 @@ yet, since the file can only be made once the host is enrolled.
    registry still cannot be reached, it goes on with the delivery the
    installer took. Once the registry is back, the host takes its file there,
    which holds the same manifest, at its next sync.
-
-The flake check `fleet-install-delivery-file` runs this from start to end, with
-the registry down for the first boot. Run it with
-`nix build .#checks.x86_64-linux.fleet-install-delivery-file`.
 
 <!-- book:bottom -->
 ---

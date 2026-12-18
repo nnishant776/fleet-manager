@@ -26,7 +26,6 @@ nothing changes for a host until you move it in
 In this chapter:
 
 - [Before you start](#before-you-start)
-- [If you ran a store](#if-you-ran-a-store)
 - [The GHCR package](#the-ghcr-package)
 - [GitHub settings for the inventory](#github-settings-for-the-inventory)
 - [The workflow](#the-workflow)
@@ -37,7 +36,7 @@ In this chapter:
 - [Moving a host back](#moving-a-host-back)
 - [Retiring a host](#retiring-a-host)
 - [What host check shows](#what-host-check-shows)
-- [Hosts from before the bundle key](#hosts-from-before-the-bundle-key)
+- [A host without a bundle key](#a-host-without-a-bundle-key)
 - [When something is wrong](#when-something-is-wrong)
 <!-- /book:sections -->
 
@@ -69,28 +68,6 @@ In this chapter:
   [Onboarding a machine](secrets-runbooks.md#onboarding-a-machine). A host
   needs `conf.secrets.repo.url` and `conf.fleet.repo.url`, which a private
   fleet host has.
-
-## If you ran a store
-
-An earlier release could deliver through a `fleetmgr-store`, an `https://`
-address. This release has no store, and an `https://` address in
-`conf.fleet.delivery.url` fails the host's evaluation. If you ran one:
-
-1. **Before you take this release,** move each host that fetches from the
-   store back to the forge, with the fleetmgr release you run now, as under
-   [Moving a host back](#moving-a-host-back). A host fetches only from the
-   address it has, and this release cannot read what the store served.
-2. Take this release, set the fleet's registry (`deliveryUrl`), then give each
-   host its id there with `fleetmgr host enroll <host>`, as under
-   [Moving a host to delivery](#moving-a-host-to-delivery).
-3. Remove `nixosModules.fleetmgr-store` from the store machine. The package
-   `fleetmgr-store`, `services.fleetmgr-store` and `fleetmgr store revive` are
-   gone with it.
-
-A host that took deliveries before the padding cannot read a padded file, and
-refuses it. It never gets the configuration that would teach it the padding,
-so the move back comes first. The same is said under
-[Delivery through an OCI registry](delivery.md#delivery-through-an-oci-registry).
 
 ## The GHCR package
 
@@ -150,7 +127,7 @@ Then point a host at it, with `conf.fleet.delivery.url =
 "oci://ghcr.io/example-org/fleet-delivery"`, as in
 [Moving a host to delivery](#moving-a-host-to-delivery). The default
 `conf.fleet.delivery.blobHosts` for `ghcr.io` already lists the host ghcr.io
-redirects downloads to today.
+redirects downloads to.
 
 **What you cannot do from CI.** Delete a version. Retiring a host leaves its
 last encrypted version in the package, and so does every renewal and change:
@@ -176,7 +153,7 @@ FLEETMGR_REGISTRY_PASSWORD`. Such a registry needs, in this order:
 - **A TLS certificate the hosts trust.** A host uses `https://` only.
 - **Blob hosts.** One that redirects downloads to another host needs
   `conf.fleet.delivery.blobHosts` set to that host. The installer has no host
-  configuration yet, so it takes only the default list for the registry, which
+  configuration, so it takes only the default list for the registry, which
   is empty for a registry of your own: such a registry that redirects cannot
   install a host until its blob host is in `lib/delivery-oci.nix`.
 - **A way for CI to push, or no CI for its hosts.** The example workflow
@@ -275,7 +252,7 @@ commit. What it does:
   its manifest names older commits than the branches now have, that is
   routine after you push a branch: your next `fleetmgr host deliver` signs a new
   manifest. When its enrollment record names no bundle key, it is not: see
-  [Hosts from before the bundle key](#hosts-from-before-the-bundle-key). The
+  [A host without a bundle key](#a-host-without-a-bundle-key). The
   job's log has a line for each host skipped, with the reason. Status 1, an
   error, fails the job.
 
@@ -375,26 +352,16 @@ folder says. A folder with no registry needs `--forge` again, a folder with a
 registry refuses `--forge`, and a folder with an explicit url other than the
 fleet's needs `--delivery <that url>` again.
 
-**A host that already runs needs an order.** The file is encrypted to the
-host's bundle key, which only a release that has bundle keys makes. `host
-enroll` runs the host's own `fleetmgr-secrets-sync init`, so on a host still on
-an older release it stops: `desk1's own fleetmgr-secrets-sync makes no bundle
-key: sync desk1 to a fleet-manager that has bundle keys, then run this again`.
-So, for a host that already runs:
-
-1. Pin a fleet-manager that has bundle keys and the OCI path in the inventory
-   (`fleetmgr inventory pin --publish`).
-2. Sync the host, so that it runs that release.
-3. Run the command in the table above. It makes the host's bundle key,
-   records its `bundle_recipient`, and gives the host its id, which takes the
-   fleet's address. It logs in as the host's admin account; on a host whose
-   only account with sudo is `support`, give `--admin support`, and, for a
-   key on a security key, `--key` with its `.pub`, which your agent holds
-   ([The admin login](how-it-works.md#reaching-a-host)).
-
-A host enrolled before hosts had a bundle key, including one that took
-deliveries from a store, has an order of its own:
-[Hosts from before the bundle key](#hosts-from-before-the-bundle-key).
+**A host that already runs** is moved with the command in the table above. The
+file is encrypted to the host's bundle key, so `host enroll` runs the host's
+own `fleetmgr-secrets-sync init`, which makes the key, and copies the
+enrollment file here. The run records the `bundle_recipient` and gives the host
+its id, which takes the fleet's address. It logs in as the host's admin
+account; on a host whose only account with sudo is `support`, give `--admin
+support`, and, for a key on a security key, `--key` with its `.pub`, which your
+agent holds ([The admin login](how-it-works.md#reaching-a-host)). When the
+enrollment file names no bundle key, the run stops, and the message says what
+to run: see [A host without a bundle key](#a-host-without-a-bundle-key).
 
 Each command in the table:
 
@@ -460,7 +427,7 @@ Then:
   registry once `host new` has enrolled the host and delivered it. See
   [Installing a machine](installing.md).
 - **A running host** takes the change at the sync `host enroll` runs at its
-  end, over the forge as before, since it still runs its configuration from
+  end, over the forge, since it still runs its configuration from
   there. From the sync after that it asks the registry only. A host that has
   deploy keys then loses them, as described next. With `--sync false` the run
   ends before that, and the keys stay: `fleetmgr host sync desk1 --flake
@@ -485,8 +452,7 @@ The step `Prove desk1 takes its deliveries` reads the host as support. It
 checks that `/etc/nixos` fetches from the host's delivery mirror; that the
 delivery it took last is the one `delivery/desk1` names, and, from the
 registry, the registry's newest file; that its syncs took that delivery's
-commits; that its sync has no notice; and that its `fleetmgr-secrets-sync` runs
-without deploy keys. [The proof, and the removal](delivery-internals.md#the-proof-and-the-removal)
+commits; and that its sync has no notice. [The proof, and the removal](delivery-internals.md#the-proof-and-the-removal)
 says what each check reads.
 
 At `ghcr.io` the file comes a few minutes after the manifest, from the
@@ -497,10 +463,7 @@ looks again. Whatever still does not hold is listed, and the run stops:
 `the deploy keys stay until desk1 has taken a delivery: run fleetmgr host
 enroll desk1 again`. Nothing is removed. `fleetmgr host check desk1` shows a
 notice the host has. Mend what is wrong, then run the same command again: the
-steps that are done are skipped, so it goes straight to the proof. A host whose
-own fleetmgr-secrets-sync is too old to run without keys stops the run with
-`sync desk1 to a fleet-manager that runs without deploy keys, then run this
-again`.
+steps that are done are skipped, so it goes straight to the proof.
 
 The step `Remove desk1's deploy keys` lists the keys by fingerprint and asks
 first, unless `--yes` is given. Then, in this order:
@@ -726,9 +689,7 @@ turn, it:
 
 A host that took its file gets the line `desk1: delivered over SSH 66317, and
 it took it`. A host that fails does not stop the others; the run ends with
-exit status 1. The host needs a system with an inbox, which a host has once it
-has synced to a fleet-manager that has delivery over SSH. Until then the run
-says `desk1 has no inbox`: deliver it through its registry first.
+exit status 1.
 
 To carry a host's file yourself, for an install from a file, write it to a
 directory instead:
@@ -769,7 +730,7 @@ fleetmgr host enroll desk1 --forge --flake inventory --repo secrets
 `--forge` and `--delivery` cannot be given together. The run goes in this
 order:
 
-1. It logs in as the host's admin account, as `host enroll` always does. Its
+1. It logs in as the host's admin account, as `host enroll` does. Its
    "Look at desk1" step says `its definition gives it a registry, <url>:
    --forge moves it back to the forge`.
 2. It runs `fleetmgr-secrets-sync init --deploy-keys` on the host, which makes
@@ -820,7 +781,7 @@ A run that stops is finished by the next: the steps that are done are skipped.
 For a host that already fetches from the forge, the move steps are skipped,
 with `it fetches from the forge already`.
 
-A host that still has its deploy keys can also move back the old way. Remove
+A host that still has its deploy keys can also move back by hand. Remove
 `conf.fleet.delivery` from the host's definition (for a host that was given its
 address by `host enroll`, delete its `delivery.nix`), commit it
 signed, push `main`, and publish:
@@ -847,7 +808,7 @@ not enough for it: `host enroll --forge` is the way.
 
 A delivery host fetches from the registry only, so the commit that unsets the
 address reaches it only in a delivery. For a host that has a manifest and no
-`url` any more, the last delivery carries the address and the id of its
+`url`, the last delivery carries the address and the id of its
 manifest, which the host still has until it switches.
 
 The manifest `delivery/desk1` stays while that delivery is inside its window,
@@ -938,41 +899,35 @@ journal of `fleetmgr-delivery-fetch` on the host says so, with "is it
 public?". `fleetmgr host check` reads the registry anonymously, as a host does,
 and shows it as a failure.
 
-## Hosts from before the bundle key
+## A host without a bundle key
 
 A host's file in the registry is encrypted to its bundle key, which
 `fleetmgr-secrets-sync init` makes and the host's enrollment record names as
-`bundle_recipient`. A host enrolled before fleet-manager had bundle keys has
-neither. `fleetmgr host deliver` skips it, with `its enrollment record names no
-bundle key: run fleetmgr host enroll desk1 to add one`, and exits 2. The
-commands that deliver at their end stop there with an error, after they have
-pushed: `inventory publish`, `inventory pin`, `signing-key add` and `remove`,
-`host secret`, `host rekey` and the `secrets` commands that push the host's
-branch. CI skips the host too.
+`bundle_recipient`. A host whose record names no bundle key cannot be sent a
+file. You see it in two places:
 
-`fleetmgr host enroll desk1` makes the key with the host's own
-`fleetmgr-secrets-sync`, so only once the host runs a fleet-manager that has
-bundle keys. On an older one it stops, with `desk1's own fleetmgr-secrets-sync
-makes no bundle key: sync desk1 to a fleet-manager that has bundle keys, then
-run this again`, and enrolls nothing. Registries came after bundle keys, so
-such a host syncs from the forge, or took deliveries from a store. For each:
+- `fleetmgr host deliver` skips the host, with `its enrollment record names no
+  bundle key: run fleetmgr host enroll desk1 to add one`, and exits 2. The
+  commands that deliver at their end stop there with an error, after they have
+  pushed: `inventory publish`, `inventory pin`, `signing-key add` and `remove`,
+  `host secret`, `host rekey` and the `secrets` commands that push the host's
+  branch. CI skips the host too.
+- `fleetmgr host enroll desk1`, and `host adopt`, which takes the same step,
+  stop when the enrollment file they copy from the host names no bundle key:
+  `the enrollment file from desk1 names no bundle key: sync desk1 to the
+  inventory's pin (fleetmgr host sync desk1), then run this again`.
 
-1. If it takes deliveries from a store, move it back to the forge first, with
-   the release you run now, as under [If you ran a store](#if-you-ran-a-store).
-2. Pin a fleet-manager that has bundle keys
-   (`fleetmgr inventory pin --publish`), and sync the host, so that it runs
-   it.
-3. Run `fleetmgr host enroll desk1 --flake inventory --repo secrets`. The
-   host's `init` makes `bundle.key`, and the record on `host/desk1` is updated
-   in a commit of its own, `host-enroll: desk1, its bundle key`, and pushed.
-   Unless it is given `--forge`, the same run also moves the host to the
-   fleet's registry, as under
-   [Moving a host to delivery](#moving-a-host-to-delivery); with `--forge` the
-   host stays on the forge.
+To give the host a bundle key, sync it to the inventory's pin, then enroll it:
 
-A new host gets its bundle key from the installer, which comes from the
-fleet-manager the inventory pins: pin one with bundle keys before
-`fleetmgr host new`.
+1. `fleetmgr host sync desk1 --flake inventory`.
+2. `fleetmgr host enroll desk1 --flake inventory --repo secrets`. The host's
+   `init` makes `bundle.key`, and the record on `host/desk1` is updated in a
+   commit of its own, `host-enroll: desk1, its bundle key`, and pushed. Unless
+   it is given `--forge`, the same run also moves the host to the fleet's
+   registry, as under [Moving a host to delivery](#moving-a-host-to-delivery);
+   with `--forge` the host stays on the forge.
+
+`fleetmgr host rekey` makes a bundle key for a host that has none, too.
 
 ## When something is wrong
 
@@ -984,7 +939,7 @@ fleet-manager the inventory pins: pin one with bundle keys before
 - **A host says `delivery-refused`: "the registry's manifest for this machine
   is not that of a delivery", or "the file does not hold a bundle padded as a
   delivery's is".** The tag holds something `fleetmgr host deliver` did not push, or
-  the file was not made by this release's `host deliver`. `fleetmgr host deliver` makes
+  the file was not made by `host deliver`. `fleetmgr host deliver` makes
   a new one.
 - **A host says `delivery-refused`: "the registry sent the file on to an
   address this machine does not take it from".** Usually the redirect's host is
@@ -996,7 +951,7 @@ fleet-manager the inventory pins: pin one with bundle keys before
 - **CI skips a host,** and exits 2. If the manifest names older commits than
   the branches, run `fleetmgr host deliver`. If the host's enrollment record names
   no bundle key, see
-  [Hosts from before the bundle key](#hosts-from-before-the-bundle-key).
+  [A host without a bundle key](#a-host-without-a-bundle-key).
 - **A host says `delivery-refused`.** Its file failed a check. `host deliver` makes
   a new one, which is right unless the cause is on the host. Two causes are
   the bundle key. `the download did not finish in its sandbox`, with a unit
@@ -1004,9 +959,9 @@ fleet-manager the inventory pins: pin one with bundle keys before
   `bundle.key`. `the file does not decrypt with this machine's bundle key, or
   it is damaged` means the host's record names another bundle key than the
   host has. For both, run `fleetmgr host enroll desk1 --flake inventory`, then
-  `fleetmgr host deliver desk1`. On a host whose fleet-manager predates bundle keys,
-  `host enroll` stops with a message: see
-  [Hosts from before the bundle key](#hosts-from-before-the-bundle-key).
+  `fleetmgr host deliver desk1`. When `host enroll` stops because the enrollment
+  file names no bundle key, see
+  [A host without a bundle key](#a-host-without-a-bundle-key).
 - **Install prep says the manifest names another commit,** is missing or has
   run out. Run `fleetmgr host deliver desk1`, then prep again. If it says
   `fleet/allowed_signers` in the pinned commit is not your copy, take the change
@@ -1019,9 +974,6 @@ fleet-manager the inventory pins: pin one with bundle keys before
   had no bundle key: see [Variants](secrets-runbooks.md#variants) in
   *Secrets runbooks*.
 
-- **`host deliver --protocol ssh` says `desk1 has no inbox`.** The host runs a
-  system from before delivery over SSH. Deliver it through its registry, or
-  have it sync from there once, then try again.
 - **`host deliver --protocol ssh` says `desk1 did not take the file`.** The run
   shows the end of the host's sync log, which says why. A file refused from the
   inbox raises no notice at the host; its sync fails, with `the file in the

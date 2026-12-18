@@ -13,7 +13,7 @@ credential for any forge to do that. A new host is installed from its file in
 the registry too.
 
 Delivery is optional, host by host. A host that does not turn it on syncs
-exactly as before, with its deploy keys. This chapter says what delivery is,
+from the forge, with its deploy keys. This chapter says what delivery is,
 what the maintainer signs, how a registry carries it, who may push, what
 the registry is trusted with, what a host does, and how a host is
 installed, moved back to the forge and retired. How to set it up is in the
@@ -38,7 +38,6 @@ In this chapter:
 - [When the registry fails](#when-the-registry-fails)
 - [Install, first boot and moving back](#install-first-boot-and-moving-back)
 - [Scaling](#scaling)
-- [Not built yet](#not-built-yet)
 <!-- /book:sections -->
 
 ## Why delivery
@@ -62,7 +61,7 @@ With delivery:
 - What a host takes is something the maintainer signed for that host,
   recently. Not only signed commits, but a signed statement of which commits
   are this host's now.
-- The checks hosts make today stay, branch by branch.
+- Hosts make the same checks, branch by branch.
 - More hosts cost no more per host. A file holds one host's slice and nothing
   of the others.
 
@@ -76,7 +75,7 @@ A host chooses its source with `conf.fleet.delivery`:
 
 | Option | Default | What it is |
 |---|---|---|
-| `url` | `null` | The registry address, `oci://<registry>/<repository>`. `null` is today's path: the forge, with the host's deploy keys |
+| `url` | `null` | The registry address, `oci://<registry>/<repository>`. `null` means the forge, with the host's deploy keys |
 | `id` | `null` | The host's delivery id, 32 hexadecimal digits; needed when `url` is set. A host that sets it and no `url` takes the fleet's `deliveryUrl` |
 | `windowDays` | 14 | How long a manifest is good for; hosts refuse one good for more than twice this |
 | `maxBytes` | 32 MiB | The largest file the host downloads |
@@ -100,7 +99,7 @@ host to delivery](delivery-runbook.md#moving-a-host-to-delivery).
 
 A host with `url` set also needs `conf.secrets.repo.url`, since its file is
 encrypted to its bundle key, which only a host with secrets has, and
-`conf.fleet.repo.url`, which still says where the configuration lives and
+`conf.fleet.repo.url`, which says where the configuration lives and
 which its records name. Its configuration does not build without them, or if
 the `id` or the `url` is not of the right form.
 
@@ -119,7 +118,7 @@ fetch the whole inventory and the whole secrets repository with those keys; on
 a host that has none, it cannot.
 
 **A host without `url` is untouched.** Its syncs, records, assertions and
-notices are what they were.
+notices are the same.
 
 The *delivery id* is a name for the host's file in the registry, its tag, made
 once, at random, by the command that gives the host its address. It is not the
@@ -160,7 +159,7 @@ sequenceDiagram
 3. **Each host** asks the registry for its newest file at its sync, decrypts it
    in a sandbox, and root checks it before using any of it: the manifest's
    signature, host, id and window, then the commits' signatures and the
-   rollback records. Then the sync goes on as it always has.
+   rollback records. Then the sync goes on with its usual checks.
 
 The registry is trusted with history and availability only. Whatever it serves,
 a host runs only what the maintainer signed for it, recently.
@@ -213,7 +212,7 @@ again, so it raises the floors too. It is never the old text with a new date.
 A user's branch that does not descend from its floor was rewritten. `host deliver`
 then does not raise the floor to it, says so, and leaves that host's manifest
 as it was. The tag is pushed with a force, with a lease on the tag as it was
-fetched, and only that one tag: the one forced push of the design.
+fetched, and only that one tag: the only forced push there is.
 
 **CI cannot make one.** When the maintainer changes a host's branch of the
 secrets, the manifest is behind the tip until the maintainer's next
@@ -282,22 +281,14 @@ at least 64 KiB. The host checks the line, takes exactly the bundle's length,
 and refuses the file unless every byte after it is zero. The details are in
 [The encrypted file](delivery-internals.md#the-encrypted-file).
 
-A host that took deliveries before this release cannot read a padded file, and
-refuses it. It never gets the configuration that would teach it the padding.
-Before you upgrade, move such a host back to the forge with the fleetmgr you
-have now, as in
-[Install, first boot and moving back](#install-first-boot-and-moving-back), or
-reach it over SSH. The runbook has the steps for a fleet that ran a store:
-[If you ran a store](delivery-runbook.md#if-you-ran-a-store).
-
 **The fetch.** A host reads the manifest by tag and then the file by its
 digest. The manifest is read with no redirect and a small size limit. The
 file's address may answer with one redirect, and the host follows it only to
 an `https://` host listed in `conf.fleet.delivery.blobHosts`, and sends no
 token there. For `ghcr.io` the list is `pkg-containers.githubusercontent.com`,
-which is where ghcr.io sends downloads today, and why the option exists; for
+which is where ghcr.io sends downloads, and why the option exists; for
 any other registry it is empty, so a registry that redirects needs its hosts
-listed. The installer has no host configuration yet, so it takes the
+listed. The installer has no host configuration, so it takes the
 default list for the registry, not `blobHosts`. A registry of your own that
 redirects downloads cannot install a host until its blob host is in
 `lib/delivery-oci.nix`. The file's size and digest must match the manifest, or
@@ -433,12 +424,12 @@ until after now, and for no longer than twice `windowDays`; `config` and
 after it, and exactly the users the manifest lists.
 
 **The mirrors.** Only when every check has passed is anything recorded. Root
-then fills two repositories, root's alone, that today's syncs fetch from:
+then fills two repositories, root's alone, that the syncs fetch from:
 `/var/lib/fleet-sync/delivery/config.git`, whose branch
 `conf.fleet.repo.ref` is the delivered configuration, and `secrets.git`, with
 `host/<name>` and `user/<u>`. On a delivery host the configuration sync's
 origin and the secrets sync's repository are these two, with no key. What
-follows is the sync as it always was: the signature of every tip against the
+follows is the ordinary sync: the signature of every tip against the
 signers file the host runs, the rollback records of the configuration, the
 host's secrets and each user, the users' own signatures, the snapshot, the
 build and the switch. The freshness record becomes the host's once the syncs
@@ -498,7 +489,7 @@ file](installing.md#from-a-file).
 The escape hatch covers the registry, not the rest of the internet. A file
 carries the configuration and the secrets, not the software, so a host still
 fetches the flake's inputs and the packages from where they live, as it
-always does. When the forge is down too, the run delivers what your clones
+does for any sync. When the forge is down too, the run delivers what your clones
 have, and keeps a manifest it could not push as pending, for the next
 `host deliver` to push first.
 
@@ -559,11 +550,10 @@ the records look at ancestry, not at where a commit came from. They name
 `conf.fleet.repo.url` and not the registry, so turning delivery on is not a
 move.
 
-The order matters for a host that runs a release from before bundle keys. Pin
-a fleet-manager that has them and the OCI path, and sync the host so that it
-runs it. Then `fleetmgr host enroll <host>` makes the host's bundle
-key, records it, and gives the host its id. Before the sync, `host
-enroll` stops, and says to sync the host first. The steps are under
+A host whose enrollment record names no bundle key cannot take deliveries.
+[A host without a bundle
+key](delivery-runbook.md#a-host-without-a-bundle-key) says what to run. The
+steps for the move are under
 [Moving a host to delivery](delivery-runbook.md#moving-a-host-to-delivery).
 
 **A host moving to another registry** keeps its id. It fetches only from the
@@ -591,13 +581,10 @@ last delivery. `host deliver` refuses the last delivery of a host whose
 enrollment record names no deploy keys. The steps are under
 [Moving a host back](delivery-runbook.md#moving-a-host-back). The manifest is
 kept until that delivery has run its window, and then removed. Once the window
-has passed, your run removes the manifest only if the registry holds that last delivery. If
-it never got there, your run signs a new manifest instead, with a fresh window.
-There is no more switching by hand.
+has passed, your run removes the manifest only if the registry holds that
+last delivery. If it never got there, your run signs a new manifest instead,
+with a fresh window.
 
-A host that takes deliveries and has no deploy keys cannot go back to the
-forge: it would have no key to fetch with, and making and registering its keys
-is not built yet. A host that still has its keys moves back as described.
 **Retiring a host** with `fleetmgr secrets host-retire` also deletes its
 manifest, so that nothing more is delivered to it. Its last file stays on its
 disk, and its bundle key opens it for good, so the list of what to rotate says
@@ -612,8 +599,8 @@ them is in [Moving a host to delivery](delivery-runbook.md#moving-a-host-to-deli
 
 ## Scaling
 
-In a measurement on real repositories, a host's file came to about 50 KB after
-a few weeks of commits, and grew by about 1.5 KB for each commit more. sops
+A host's file is about 50 KB after a few weeks of commits, and grows by about
+1.5 KB for each commit more. sops
 encrypts each value on its own, so an edit changes only that value's
 ciphertext, and git packs the rest.
 
@@ -626,7 +613,7 @@ ciphertext, and git packs the rest.
   users changing monthly is about 1 MB after a year. One with 500 users changing
   weekly would pass the 32 MiB cap within a year.
 
-What is built so that the limits show early and the format can grow:
+The limits show early, and the format is versioned:
 
 - **`format: 1`** in every manifest. A host refuses a format it does not know,
   and says which it reads (`delivery_format`).
@@ -636,24 +623,8 @@ What is built so that the limits show early and the format can grow:
 - **The content id.** `host deliver` reads each host's tag, and builds and pushes
   only the hosts whose content id differs.
 
-If a limit is reached, these come next, in the order they would be needed.
-None is built, and each keeps every check a host makes:
-
-1. Per-user parts: a file for each host's own branches, and one for each user,
-   shared by every host that lists the user.
-2. Epochs: start a host's branches again from one signed commit, and say so in
-   the manifest, when a host's own history grows too long.
-3. Incremental bundles: a periodic full bundle and small increments after it.
-4. A signed fleet manifest: one signature over all the hosts' entries.
-5. Reads from a CDN in front of a registry of your own: a change of
-   `blobHosts`, and of `lib/delivery-oci.nix` for the installer.
-
-Where each limit shows, and what each later option would change, is in
-[Scaling and evolution](delivery-internals.md#scaling-and-evolution).
-
-## Not built yet
-
-- **The later options for growth**, in the order given under Scaling.
+Where each limit shows is in
+[Scaling](delivery-internals.md#scaling).
 
 <!-- book:bottom -->
 ---

@@ -861,8 +861,8 @@ re-sign its commit (`git commit --amend -S --no-edit`), then merge that
 locally and push.
 
 **CI for the tool.** A pull request or a push to `main` that changes
-`tools/fleetmgr` runs `gofmt`, `go vet`, the Go tests and
-`nix build .#checks.x86_64-linux.fleetmgr`. A push to `main` then builds static
+`tools/fleetmgr` runs `gofmt`, `go vet`, the Go tests and the tool's Nix build.
+A push to `main` then builds static
 `fleetmgr` binaries for Linux and macOS, on x86_64 and aarch64. It publishes them
 as the latest release, `fleetmgr-<commit>`, with `SHA256SUMS` and a signed
 attestation of where each came from (`gh attestation verify`). The installer
@@ -871,7 +871,8 @@ takes these binaries when it has no pinned commit; see
 
 **The tests.** CI runs the flake checks on GitHub's runners, each check in a
 job of its own, side by side. Each push to a pull request runs the quick
-checks, the `docs` check of this book among them. The VM tests run too once
+checks: those that evaluate, format and build without starting a machine,
+which include the check of this book. The VM tests run too once
 the pull request has the `vm-tests` label
 (`gh pr edit <number> --add-label vm-tests`), and on each push while it has
 it. A run by hand, `gh workflow run checks --ref <branch>`, runs them all. A
@@ -879,11 +880,7 @@ push to `main` does not run them again: a merge moves `main` to the commit
 its pull request already tested. The runners give KVM; a job without it fails
 at once. A check the workflow names in `SKIP` runs in no job. Locally,
 `nix flake check` runs them all,
-or `nix build .#checks.x86_64-linux.<check>` one. The VM tests build their
-hosts from a constant revision, so a commit that changes nothing a test builds
-leaves its result cached. `nix run .#secrets-harness` stands in for the
-secrets repository in a local test; see
-[`tests/secrets/README.md`](../tests/secrets/README.md).
+or `nix build .#checks.x86_64-linux.<check>` one.
 
 ## Homes
 
@@ -934,7 +931,7 @@ in fewer flows:
   `darwin-rebuild` or `system-switch`.
 - There is no sync, no support account and no secrets sync on a Mac. Its
   accounts come from MDM.
-- The Mac's sops wiring points at a secrets snapshot that nothing fills yet,
+- The Mac's sops wiring points at a secrets snapshot that nothing fills,
   and `fleetmgr inventory publish` cuts a host branch for a Mac that no Mac
   fetches.
 
@@ -1093,7 +1090,7 @@ input follows its upstream's default branch.
 | `apple-fonts` | default | SF Pro and SF Mono |
 | `sops-nix` | default | secrets, decrypted with sops at activation |
 | `nixos-raspberrypi` | default | Raspberry Pi board support, for Pi hosts and `rpi-image` |
-| `microvm` | default | microVM guests on `pi-gw` |
+| `microvm` | default | microVM guests |
 
 <!-- book:bottom -->
 ---

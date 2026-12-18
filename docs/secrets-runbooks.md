@@ -135,14 +135,14 @@ address; `fleetmgr repo list` shows the names. The secrets repository has no
 inventory's keys, as the hosts check them. After that, give the name instead of
 a path: `fleetmgr secrets user-password alice laptop1 --repo secrets`. The
 command fetches the clone first. A commit a command does not push stays in that
-clone, and the command says how to push it. A path still works as before. More
+clone, and the command says how to push it. A path works too. More
 on the clones is in
 [The tools' own clones](signing-and-trust.md#the-tools-own-clones) in *Signing commits and trusting them*.
 
 ## Onboarding a machine
 
 The complete flow for a new NixOS host, `laptop1`, with one user, `alice`.
-macOS hosts get the sops wiring but no secrets sync yet, and their accounts
+macOS hosts get the sops wiring but no secrets sync, and their accounts
 come from MDM.
 
 For a host in a private fleet, `fleetmgr host new <host>` does this whole flow
@@ -348,28 +348,28 @@ the TPM as `os-install` printed.
   `--identity /media/usb/laptop1.identity` at the end of the prep line, and
   shred the file afterwards. If the document has a `bundle_key` line, no
   enrollment and no change to a repository or the forge is needed. A document
-  exported before the host had a bundle key has none, and the install makes a
-  new one, which the host's record does not name. For a host that takes
-  deliveries, the installer then finds no file it can open, and waits with
-  "the registry's file was refused (decrypt)". It has erased nothing yet: stop it
-  with Ctrl-D, boot the old install, give it its bundle key (see **Enrolled
-  before the bundle key**), export again and install again. Any other host
-  needs nothing now: `fleetmgr host enroll laptop1 --flake <configuration
-  checkout>` updates its record when it moves to a registry.
-- **Enrolled before the bundle key.** `fleetmgr host deliver` skips the host, with
+  without a `bundle_key` line gets a new bundle key at install, which the
+  host's record does not name. For a host that takes deliveries, the installer
+  then finds no file it can open, and waits with "the registry's file was
+  refused (decrypt)". It has erased nothing: stop it with Ctrl-D, boot the old
+  install, give it its bundle key (see **A host without a bundle key**),
+  export again and install again. Any other host needs nothing:
+  `fleetmgr host enroll laptop1 --flake <configuration checkout>` updates its
+  record when it moves to a registry.
+- **A host without a bundle key.** `fleetmgr host deliver` skips the host, with
   "its enrollment record names no bundle key: run fleetmgr host enroll laptop1
-  to add one". Once the host runs a fleet-manager that has bundle keys, run
-  `fleetmgr host enroll laptop1 --flake <configuration checkout>`. It makes the
-  missing `bundle.key` on the host and keeps its other keys. Then it updates
+  to add one". `fleetmgr host enroll` stops with "the enrollment file from
+  laptop1 names no bundle key: sync laptop1 to the inventory's pin (fleetmgr
+  host sync laptop1), then run this again". Run `fleetmgr host sync laptop1`,
+  then `fleetmgr host enroll laptop1 --flake <configuration checkout>`. It makes
+  the missing `bundle.key` on the host and keeps its other keys. Then it updates
   the host's record in a commit of its own, "host-enroll: laptop1, its bundle
   key", and pushes `host/laptop1`. If the deploy keys are not the record's, it
   refuses. Nothing in the secrets is re-encrypted. For a host that takes
   deliveries, run `fleetmgr host deliver laptop1` after it, since the push moved the
-  host's branch. A host that runs an older fleet-manager makes no bundle key:
-  `host enroll` stops with "laptop1's own fleetmgr-secrets-sync makes no bundle
-  key: sync laptop1 to a fleet-manager that has bundle keys, then run this
-  again", and enrolls nothing. A host in that state needs the order in
-  [Hosts from before the bundle key](delivery-runbook.md#hosts-from-before-the-bundle-key).
+  host's branch. The steps are also in
+  [A host without a bundle key](delivery-runbook.md#a-host-without-a-bundle-key)
+  in *Delivery runbook*.
 - **Reinstall, new identity.** An install from a new prep line writes a new
   enrollment file and shows its SHA-256. Run `fleetmgr secrets host-rekey
   laptop1 --from laptop1.enroll --enroll-sha256 '<the hash shown>'`, which
@@ -552,7 +552,7 @@ the step changes it.
   one over SSH as `support`, so the host must be up. Each refusal says what to
   change first: usually, take the account out of the definition, push, let the
   host switch (`fleetmgr host sync laptop1`), and run it again.
-- **Move a host to a post-quantum key.** `fleetmgr host rekey laptop1` gives an
+- **Re-key a host.** `fleetmgr host rekey laptop1` gives an
   enrolled host a new age key, made on the host, without leaving it a file it
   cannot open. It checks the host first, makes the new key beside the old one,
   re-encrypts the host's files on its branch, pushes after asking, and syncs
@@ -563,12 +563,13 @@ the step changes it.
   started with the new files and no snapshot it keeps needs the old key; the
   command runs the sync once more to drop the older one. The deploy keys and
   the bundle key stay as they are, so there is nothing to register on the
-  forge; a host that had no bundle key gets one, and its new record names it.
+  forge; a host that has no bundle key gets one, and its new record names it.
   If the enrollment file names another bundle key than the record, it stops:
   something else replaced the key, so look at the host first. If a step fails,
   the old key is still there and every file still opens; the same command, run
   again, carries on from there. `fleetmgr host check laptop1` notes the files
-  of a host that still name a classic key, and a classic bundle key.
+  of a host that names a classic key, and a classic bundle key; a re-key
+  replaces them.
 - **Re-key a host** (reinstalled with a new identity).
   `fleetmgr secrets host-rekey laptop1 --from laptop1.enroll --enroll-sha256
   '<the hash shown>'` checks the file against the hash the installer showed,
@@ -597,8 +598,8 @@ the step changes it.
 
 ## Rotating the recovery key
 
-The recovery identity opens every file. A recovery identity made before
-post-quantum keys is classic. You can also move to a new key when the old one may
+The recovery identity opens every file. Rotation replaces a classic identity
+with a post-quantum one. You can also move to a new key when the old one may
 have been exposed, or when you want a fresh one. The move takes two commands,
 and at every point some recovery identity you hold opens every file.
 
@@ -651,9 +652,6 @@ that no file names it, and pushes after asking once. `recovery-previous.pub`
 goes, and the move is over. The old identity now opens none of the files it moved,
 but `~/.fleet/recovery-classic.age` stays. fleetmgr tells you it can go, and
 you delete it yourself.
-
-Keeping the recovery identity on a security key, so that opening it takes a
-touch rather than only a passphrase, comes later.
 
 ## Emergency access
 

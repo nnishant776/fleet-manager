@@ -51,7 +51,7 @@ How it behaves:
 - sudo checks the key held by your agent against `sudoSshKeys`, which are kept in `/etc/ssh/sudo_keys.d/<user>` (owned by root).
 - Login keys in `sshKeys` do not unlock sudo unless they are listed in `sudoSshKeys` too, so the sudo key can be a separate one that you load only when you need it. Keys in `~/.ssh/authorized_keys` never count.
 - Hardware security keys (`sk-ssh-ed25519`) do not work for sudo. The PAM module that checks the key only knows RSA, ECDSA and Ed25519 keys.
-- Without one of these keys, or without the agent, sudo asks for the password as before. `sudo -n`, as scripts use it, works with the key too.
+- Without one of these keys, or without the agent, sudo asks for the password. `sudo -n`, as scripts use it, works with the key too.
 - Only sudo changes. Console login and `su` still need the password, and root login stays off.
 - On a host with secrets the keys come from the secrets repository, not the configuration (`sudoSshKeys` is an error there): set `secrets.sudoKeys = true` and put the keys, one per line, in `sudo_keys` in the account's file for the host (`fleetmgr secrets user-keys admin host --sudo-keys FILE`). sudo reads them at each use from `/run/secrets/users/<user>/sudo_keys`, which is root's, mode 0400, so a change needs no rebuild and the account itself cannot add a key. It works the same way as `sudoSshKeys` otherwise, and is an error on an unprivileged account.
 - Other users on the machine cannot use your agent. Root can, and so can any program running as you. While you are connected, they can use it to run sudo, or to log in to other machines with your key. Forward your agent only to machines you trust.
@@ -119,7 +119,7 @@ origin's `main`. It prints the commands that finish:
 password: NixOS keeps an existing account's ids when the account becomes
 declared. From then on the host is an ordinary managed fleet host: accounts are
 exactly what the configuration declares, so `passwd` and `~/.ssh/authorized_keys`
-no longer stick. An owner who gave their enrollment file (`--from ann.enroll`,
+do not stick. An owner who gave their enrollment file (`--from ann.enroll`,
 made by `fleetmgr user init`) changes the password and keys themselves with
 `fleetmgr user`; otherwise they ask the maintainer.
 

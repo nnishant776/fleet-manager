@@ -29,7 +29,6 @@ In this chapter:
 - [Runbooks](#runbooks)
 - [On the installer](#on-the-installer)
 - [fleetmgr secrets](#fleetmgr-secrets)
-- [The old name](#the-old-name)
 <!-- /book:sections -->
 
 ## Installing it
@@ -80,7 +79,7 @@ shows how to type it, examples, what it does and its steps.
 
 Enter opens the command's options, one row for each flag. A star marks the
 rows the command needs. The configuration comes first, here `/etc/nixos`. The
-host has no value yet: Enter on its row lists the hosts the configuration
+host has no value: Enter on its row lists the hosts the configuration
 defines.
 
 <picture>
@@ -177,7 +176,7 @@ these files itself, laid out with nixfmt:
 
 fleetmgr reads every `.nix` file of the folder, and the files they import from
 inside the folder. It changes a setting where it is defined, in any of these
-files, including ones you wrote by hand. A setting defined nowhere yet goes to
+files, including ones you wrote by hand. A setting defined nowhere goes to
 the file for its kind (`conf.*` to `conf.nix`). Nothing moves between files.
 
 A setting also set elsewhere at the same priority, for example in a module, is
@@ -228,6 +227,11 @@ anything else, and `--all` drops every run's. The menu lists unfinished runs
 first: opening one fills in its options with the answers it kept, and `x` on
 one drops them, after asking. Kept answers expire after 14 days.
 
+The tool keeps its state in `~/.local/state/fleet` and `~/.local/share/fleet`:
+your trusted keys, trusted commits and the tools' own clones. Hosts keep theirs
+in `/var/lib/fleet` and `/var/lib/fleet-sync`. The configuration's options are
+`conf.fleet`, since they are about the fleet, not the tool.
+
 ## A key on a security key
 
 A key kept on a security key, such as a YubiKey (type `sk-ssh-ed25519`),
@@ -269,7 +273,7 @@ lines only inform: a machine without a security key is fine.
 
 Each command has a page in [`tools/fleetmgr/runbooks`](../tools/fleetmgr/runbooks/README.md)
 with its flags and its steps. `fleetmgr docs` writes the pages from the commands
-themselves, and the tests fail when they are out of date.
+themselves, and `fleetmgr docs --check` fails while they are out of date.
 
 ## On the installer
 
@@ -304,11 +308,12 @@ identity: it makes a missing bundle key and updates the host's record, and a
 host that takes deliveries is then delivered again, to that key. A host that
 still fetches from the forge moves to the fleet's registry in the same run,
 unless you give `--forge`. The host's own `fleetmgr-secrets-sync` makes the
-key, so the host must run a fleet-manager that has bundle keys. If it runs an
-older one, `host enroll` stops with "desk1's own fleetmgr-secrets-sync makes no bundle
-key: sync desk1 to a fleet-manager that has bundle keys, then run this
-again", and enrolls nothing. A host in that state needs the order in
-[Hosts from before the bundle key](delivery-runbook.md#hosts-from-before-the-bundle-key).
+key. When the enrollment file that `host enroll` copies from the host names no
+bundle key, it stops with "the enrollment file from desk1 names no bundle key:
+sync desk1 to the inventory's pin (fleetmgr host sync desk1), then run this
+again", and enrolls nothing. Run `fleetmgr host sync desk1`, then
+`fleetmgr host enroll desk1`. See
+[A host without a bundle key](delivery-runbook.md#a-host-without-a-bundle-key).
 `fleetmgr host rekey` moves an enrolled host to a new, post-quantum age key,
 and keeps its bundle key, or makes one for a host that has none.
 `fleetmgr host check` notes the host's files that still name a classic key,
@@ -319,38 +324,6 @@ enrollment file with `--from` and the SHA-256 the installer showed for it with
 `--enroll-sha256`, and refuse a file that does not match. Without the flag,
 each asks for the hash on a terminal. `host enroll` and `host adopt` copy the
 file from the host over SSH and compare the SHA-256 on both ends themselves.
-
-## The old name
-
-Until November 2026 the tool was called `fleet`, and its shell twin
-`fleet-secrets`. The programs on hosts were `fleet-sync-now`,
-`fleet-secrets-sync` and the rest. It was renamed because nixpkgs already has
-`fleet` and `fleetctl`, the server and admin tool of FleetDM, a
-device-management product that a fleet like this one might also run.
-
-Every command is the same with the new name: `fleet host check` is now
-`fleetmgr host check`. To move over, remove the old install and install the new
-one:
-
-```bash
-nix profile remove fleet
-nix profile install /etc/nixos#fleetmgr
-```
-
-Also rename any `FLEET_*` variable you set, such as `FLEET_THEME` or
-`FLEET_SECRETS_REPO`, to `FLEETMGR_*`.
-
-Some things did not change. The tool's state stays in `~/.local/state/fleet` and
-`~/.local/share/fleet`, so your trusted keys, trusted commits and the tools' own
-clones carry over. So does the `gpg.ssh.allowedSignersFile` setting in your
-checkouts, which points there. On hosts, `/var/lib/fleet` and
-`/var/lib/fleet-sync` stay too. The configuration still says `conf.fleet`, since
-it is about the fleet, not the tool.
-
-A host gets the new program names when its branch of the inventory pins a
-fleet-manager commit that has them; until then it still has the old ones. Move
-the pin and publish the branches with `fleetmgr inventory pin --publish` before
-you enroll a new host with `fleetmgr host enroll`.
 
 <!-- book:bottom -->
 ---
