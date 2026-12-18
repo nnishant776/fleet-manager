@@ -29,7 +29,9 @@ var Docs = &engine.Flow{
 		"top and bottom of every page, lists each chapter's sections before the first\n" +
 		"of them, writes the contents into the preface, README.md, and writes the\n" +
 		"index, index.md, from the glossary, the configuration reference and the\n" +
-		"commands.\n\n" +
+		"commands. It also draws the pictures of the menu that the guide shows, in\n" +
+		ScreenDir + "/, from the menu itself, with example hosts: each as SVG,\n" +
+		"once for a dark background and once for a light one.\n\n" +
 		"Run it after changing a flow or the guide, and commit the pages with the\n" +
 		"change; the tests fail while the runbooks are out of date, and --check fails\n" +
 		"while any page is, or a link leads nowhere.",
@@ -40,13 +42,14 @@ var Docs = &engine.Flow{
 		{Name: "guide", Prompt: "Directory of the guide", Help: "The guide, with its SUMMARY.md; " + GuideDir + " in the checkout this is run in by default",
 			Default: atTop(GuideDir)},
 		{Name: "check", Bool: true, Prompt: "Only check the pages?",
-			Help: "Write nothing; fail if a page would change, a page and SUMMARY.md disagree, or a link leads nowhere"},
+			Help: "Write nothing; fail if a page or a picture would change, a page and SUMMARY.md disagree, or a link leads nowhere"},
 	},
 	Steps: []engine.Step{{
 		Title: "Write the pages, or check them",
 		Why: "The runbooks, one page per command and an index, README.md, and the guide's generated parts: each chapter's number, " +
-			"the links at its top and bottom, the list of its sections, the contents and the index. Pages that would not change are left alone, and pages of " +
-			"commands that no longer exist are removed. With --check nothing is written: it fails if a page would change, a page and " +
+			"the links at its top and bottom, the list of its sections, the contents and the index; and the pictures of the menu, in " + ScreenDir + ". " +
+			"Pages and pictures that would not change are left alone, and pages of commands that no longer exist, and pictures no longer drawn, " +
+			"are removed. With --check nothing is written: it fails if a page or a picture would change, a page and " +
 			"SUMMARY.md disagree, or a link points at a file or a heading that does not exist.",
 	}},
 }
@@ -66,17 +69,17 @@ func atTop(dir string) func(*engine.Ctx) (string, error) {
 	}
 }
 
-// staleRunbooks compares the pages with what is in dir: the pages that are
-// new or differ, and the files that no flow writes any more.
-func staleRunbooks(dir string, pages map[string]string) (changed, gone []string) {
-	for name, text := range pages {
+// stale compares the files with what is in dir: the files that are new or
+// differ, and those ending in ext that nothing writes any more.
+func stale(dir string, files map[string]string, ext string) (changed, gone []string) {
+	for name, text := range files {
 		if old, err := os.ReadFile(filepath.Join(dir, name)); err != nil || string(old) != text {
 			changed = append(changed, name)
 		}
 	}
 	entries, _ := os.ReadDir(dir)
 	for _, e := range entries {
-		if _, ok := pages[e.Name()]; !ok && strings.HasSuffix(e.Name(), ".md") {
+		if _, ok := files[e.Name()]; !ok && strings.HasSuffix(e.Name(), ext) {
 			gone = append(gone, e.Name())
 		}
 	}
@@ -119,8 +122,15 @@ func writeDocs(x *engine.Ctx) error {
 		return fmt.Sprintf("%s:%d: %s", show(path), line, what)
 	}
 
-	runbooks := engine.Runbooks(All())
-	changed, gone := staleRunbooks(out, runbooks)
+	// The runbooks and the pictures are written whole, each set in a
+	// directory of its own.
+	sets := []*written{
+		{dir: out, files: engine.Runbooks(All()), ext: ".md", orphan: "no command writes it"},
+		{dir: filepath.Join(guide, screenSub), files: screenFiles(), ext: ".svg", orphan: "no picture is drawn to it"},
+	}
+	for _, s := range sets {
+		s.changed, s.gone = stale(s.dir, s.files, s.ext)
+	}
 	b, err := book.Make(guide, indexCommands())
 	if err != nil {
 		return err
@@ -135,24 +145,28 @@ func writeDocs(x *engine.Ctx) error {
 	if err != nil {
 		return err
 	}
-	for name, text := range runbooks {
-		files[filepath.Join(out, name)] = text
+	for _, s := range sets {
+		for name, text := range s.files {
+			files[filepath.Join(s.dir, name)] = text
+		}
 	}
 	warnings := append(slices.Clone(b.Warnings), book.Links(files)...)
 	pages := b.Changed()
 
 	if x.Value("check") == "true" {
 		var problems []string
-		for _, name := range changed {
-			path := filepath.Join(out, name)
-			if old, err := os.ReadFile(path); err == nil {
-				problems = append(problems, at(path, book.FirstChange(string(old), runbooks[name]), "out of date; fleetmgr docs writes it"))
-			} else {
-				problems = append(problems, at(path, 1, "missing; fleetmgr docs writes it"))
+		for _, s := range sets {
+			for _, name := range s.changed {
+				path := filepath.Join(s.dir, name)
+				if old, err := os.ReadFile(path); err == nil {
+					problems = append(problems, at(path, book.FirstChange(string(old), s.files[name]), "out of date; fleetmgr docs writes it"))
+				} else {
+					problems = append(problems, at(path, 1, "missing; fleetmgr docs writes it"))
+				}
 			}
-		}
-		for _, name := range gone {
-			problems = append(problems, at(filepath.Join(out, name), 1, "no command writes it; fleetmgr docs removes it"))
+			for _, name := range s.gone {
+				problems = append(problems, at(filepath.Join(s.dir, name), 1, s.orphan+"; fleetmgr docs removes it"))
+			}
 		}
 		for _, c := range pages {
 			if c.New {
@@ -170,22 +184,24 @@ func writeDocs(x *engine.Ctx) error {
 			}
 			return fmt.Errorf("%d problems in the runbooks and the guide", len(problems))
 		}
-		x.UI.OK("the runbooks and the guide are current, and every link leads somewhere")
+		x.UI.OK("the runbooks and the guide, with its pictures, are current, and every link leads somewhere")
 		return nil
 	}
 
 	for _, p := range warnings {
 		x.UI.Note(at(p.File, p.Line, p.What))
 	}
-	if len(changed) == 0 && len(gone) == 0 && len(pages) == 0 {
-		x.UI.OK("the runbooks in " + show(out) + " and the guide in " + show(guide) + " are current")
+	if len(sets[0].changed)+len(sets[0].gone)+len(sets[1].changed)+len(sets[1].gone)+len(pages) == 0 {
+		x.UI.OK("the runbooks in " + show(out) + " and the guide in " + show(guide) + ", with its pictures, are current")
 		return nil
 	}
-	for _, name := range changed {
-		x.UI.Text("write  " + show(filepath.Join(out, name)))
-	}
-	for _, name := range gone {
-		x.UI.Text("remove " + show(filepath.Join(out, name)))
+	for _, s := range sets {
+		for _, name := range s.changed {
+			x.UI.Text("write  " + show(filepath.Join(s.dir, name)))
+		}
+		for _, name := range s.gone {
+			x.UI.Text("remove " + show(filepath.Join(s.dir, name)))
+		}
 	}
 	for _, c := range pages {
 		x.UI.Text("write  " + show(c.File))
@@ -193,16 +209,8 @@ func writeDocs(x *engine.Ctx) error {
 	if ok, err := x.Approve("Write them?"); !ok || err != nil {
 		return err
 	}
-	if err := os.MkdirAll(out, 0o755); err != nil {
-		return err
-	}
-	for _, name := range changed {
-		if err := os.WriteFile(filepath.Join(out, name), []byte(runbooks[name]), 0o644); err != nil {
-			return err
-		}
-	}
-	for _, name := range gone {
-		if err := os.Remove(filepath.Join(out, name)); err != nil {
+	for _, s := range sets {
+		if err := s.write(); err != nil {
 			return err
 		}
 	}
@@ -212,5 +220,32 @@ func writeDocs(x *engine.Ctx) error {
 		}
 	}
 	x.UI.OK("written; commit them with the change")
+	return nil
+}
+
+// written is a directory of files that fleetmgr docs writes whole: the
+// runbooks, or the pictures. changed and gone are what stale found; orphan
+// says why a file that is gone is removed.
+type written struct {
+	dir, ext, orphan string
+	files            map[string]string
+	changed, gone    []string
+}
+
+// write writes the files that changed and removes those that are gone.
+func (s *written) write() error {
+	if err := os.MkdirAll(s.dir, 0o755); err != nil {
+		return err
+	}
+	for _, name := range s.changed {
+		if err := os.WriteFile(filepath.Join(s.dir, name), []byte(s.files[name]), 0o644); err != nil {
+			return err
+		}
+	}
+	for _, name := range s.gone {
+		if err := os.Remove(filepath.Join(s.dir, name)); err != nil {
+			return err
+		}
+	}
 	return nil
 }

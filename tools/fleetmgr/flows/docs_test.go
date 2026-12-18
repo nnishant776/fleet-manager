@@ -12,7 +12,7 @@ import (
 
 // The runbooks in the repository are the ones the flows write.
 func TestRunbooksAreCurrent(t *testing.T) {
-	changed, gone := staleRunbooks("../runbooks", engine.Runbooks(All()))
+	changed, gone := stale("../runbooks", engine.Runbooks(All()), ".md")
 	if len(changed) > 0 || len(gone) > 0 {
 		t.Errorf("the runbooks are out of date (to write: %v, to remove: %v): run `go run . docs --yes` in tools/fleetmgr and commit them",
 			changed, gone)

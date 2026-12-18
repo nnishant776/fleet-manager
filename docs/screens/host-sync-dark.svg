@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="932" height="352" viewBox="0 0 932 352" role="img" aria-labelledby="title" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'DejaVu Sans Mono', 'Liberation Mono', monospace" font-size="15" xml:space="preserve">
+<title id="title">The options of fleetmgr host sync</title>
+<style>text{white-space:pre}</style>
+<rect width="100%" height="100%" rx="8" fill="#0d1117"/>
+<rect x="25" y="76" width="477" height="20" fill="#444444"/>
+<path d="M178 46 L502 46 M25 286 L502 286 M20.5 50.5 L20.5 281.5 M506.5 50.5 L506.5 281.5 M25 46 A4.5 4.5 0 0 0 20.5 50.5 M502 46 A4.5 4.5 0 0 1 506.5 50.5 M25 286 A4.5 4.5 0 0 1 20.5 281.5 M502 286 A4.5 4.5 0 0 0 506.5 281.5" stroke="#58a6ff" stroke-width="1.2" fill="none"/>
+<path d="M637 46 L907 46 M520 286 L907 286 M515.5 50.5 L515.5 281.5 M911.5 50.5 L911.5 281.5 M520 46 A4.5 4.5 0 0 0 515.5 50.5 M907 46 A4.5 4.5 0 0 1 911.5 50.5 M520 286 A4.5 4.5 0 0 1 515.5 281.5 M907 286 A4.5 4.5 0 0 0 911.5 281.5" stroke="#8b949e" stroke-width="1.2" fill="none"/>
+<text x="25" y="31" fill="#e6edf3" textLength="198" lengthAdjust="spacingAndGlyphs" font-weight="bold">fleetmgr › host › sync</text>
+<text x="34" y="51" fill="#e6edf3" textLength="135" lengthAdjust="spacingAndGlyphs" font-weight="bold">Sync a host now</text>
+<text x="529" y="51" fill="#e6edf3" textLength="99" lengthAdjust="spacingAndGlyphs" font-weight="bold">Which host?</text>
+<text x="43" y="71" fill="#e6edf3" textLength="54" lengthAdjust="spacingAndGlyphs">flake*</text>
+<text x="133" y="71" fill="#8b949e" textLength="198" lengthAdjust="spacingAndGlyphs">/etc/nixos (default) ▾</text>
+<text x="520" y="71" fill="#e6edf3" textLength="378" lengthAdjust="spacingAndGlyphs">A host of the configuration (hosts/&lt;name&gt;)</text>
+<text x="25" y="91" fill="#ffffff" textLength="171" lengthAdjust="spacingAndGlyphs" font-weight="bold">› host*     desk1 ▾</text>
+<text x="43" y="111" fill="#e6edf3" textLength="72" lengthAdjust="spacingAndGlyphs">address*</text>
+<text x="133" y="111" fill="#8b949e" textLength="135" lengthAdjust="spacingAndGlyphs">desk1 (default)</text>
+<text x="520" y="111" fill="#e6edf3" textLength="54" lengthAdjust="spacingAndGlyphs" font-weight="bold">--host</text>
+<text x="43" y="131" fill="#e6edf3" textLength="45" lengthAdjust="spacingAndGlyphs">user*</text>
+<text x="133" y="131" fill="#8b949e" textLength="153" lengthAdjust="spacingAndGlyphs">support (default)</text>
+<text x="520" y="131" fill="#8b949e" textLength="324" lengthAdjust="spacingAndGlyphs">Enter opens the list to choose from.</text>
+<text x="34" y="171" fill="#d29922" textLength="117" lengthAdjust="spacingAndGlyphs" font-weight="bold">Every command</text>
+<text x="43" y="191" fill="#e6edf3" textLength="117" lengthAdjust="spacingAndGlyphs">dry-run   [ ]</text>
+<text x="43" y="211" fill="#e6edf3" textLength="117" lengthAdjust="spacingAndGlyphs">yes       [ ]</text>
+<text x="43" y="231" fill="#e6edf3" textLength="117" lengthAdjust="spacingAndGlyphs">verbose   [ ]</text>
+<text x="43" y="271" fill="#e6edf3" textLength="27" lengthAdjust="spacingAndGlyphs" font-weight="bold">Run</text>
+<text x="25" y="311" fill="#58a6ff" textLength="9" lengthAdjust="spacingAndGlyphs" font-weight="bold">$</text>
+<text x="43" y="311" fill="#e6edf3" textLength="387" lengthAdjust="spacingAndGlyphs">fleetmgr host sync desk1 --flake /etc/nixos</text>
+<text x="25" y="331" fill="#8b949e" textLength="738" lengthAdjust="spacingAndGlyphs">↑↓ move · enter choose · x default · r run · esc back · tab docs · ? keys · q quit</text>
+</svg>

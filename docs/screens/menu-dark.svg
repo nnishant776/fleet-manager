@@ -1,0 +1,54 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="932" height="632" viewBox="0 0 932 632" role="img" aria-labelledby="title" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'DejaVu Sans Mono', 'Liberation Mono', monospace" font-size="15" xml:space="preserve">
+<title id="title">The fleetmgr menu</title>
+<style>text{white-space:pre}</style>
+<rect width="100%" height="100%" rx="8" fill="#0d1117"/>
+<rect x="25" y="76" width="387" height="20" fill="#444444"/>
+<path d="M115 46 L412 46 M25 586 L412 586 M20.5 50.5 L20.5 581.5 M416.5 50.5 L416.5 581.5 M25 46 A4.5 4.5 0 0 0 20.5 50.5 M412 46 A4.5 4.5 0 0 1 416.5 50.5 M25 586 A4.5 4.5 0 0 1 20.5 581.5 M412 586 A4.5 4.5 0 0 0 416.5 581.5" stroke="#58a6ff" stroke-width="1.2" fill="none"/>
+<path d="M574 46 L907 46 M430 586 L907 586 M425.5 50.5 L425.5 581.5 M911.5 50.5 L911.5 581.5 M430 46 A4.5 4.5 0 0 0 425.5 50.5 M907 46 A4.5 4.5 0 0 1 911.5 50.5 M430 586 A4.5 4.5 0 0 1 425.5 581.5 M907 586 A4.5 4.5 0 0 0 911.5 581.5" stroke="#8b949e" stroke-width="1.2" fill="none"/>
+<text x="25" y="31" fill="#e6edf3" textLength="306" lengthAdjust="spacingAndGlyphs" font-weight="bold">fleetmgr · What do you want to do?</text>
+<text x="34" y="51" fill="#e6edf3" textLength="72" lengthAdjust="spacingAndGlyphs" font-weight="bold">Commands</text>
+<text x="439" y="51" fill="#e6edf3" textLength="126" lengthAdjust="spacingAndGlyphs" font-weight="bold">Work on a host</text>
+<text x="34" y="71" fill="#d29922" textLength="45" lengthAdjust="spacingAndGlyphs" font-weight="bold">Hosts</text>
+<text x="430" y="71" fill="#58a6ff" textLength="189" lengthAdjust="spacingAndGlyphs" font-weight="bold">fleetmgr host COMMAND</text>
+<text x="25" y="91" fill="#ffffff" textLength="162" lengthAdjust="spacingAndGlyphs" font-weight="bold">› Work on a host ›</text>
+<text x="43" y="111" fill="#e6edf3" textLength="306" lengthAdjust="spacingAndGlyphs">Manage the support account's key ›</text>
+<text x="430" y="111" fill="#e6edf3" textLength="396" lengthAdjust="spacingAndGlyphs">Work on one host: check it, its secrets, its</text>
+<text x="43" y="131" fill="#e6edf3" textLength="270" lengthAdjust="spacingAndGlyphs">Manage the private inventory ›</text>
+<text x="430" y="131" fill="#e6edf3" textLength="99" lengthAdjust="spacingAndGlyphs">enrollment.</text>
+<text x="34" y="151" fill="#d29922" textLength="108" lengthAdjust="spacingAndGlyphs" font-weight="bold">This machine</text>
+<text x="43" y="171" fill="#e6edf3" textLength="288" lengthAdjust="spacingAndGlyphs">Install a host on this machine ›</text>
+<text x="430" y="171" fill="#e6edf3" textLength="72" lengthAdjust="spacingAndGlyphs" font-weight="bold">Commands</text>
+<text x="43" y="191" fill="#e6edf3" textLength="351" lengthAdjust="spacingAndGlyphs">Set up this machine as the maintainer's</text>
+<text x="430" y="191" fill="#e6edf3" textLength="108" lengthAdjust="spacingAndGlyphs" font-weight="bold">Check a host</text>
+<text x="43" y="211" fill="#e6edf3" textLength="243" lengthAdjust="spacingAndGlyphs">Manage the keys you trust ›</text>
+<text x="448" y="211" fill="#e6edf3" textLength="171" lengthAdjust="spacingAndGlyphs">fleetmgr host check</text>
+<text x="43" y="231" fill="#e6edf3" textLength="342" lengthAdjust="spacingAndGlyphs">Change the key you sign commits with ›</text>
+<text x="430" y="231" fill="#e6edf3" textLength="135" lengthAdjust="spacingAndGlyphs" font-weight="bold">Sync a host now</text>
+<text x="43" y="251" fill="#e6edf3" textLength="270" lengthAdjust="spacingAndGlyphs">Manage the tools' own clones ›</text>
+<text x="448" y="251" fill="#e6edf3" textLength="162" lengthAdjust="spacingAndGlyphs">fleetmgr host sync</text>
+<text x="43" y="271" fill="#e6edf3" textLength="369" lengthAdjust="spacingAndGlyphs">Check this machine has the tools fleetmg…</text>
+<text x="430" y="271" fill="#e6edf3" textLength="387" lengthAdjust="spacingAndGlyphs" font-weight="bold">Reboot a host, and wait for it to come back</text>
+<text x="43" y="291" fill="#e6edf3" textLength="306" lengthAdjust="spacingAndGlyphs">See the runs that did not finish ›</text>
+<text x="448" y="291" fill="#e6edf3" textLength="180" lengthAdjust="spacingAndGlyphs">fleetmgr host reboot</text>
+<text x="34" y="311" fill="#d29922" textLength="63" lengthAdjust="spacingAndGlyphs" font-weight="bold">Secrets</text>
+<text x="430" y="311" fill="#e6edf3" textLength="477" lengthAdjust="spacingAndGlyphs" font-weight="bold">Change one of a host's settings (conf.*) in the inven</text>
+<text x="43" y="331" fill="#e6edf3" textLength="279" lengthAdjust="spacingAndGlyphs">Manage the secrets repository ›</text>
+<text x="448" y="331" fill="#e6edf3" textLength="153" lengthAdjust="spacingAndGlyphs">fleetmgr host set</text>
+<text x="34" y="351" fill="#d29922" textLength="144" lengthAdjust="spacingAndGlyphs" font-weight="bold">Your own account</text>
+<text x="430" y="351" fill="#e6edf3" textLength="387" lengthAdjust="spacingAndGlyphs" font-weight="bold">Add or change a host secret, and declare it</text>
+<text x="43" y="371" fill="#e6edf3" textLength="288" lengthAdjust="spacingAndGlyphs">Manage your own keys and files ›</text>
+<text x="448" y="371" fill="#e6edf3" textLength="180" lengthAdjust="spacingAndGlyphs">fleetmgr host secret</text>
+<text x="34" y="391" fill="#d29922" textLength="36" lengthAdjust="spacingAndGlyphs" font-weight="bold">More</text>
+<text x="430" y="391" fill="#e6edf3" textLength="378" lengthAdjust="spacingAndGlyphs" font-weight="bold">Enroll a running host in the secrets setup</text>
+<text x="43" y="411" fill="#e6edf3" textLength="369" lengthAdjust="spacingAndGlyphs">Write the runbooks and the guide's gener…</text>
+<text x="448" y="411" fill="#e6edf3" textLength="180" lengthAdjust="spacingAndGlyphs">fleetmgr host enroll</text>
+<text x="430" y="431" fill="#e6edf3" textLength="342" lengthAdjust="spacingAndGlyphs" font-weight="bold">Move a host to a new, post-quantum key</text>
+<text x="448" y="451" fill="#e6edf3" textLength="171" lengthAdjust="spacingAndGlyphs">fleetmgr host rekey</text>
+<text x="430" y="471" fill="#e6edf3" textLength="468" lengthAdjust="spacingAndGlyphs" font-weight="bold">Adopt a machine, or a personal machine's owner, into</text>
+<text x="448" y="491" fill="#e6edf3" textLength="171" lengthAdjust="spacingAndGlyphs">fleetmgr host adopt</text>
+<text x="430" y="511" fill="#e6edf3" textLength="468" lengthAdjust="spacingAndGlyphs" font-weight="bold">Set up a new host in the inventory, and enroll it as</text>
+<text x="448" y="531" fill="#e6edf3" textLength="153" lengthAdjust="spacingAndGlyphs">fleetmgr host new</text>
+<text x="430" y="551" fill="#e6edf3" textLength="441" lengthAdjust="spacingAndGlyphs" font-weight="bold">Deliver hosts through their registry, or over SSH</text>
+<text x="448" y="571" fill="#e6edf3" textLength="189" lengthAdjust="spacingAndGlyphs">fleetmgr host deliver</text>
+<text x="25" y="611" fill="#8b949e" textLength="774" lengthAdjust="spacingAndGlyphs">↑↓ move · enter open · / filter · d hide docs · tab docs · &lt; &gt; width · ? keys · q quit</text>
+</svg>

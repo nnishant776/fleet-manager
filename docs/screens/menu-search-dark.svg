@@ -1,0 +1,36 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="932" height="632" viewBox="0 0 932 632" role="img" aria-labelledby="title" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'DejaVu Sans Mono', 'Liberation Mono', monospace" font-size="15" xml:space="preserve">
+<title id="title">Searching the fleetmgr menu for sync</title>
+<style>text{white-space:pre}</style>
+<rect width="100%" height="100%" rx="8" fill="#0d1117"/>
+<rect x="25" y="56" width="387" height="20" fill="#444444"/>
+<path d="M115 46 L412 46 M25 586 L412 586 M20.5 50.5 L20.5 581.5 M416.5 50.5 L416.5 581.5 M25 46 A4.5 4.5 0 0 0 20.5 50.5 M412 46 A4.5 4.5 0 0 1 416.5 50.5 M25 586 A4.5 4.5 0 0 1 20.5 581.5 M412 586 A4.5 4.5 0 0 0 416.5 581.5" stroke="#58a6ff" stroke-width="1.2" fill="none"/>
+<path d="M583 46 L907 46 M430 586 L907 586 M425.5 50.5 L425.5 581.5 M911.5 50.5 L911.5 581.5 M430 46 A4.5 4.5 0 0 0 425.5 50.5 M907 46 A4.5 4.5 0 0 1 911.5 50.5 M430 586 A4.5 4.5 0 0 1 425.5 581.5 M907 586 A4.5 4.5 0 0 0 911.5 581.5" stroke="#8b949e" stroke-width="1.2" fill="none"/>
+<text x="25" y="31" fill="#e6edf3" textLength="306" lengthAdjust="spacingAndGlyphs" font-weight="bold">fleetmgr · What do you want to do?</text>
+<text x="34" y="51" fill="#e6edf3" textLength="72" lengthAdjust="spacingAndGlyphs" font-weight="bold">Commands</text>
+<text x="439" y="51" fill="#e6edf3" textLength="135" lengthAdjust="spacingAndGlyphs" font-weight="bold">Sync a host now</text>
+<text x="25" y="71" fill="#ffffff" textLength="153" lengthAdjust="spacingAndGlyphs" font-weight="bold">› Sync a host now</text>
+<text x="430" y="71" fill="#58a6ff" textLength="225" lengthAdjust="spacingAndGlyphs" font-weight="bold">fleetmgr host sync [HOST]</text>
+<text x="43" y="91" fill="#e6edf3" textLength="369" lengthAdjust="spacingAndGlyphs">Review and accept the new commits of you…</text>
+<text x="448" y="111" fill="#8b949e" textLength="198" lengthAdjust="spacingAndGlyphs">fleetmgr host sync pi1</text>
+<text x="448" y="131" fill="#8b949e" textLength="396" lengthAdjust="spacingAndGlyphs">fleetmgr host sync pi-gw --address 192.0.2.9</text>
+<text x="430" y="171" fill="#e6edf3" textLength="468" lengthAdjust="spacingAndGlyphs">Have a host fetch its configuration and secrets now,</text>
+<text x="430" y="191" fill="#e6edf3" textLength="477" lengthAdjust="spacingAndGlyphs">rather than at its next timer, and check what it then</text>
+<text x="430" y="211" fill="#e6edf3" textLength="45" lengthAdjust="spacingAndGlyphs">runs.</text>
+<text x="430" y="251" fill="#e6edf3" textLength="396" lengthAdjust="spacingAndGlyphs">Logs in to the host as support, with nothing</text>
+<text x="430" y="271" fill="#e6edf3" textLength="450" lengthAdjust="spacingAndGlyphs">forwarded, and starts its sync at once, instead of</text>
+<text x="430" y="291" fill="#e6edf3" textLength="450" lengthAdjust="spacingAndGlyphs">waiting for its timer: the host fetches its branch</text>
+<text x="430" y="311" fill="#e6edf3" textLength="477" lengthAdjust="spacingAndGlyphs">and its secrets, checks that they are signed by a key</text>
+<text x="430" y="331" fill="#e6edf3" textLength="441" lengthAdjust="spacingAndGlyphs">it trusts, and switches to what it gets. fleetmgr</text>
+<text x="430" y="351" fill="#e6edf3" textLength="477" lengthAdjust="spacingAndGlyphs">waits for the sync to end, shows the host's log if it</text>
+<text x="430" y="371" fill="#e6edf3" textLength="468" lengthAdjust="spacingAndGlyphs">failed, and checks that the host now runs the newest</text>
+<text x="430" y="391" fill="#e6edf3" textLength="441" lengthAdjust="spacingAndGlyphs">commit of its branch. Then it reports the same as</text>
+<text x="430" y="411" fill="#e6edf3" textLength="423" lengthAdjust="spacingAndGlyphs">fleetmgr host check: configuration, secrets and</text>
+<text x="430" y="431" fill="#e6edf3" textLength="414" lengthAdjust="spacingAndGlyphs">health. It stops at the first step that fails.</text>
+<text x="430" y="471" fill="#e6edf3" textLength="45" lengthAdjust="spacingAndGlyphs" font-weight="bold">Steps</text>
+<text x="439" y="491" fill="#e6edf3" textLength="315" lengthAdjust="spacingAndGlyphs">1 Bring the tool's clone up to date</text>
+<text x="457" y="511" fill="#8b949e" textLength="423" lengthAdjust="spacingAndGlyphs">You named a repository, so the command works in</text>
+<text x="457" y="531" fill="#8b949e" textLength="414" lengthAdjust="spacingAndGlyphs">the tool's own clone of it. It is fetched, and</text>
+<text x="457" y="551" fill="#8b949e" textLength="450" lengthAdjust="spacingAndGlyphs">main's newest commit is taken only if it is signed</text>
+<text x="430" y="571" fill="#8b949e" textLength="117" lengthAdjust="spacingAndGlyphs">↓ more (pgdn)</text>
+<text x="25" y="611" fill="#8b949e" textLength="225" lengthAdjust="spacingAndGlyphs">filter: sync▏ · esc clear</text>
+</svg>

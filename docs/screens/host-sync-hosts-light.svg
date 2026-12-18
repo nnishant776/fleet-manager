@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="932" height="352" viewBox="0 0 932 352" role="img" aria-labelledby="title" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'DejaVu Sans Mono', 'Liberation Mono', monospace" font-size="15" xml:space="preserve">
+<title id="title">Choosing the host for fleetmgr host sync</title>
+<style>text{white-space:pre}</style>
+<rect width="100%" height="100%" rx="8" fill="#ffffff"/>
+<rect x="25" y="56" width="477" height="20" fill="#d0d0d0"/>
+<path d="M142 46 L502 46 M25 286 L502 286 M20.5 50.5 L20.5 281.5 M506.5 50.5 L506.5 281.5 M25 46 A4.5 4.5 0 0 0 20.5 50.5 M502 46 A4.5 4.5 0 0 1 506.5 50.5 M25 286 A4.5 4.5 0 0 1 20.5 281.5 M502 286 A4.5 4.5 0 0 0 506.5 281.5" stroke="#0969da" stroke-width="1.2" fill="none"/>
+<path d="M637 46 L907 46 M520 286 L907 286 M515.5 50.5 L515.5 281.5 M911.5 50.5 L911.5 281.5 M520 46 A4.5 4.5 0 0 0 515.5 50.5 M907 46 A4.5 4.5 0 0 1 911.5 50.5 M520 286 A4.5 4.5 0 0 1 515.5 281.5 M907 286 A4.5 4.5 0 0 0 911.5 281.5" stroke="#59636e" stroke-width="1.2" fill="none"/>
+<text x="25" y="31" fill="#1f2328" textLength="198" lengthAdjust="spacingAndGlyphs" font-weight="bold">fleetmgr › host › sync</text>
+<text x="34" y="51" fill="#1f2328" textLength="99" lengthAdjust="spacingAndGlyphs" font-weight="bold">Which host?</text>
+<text x="529" y="51" fill="#1f2328" textLength="99" lengthAdjust="spacingAndGlyphs" font-weight="bold">Which host?</text>
+<text x="25" y="71" fill="#000000" textLength="63" lengthAdjust="spacingAndGlyphs" font-weight="bold">› desk1</text>
+<text x="520" y="71" fill="#1f2328" textLength="378" lengthAdjust="spacingAndGlyphs">A host of the configuration (hosts/&lt;name&gt;)</text>
+<text x="43" y="91" fill="#1f2328" textLength="63" lengthAdjust="spacingAndGlyphs">laptop3</text>
+<text x="43" y="111" fill="#1f2328" textLength="27" lengthAdjust="spacingAndGlyphs">pi1</text>
+<text x="520" y="111" fill="#1f2328" textLength="54" lengthAdjust="spacingAndGlyphs" font-weight="bold">--host</text>
+<text x="520" y="131" fill="#59636e" textLength="324" lengthAdjust="spacingAndGlyphs">Enter opens the list to choose from.</text>
+<text x="520" y="151" fill="#59636e" textLength="153" lengthAdjust="spacingAndGlyphs">It needs a value.</text>
+<text x="25" y="311" fill="#0969da" textLength="9" lengthAdjust="spacingAndGlyphs" font-weight="bold">$</text>
+<text x="43" y="311" fill="#1f2328" textLength="333" lengthAdjust="spacingAndGlyphs">fleetmgr host sync --flake /etc/nixos</text>
+<text x="25" y="331" fill="#59636e" textLength="297" lengthAdjust="spacingAndGlyphs">↑↓ move · enter choose · esc back</text>
+</svg>

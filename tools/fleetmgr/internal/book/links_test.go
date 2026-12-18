@@ -54,3 +54,28 @@ func TestLinksMustLeadToAFileOrAHeading(t *testing.T) {
 		t.Error("index.md was written")
 	}
 }
+
+func TestLinksCheckAPicturesFiles(t *testing.T) {
+	dir := t.TempDir()
+	page := filepath.Join(dir, "a.md")
+	files := map[string]string{
+		page: "# A\n\n<picture>\n" +
+			"  <source media=\"(prefers-color-scheme: dark)\" srcset=\"shots/a-dark.svg, shots/a-dark2.svg 2x\">\n" +
+			"  <img src=\"shots/a-light.svg\" alt=\"A\">\n" +
+			"</picture>\n\n`<img src=\"in-code.svg\">`\n",
+		// Given, as fleetmgr docs gives the pictures it is about to write;
+		// their own text is not checked.
+		filepath.Join(dir, "shots", "a-dark.svg"):  "<svg>[x](nowhere.md)</svg>",
+		filepath.Join(dir, "shots", "a-light.svg"): "<svg/>",
+	}
+	var got []string
+	for _, p := range Links(files) {
+		got = append(got, strings.TrimPrefix(p.String(), dir+"/"))
+	}
+	want := []string{
+		"a.md:4: links to shots/a-dark2.svg, which does not exist",
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("problems\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
+	}
+}

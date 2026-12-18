@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="932" height="452" viewBox="0 0 932 452" role="img" aria-labelledby="title" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'DejaVu Sans Mono', 'Liberation Mono', monospace" font-size="15" xml:space="preserve">
+<title id="title">What Run shows before fleetmgr host sync starts</title>
+<style>text{white-space:pre}</style>
+<rect width="100%" height="100%" rx="8" fill="#ffffff"/>
+<rect x="52" y="376" width="45" height="20" fill="#d0d0d0"/>
+<path d="M223 46 L907 46 M25 406 L907 406 M20.5 50.5 L20.5 401.5 M911.5 50.5 L911.5 401.5 M25 46 A4.5 4.5 0 0 0 20.5 50.5 M907 46 A4.5 4.5 0 0 1 911.5 50.5 M25 406 A4.5 4.5 0 0 1 20.5 401.5 M907 406 A4.5 4.5 0 0 0 911.5 401.5" stroke="#0969da" stroke-width="1.2" fill="none"/>
+<text x="25" y="31" fill="#1f2328" textLength="198" lengthAdjust="spacingAndGlyphs" font-weight="bold">fleetmgr › host › sync</text>
+<text x="34" y="51" fill="#1f2328" textLength="180" lengthAdjust="spacingAndGlyphs" font-weight="bold">Run Sync a host now?</text>
+<text x="34" y="91" fill="#1f2328" textLength="81" lengthAdjust="spacingAndGlyphs" font-weight="bold">This runs</text>
+<text x="52" y="111" fill="#0969da" textLength="9" lengthAdjust="spacingAndGlyphs" font-weight="bold">$</text>
+<text x="70" y="111" fill="#1f2328" textLength="387" lengthAdjust="spacingAndGlyphs">fleetmgr host sync desk1 --flake /etc/nixos</text>
+<text x="34" y="151" fill="#1f2328" textLength="81" lengthAdjust="spacingAndGlyphs" font-weight="bold">Its steps</text>
+<text x="52" y="171" fill="#1f2328" textLength="477" lengthAdjust="spacingAndGlyphs">1 Compare the checkout's keys with the ones you trust</text>
+<text x="52" y="191" fill="#1f2328" textLength="117" lengthAdjust="spacingAndGlyphs">2 Reach desk1</text>
+<text x="52" y="211" fill="#1f2328" textLength="360" lengthAdjust="spacingAndGlyphs">3 See what it runs and what is published</text>
+<text x="52" y="231" fill="#1f2328" textLength="81" lengthAdjust="spacingAndGlyphs">4 Sync it</text>
+<text x="52" y="251" fill="#1f2328" textLength="216" lengthAdjust="spacingAndGlyphs">5 Check what it runs now</text>
+<text x="52" y="271" fill="#1f2328" textLength="216" lengthAdjust="spacingAndGlyphs">6 Configuration and sync</text>
+<text x="52" y="291" fill="#1f2328" textLength="81" lengthAdjust="spacingAndGlyphs">7 Secrets</text>
+<text x="52" y="311" fill="#1f2328" textLength="72" lengthAdjust="spacingAndGlyphs">8 Health</text>
+<text x="34" y="351" fill="#59636e" textLength="585" lengthAdjust="spacingAndGlyphs">Each step shows its command, and asks before it changes anything.</text>
+<text x="61" y="391" fill="#000000" textLength="27" lengthAdjust="spacingAndGlyphs" font-weight="bold">Run</text>
+<text x="124" y="391" fill="#1f2328" textLength="54" lengthAdjust="spacingAndGlyphs">[Back]</text>
+<text x="25" y="431" fill="#59636e" textLength="450" lengthAdjust="spacingAndGlyphs">enter run · ← → choose · y run · esc back · q quit</text>
+</svg>

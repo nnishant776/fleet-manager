@@ -4,6 +4,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 )
@@ -37,11 +38,12 @@ func (b *Book) Files() (map[string]string, error) {
 	return files, nil
 }
 
-// Links checks the relative links of the files given, by path: each must
-// point at a file or a directory, given or on disk, and an anchor in a
-// Markdown file at one of its headings. Links in fenced code, in code spans
-// and in the blocks the book writes itself are left out, as are web and mail
-// addresses.
+// Links checks the relative links of the Markdown files given, by path, and
+// the files their HTML images name: each must point at a file or a
+// directory, given or on disk, and an anchor in a Markdown file at one of
+// its headings. Links in fenced code, in code spans and in the blocks the
+// book writes itself are left out, as are web and mail addresses. Files given
+// that are not Markdown, such as pictures, are only there to be linked to.
 func Links(files map[string]string) []Problem {
 	var problems []Problem
 	anchors := map[string]map[string]bool{}
@@ -67,6 +69,9 @@ func Links(files map[string]string) []Problem {
 	}
 	slices.Sort(paths)
 	for _, path := range paths {
+		if !strings.HasSuffix(path, ".md") {
+			continue
+		}
 		ls := lines(files[path])
 		code := codeLines(ls)
 		end := ""
@@ -86,8 +91,7 @@ func Links(files map[string]string) []Problem {
 				}
 				continue
 			}
-			for _, m := range link.FindAllStringSubmatchIndex(maskCode(l), -1) {
-				target := strings.Trim(l[m[4]:m[5]], "<>")
+			for _, target := range targets(l) {
 				if target == "" || strings.HasPrefix(target, "http://") || strings.HasPrefix(target, "https://") || strings.HasPrefix(target, "mailto:") {
 					continue
 				}
@@ -112,4 +116,26 @@ func Links(files map[string]string) []Problem {
 		}
 	}
 	return problems
+}
+
+// htmlSource is an image's file in HTML, such as a picture's: src="…" or
+// srcset="…".
+var htmlSource = regexp.MustCompile(`\b(?:src|srcset)="([^"]*)"`)
+
+// targets are what a line links to: each Markdown link's target, and each
+// file an HTML image names, of a srcset each candidate's address.
+func targets(l string) []string {
+	masked := maskCode(l)
+	var out []string
+	for _, m := range link.FindAllStringSubmatchIndex(masked, -1) {
+		out = append(out, strings.Trim(l[m[4]:m[5]], "<>"))
+	}
+	for _, m := range htmlSource.FindAllStringSubmatchIndex(masked, -1) {
+		for _, c := range strings.Split(l[m[2]:m[3]], ",") {
+			if f := strings.Fields(c); len(f) > 0 {
+				out = append(out, f[0])
+			}
+		}
+	}
+	return out
 }
