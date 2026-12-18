@@ -195,7 +195,8 @@ export SUDO_ASKPASS="$fleetmgr_d/askpass" PATH="$fleetmgr_d:$PATH"
 
 // AdminSudo settles how the admin account's sudo works on the host, before
 // anything relies on it. Without a password, by the key in the agent or a
-// rule, nothing changes. Otherwise the password, from --admin-password-stdin
+// rule, nothing changes; a key from your agent is not forwarded, so there
+// only a rule can. Otherwise the password, from --admin-password-stdin
 // or asked for once, is checked with a single attempt, so that a wrong one
 // cannot count three times against a lockout, and from then on OnAdmin hands
 // it to sudo on stdin.
@@ -206,11 +207,18 @@ func AdminSudo(x *engine.Ctx) error {
 		return fmt.Errorf("could not log in as %s: %w", x.Value("admin"), err)
 	}
 	switch {
+	case strings.Contains(res.Stdout, "sudo=key") && FromYourAgent(x):
+		x.UI.OK(x.Value("admin") + "'s sudo needs no password: a rule lets it in")
+		return nil
 	case strings.Contains(res.Stdout, "sudo=key"):
 		x.UI.OK(x.Value("admin") + "'s sudo needs no password: the key in the agent, or a rule, lets it in")
 		return nil
 	case !strings.Contains(res.Stdout, "sudo=password"):
 		return fmt.Errorf("unexpected answer from %s about its sudo", x.Value("address"))
+	}
+	if FromYourAgent(x) {
+		x.UI.Note("nothing is forwarded with a key from your agent, so " + x.Value("admin") + "'s sudo cannot check a key: " +
+			"if it takes one, give its private key file with --key instead")
 	}
 	pw := x.Value("admin-password")
 	if pw == "" {

@@ -29,8 +29,10 @@ var HostAdopt = &engine.Flow{
 		"\n" +
 		"A machine the inventory does not have, which runs NixOS but no fleet configuration, is taken in whole.\n" +
 		"fleetmgr records its host key once you have compared the fingerprint with its console, and logs in as an\n" +
-		"admin account (--admin) through an agent that holds one key (--key); that account's sudo may take the key,\n" +
-		"a rule, or its password, asked for once and held in memory. It reads the machine: how it boots, its network,\n" +
+		"admin account (--admin) with the key --key names: a key file, through an agent that holds it alone and is forwarded,\n" +
+		"or the .pub of a key your agent holds, such as one on a security key, with nothing forwarded. That account's\n" +
+		"sudo may take a forwarded key, a rule, or its password, asked for once and held in memory. It reads the\n" +
+		"machine: how it boots, its network,\n" +
 		"timezone and locale, the release it was installed with, its hardware configuration, its /etc/nixos, and the\n" +
 		"people's accounts. Then it writes the host's folder in the inventory: its own configuration copied as it is\n" +
 		"(--copy-config), imported by a default.nix that adds what the fleet needs, or a minimal skeleton\n" +

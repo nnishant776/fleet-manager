@@ -270,7 +270,9 @@ fleetmgr host adopt laptop1 --address 192.0.2.20 --admin alice --skeleton \
 
 It needs an account with sudo on the machine (`--admin`) that the key in
 `--key` logs in to; its sudo may ask for a password, which fleetmgr asks for
-once, or reads from `--admin-password-stdin`. It compares the machine's host
+once, or reads from `--admin-password-stdin`. `--key` is a private key file,
+or the `.pub` of a key your agent holds, such as one on a security key, which
+forwards nothing: [The admin login](how-it-works.md#reaching-a-host). It compares the machine's host
 key with the fingerprint its console shows. Then it reads the machine and
 writes the host's folder:
 

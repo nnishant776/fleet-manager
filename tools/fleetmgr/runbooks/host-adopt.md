@@ -8,8 +8,10 @@ fleetmgr host adopt takes in what a machine holds. Which case it is follows from
 
 A machine the inventory does not have, which runs NixOS but no fleet configuration, is taken in whole.
 fleetmgr records its host key once you have compared the fingerprint with its console, and logs in as an
-admin account (--admin) through an agent that holds one key (--key); that account's sudo may take the key,
-a rule, or its password, asked for once and held in memory. It reads the machine: how it boots, its network,
+admin account (--admin) with the key --key names: a key file, through an agent that holds it alone and is forwarded,
+or the .pub of a key your agent holds, such as one on a security key, with nothing forwarded. That account's
+sudo may take a forwarded key, a rule, or its password, asked for once and held in memory. It reads the
+machine: how it boots, its network,
 timezone and locale, the release it was installed with, its hardware configuration, its /etc/nixos, and the
 people's accounts. Then it writes the host's folder in the inventory: its own configuration copied as it is
 (--copy-config), imported by a default.nix that adds what the fleet needs, or a minimal skeleton
@@ -67,7 +69,7 @@ fleetmgr host adopt laptop1 --from ann.enroll --flake inventory --repo secrets
 | `--address` | A name or IP address for SSH; defaults to the host's name |
 | `--user` | The account fleetmgr logs in to a fleet host as; support by default, which has sudo without a password, so nothing needs forwarding |
 | `--admin` | An account with sudo on the machine, to read it as; admin by default |
-| `--key` | A private key file; the only key the agent fleetmgr starts holds and forwards |
+| `--key` | A private key file, which an agent fleetmgr starts holds alone and forwards; or the .pub of a key your agent holds, such as one on a security key, which logs in with nothing forwarded |
 | `--host-key` | SHA256:…, as ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub prints it on the host's console; only needed when this machine does not know the host's key yet and cannot ask |
 | `--admin-password-stdin` | read the admin-password from standard input, instead of being asked. Only needed when the admin account's sudo asks for its password; asked for then, or read from --admin-password-stdin. It is kept in memory only, and passed to sudo on the host on stdin |
 | `--copy-config` | Start the host's folder from the machine's own /etc/nixos, unchanged in previous/, which a default.nix imports |
@@ -149,7 +151,7 @@ if [ "$(git -C "$(dirname "$f")" rev-parse --is-inside-work-tree 2>/dev/null)" =
 
 17. **Know HOST's host key.** Every login checks it, so that nothing between here and there can answer in the host's place. A key this machine does not know yet is fetched, and recorded only once its fingerprint matches the one on the host's console.
 
-18. **Start an agent that holds one key.** ADMIN logs in with it. Only this agent is forwarded, never yours, which holds your signing key.
+18. **Set up the key that logs in as ADMIN.** ADMIN logs in with it. A key file goes in an agent started for it, which holds nothing else and is forwarded, as ADMIN's sudo may check the key through it: never yours, which holds your signing key. The .pub of a key your agent holds, such as one on a security key, starts no agent: the logins take that key from yours, through one connection for the run, so a security key is touched once for them all, and forward nothing, so ADMIN's sudo takes a rule or its password.
 
 19. **Check ADMIN's sudo.** Without a password, by the key in the agent or a rule, nothing more is needed. Otherwise its password is asked for once, checked with a single attempt, kept in memory only, and handed to sudo on the host on stdin.
 

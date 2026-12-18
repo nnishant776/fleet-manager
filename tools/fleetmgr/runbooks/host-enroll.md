@@ -6,9 +6,11 @@ Enroll a running host: identity, enrollment, keys, first sync.
 
 For a host that already runs, and whose configuration in this repository sets
 conf.secrets.repo.url. fleetmgr records the host's key, once you have compared its
-fingerprint with the host's console, and logs in as its admin account through an agent
-that holds one key only. The admin's sudo may take that key, a rule, or its password, which
-is asked for once and held in memory. fleetmgr switches the host to that configuration if it
+fingerprint with the host's console, and logs in as its admin account with the key --key names: a
+key file, through an agent that holds it alone and is forwarded, or the .pub of a key your agent
+holds, such as one on a security key, with nothing forwarded. The admin's sudo may take a
+forwarded key, a rule, or its password, which is asked for once and held in memory. fleetmgr
+switches the host to that configuration if it
 does not run it yet or runs another repository's, creates its identity, copies its
 enrollment file here and checks it, enrolls it in the secrets repository and pushes,
 registers its deploy keys read-only if it fetches from the forge, then syncs the host and
@@ -73,7 +75,7 @@ fleetmgr host enroll pi1 --key ~/.ssh/admin_key --repo ~/Projects/secrets
 | `--address` | A name or IP address for SSH; defaults to the host's name |
 | `--admin` | The account with sudo to log in as until the host has support; admin by default |
 | `--user` | The account for the steps after the switch; support by default, which needs nothing forwarded |
-| `--key` | A private key file; the only key the agent fleetmgr starts holds and forwards |
+| `--key` | A private key file, which an agent fleetmgr starts holds alone and forwards; or the .pub of a key your agent holds, such as one on a security key, which logs in with nothing forwarded |
 | `--host-key` | SHA256:…, as ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub prints it on the host's console; only needed when this machine does not know the host's key yet and cannot ask |
 | `--admin-password-stdin` | read the admin-password from standard input, instead of being asked. Only needed when the admin account's sudo asks for its password; asked for then, or read from --admin-password-stdin. It is kept in memory only, and passed to sudo on the host on stdin |
 | `--trial-minutes` | After the switch, fleetmgr must log in to the new system as support within this time, or the host goes back to the system it ran before; 5 by default. A fraction is fine: 0.5 is thirty seconds |
@@ -105,7 +107,7 @@ A value that is neither given nor has a default is asked for on a terminal.
 
 6. **Know HOST's host key.** Every login checks it, so that nothing between here and there can answer in the host's place. A key this machine does not know yet is fetched, and recorded only once its fingerprint matches the one on the host's console.
 
-7. **Start an agent that holds one key.** ADMIN's sudo may check its key through the forwarded agent. Only this agent is forwarded, never yours, which holds your signing key.
+7. **Set up the key that logs in as ADMIN.** ADMIN logs in with it. A key file goes in an agent started for it, which holds nothing else and is forwarded, as ADMIN's sudo may check the key through it: never yours, which holds your signing key. The .pub of a key your agent holds, such as one on a security key, starts no agent: the logins take that key from yours, through one connection for the run, so a security key is touched once for them all, and forward nothing, so ADMIN's sudo takes a rule or its password.
 
 8. **Check ADMIN's sudo.** Without a password, by the key in the agent or a rule, nothing more is needed. Otherwise its password is asked for once, checked with a single attempt, kept in memory only, and handed to sudo on the host on stdin.
 

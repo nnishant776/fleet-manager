@@ -17,7 +17,8 @@
 # - laptop3 takes that delivery at its next sync, with no keys; host check
 #   finds it well, with no note of keys; a third run has nothing to remove;
 # - host enroll --delivery naming another repository of the registry moves it
-#   there, with its id: delivery.nix gets the new url, host deliver sends the
+#   there, with its id, logging in as support with the .pub of a key the
+#   maintainer's agent holds: delivery.nix gets the new url, host deliver sends the
 #   change to the old registry, laptop3 is synced until it runs it, host
 #   deliver --moved signs its manifest for the new one, and laptop3 takes its
 #   delivery from there;
@@ -265,6 +266,7 @@ let
     install -m 600 ${fixtures}/recovery.key ${fixtures}/signing ${fixtures}/admin .
     install -m 644 ${fixtures}/recovery.pub .local/state/fleet/recovery.pub
     install -m 600 ${fixtures}/support .ssh/id_ed25519
+    install -m 644 ${fixtures}/support.pub support.pub
     ssh-keyscan -t ed25519 laptop3 >> .ssh/known_hosts 2>/dev/null
     install -m 755 ${stubNix} bin/nix
     install -m 755 ${register} bin/register
@@ -294,10 +296,13 @@ let
       --key /home/git/admin --register-with /home/git/bin/register --deregister-with /home/git/bin/deregister \
       --delivery ${registryUrl} --delivery-id ${id} --yes
   '';
-  # The move to the second registry, with laptop3's id.
+  # The move to the second registry, with laptop3's id. It logs in as
+  # support, with the .pub of a key the maintainer's agent holds, as for a
+  # key on a security key: no agent of fleetmgr's own, nothing forwarded.
   moveEnroll = pkgs.writeShellScript "move-enroll" ''
-    exec ${asMaintainer} fleetmgr host enroll laptop3 --flake /home/git/inv --repo /home/git/w --recovery "" \
-      --key /home/git/admin --register-with /home/git/bin/register --deregister-with /home/git/bin/deregister \
+    exec ${asMaintainer} ssh-agent sh -c 'ssh-add -q /home/git/.ssh/id_ed25519 && exec "$@"' sh \
+      fleetmgr host enroll laptop3 --flake /home/git/inv --repo /home/git/w --recovery "" \
+      --admin support --key /home/git/support.pub --register-with /home/git/bin/register --deregister-with /home/git/bin/deregister \
       --delivery ${registryUrl2} --delivery-id ${id} --yes
   '';
   # The last resort: back to the forge, with deploy keys made and registered.
@@ -590,8 +595,12 @@ pkgs.testers.runNixOSTest {
               "laptop3 took the commits of its last delivery from ${registryUrl}: it runs the configuration that names ${registryUrl2}",
               "laptop3 runs the configuration with its new registry, ${registryUrl2} (--moved)",
               "laptop3 takes its deliveries from ${registryUrl2}",
+              # The login: the key from the maintainer's agent, nothing forwarded.
+              "your agent holds the key of /home/git/support.pub: support logs in with it, through one connection for the run, and nothing is forwarded",
+              "support's sudo needs no password: a rule lets it in",
           ]:
               assert want in out, f"output lacks {want!r}"
+          assert "ssh-agent -D" not in out, "an agent of fleetmgr's own was started"
           assert manifest_store() == "${registryUrl2}", manifest_store()
           for ref in ["main", "host/laptop3"]:
               forge.succeed(

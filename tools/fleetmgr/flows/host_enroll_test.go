@@ -146,7 +146,8 @@ func TestEnrollDoesWhatIsMissingInOrder(t *testing.T) {
 	// Admin is reached only through the one-key agent, and that agent is the
 	// only one forwarded.
 	for _, s := range ranMatching(fake, "admin@pi") {
-		if !strings.Contains(s.String(), "SSH_AUTH_SOCK=") || !strings.Contains(s.String(), " -A ") {
+		if !strings.Contains(s.String(), "/fleetmgr-agent-") || !strings.Contains(s.String(), "/agent.sock ssh ") ||
+			!strings.Contains(s.String(), " -o ForwardAgent=yes ") {
 			t.Errorf("admin command without the one-key agent: %s", s)
 		}
 	}

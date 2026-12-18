@@ -265,8 +265,8 @@ flowchart TB
   | `fleetmgr host rekey` | `support` | makes a new age key beside the old one, copies the enrollment file back, starts the sync, tests a new login, and drops the old key once every file opens with the new one, in every snapshot the host keeps |
   | `fleetmgr secrets user-remove` | `support` | reads which secrets files the running system and the next boot's decrypt; changes nothing |
   | `fleetmgr host adopt`, for a personal machine | `support` | reads the owner's marker, account, password hash (with sudo) and login keys |
-  | `fleetmgr host adopt`, for a machine the inventory does not have | an administrator account, through a one-key agent | reads how the machine is set up, its accounts' password hashes and keys, and its `/etc/nixos`; then does what `host enroll` does |
-  | `fleetmgr host enroll` | an administrator account, through a one-key agent | makes the host's identity, copies its enrollment file back, fetches its secrets, switches for a trial that goes back by itself unless `support` logs in, replaces `/etc/nixos` and starts the first-boot clone |
+  | `fleetmgr host adopt`, for a machine the inventory does not have | an administrator account, with `--key`: a key file through a one-key agent, or a key your agent holds, with nothing forwarded | reads how the machine is set up, its accounts' password hashes and keys, and its `/etc/nixos`; then does what `host enroll` does |
+  | `fleetmgr host enroll` | an administrator account, with `--key`: a key file through a one-key agent, or a key your agent holds, with nothing forwarded | makes the host's identity, copies its enrollment file back, fetches its secrets, switches for a trial that goes back by itself unless `support` logs in, replaces `/etc/nixos` and starts the first-boot clone |
 
 - **`fleetmgr-sync-now`** lets a privileged account at the machine start the sync
   at once, with no `sudo` and no password.
@@ -779,6 +779,30 @@ administrator account instead, as described above. They fetch a key the
 maintainer's machine does not know, and record it only once its fingerprint
 matches what `ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub` prints on the
 host's console, compared by the maintainer or given with `--host-key`.
+
+**The admin login.** `fleetmgr host enroll` and `fleetmgr host adopt` log in
+as the account `--admin` names, `admin` by default, with the key `--key`
+names. Either way the logins use no other key an agent holds
+(`IdentitiesOnly`), though ssh may still offer the keys your own SSH settings
+name for the host, as "Which key got in" below says.
+
+- **A private key file.** fleetmgr starts an `ssh-agent` for the run, which
+  holds that key alone, and forwards it to the host: the account's sudo may
+  check the key through it. Your own agent, which holds your signing key, is
+  never forwarded. Each login is a connection of its own.
+- **The `.pub` of a key your agent holds**, such as one on a security key,
+  which has no private key file. No agent is started: the logins take the key
+  from your agent, and forward nothing, since your agent holds your other
+  keys too. They go through one connection for the run, so a security key is
+  touched once for them all; a commit signed with a key on a security key,
+  and a `fleetmgr` command the run starts, such as the `host check` at the
+  end, each ask for a touch of their own. With nothing forwarded, sudo has no
+  key to check, so the account's sudo must take a rule or its password.
+
+A host that is enrolled already, whose only account with sudo is `support`,
+is enrolled again as `support`: `--admin support --key <support's key>.pub`
+for a key on a security key, which your agent holds once you have loaded it
+with `ssh-add -K`.
 
 **The commands.** What each command does on the host, and as whom, is in the
 table under [What manages it](#what-manages-it). Changing support's keys is

@@ -21,7 +21,7 @@ func adminCtx(t *testing.T, opts engine.Options, respond func(engine.Spec) (engi
 	return &engine.Ctx{
 		Context: context.Background(), UI: ui.NewWith(&out, nil), Runner: fake, Options: opts,
 		Values: map[string]string{"host": "laptop1", "address": "laptop1", "admin": "alice", "agent": "/tmp/a.sock",
-			"admin_prelude": "", "admin_password": ""},
+			"key": "/keys/home", "admin_forward": "yes", "admin_prelude": "", "admin_password": ""},
 		Stdin: strings.NewReader(""),
 	}, fake, &out
 }

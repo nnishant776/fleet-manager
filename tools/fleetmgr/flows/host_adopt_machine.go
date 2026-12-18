@@ -64,7 +64,7 @@ var machineInputs = []engine.Input{
 	{Name: "admin", Prompt: "Admin account", Help: "An account with sudo on the machine, to read it as; admin by default",
 		Default: func(*engine.Ctx) (string, error) { return "admin", nil }, Skip: onlyFor("machine")},
 	{Name: "key", Prompt: "Key that logs in to that account",
-		Help: "A private key file; the only key the agent fleetmgr starts holds and forwards",
+		Help: adminKeyHelp,
 		Default: func(*engine.Ctx) (string, error) {
 			home, _ := os.UserHomeDir()
 			if p := filepath.Join(home, ".ssh", "id_ed25519"); fileExists(p) {
@@ -117,11 +117,7 @@ var machineSteps = []engine.Step{
 		Do:       engine.Func(checkAdoptMachineTarget),
 	},
 	knowHostKeyStep,
-	{
-		Title: "Start an agent that holds one key",
-		Why:   "{{.admin}} logs in with it. Only this agent is forwarded, never yours, which holds your signing key.",
-		Do:    engine.Func(fleetmgr.StartAgent),
-	},
+	adminKeyStep,
 	adminSudoStep,
 	{
 		Title: "Read {{.host}}",

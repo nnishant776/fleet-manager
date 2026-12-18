@@ -27,9 +27,11 @@ var HostEnroll = &engine.Flow{
 	Short: "Enroll a running host: identity, enrollment, keys, first sync",
 	Long: "For a host that already runs, and whose configuration in this repository sets\n" +
 		"conf.secrets.repo.url. fleetmgr records the host's key, once you have compared its\n" +
-		"fingerprint with the host's console, and logs in as its admin account through an agent\n" +
-		"that holds one key only. The admin's sudo may take that key, a rule, or its password, which\n" +
-		"is asked for once and held in memory. fleetmgr switches the host to that configuration if it\n" +
+		"fingerprint with the host's console, and logs in as its admin account with the key --key names: a\n" +
+		"key file, through an agent that holds it alone and is forwarded, or the .pub of a key your agent\n" +
+		"holds, such as one on a security key, with nothing forwarded. The admin's sudo may take a\n" +
+		"forwarded key, a rule, or its password, which is asked for once and held in memory. fleetmgr\n" +
+		"switches the host to that configuration if it\n" +
 		"does not run it yet or runs another repository's, creates its identity, copies its\n" +
 		"enrollment file here and checks it, enrolls it in the secrets repository and pushes,\n" +
 		"registers its deploy keys read-only if it fetches from the forge, then syncs the host and\n" +
@@ -91,7 +93,7 @@ var HostEnroll = &engine.Flow{
 		{Name: "user", Prompt: "Support account", Help: "The account for the steps after the switch; support by default, which needs nothing forwarded",
 			Default: func(*engine.Ctx) (string, error) { return "support", nil }},
 		{Name: "key", Prompt: "Key that logs in to that account and unlocks its sudo",
-			Help: "A private key file; the only key the agent fleetmgr starts holds and forwards",
+			Help: adminKeyHelp,
 			Default: func(*engine.Ctx) (string, error) {
 				home, _ := os.UserHomeDir()
 				if p := filepath.Join(home, ".ssh", "id_ed25519"); fileExists(p) {
@@ -118,14 +120,23 @@ var HostEnroll = &engine.Flow{
 	},
 	Needs:   []string{"ssh", "ssh-agent", "ssh-add", "ssh-keygen", "ssh-keyscan", "git", "sops", "age"},
 	Cleanup: fleetmgr.StopAgent,
-	Steps: joinSteps(enrollDeliverySteps, []engine.Step{knowHostKeyStep, enrollAgentStep, adminSudoStep}, enrollIdentitySteps,
+	Steps: joinSteps(enrollDeliverySteps, []engine.Step{knowHostKeyStep, adminKeyStep, adminSudoStep}, enrollIdentitySteps,
 		[]engine.Step{deliverEnrolledStep}, enrollChecksSteps, trialSwitchSteps(needsSwitch), forgeSteps, moveSteps, enrollFinishSteps, deployKeysRemovalSteps),
 }
 
-var enrollAgentStep = engine.Step{
-	Title: "Start an agent that holds one key",
-	Why:   "{{.admin}}'s sudo may check its key through the forwarded agent. Only this agent is forwarded, never yours, which holds your signing key.",
-	Do:    engine.Func(fleetmgr.StartAgent),
+// adminKeyHelp says what --key takes, for host enroll and host adopt.
+const adminKeyHelp = "A private key file, which an agent fleetmgr starts holds alone and forwards; or the .pub of a key your agent holds, " +
+	"such as one on a security key, which logs in with nothing forwarded"
+
+// adminKeyStep sets up the one key the admin logins use (--key), for host
+// enroll and host adopt.
+var adminKeyStep = engine.Step{
+	Title: "Set up the key that logs in as {{.admin}}",
+	Why: "{{.admin}} logs in with it. A key file goes in an agent started for it, which holds nothing else and is forwarded, " +
+		"as {{.admin}}'s sudo may check the key through it: never yours, which holds your signing key. " +
+		"The .pub of a key your agent holds, such as one on a security key, starts no agent: the logins take that key from yours, " +
+		"through one connection for the run, so a security key is touched once for them all, and forward nothing, so {{.admin}}'s sudo takes a rule or its password.",
+	Do: engine.Func(fleetmgr.StartAgent),
 }
 
 // enrollIdentitySteps give a host its identity and its place in the secrets

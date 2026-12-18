@@ -94,15 +94,18 @@ func (s *shared) socket(dest string) string {
 }
 
 // controlPath fills in a login's ControlPath, before the login is shown.
-func controlPath(login string) func(*engine.Ctx) error {
+func controlPath(login string) func(*engine.Ctx) error { return controlPathAs(controlValue, login) }
+
+// controlPathAs is controlPath into the value name.
+func controlPathAs(name, login string) func(*engine.Ctx) error {
 	return func(x *engine.Ctx) error {
-		x.Values[controlValue] = "none"
+		x.Values[name] = "none"
 		dest, err := x.Expand(login + "@{{.address}}")
 		if err != nil {
 			return err
 		}
 		if s := sharedOf(x, true); s != nil {
-			x.Values[controlValue] = s.socket(dest)
+			x.Values[name] = s.socket(dest)
 		}
 		return nil
 	}
@@ -111,7 +114,11 @@ func controlPath(login string) func(*engine.Ctx) error {
 // openConnection opens the run's connection to the login's host, unless it
 // is open, just before a login that goes through it: after any question,
 // and only for a login that does run.
-func openConnection(login string) func(*engine.Ctx) error {
+func openConnection(login string) func(*engine.Ctx) error { return openConnectionWith(login) }
+
+// openConnectionWith is openConnection, with ssh options, templated, for
+// the connection it opens: the key it logs in with, for one.
+func openConnectionWith(login string, opts ...string) func(*engine.Ctx) error {
 	return func(x *engine.Ctx) error {
 		s := sharedOf(x, false)
 		if s == nil {
@@ -124,9 +131,17 @@ func openConnection(login string) func(*engine.Ctx) error {
 		if c := s.conns[dest]; c != nil && (c.failed || !c.child.Exited()) {
 			return nil
 		}
+		var extra []string
+		for _, o := range opts {
+			e, err := x.Expand(o)
+			if err != nil {
+				return err
+			}
+			extra = append(extra, e)
+		}
 		sock := s.socket(dest)
 		_ = os.Remove(sock) // left by a connection that ended
-		child, err := x.Start(engine.Spec{Name: "ssh", Args: masterArgs(sock, dest, engine.ChildrenEndWithParent), Ready: sock})
+		child, err := x.Start(engine.Spec{Name: "ssh", Args: masterArgs(sock, dest, engine.ChildrenEndWithParent, extra...), Ready: sock})
 		if err != nil {
 			s.conns[dest] = &conn{failed: true}
 			x.UI.Skip("no shared connection to " + dest + " (" + err.Error() + "); logging in without one")
@@ -143,13 +158,14 @@ func openConnection(login string) func(*engine.Ctx) error {
 // connection's own session is an hour's sleep on the host, and it closes
 // when that ends: a fleetmgr killed outright leaves it open an hour at most.
 // Elsewhere it runs no command at all (-N).
-func masterArgs(sock, dest string, endsWithParent bool) []string {
+func masterArgs(sock, dest string, endsWithParent bool, opts ...string) []string {
 	args := []string{"-N", "-M", "-S", sock}
 	if !endsWithParent {
 		args = []string{"-M", "-S", sock, "-o", "RequestTTY=no"}
 	}
 	args = append(args, "-o", "ControlPersist=no", "-o", "ForwardAgent=no", "-o", "ClearAllForwardings=yes",
-		"-o", "BatchMode=yes", "-o", "ConnectTimeout=10", "-o", "ServerAliveInterval=10", dest)
+		"-o", "BatchMode=yes", "-o", "ConnectTimeout=10", "-o", "ServerAliveInterval=10")
+	args = append(append(args, opts...), dest)
 	if !endsWithParent {
 		args = append(args, "exec sleep 3600")
 	}

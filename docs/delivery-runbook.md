@@ -387,7 +387,10 @@ So, for a host that already runs:
 2. Sync the host, so that it runs that release.
 3. Run the command in the table above. It makes the host's bundle key,
    records its `bundle_recipient`, and gives the host its id, which takes the
-   fleet's address.
+   fleet's address. It logs in as the host's admin account; on a host whose
+   only account with sudo is `support`, give `--admin support`, and, for a
+   key on a security key, `--key` with its `.pub`, which your agent holds
+   ([The admin login](how-it-works.md#reaching-a-host)).
 
 A host enrolled before hosts had a bundle key, including one that took
 deliveries from a store, has an order of its own:
