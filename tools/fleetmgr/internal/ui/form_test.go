@@ -116,7 +116,8 @@ func (f *fakeForm) Line(answers map[string]string) string {
 
 func (f *fakeForm) Plan(given map[string]string) Plan {
 	f.plans++
-	p := Plan{Steps: []string{"Reach " + given["host"], "Read its state"}}
+	p := Plan{Steps: []string{"Reach " + given["host"], "Read its state"},
+		Note: "Each step shows its command, and asks before it changes anything."}
 	if given["kind"] == "software" {
 		p.Asks = []string{"PIN for the new key"}
 	}
@@ -140,7 +141,7 @@ func typeIn(m *menuModel, s string) {
 // openForm opens host check's options at the given size.
 func openForm(t *testing.T, ff *fakeForm, w, h int, look Look) *menuModel {
 	t.Helper()
-	m := newMenu("What do you want to do?", formTree(ff), "host check", look)
+	m := newTestMenu("What do you want to do?", formTree(ff), "host check", look)
 	m.Update(tea.WindowSizeMsg{Width: w, Height: h})
 	drive(m, "enter")
 	if m.form == nil {

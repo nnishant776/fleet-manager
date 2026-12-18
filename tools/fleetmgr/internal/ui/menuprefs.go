@@ -6,31 +6,30 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/appdirs"
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/fsx"
 )
 
 // MenuPrefs are how the menu was last laid out: the commands panel's width,
-// and whether the docs panel is hidden. They are kept between runs in
-// $XDG_STATE_HOME/fleet/menu (~/.local/state/fleet/menu), a line each.
+// and whether the docs panel is hidden. They are kept between runs in the
+// file menu of the App's state folder, a line each.
 type MenuPrefs struct {
 	ListWidth  int  // the commands panel's outer width; 0 sizes it by itself
 	DocsHidden bool // the docs panel is hidden, and the commands fill the screen
 }
 
-func menuPrefsPath() string {
-	dir, err := appdirs.State()
-	if err != nil {
+// menuPrefsPath is the file in dir; none when there is no folder.
+func menuPrefsPath(dir string) string {
+	if dir == "" {
 		return ""
 	}
 	return filepath.Join(dir, "menu")
 }
 
-// LoadMenuPrefs reads the kept layout; anything missing or unreadable is the
-// default.
-func LoadMenuPrefs() MenuPrefs {
+// LoadMenuPrefs reads the layout kept in dir; anything missing or unreadable
+// is the default.
+func LoadMenuPrefs(dir string) MenuPrefs {
 	var p MenuPrefs
-	path := menuPrefsPath()
+	path := menuPrefsPath(dir)
 	if path == "" {
 		return p
 	}
@@ -55,10 +54,10 @@ func LoadMenuPrefs() MenuPrefs {
 	return p
 }
 
-// Save keeps the layout for the next run. A layout that cannot be kept is
-// no reason to fail, so errors are dropped.
-func (p MenuPrefs) Save() {
-	path := menuPrefsPath()
+// Save keeps the layout in dir for the next run. A layout that cannot be
+// kept is no reason to fail, so errors are dropped.
+func (p MenuPrefs) Save(dir string) {
+	path := menuPrefsPath(dir)
 	if path == "" {
 		return
 	}

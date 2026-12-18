@@ -222,6 +222,7 @@ func (ff *flowForm) Plan(given map[string]string) ui.Plan {
 		}
 		p.Steps = append(p.Steps, engine.FillIn(x.Values, s.Title))
 	}
+	p.Note = "Each step shows its command, and asks before it changes anything" + map[bool]string{true: ", unless --yes is given.", false: "."}[opts.Yes]
 	return p
 }
 

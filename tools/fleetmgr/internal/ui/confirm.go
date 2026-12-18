@@ -114,10 +114,11 @@ func (m *menuModel) confirmLines(w int) []string {
 			lines = append(lines, dim.Render(l))
 		}
 	}
-	lines = append(lines, "")
-	for _, l := range hang(" ", " ", "Each step shows its command, and asks before it changes anything"+
-		map[bool]string{true: ", unless --yes is given.", false: "."}[c.answers["yes"] == "true"]) {
-		lines = append(lines, dim.Render(l))
+	if c.plan.Note != "" {
+		lines = append(lines, "")
+		for _, l := range hang(" ", " ", c.plan.Note) {
+			lines = append(lines, dim.Render(l))
+		}
 	}
 	return lines
 }

@@ -18,13 +18,14 @@ type Look struct {
 	// Console is the Linux console (TERM=linux or vt*), or a locale that is
 	// not UTF-8.
 	Console bool
-	// Theme is "light" or "dark" when FLEETMGR_THEME says so; otherwise the
-	// terminal is asked for its background.
+	// Theme is "light" or "dark" when the theme variable (App.ThemeEnv) says
+	// so; otherwise the terminal is asked for its background.
 	Theme string
 }
 
-// DetectLook reads the environment through getenv (os.Getenv by default).
-func DetectLook(getenv func(string) string) Look {
+// DetectLook reads the environment through getenv (os.Getenv by default),
+// with themeEnv the variable that picks the theme, if there is one.
+func DetectLook(getenv func(string) string, themeEnv string) Look {
 	if getenv == nil {
 		getenv = os.Getenv
 	}
@@ -44,14 +45,16 @@ func DetectLook(getenv func(string) string) Look {
 			break
 		}
 	}
-	switch t := strings.ToLower(getenv("FLEETMGR_THEME")); t {
-	case "light", "dark":
-		l.Theme = t
+	if themeEnv != "" {
+		switch t := strings.ToLower(getenv(themeEnv)); t {
+		case "light", "dark":
+			l.Theme = t
+		}
 	}
 	return l
 }
 
-// Dark says whether to draw for a dark background: FLEETMGR_THEME if it is set,
+// Dark says whether to draw for a dark background: the theme variable if set,
 // else what the terminal answered (dark when it did not answer, as the
 // console is).
 func (l Look) Dark(answered bool) bool {

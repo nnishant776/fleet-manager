@@ -12,6 +12,8 @@ type Guide struct {
 	Steps    []GuideItem // Name is the step's title, Text why it is done
 	Flags    []GuideItem // Name is the flag, Text what it takes
 	Needs    []string    // tools the command cannot work without
+	// StepsNote is said under the steps, such as how to see their commands.
+	StepsNote string
 }
 
 // GuideItem is a name with a text under it.

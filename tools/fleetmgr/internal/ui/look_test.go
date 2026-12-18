@@ -25,20 +25,20 @@ func TestDetectLookTellsTheConsoleApart(t *testing.T) {
 		{map[string]string{"TERM": "xterm", "LC_ALL": "en_US.utf8", "LANG": "C"}, false}, // LC_ALL first
 		{map[string]string{"TERM": "xterm", "LC_CTYPE": "POSIX", "LANG": "en_US.UTF-8"}, true},
 	} {
-		if got := DetectLook(env(c.vars)).Console; got != c.console {
+		if got := DetectLook(env(c.vars), "FLEETMGR_THEME").Console; got != c.console {
 			t.Errorf("%v: console = %v, want %v", c.vars, got, c.console)
 		}
 	}
 }
 
 func TestFleetThemeOverridesWhatTheTerminalSays(t *testing.T) {
-	if l := DetectLook(env(map[string]string{"FLEETMGR_THEME": "Light"})); l.Dark(true) {
+	if l := DetectLook(env(map[string]string{"FLEETMGR_THEME": "Light"}), "FLEETMGR_THEME"); l.Dark(true) {
 		t.Error("FLEETMGR_THEME=Light drew for a dark background")
 	}
-	if l := DetectLook(env(map[string]string{"FLEETMGR_THEME": "dark"})); !l.Dark(false) {
+	if l := DetectLook(env(map[string]string{"FLEETMGR_THEME": "dark"}), "FLEETMGR_THEME"); !l.Dark(false) {
 		t.Error("FLEETMGR_THEME=dark drew for a light background")
 	}
-	l := DetectLook(env(map[string]string{"FLEETMGR_THEME": "solarized"}))
+	l := DetectLook(env(map[string]string{"FLEETMGR_THEME": "solarized"}), "FLEETMGR_THEME")
 	if l.Dark(false) || !l.Dark(true) {
 		t.Error("an unknown FLEETMGR_THEME did not leave it to the terminal")
 	}

@@ -47,7 +47,7 @@ func path(m *menuModel) string {
 }
 
 func newTest(w, h int, look Look) *menuModel {
-	m := newMenu("What do you want to do?", testTree(), "", look)
+	m := newTestMenu("What do you want to do?", testTree(), "", look)
 	m.Update(tea.WindowSizeMsg{Width: w, Height: h})
 	return m
 }
@@ -252,7 +252,7 @@ func TestMenuStartsWhereItWasLeft(t *testing.T) {
 		{"status", "status", " fleetmgr · What"},
 		{"gone", "host", " fleetmgr · What"},
 	} {
-		m := newMenu("What do you want to do?", testTree(), tc.start, Look{})
+		m := newTestMenu("What do you want to do?", testTree(), tc.start, Look{})
 		m.Update(tea.WindowSizeMsg{Width: 100, Height: 30})
 		if path(m) != tc.at || (tc.start == "install" && m.sel.group()) {
 			t.Errorf("%s: at %q", tc.start, path(m))
@@ -319,7 +319,7 @@ func TestMenuShortcuts(t *testing.T) {
 	tree := testTree()
 	again := &MenuNode{Section: "Unfinished", Name: "host check", Label: "Go on: Check a host, nas", Path: "host check",
 		Guide: Guide{Usage: "fleetmgr host check [HOST]"}, Shortcut: true}
-	m := newMenu("What do you want to do?", append([]*MenuNode{again}, tree...), "", Look{})
+	m := newTestMenu("What do you want to do?", append([]*MenuNode{again}, tree...), "", Look{})
 	m.Update(tea.WindowSizeMsg{Width: 100, Height: 30})
 	lines := screen(m)
 	has(t, lines, " Unfinished")
@@ -329,7 +329,7 @@ func TestMenuShortcuts(t *testing.T) {
 	if rows := m.rows(); len(rows) != 1 || rows[0].Shortcut {
 		t.Errorf("filter: %+v", rows)
 	}
-	m = newMenu("What do you want to do?", append([]*MenuNode{again}, tree...), "host check", Look{})
+	m = newTestMenu("What do you want to do?", append([]*MenuNode{again}, tree...), "host check", Look{})
 	if m.sel == again || len(m.stack) != 1 {
 		t.Errorf("started on the shortcut")
 	}
@@ -353,7 +353,7 @@ func TestMenuForgetsARow(t *testing.T) {
 		Shortcut: true, Forget: forget("nas", nil)}
 	pi := &MenuNode{Name: "host check", Label: "Go on: Check a host, pi1", Path: "host check",
 		Shortcut: true, Forget: forget("pi1", nil)}
-	m := newMenu("What do you want to do?", append([]*MenuNode{nas, pi}, testTree()...), "", Look{})
+	m := newTestMenu("What do you want to do?", append([]*MenuNode{nas, pi}, testTree()...), "", Look{})
 	m.Update(tea.WindowSizeMsg{Width: 100, Height: 30})
 	if m.sel != nas {
 		t.Fatalf("highlighted %q", path(m))
@@ -400,7 +400,7 @@ func TestMenuForgetsARow(t *testing.T) {
 func TestMenuForgetFails(t *testing.T) {
 	bad := &MenuNode{Section: "Unfinished", Name: "host check", Label: "Go on: Check a host, nas", Path: "host check", Shortcut: true,
 		Forget: &Forget{Ask: "Forget?", Do: func() (string, error) { return "", fmt.Errorf("permission denied") }}}
-	m := newMenu("What do you want to do?", append([]*MenuNode{bad}, testTree()...), "", Look{})
+	m := newTestMenu("What do you want to do?", append([]*MenuNode{bad}, testTree()...), "", Look{})
 	m.Update(tea.WindowSizeMsg{Width: 100, Height: 30})
 	send(m, "x", "y")
 	if m.tree[0] != bad || m.sel != bad {
@@ -602,16 +602,16 @@ func TestMenuKeyLineFits(t *testing.T) {
 
 // The layout is kept between runs.
 func TestMenuPrefsAreKept(t *testing.T) {
-	t.Setenv("XDG_STATE_HOME", t.TempDir())
-	if p := LoadMenuPrefs(); p != (MenuPrefs{}) {
+	dir := t.TempDir()
+	if p := LoadMenuPrefs(dir); p != (MenuPrefs{}) {
 		t.Errorf("nothing kept yet, but %+v", p)
 	}
-	MenuPrefs{ListWidth: 52, DocsHidden: true}.Save()
-	if p := LoadMenuPrefs(); p != (MenuPrefs{ListWidth: 52, DocsHidden: true}) {
+	MenuPrefs{ListWidth: 52, DocsHidden: true}.Save(dir)
+	if p := LoadMenuPrefs(dir); p != (MenuPrefs{ListWidth: 52, DocsHidden: true}) {
 		t.Errorf("read back %+v", p)
 	}
-	MenuPrefs{}.Save()
-	if p := LoadMenuPrefs(); p != (MenuPrefs{}) {
+	MenuPrefs{}.Save(dir)
+	if p := LoadMenuPrefs(dir); p != (MenuPrefs{}) {
 		t.Errorf("reset read back %+v", p)
 	}
 }

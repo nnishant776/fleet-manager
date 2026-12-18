@@ -79,6 +79,7 @@ type Form interface {
 type Plan struct {
 	Steps []string // the titles of the steps it will show, in order
 	Asks  []string // the secrets it will ask for as it runs
+	Note  string   // said under them, such as how the steps ask before they change anything
 }
 
 // formIDs tells forms apart, so that what is worked out for a form left
@@ -609,9 +610,7 @@ func (f *formModel) chooseKey(k string) tea.Cmd {
 // ---- drawing ----
 
 // formCrumbs is the command the screen is for: fleetmgr › host › check.
-func (m *menuModel) formCrumbs() string {
-	return " " + strings.Join(append([]string{"fleetmgr"}, strings.Fields(m.form.node.Path)...), " "+m.ascii("›", ">")+" ")
-}
+func (m *menuModel) formCrumbs() string { return m.path(strings.Fields(m.form.node.Path)) }
 
 // commandLines is the command the values make, wrapped to the width, at most
 // three lines.

@@ -35,7 +35,7 @@ func MenuScreen(flows []*engine.Flow, groups engine.Groups, menu []engine.Sectio
 	if dark {
 		look.Theme = "dark"
 	}
-	return ui.Screen(menuTitle, tree, look, width, height, keys)
+	return ui.Screen(app(), menuTitle, tree, look, width, height, keys)
 }
 
 // exampleFlow is f with ex's values and lists in place of its own. An input

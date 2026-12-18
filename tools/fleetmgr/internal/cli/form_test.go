@@ -226,13 +226,14 @@ func TestFormPlan(t *testing.T) {
 	}}
 	ff := newFlowForm(context.Background(), f, engine.Options{}, nil, &engine.Fake{})
 	p := ff.Plan(map[string]string{"host": "pi1"})
-	want := ui.Plan{Steps: []string{"Reach pi1", "Write pi1's folder in WHERE"}, Asks: []string{"Password for pi1"}}
+	want := ui.Plan{Steps: []string{"Reach pi1", "Write pi1's folder in WHERE"}, Asks: []string{"Password for pi1"},
+		Note: "Each step shows its command, and asks before it changes anything."}
 	if !reflect.DeepEqual(p, want) {
 		t.Errorf("got  %+v\nwant %+v", p, want)
 	}
 	p = ff.Plan(map[string]string{"host": "pi9", "sync": "true", "dry-run": "true"})
 	want = ui.Plan{Steps: []string{"Reach pi9", "Sync it", "Write pi9's folder in WHERE", "Only in a dry run"},
-		Asks: []string{"Password for pi9", "PIN"}}
+		Asks: []string{"Password for pi9", "PIN"}, Note: "Each step shows its command, and asks before it changes anything."}
 	if !reflect.DeepEqual(p, want) {
 		t.Errorf("got  %+v\nwant %+v", p, want)
 	}

@@ -36,7 +36,8 @@ func TestGuideOf(t *testing.T) {
 			{Name: "--token-stdin", Text: "read the token from standard input, instead of being asked. the token"},
 			{Name: "--force", Text: "Force it?"},
 		},
-		Needs: []string{"git", "sops"},
+		Needs:     []string{"git", "sops"},
+		StepsNote: "--dry-run shows every command a step runs.",
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("got  %#v\nwant %#v", got, want)

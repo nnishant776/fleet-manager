@@ -62,16 +62,17 @@ func (u *UI) Menu(title string, tree []*MenuNode, start string) (MenuChoice, err
 		return MenuChoice{}, ErrNoTerminal
 	}
 	if u.menuPrefs == nil {
-		p := LoadMenuPrefs()
+		p := LoadMenuPrefs(u.app.StateDir)
 		u.menuPrefs = &p
 	}
 	m := newMenu(title, tree, start, u.look)
+	m.name = u.app.Name
 	m.prefs = *u.menuPrefs
 	p := tea.NewProgram(m, tea.WithContext(u.ctx), tea.WithInput(u.in), tea.WithOutput(u.out))
 	_, err := p.Run()
 	if m.prefs != *u.menuPrefs {
 		*u.menuPrefs = m.prefs
-		m.prefs.Save()
+		m.prefs.Save(u.app.StateDir)
 	}
 	if err != nil {
 		if u.ctx.Err() != nil || errors.Is(err, tea.ErrInterrupted) || errors.Is(err, tea.ErrProgramKilled) {
@@ -86,6 +87,7 @@ func (u *UI) Menu(title string, tree []*MenuNode, start string) (MenuChoice, err
 // function of its state and the terminal's size, so tests drive it with
 // messages and read View.
 type menuModel struct {
+	name  string // the program's, first on the path (App.Name)
 	title string
 	tree  []*MenuNode
 	look  Look
@@ -718,16 +720,24 @@ func padRight(s string, w int) string {
 	return s
 }
 
-// crumbs is where the menu is: fleetmgr and the groups walked into.
+// crumbs is where the menu is: the program and the groups walked into.
 func (m *menuModel) crumbs() string {
 	if len(m.stack) == 0 {
-		return " fleetmgr " + m.ascii("·", "-") + " " + m.title
+		return " " + App{Name: m.name}.title(m.ascii("·", "-"), m.title)
 	}
-	words := []string{" fleetmgr"}
+	var words []string
 	for _, g := range m.stack {
 		words = append(words, g.Name)
 	}
-	return strings.Join(words, " "+m.ascii("›", ">")+" ")
+	return m.path(words)
+}
+
+// path is the program's name, then words, with › between them.
+func (m *menuModel) path(words []string) string {
+	if m.name != "" {
+		words = append([]string{m.name}, words...)
+	}
+	return " " + strings.Join(words, " "+m.ascii("›", ">")+" ")
 }
 
 func (m *menuModel) render() string {
@@ -1060,7 +1070,9 @@ func (m *menuModel) guideLines(g Guide, w int) []string {
 				steps = append(steps, styled(dim, hang(rest, rest, s.Text, w))...)
 			}
 		}
-		steps = append(steps, styled(dim, wrap("--dry-run shows every command a step runs.", w))...)
+		if g.StepsNote != "" {
+			steps = append(steps, styled(dim, wrap(g.StepsNote, w))...)
+		}
 		blocks = append(blocks, steps)
 	}
 	if len(g.Flags) > 0 {

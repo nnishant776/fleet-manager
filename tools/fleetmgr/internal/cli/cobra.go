@@ -153,7 +153,7 @@ func command(f *engine.Flow, opts *engine.Options, run runFunc) *cobra.Command {
 func runFlow(ctx context.Context, f *engine.Flow, opts engine.Options, flags map[string]string) error {
 	x := &engine.Ctx{
 		Context: ctx,
-		UI:      ui.New(),
+		UI:      ui.New(app()),
 		Runner:  engine.Exec{},
 		Options: opts,
 		Values:  map[string]string{},

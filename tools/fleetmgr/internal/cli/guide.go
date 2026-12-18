@@ -24,6 +24,7 @@ func guideOf(f *engine.Flow) ui.Guide {
 	for _, s := range d.Steps {
 		g.Steps = append(g.Steps, ui.GuideItem{Name: engine.DocText(s.Title), Text: engine.DocText(s.Why)})
 	}
+	g.StepsNote = "--dry-run shows every command a step runs."
 	for _, fl := range d.Flags {
 		flag := fl.Long
 		if fl.Short != "" {

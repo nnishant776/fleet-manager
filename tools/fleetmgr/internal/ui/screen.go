@@ -11,8 +11,9 @@ import (
 // keys are named as key names them, such as "enter", "down" or "/", and
 // what each starts, such as working out an option's values, runs to its end
 // before the next.
-func Screen(title string, tree []*MenuNode, look Look, width, height int, keys []string) string {
+func Screen(app App, title string, tree []*MenuNode, look Look, width, height int, keys []string) string {
 	m := newMenu(title, tree, "", look)
+	m.name = app.Name
 	m.Update(tea.WindowSizeMsg{Width: width, Height: height})
 	drive(m, keys...)
 	return m.View().Content

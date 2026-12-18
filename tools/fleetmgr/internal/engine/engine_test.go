@@ -446,7 +446,7 @@ func TestFancySummaryListsEveryStep(t *testing.T) {
 	}}
 	x := &Ctx{
 		Context: context.Background(),
-		UI:      ui.NewFancy(&out, ui.Look{}, 50, nil),
+		UI:      ui.NewFancy(&out, ui.Look{}, 50, nil).WithApp(ui.App{Name: "fleetmgr"}),
 		Runner:  fake,
 		Options: Options{Yes: true},
 		Values:  map[string]string{},

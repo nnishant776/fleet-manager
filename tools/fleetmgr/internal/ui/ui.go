@@ -47,6 +47,7 @@ var (
 
 // UI writes to out and asks questions on in, when in is a terminal.
 type UI struct {
+	app    App
 	out    io.Writer
 	in     *os.File
 	tty    bool
@@ -75,15 +76,26 @@ type UI struct {
 	title, step, dim, good, bad, warn lipgloss.Style
 }
 
-// New returns a UI on the process's own terminal.
-func New() *UI { return NewWith(os.Stdout, os.Stdin) }
+// New returns a UI for app on the process's own terminal, its look chosen by
+// the terminal and app's variables.
+func New(app App) *UI { return newUI(app, os.Stdout, os.Stdin) }
 
-// NewWith returns a UI writing to out. Prompts are only possible when in is a
-// terminal; tests pass a buffer and nil.
-func NewWith(out io.Writer, in *os.File) *UI {
+// NewWith returns a UI writing to out, for no program in particular (App).
+// Prompts are only possible when in is a terminal; tests pass a buffer and
+// nil.
+func NewWith(out io.Writer, in *os.File) *UI { return newUI(App{}, out, in) }
+
+// WithApp names the program for a UI that NewWith, NewScripted or NewFancy
+// made, as tests make them; its look stays as it is.
+func (u *UI) WithApp(app App) *UI {
+	u.app = app
+	return u
+}
+
+func newUI(app App, out io.Writer, in *os.File) *UI {
 	tty := in != nil && term.IsTerminal(in.Fd())
-	u := &UI{out: out, in: in, tty: tty, ctx: context.Background(), look: DetectLook(nil), now: time.Now}
-	u.fancy = detectFancy(out, os.Getenv)
+	u := &UI{app: app, out: out, in: in, tty: tty, ctx: context.Background(), look: DetectLook(nil, app.ThemeEnv), now: time.Now}
+	u.fancy = detectFancy(out, os.Getenv, app.PlainEnv)
 	if in != nil {
 		u.reader = bufio.NewReader(in)
 	}
@@ -116,7 +128,7 @@ func (u *UI) println(s string) {
 	_, _ = lipgloss.Fprintln(u.out, s)
 }
 
-// Header starts a command: "fleetmgr · <title>". On a terminal it is a bar across
+// Header starts a command: "NAME · <title>", the App's name. On a terminal it is a bar across
 // the width with the tags (such as "dry run") on the right; otherwise the tags
 // are left out.
 func (u *UI) Header(title string, tags ...string) {
@@ -124,12 +136,12 @@ func (u *UI) Header(title string, tags ...string) {
 	u.started = u.now()
 	u.steps, u.open = nil, false
 	if !u.fancy {
-		u.println(u.title.Render("fleetmgr · " + title))
+		u.println(u.title.Render(u.app.title("·", title)))
 		u.println("")
 		return
 	}
 	w := u.termWidth()
-	left := " fleetmgr · " + title
+	left := " " + u.app.title("·", title)
 	right := ""
 	if len(tags) > 0 {
 		right = strings.Join(tags, " · ") + " "
@@ -187,7 +199,11 @@ func (u *UI) Output(text string, max int) {
 		if u.fancy {
 			ell = g.Ellipsis
 		}
-		u.println(Indent + u.dim.Render(fmt.Sprintf("%s %d earlier lines (--verbose shows them)", ell, len(lines)-max)))
+		cut := fmt.Sprintf("%s %d earlier lines", ell, len(lines)-max)
+		if u.app.FullOutput != "" {
+			cut += " (" + u.app.FullOutput + " shows them)"
+		}
+		u.println(Indent + u.dim.Render(cut))
 		lines = lines[len(lines)-max:]
 	}
 	for _, l := range lines {

@@ -27,7 +27,7 @@ type menuEntry struct {
 // would, typed: the values are its flags, and nothing kept from an earlier
 // run is taken unless it asks, as typed it would.
 func runMenu(cmd *cobra.Command, flows []*engine.Flow, groups engine.Groups, menu []engine.Section, opts *engine.Options) error {
-	u := ui.New()
+	u := ui.New(app())
 	u.Bind(cmd.Context())
 	if !u.Interactive() {
 		return cmd.Help()

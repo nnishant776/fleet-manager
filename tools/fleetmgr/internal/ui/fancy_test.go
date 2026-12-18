@@ -30,7 +30,7 @@ func plainLines(s string) []string {
 
 func TestPlainUIPrintsNoDecoration(t *testing.T) {
 	var out bytes.Buffer
-	u := NewWith(&out, nil)
+	u := NewWith(&out, nil).WithApp(testApp)
 	u.Header("Check", "dry run")
 	u.Using([][2]string{{"host", "pi"}, {"user", "me"}})
 	u.Plan([]string{"One", "Two"})
@@ -48,7 +48,7 @@ func TestPlainUIPrintsNoDecoration(t *testing.T) {
 
 func TestFancyHeaderBar(t *testing.T) {
 	var out bytes.Buffer
-	u := NewFancy(&out, Look{}, 40, nil)
+	u := NewFancy(&out, Look{}, 40, nil).WithApp(testApp)
 	u.Header("Check", "dry run")
 	lines := plainLines(out.String())
 	if lines[0] != " fleetmgr · Check"+strings.Repeat(" ", 40-ansi.StringWidth(" fleetmgr · Check")-len("dry run "))+"dry run " {
@@ -64,7 +64,7 @@ func TestFancyHeaderBar(t *testing.T) {
 
 func TestFancyUsingAligned(t *testing.T) {
 	var out bytes.Buffer
-	u := NewFancy(&out, Look{}, 60, nil)
+	u := NewFancy(&out, Look{}, 60, nil).WithApp(testApp)
 	u.Using([][2]string{{"host", "pi"}, {"username", "me"}})
 	got := plainLines(out.String())
 	if got[0] != "  host      pi" || got[1] != "  username  me" {
@@ -74,7 +74,7 @@ func TestFancyUsingAligned(t *testing.T) {
 
 func TestFancyStepOutputGutter(t *testing.T) {
 	var out bytes.Buffer
-	u := NewFancy(&out, Look{}, 60, nil)
+	u := NewFancy(&out, Look{}, 60, nil).WithApp(testApp)
 	u.Step(2, 6, "Build", "")
 	u.Command("make")
 	u.Output("a\nb\nc", 2)
@@ -85,7 +85,7 @@ func TestFancyStepOutputGutter(t *testing.T) {
 		t.Fatalf("got %q\nwant %q", got, want)
 	}
 	var c bytes.Buffer
-	uc := NewFancy(&c, Look{Console: true}, 60, nil)
+	uc := NewFancy(&c, Look{Console: true}, 60, nil).WithApp(testApp)
 	uc.Output("a\nb\nc", 2)
 	if !strings.Contains(c.String(), "... 1 earlier") {
 		t.Fatalf("console ellipsis: %q", c.String())
@@ -94,8 +94,8 @@ func TestFancyStepOutputGutter(t *testing.T) {
 
 func TestFancyGlyphTiers(t *testing.T) {
 	var rich, console bytes.Buffer
-	r := NewFancy(&rich, Look{}, 50, nil)
-	c := NewFancy(&console, Look{Console: true}, 50, nil)
+	r := NewFancy(&rich, Look{}, 50, nil).WithApp(testApp)
+	c := NewFancy(&console, Look{Console: true}, 50, nil).WithApp(testApp)
 	for _, u := range []*UI{r, c} {
 		u.Header("T")
 		u.Plan([]string{"A"})
@@ -125,7 +125,7 @@ func TestFancyGlyphTiers(t *testing.T) {
 func TestStepEndTookOnlyFromOneSecond(t *testing.T) {
 	var out bytes.Buffer
 	// Calls: Header, Step 1, StepEnd 1, Step 2, StepEnd 2.
-	u := NewFancy(&out, Look{}, 50, clock(0, 0, 500*time.Millisecond, 0, 2300*time.Millisecond))
+	u := NewFancy(&out, Look{}, 50, clock(0, 0, 500*time.Millisecond, 0, 2300*time.Millisecond)).WithApp(testApp)
 	u.Header("T")
 	u.Plan([]string{"A", "B"})
 	u.Step(1, 2, "A", "")
@@ -143,7 +143,7 @@ func TestStepEndTookOnlyFromOneSecond(t *testing.T) {
 func summaryOf(t *testing.T, look Look, tags []string, run func(u *UI), outcome string) (string, []string) {
 	t.Helper()
 	var out bytes.Buffer
-	u := NewFancy(&out, look, 40, clock(time.Second, time.Second, time.Second, time.Second, time.Second, time.Second, time.Second, time.Second))
+	u := NewFancy(&out, look, 40, clock(time.Second, time.Second, time.Second, time.Second, time.Second, time.Second, time.Second, time.Second)).WithApp(testApp)
 	u.Header("Check", tags...)
 	u.Plan([]string{"First", "Second", "Third"})
 	run(u)
@@ -195,7 +195,7 @@ func TestSummaryFailureSkippedAndDryRun(t *testing.T) {
 
 func TestSummaryStoppedIsYellowAndTitlesAreCut(t *testing.T) {
 	var out bytes.Buffer
-	u := NewFancy(&out, Look{Console: true}, 24, nil)
+	u := NewFancy(&out, Look{Console: true}, 24, nil).WithApp(testApp)
 	u.Header("A very long title indeed")
 	u.Plan([]string{"A very long step title that cannot fit"})
 	u.Step(1, 1, "A very long step title that cannot fit", "")
