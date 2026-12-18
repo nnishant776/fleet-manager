@@ -128,7 +128,7 @@ func GoOnLine(f *Flow, answers map[string]string, opts Options) string {
 	positional := map[string]bool{}
 	for _, a := range f.Args {
 		v, ok := answers[a]
-		if !ok || v == "" || strings.HasPrefix(v, "-") || strings.Contains(v, "\n") && a != f.restArg() {
+		if !ok || v == "" || strings.HasPrefix(v, "-") || strings.Contains(v, "\n") && a != f.RestArg() {
 			break
 		}
 		positional[a] = true

@@ -450,7 +450,7 @@ func resolve(c *Ctx, in Input) error {
 			asked = true
 		}
 	}
-	if err := check(in, value); err != nil {
+	if err := in.Check(value); err != nil {
 		return err
 	}
 	if given || asked {
@@ -476,7 +476,7 @@ func ask(c *Ctx, in Input, def string) (string, error) {
 	if in.Help, err = c.Expand(in.Help); err != nil {
 		return "", err
 	}
-	validate := func(v string) error { return check(in, v) }
+	validate := func(v string) error { return in.Check(v) }
 	switch {
 	case in.Bool:
 		ok, err := c.UI.Confirm(in.Prompt, def == "true")
@@ -517,7 +517,10 @@ func ask(c *Ctx, in Input, def string) (string, error) {
 	return c.UI.Input(in.Prompt, in.Help, def, validate)
 }
 
-func check(in Input, v string) error {
+// Check says whether v will do as the input's value: true or false for a
+// switch, given unless optional, and each value one of OneOf and matching
+// Pattern.
+func (in Input) Check(v string) error {
 	if in.Bool && v != "" && v != "true" && v != "false" {
 		return fmt.Errorf("%s must be true or false, not %q", in.Name, v)
 	}

@@ -79,7 +79,7 @@ func (ff *flowForm) Fields() []ui.Field {
 		if in.Secret {
 			continue
 		}
-		fd := ui.Field{Name: in.Name, Flag: flagName(in), Prompt: docText(in.Prompt), Help: docText(in.Help),
+		fd := ui.Field{Name: in.Name, Flag: flagName(in), Prompt: DocText(in.Prompt), Help: DocText(in.Help),
 			Required: !in.Optional && !in.Bool, Other: in.Other}
 		set := fixedSet(in)
 		switch {
@@ -159,7 +159,7 @@ func (ff *flowForm) pass(x *Ctx, given map[string]string, stop string) map[strin
 			x.Values[in.Name] = ""
 			continue
 		}
-		st := ui.FieldState{Prompt: fillIn(x, in.Prompt), Help: fillIn(x, in.Help)}
+		st := ui.FieldState{Prompt: FillIn(x.Values, in.Prompt), Help: FillIn(x.Values, in.Help)}
 		v, isGiven := given[in.Name]
 		var defErr error
 		if in.Default != nil {
@@ -175,7 +175,7 @@ func (ff *flowForm) pass(x *Ctx, given map[string]string, stop string) map[strin
 		if !isGiven {
 			v = st.Default
 		}
-		err := check(in, v)
+		err := in.Check(v)
 		if !isGiven && defErr != nil {
 			err = fmt.Errorf("its default could not be worked out: %w", defErr)
 		}
@@ -199,18 +199,6 @@ func (ff *flowForm) pass(x *Ctx, given map[string]string, stop string) map[strin
 	return states
 }
 
-// fillIn fills in the values a text names, and writes those not known yet,
-// such as one a step finds, as names: {{.host}} is pi1, or HOST.
-func fillIn(x *Ctx, s string) string {
-	return placeholder.ReplaceAllStringFunc(s, func(m string) string {
-		p := placeholder.FindStringSubmatch(m)
-		if v := x.Values[p[1]+p[2]]; v != "" {
-			return v
-		}
-		return strings.ToUpper(p[1] + p[2])
-	})
-}
-
 // Plan is what a run with the values given would do: the titles of its
 // steps, as the run will show them, leaving out those it hides; and the
 // secrets it will ask for.
@@ -224,14 +212,14 @@ func (ff *flowForm) Plan(given map[string]string) ui.Plan {
 	var p ui.Plan
 	for _, in := range ff.flow.Inputs {
 		if in.Secret && !in.Optional && !states[in.Name].Hidden {
-			p.Asks = append(p.Asks, fillIn(x, in.Prompt))
+			p.Asks = append(p.Asks, FillIn(x.Values, in.Prompt))
 		}
 	}
 	for i, s := range ff.flow.Steps {
 		if s.Hide != nil && ff.remember(x, fmt.Sprintf("hide %d", i), func() memoEntry { return memoEntry{b: s.Hide(x)} }).b {
 			continue
 		}
-		p.Steps = append(p.Steps, fillIn(x, s.Title))
+		p.Steps = append(p.Steps, FillIn(x.Values, s.Title))
 	}
 	return p
 }
@@ -250,7 +238,7 @@ func (ff *flowForm) Check(name, value string) error {
 	if !ok {
 		return nil
 	}
-	return check(in, value)
+	return in.Check(value)
 }
 
 // Choices are what a prompt for the input would offer, worked out from the

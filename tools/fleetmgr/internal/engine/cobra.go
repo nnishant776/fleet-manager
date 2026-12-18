@@ -68,7 +68,7 @@ func command(f *Flow, opts *Options, run runFunc) *cobra.Command {
 	for _, a := range f.Args {
 		use += " [" + strings.ToUpper(a) + "]"
 	}
-	rest := f.restArg()
+	rest := f.RestArg()
 	maxArgs := cobra.MaximumNArgs(len(f.Args))
 	if rest != "" {
 		use += "..."
@@ -126,7 +126,7 @@ func command(f *Flow, opts *Options, run runFunc) *cobra.Command {
 		},
 	}
 	for _, in := range f.Inputs {
-		help := flagHelp(in)
+		help := in.FlagHelp()
 		if in.Secret {
 			b := false
 			stdin[in.Name] = &b
@@ -178,19 +178,19 @@ func RunWith(x *Ctx, f *Flow, flags map[string]string) error {
 	return Run(x, f)
 }
 
-// flagHelp is what a flag says about its value: its help, else its prompt.
+// FlagHelp is what a flag says about its value: its help, else its prompt.
 // The flag says what the value is; prompts are questions.
-func flagHelp(in Input) string {
+func (in Input) FlagHelp() string {
 	if in.Help != "" {
 		return in.Help
 	}
 	return in.Prompt
 }
 
-// restArg is the name of the last positional argument when the flow lets it
+// RestArg is the name of the last positional argument when the flow lets it
 // take every word that remains (Flow.Rest), such as the hosts of
 // fleetmgr user password [HOST]...; otherwise empty.
-func (f *Flow) restArg() string {
+func (f *Flow) RestArg() string {
 	if !f.Rest || len(f.Args) == 0 {
 		return ""
 	}
