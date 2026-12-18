@@ -211,7 +211,7 @@ if [ "$(git -C "$(dirname "$f")" rev-parse --is-inside-work-tree 2>/dev/null)" =
 
 39. **Push the secrets.** HOST fetches them before its switch, and accepts the commits only if a key it trusts signed them. What the steps above left unpushed goes now.
 
-40. **Deliver HOST through its registry.** fleetmgr host deliver signs HOST's manifest, the tag delivery/HOST, which names its branch of the inventory and its branch of the secrets, and pushes its file, encrypted to its bundle key alone, to its registry: from now on that is where it takes them from. At ghcr.io the inventory's workflow pushes the first file a few minutes later. Any deploy keys it has stay registered, unused by its sync, until the end of the run.
+40. **Deliver HOST through its registry.** fleetmgr host deliver signs HOST's manifest, the tag delivery/HOST, which names its branch of the inventory and its branch of the secrets, and pushes its file, encrypted to its bundle key alone, to its registry: from now on that is where it takes them from. At ghcr.io the inventory's workflow pushes the first file a few minutes later. A host moving to another registry gets this delivery at its old one, which it still fetches from. Any deploy keys it has stay registered, unused by its sync, until the end of the run.
 
 41. **Check its configuration fits HOST as it is.** Without a reinstall, the configuration must describe the disks the machine has and boot the way it boots: a root or boot filesystem it does not have, or a UEFI boot loader on a machine without UEFI, would leave it unbootable after the switch.
 

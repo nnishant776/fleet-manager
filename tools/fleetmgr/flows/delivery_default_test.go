@@ -46,11 +46,12 @@ func TestEnrollKeepsTheRegistryItsDefinitionGives(t *testing.T) {
 		t.Errorf("looked at the checkout: %v", git)
 	}
 
-	// --delivery naming another registry is refused, not written.
+	// --delivery naming another registry moves the host there
+	// (delivery_move.go): the run goes on to the checkout it writes in.
 	x, _, _ = newFakeCtx(enrollInventory(fleetDeliveryURL,
 		`{"url":"`+fleetDeliveryURL+`","id":"`+dlID+`","windowDays":14,"maxBytes":33554432,"secretsUrl":null}`))
 	x.Values["host"], x.Values["flake"], x.Values["delivery"] = "pi", "/no/such/flake", "oci://registry.example.org/fleet"
-	if err := writeEnrollDelivery(x); err == nil || !strings.Contains(err.Error(), "already, not oci://registry.example.org/fleet") {
+	if err := writeEnrollDelivery(x); err == nil || !strings.Contains(err.Error(), "/no/such/flake is not a git checkout") {
 		t.Errorf("another registry: %v", err)
 	}
 }

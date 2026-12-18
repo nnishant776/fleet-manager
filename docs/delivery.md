@@ -566,10 +566,16 @@ key, records it, and gives the host its id. Before the sync, `host
 enroll` stops, and says to sync the host first. The steps are under
 [Moving a host to delivery](delivery-runbook.md#moving-a-host-to-delivery).
 
-A host cannot move straight from one address to another. It fetches only from
-the address it has, and refuses a manifest that names another. Move it back to
-the forge first, as below, then give it the new address with
-`fleetmgr host enroll <host> --delivery <oci address>`.
+**A host moving to another registry** keeps its id. It fetches only from the
+address it has, and refuses a manifest that names another, so the commit with
+its new address reaches it from its old registry. `fleetmgr host deliver`
+sends a moving host its deliveries there until `fleetmgr host enroll <host>`
+has seen it switch. Then the run signs the host's manifest for the new
+registry, and its deliveries go there. `fleetmgr host enroll <host> --delivery
+<oci address>` makes the whole move. After a change of `deliveryUrl`,
+`fleetmgr host enroll <host>` with no flag finishes each host's move. The steps
+are under
+[Moving a host to another registry](delivery-runbook.md#moving-a-host-to-another-registry).
 
 **Moving back to the forge** is unsetting `conf.fleet.delivery.url`. A delivery
 host fetches only from the registry, so the commit that unsets it reaches the host

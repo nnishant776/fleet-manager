@@ -125,6 +125,7 @@ type deliveryRun struct {
 	repo    string // the secrets repository, when given
 	ci      bool   // CI's run: never signs, skips a host whose manifest is behind
 	renew   bool   // sign every manifest anew
+	moved   bool   // the hosts named have switched to their new registry (deliver_move.go)
 	all     bool   // every host with a registry, and every host with a manifest left
 	fetched bool   // the inventory was fetched
 	// protocol is how the files go: oci, to the registries (the default); ssh,
@@ -175,6 +176,9 @@ type deliveryHost struct {
 	// whether it has a manifest; leaving: it has one, and gets a last
 	// delivery (deliver_leave.go).
 	noRegistry, leaving bool
+	// movingTo: its configuration names this registry, but it still takes
+	// its deliveries from the one its manifest names (deliver_move.go).
+	movingTo string
 }
 
 func (h *deliveryHost) done() bool { return h.outcome != "" }
@@ -723,6 +727,7 @@ func (r *deliveryRun) fetchAll() error {
 	r.readConfig()
 	r.readSecrets()
 	r.readTags()
+	r.findMoving()
 	return nil
 }
 

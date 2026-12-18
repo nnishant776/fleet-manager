@@ -736,12 +736,10 @@ the private inventory.
 and the repository has path components as OCI defines them. The address is
 used in the manifest's `store:` line, the `delivery.nix` assertion,
 `--delivery` and the installer's `--delivery`. The address is at most 255
-characters after `oci://`. A host cannot move straight from one address to
-another. It fetches only from the address it has, and refuses a manifest that
-names another registry (`its manifest names another registry`). Move it back to the
-forge first, as in [The move back to the forge](#the-move-back-to-the-forge),
-then give it the new address with
-`fleetmgr host enroll <host> --delivery <oci address>`.
+characters after `oci://`. A host fetches only from the address it has, and
+refuses a manifest that names another registry (`its manifest names another
+registry`). So a move from one address to another goes through its old
+registry: see [The move to another registry](#the-move-to-another-registry).
 
 ### The upload to a registry
 
@@ -1201,7 +1199,7 @@ with "it has no registry: it fetches from the forge".
 | Command | What it writes |
 |---|---|
 | `host new`, `host adopt` | In the `conf.nix` it writes for the host, `conf.fleet.delivery = { id = …; };` for the fleet's registry, or `conf.fleet.delivery = { url = …; id = …; };` for another one |
-| `host enroll` | The host is in the inventory already, so a file of its own, `delivery.nix`, beside its definition (every `.nix` file there is a module of the host). It is shown first, committed once it evaluates, pushed to `main`, and published to the host's branch. It sets only `conf.fleet.delivery.id` for the fleet's registry, and the `url` and `id` for another one. A host whose definition gives it a registry already, its own url or the fleet's through its id, keeps it: nothing is written, and the inventory is only read, so it need not be clean. A `--delivery` that names another registry than the one it has is refused, with `change conf.fleet.delivery in <folder> by hand`, since a host cannot move straight from one address to another: move it back to the forge first, as in [The move back to the forge](#the-move-back-to-the-forge), then give it the new address |
+| `host enroll` | The host is in the inventory already, so a file of its own, `delivery.nix`, beside its definition (every `.nix` file there is a module of the host). It is shown first, committed once it evaluates, pushed to `main`, and published to the host's branch. It sets only `conf.fleet.delivery.id` for the fleet's registry, and the `url` and `id` for another one. A host whose definition gives it a registry already, its own url or the fleet's through its id, keeps it: nothing is written, and the inventory is only read, so it need not be clean. A `--delivery` that names another registry than the one it has changes the host's files to it, as in [The move to another registry](#the-move-to-another-registry) |
 
 The file `host enroll` writes for the fleet's registry is:
 
@@ -1235,9 +1233,10 @@ address (as a `mkDefault`). A host with no id gets no url and takes no
 deliveries. A host that sets its own url keeps it: the per-host override, so
 that hosts can take their deliveries from different registries. Changing the
 address a host has, its own url or `deliveryUrl` for every host that inherits
-it, is a move from one registry to another, which a host cannot make straight:
-see the move back to the forge, below. `fleetLayout`, the output of
-`lib.mkFleet` that `fleetmgr` reads, holds `deliveryUrl` too.
+it, is a move from one registry to another: see
+[The move to another registry](#the-move-to-another-registry), below.
+`fleetLayout`, the output of `lib.mkFleet` that `fleetmgr` reads, holds
+`deliveryUrl` too.
 
 A host that has an id and no registry at all, neither its own url nor a
 `deliveryUrl`, does not evaluate. The assertion in
@@ -1414,6 +1413,67 @@ forge:
 
 A first boot from the forge takes the tip it finds when the system has no
 revision. This one never takes anything the manifest does not name.
+
+### The move to another registry
+
+A host fetches only from the registry its running configuration names, and
+stage one refuses a manifest whose `store:` is another one. The commit that
+gives a host a new registry can so reach it only from its old one. The move
+keeps the host's id, so the new registry's tag is the same name.
+
+**Which hosts are moving.** `fleetmgr host deliver` reads each host's manifest
+`delivery/<host>` on origin. A host whose definition names another registry
+than that manifest's `store:`, with the same id, is moving. A host that is
+leaving for the forge, or has no manifest, is not. Without `--moved`, the run
+takes the manifest's `store:` as the host's address: the delivery is cut from
+the tips of now, signed for the old registry, and uploaded there, and the run
+says `<host>'s registry changed, from <old> to <new>`. CI's `--ci` run does
+the same, so it pushes under the maintainer's manifest, as for any host. With
+`--moved`, the hosts named have switched: the run says so, signs each manifest
+for the address the definition names, and uploads there. `--moved` goes only
+with hosts named, and is refused with `--all` or `--ci`: `--moved says that the
+hosts named have switched to their new registry, each once it is seen: name
+them, without --all or --ci`.
+
+**The write.** `host enroll --delivery <address>` for a host that has another
+registry changes the host's files with nixedit, in the host's folder:
+
+- A `conf.fleet.delivery.url` binding gets the new address, or is removed when
+  the new address is the fleet's `deliveryUrl`, which the host then takes.
+- A host with no url of its own, which takes the fleet's, gets the url added
+  beside its `conf.fleet.delivery.id`.
+- A url that may be set in a way nixedit does not follow, a url set in more
+  than one place, or, for a host with no url of its own, an id not set in
+  exactly one place, stops the run, with `change it to <address> by hand, commit
+  and push it, and run fleetmgr host enroll <host> again`.
+
+Every changed file must parse. Then the evaluation decides: if the host's
+configuration does not take the new address with the same id, the files are
+put back as they were. The commit is `feat(hosts): <host> moves to another
+registry`. A `--delivery-id` other than the host's is refused, with `<host> has
+the id <id> at <old>, not <given>: it keeps its id when it moves`.
+
+**The steps.** `host enroll` then pushes the commit, publishes the host's
+branch, and its step
+"Deliver <host> through its registry" sends the host its delivery at its old
+registry. Three steps follow, which do nothing for a host that is not moving:
+
+| Step | What it does |
+|---|---|
+| Move <host> to its new registry | Reads `delivery/<host>`. If its `store:` is the address the definition names, the host is not moving. Otherwise it waits for the file at the old registry (every 30 seconds, up to 20 minutes), then syncs the host, twice at most, until `/var/lib/fleet-sync/accepted` is the manifest's `config`. Then it checks that the host took the delivery's configuration and secrets commits, and that its sync has no notice other than `delivery-missing`, which is what a switched host finds at its new registry before the next step. Skipped with `--sync=false` |
+| Deliver <host> at its new registry | Runs `fleetmgr host deliver <host> --moved`, with the run's `--flake`, `--repo` and `--yes` |
+| Check <host> takes its deliveries from there | What the proof before a removal of deploy keys checks, without the keys: it waits for the file at the new registry, syncs the host once, and checks that `/etc/nixos` fetches from its delivery mirror, that the host took the delivery its manifest names and its commits, and that its sync has no notice |
+
+A run that stops in between is finished by `host enroll <host>` with no flag:
+the definition gives the host its new registry already, so nothing is written,
+and the manifest still names the old one, so the three steps run.
+
+**The records.** `dev.fleetmgr.seq` is counted at each registry, so the host's
+first file at the new one is 1. The freshness record does not look at it: it
+looks at `tagger_date`, `not_after` and the commits, which carry on across the
+move. `accepted.url` is `conf.fleet.repo.url` throughout. The files at the old
+registry stay until you delete them there. The host no longer asks for them,
+and only its bundle key decrypts them.
 
 ### The move back to the forge
 

@@ -56,6 +56,14 @@ var HostEnroll = &engine.Flow{
 		"one a few minutes later), before the switch or the sync that moves it to the registry. Such a host needs no\n" +
 		"deploy keys: its init makes none. On a host that runs already, this is how it moves to a registry.\n" +
 		"\n" +
+		"A host that has a registry moves to another one with --delivery <its url>: the url is changed where its files set\n" +
+		"it, or added beside its id, committed, pushed and published; it keeps its id. A change of deliveryUrl moves every\n" +
+		"host that takes it, and host enroll <host>, with no flag, finishes each one's move. A host fetches only from the\n" +
+		"registry its running configuration names, so its deliveries go to its old registry, carrying the change, until it\n" +
+		"has switched: the run waits for its file there, syncs the host until it has taken it, runs fleetmgr host deliver\n" +
+		"--moved, which signs its manifest for the new registry and sends its file there, and checks that the host takes\n" +
+		"its deliveries from there.\n" +
+		"\n" +
 		"A host that takes deliveries and still has deploy keys, from the time it fetched from the forge, loses them at the end,\n" +
 		"once it is proven to take its deliveries: /etc/nixos fetches from its delivery mirror, it took the delivery its manifest\n" +
 		"names (and the registry's newest file), its syncs took that delivery's commits, its sync has no notice, and its\n" +
@@ -111,7 +119,7 @@ var HostEnroll = &engine.Flow{
 	Needs:   []string{"ssh", "ssh-agent", "ssh-add", "ssh-keygen", "ssh-keyscan", "git", "sops", "age"},
 	Cleanup: fleetmgr.StopAgent,
 	Steps: joinSteps(enrollDeliverySteps, []engine.Step{knowHostKeyStep, enrollAgentStep, adminSudoStep}, enrollIdentitySteps,
-		[]engine.Step{deliverEnrolledStep}, enrollChecksSteps, trialSwitchSteps(needsSwitch), forgeSteps, enrollFinishSteps, deployKeysRemovalSteps),
+		[]engine.Step{deliverEnrolledStep}, enrollChecksSteps, trialSwitchSteps(needsSwitch), forgeSteps, moveSteps, enrollFinishSteps, deployKeysRemovalSteps),
 }
 
 var enrollAgentStep = engine.Step{

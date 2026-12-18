@@ -195,6 +195,7 @@ written from the command itself.
   - [GitHub settings for the inventory](delivery-runbook.md#github-settings-for-the-inventory)
   - [The workflow](delivery-runbook.md#the-workflow)
   - [Moving a host to delivery](delivery-runbook.md#moving-a-host-to-delivery)
+  - [Moving a host to another registry](delivery-runbook.md#moving-a-host-to-another-registry)
   - [Delivering and renewing](delivery-runbook.md#delivering-and-renewing)
   - [When the registry is down](delivery-runbook.md#when-the-registry-is-down)
   - [Moving a host back](delivery-runbook.md#moving-a-host-back)

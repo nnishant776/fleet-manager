@@ -271,47 +271,9 @@ func proveDelivery(x *engine.Ctx) error {
 		return nil
 	}
 	stay := "the deploy keys stay until " + host + " has taken a delivery: run fleetmgr host enroll " + host + " again"
-	tag, err := manifestTag(x)
+	s, err := proveTaken(x, stay)
 	if err != nil {
 		return err
-	}
-	x.UI.OK("delivery/" + host + " was signed " + delivery.FormatTime(tag.Tagger) + ", for configuration " + tag.Manifest.Config + " and secrets " + tag.Manifest.Secrets)
-	reg, err := registryCurrent(x, tag.Manifest)
-	if err != nil {
-		return err
-	}
-	s, err := lookAtDelivery(x)
-	if err != nil {
-		return err
-	}
-	gaps := s.gaps(host, tag, reg)
-	if len(gaps) > 0 {
-		for _, g := range gaps {
-			x.UI.Skip("not yet: " + g)
-		}
-		if !hasFileFor(reg, tag) {
-			if reg, err = waitForFile(x, tag); err != nil {
-				return fmt.Errorf("%w; %s", err, stay)
-			}
-		}
-		x.UI.Text("Syncing " + host + ", to take its delivery:")
-		_, serr := fleetmgr.StillRunning(fleetmgr.OnHost("sudo -n systemctl reset-failed config-auto-update 2>/dev/null; sudo -n systemctl start config-auto-update"),
-			"the sync", "config-auto-update", "{{.user}}").Run(x)
-		if serr != nil && x.Context.Err() != nil {
-			return serr
-		}
-		if serr != nil {
-			x.UI.Note("The sync failed (" + serr.Error() + "); what it left is looked at below.")
-		}
-		if s, err = lookAtDelivery(x); err != nil {
-			return err
-		}
-		if gaps = s.gaps(host, tag, reg); len(gaps) > 0 {
-			for _, g := range gaps {
-				x.UI.Fail(g)
-			}
-			return errors.New(stay)
-		}
 	}
 	if !s.optionalKeys {
 		return fmt.Errorf("%s's fleetmgr-secrets-sync makes deploy keys whether asked to or not: sync %s to a fleet-manager that runs without deploy keys, then run this again", host, host)
@@ -319,6 +281,67 @@ func proveDelivery(x *engine.Ctx) error {
 	x.UI.OK(host + " fetches from its delivery mirror, took the delivery delivery/" + host + " names, and its syncs took its commits, with no notice")
 	x.UI.OK("its fleetmgr-secrets-sync runs without deploy keys")
 	x.Values["delivery_proven"] = "true"
+	return nil
+}
+
+// proveTaken checks that the host took the delivery its manifest names, and
+// the registry's newest file; if not, it waits for the file, syncs the host
+// once and looks again. stay is what the run says when it still does not
+// hold.
+func proveTaken(x *engine.Ctx, stay string) (hostDelivery, error) {
+	host := x.Value("host")
+	tag, err := manifestTag(x)
+	if err != nil {
+		return hostDelivery{}, err
+	}
+	x.UI.OK("delivery/" + host + " was signed " + delivery.FormatTime(tag.Tagger) + ", for configuration " + tag.Manifest.Config + " and secrets " + tag.Manifest.Secrets)
+	reg, err := registryCurrent(x, tag.Manifest)
+	if err != nil {
+		return hostDelivery{}, err
+	}
+	s, err := lookAtDelivery(x)
+	if err != nil {
+		return s, err
+	}
+	gaps := s.gaps(host, tag, reg)
+	if len(gaps) == 0 {
+		return s, nil
+	}
+	for _, g := range gaps {
+		x.UI.Skip("not yet: " + g)
+	}
+	if !hasFileFor(reg, tag) {
+		if reg, err = waitForFile(x, tag); err != nil {
+			return s, fmt.Errorf("%w; %s", err, stay)
+		}
+	}
+	x.UI.Text("Syncing " + host + ", to take its delivery:")
+	if err := syncHostOnce(x); err != nil {
+		return s, err
+	}
+	if s, err = lookAtDelivery(x); err != nil {
+		return s, err
+	}
+	if gaps = s.gaps(host, tag, reg); len(gaps) > 0 {
+		for _, g := range gaps {
+			x.UI.Fail(g)
+		}
+		return s, errors.New(stay)
+	}
+	return s, nil
+}
+
+// syncHostOnce starts the host's sync as support and waits for it; a sync
+// that fails is said, and what it left is for the caller to look at.
+func syncHostOnce(x *engine.Ctx) error {
+	_, err := fleetmgr.StillRunning(fleetmgr.OnHost("sudo -n systemctl reset-failed config-auto-update 2>/dev/null; sudo -n systemctl start config-auto-update"),
+		"the sync", "config-auto-update", "{{.user}}").Run(x)
+	if err != nil && x.Context.Err() != nil {
+		return err
+	}
+	if err != nil {
+		x.UI.Note("The sync failed (" + err.Error() + "); what it left is looked at below.")
+	}
 	return nil
 }
 

@@ -16,6 +16,11 @@
 #   record in a commit of its own, pushes it, and delivers laptop3 again;
 # - laptop3 takes that delivery at its next sync, with no keys; host check
 #   finds it well, with no note of keys; a third run has nothing to remove;
+# - host enroll --delivery naming another repository of the registry moves it
+#   there, with its id: delivery.nix gets the new url, host deliver sends the
+#   change to the old registry, laptop3 is synced until it runs it, host
+#   deliver --moved signs its manifest for the new one, and laptop3 takes its
+#   delivery from there;
 # - host enroll --forge, the last resort, moves it back: init makes new keys,
 #   the record names them ("its deploy keys added"), both are registered,
 #   delivery.nix goes from the inventory, host deliver sends the last
@@ -24,7 +29,9 @@
 # The VM cannot evaluate a real configuration, so the inventory is a stand-in
 # flake: its system activates the real one, and, once the host's folder has
 # delivery.nix, the real one's `delivery` specialisation, which takes the
-# registry. Each writes the revision host check compares with the checkout.
+# registry, or its `delivery2` specialisation once delivery.nix names the
+# second repository. Each writes the revision host check compares with the
+# checkout.
 # Run it with `nix build .#checks.x86_64-linux.fleet-deploy-keys`.
 {
   pkgs,
@@ -43,6 +50,8 @@ let
   acme = "${pkgs.path}/nixos/tests/common/acme/server";
   repository = "example-org/fleet-delivery";
   registryUrl = "oci://acme.test/${repository}";
+  # The registry laptop3 moves to: another repository of the same registry.
+  registryUrl2 = "oci://acme.test/example-org/fleet-delivery2";
   id = "0123456789abcdef0123456789abcdef";
   inventoryUrl = "ssh://git@forge/var/lib/forge/inventory.git";
   secretsUrl = "ssh://git@forge/var/lib/forge/secrets.git";
@@ -135,13 +144,20 @@ let
 
   # laptop3's configuration as its sync reads it: a system the sync builds, a
   # directory the test fills with the real system's files, or, once
-  # delivery.nix is there, with the `delivery` specialisation's.
+  # delivery.nix is there, with the `delivery` specialisation's, or the
+  # `delivery2` one's when delivery.nix names the second registry.
   standInFlake = pkgs.writeText "flake.nix" ''
     {
-      outputs = _: {
+      outputs = _: let
+        delivery = ./hosts/laptop3/delivery.nix;
+        names = url: builtins.length (builtins.split url (builtins.readFile delivery)) > 1;
+      in {
         nixosConfigurations.laptop3.config = {
           system.build = rec {
-            toplevel = if builtins.pathExists ./hosts/laptop3/delivery.nix then ./system-delivery else ./system;
+            toplevel =
+              if !builtins.pathExists delivery then ./system
+              else if names "${registryUrl2}" then ./system-delivery2
+              else ./system-delivery;
             nixos-rebuild = toplevel;
           };
           sops.secrets = { };
@@ -204,7 +220,7 @@ let
       "eval --raw "*".config.conf.fleet.delivery.url"*)
         u=$(registry "$h"); [ -n "$u" ] || { echo "error: the option conf.fleet.delivery.url is null" >&2; exit 1; }; printf %s "$u" ;;
       *"conf.fleet.delivery"*) each stored ;;
-      *"#fleetLayout"*) echo '{"hostBranches":true,"hosts":"hosts","users":null,"shared":["system","system-delivery"]}' ;;
+      *"#fleetLayout"*) echo '{"hostBranches":true,"hosts":"hosts","users":null,"shared":["system","system-delivery","system-delivery2"]}' ;;
       *"c.config.conf.fleet.repo.url) cs"*) each field repo.url ;;
       *"c.config.conf.secrets.repo.url) cs"*) each field secrets.repo.url ;;
       *"config.conf.fleet.personal.enable else null"*) echo null ;;
@@ -277,6 +293,12 @@ let
     exec ${asMaintainer} fleetmgr host enroll laptop3 --flake /home/git/inv --repo /home/git/w --recovery "" \
       --key /home/git/admin --register-with /home/git/bin/register --deregister-with /home/git/bin/deregister \
       --delivery ${registryUrl} --delivery-id ${id} --yes
+  '';
+  # The move to the second registry, with laptop3's id.
+  moveEnroll = pkgs.writeShellScript "move-enroll" ''
+    exec ${asMaintainer} fleetmgr host enroll laptop3 --flake /home/git/inv --repo /home/git/w --recovery "" \
+      --key /home/git/admin --register-with /home/git/bin/register --deregister-with /home/git/bin/deregister \
+      --delivery ${registryUrl2} --delivery-id ${id} --yes
   '';
   # The last resort: back to the forge, with deploy keys made and registered.
   forgeEnroll = pkgs.writeShellScript "forge-enroll" ''
@@ -375,6 +397,11 @@ pkgs.testers.runNixOSTest {
           url = registryUrl;
           inherit id;
         };
+        # And once host enroll --delivery has moved it to the second one.
+        specialisation.delivery2.configuration.conf.fleet.delivery = {
+          url = registryUrl2;
+          inherit id;
+        };
 
         # Stands in for os-install's identity step: laptop3's identity, with
         # its deploy keys.
@@ -416,15 +443,17 @@ pkgs.testers.runNixOSTest {
           # Both stand-in systems hold the real systems' files, so that what
           # reads /run/current-system finds the real one's.
           forge.succeed(
-              "mkdir -p /tmp/inv/system/bin /tmp/inv/system-delivery/bin /tmp/inv/hosts/laptop3 /tmp/inv/fleet",
+              "mkdir -p /tmp/inv/system/bin /tmp/inv/system-delivery/bin /tmp/inv/system-delivery2/bin /tmp/inv/hosts/laptop3 /tmp/inv/fleet",
               "cp ${standInFlake} /tmp/inv/flake.nix",
               "cp ${flakeLock} /tmp/inv/flake.lock",
               "cp ${definition} /tmp/inv/hosts/laptop3/default.nix",
               "cp ${fixtures}/allowed_signers /tmp/inv/fleet/allowed_signers",
               f"for f in {real}/*; do [ \"''${{f##*/}}\" = bin ] || ln -s \"$f\" /tmp/inv/system/; done",
               f"for f in {real}/specialisation/delivery/*; do [ \"''${{f##*/}}\" = bin ] || ln -s \"$f\" /tmp/inv/system-delivery/; done",
+              f"for f in {real}/specialisation/delivery2/*; do [ \"''${{f##*/}}\" = bin ] || ln -s \"$f\" /tmp/inv/system-delivery2/; done",
               "install -m 0755 ${standInSwitch "forge" ""} /tmp/inv/system/bin/switch-to-configuration",
               "install -m 0755 ${standInSwitch "delivery" "/specialisation/delivery"} /tmp/inv/system-delivery/bin/switch-to-configuration",
+              "install -m 0755 ${standInSwitch "delivery2" "/specialisation/delivery2"} /tmp/inv/system-delivery2/bin/switch-to-configuration",
               "install -m 600 ${fixtures}/signing /root/signing",
               "cd /tmp/inv && git init -q -b main && git add -A"
               " && git -c gpg.format=ssh -c user.signingkey=/root/signing -c commit.gpgsign=true"
@@ -539,6 +568,58 @@ pkgs.testers.runNixOSTest {
           status, out = run_enroll()
           assert status == 0, f"fleetmgr host enroll exited {status}"
           assert "it has no deploy keys" in out, "the removal was not skipped"
+          assert "delivery/laptop3 names ${registryUrl}, the registry its definition names: it is not moving" in out, out
+
+      def manifest_store():
+          return forge.succeed(
+              "su git -c 'git -C /var/lib/forge/inventory.git cat-file -p delivery/laptop3' | sed -n 's/^store: //p'"
+          ).strip()
+
+      with subtest("host enroll --delivery moves laptop3 to another registry, with its id"):
+          assert manifest_store() == "${registryUrl}", manifest_store()
+          status, out = forge.execute("su git -c ${moveEnroll} 2>&1")
+          print(out)
+          print(laptop3.execute("journalctl -u config-auto-update -n 120 --no-pager -o cat")[1])
+          out = flat(out)
+          assert status == 0, f"the move exited {status}"
+          for want in [
+              "laptop3 takes its configuration from ${registryUrl}, and is to take it from ${registryUrl2}, with its id, ${id}.",
+              "laptop3's configuration takes ${registryUrl2}, as id ${id}",
+              "committed: feat(hosts): laptop3 moves to another registry",
+              "laptop3's registry changed, from ${registryUrl} to ${registryUrl2}.",
+              "laptop3 took the commits of its last delivery from ${registryUrl}: it runs the configuration that names ${registryUrl2}",
+              "laptop3 runs the configuration with its new registry, ${registryUrl2} (--moved)",
+              "laptop3 takes its deliveries from ${registryUrl2}",
+          ]:
+              assert want in out, f"output lacks {want!r}"
+          assert manifest_store() == "${registryUrl2}", manifest_store()
+          for ref in ["main", "host/laptop3"]:
+              forge.succeed(
+                  f"su git -c 'git -C /var/lib/forge/inventory.git show {ref}:hosts/laptop3/delivery.nix'"
+                  " | grep -qF 'url = \"${registryUrl2}\";'"
+              )
+          assert origin() == "file:///var/lib/fleet-sync/delivery/config.git", origin()
+          # Its fetch asks the new registry: the script the unit runs names it.
+          laptop3.succeed(
+              "systemctl cat fleetmgr-delivery-fetch.service | sed -n 's/^ExecStart=//p'"
+              " | xargs grep -qF -- '--url ${registryUrl2}'"
+          )
+          laptop3.fail("test -e /var/lib/fleet-sync/status")
+          assert last("source") == "registry", last("source")
+          assert key_files() == [], key_files()
+
+      with subtest("laptop3 takes its next delivery from the new registry"):
+          taken = last("tagger_date")
+          status, out = forge.execute(
+              "su git -c '${asMaintainer} fleetmgr host deliver laptop3 --flake /home/git/inv --repo /home/git/w --renew --yes' 2>&1"
+          )
+          print(out)
+          assert status == 0, f"host deliver exited {status}"
+          assert "registry changed" not in out, "the run still takes laptop3 for one that moves"
+          status, log = sync()
+          assert status == 0, f"the sync failed:\n{log}"
+          assert last("tagger_date") > taken, (last("tagger_date"), taken)
+          laptop3.fail("test -e /var/lib/fleet-sync/status")
 
       with subtest("--forge moves laptop3 back to the forge, with deploy keys made and registered"):
           status, out = forge.execute("su git -c ${forgeEnroll} 2>&1")
@@ -547,7 +628,7 @@ pkgs.testers.runNixOSTest {
           out = flat(out)
           assert status == 0, f"fleetmgr host enroll --forge exited {status}"
           for want in [
-              "its definition gives it a registry, ${registryUrl}: --forge moves it back to the forge",
+              "its definition gives it a registry, ${registryUrl2}: --forge moves it back to the forge",
               "committed: host-enroll: laptop3, its deploy keys added",
               "hosts/laptop3/delivery.nix goes: it sets nothing but conf.fleet.delivery",
               "committed: feat(hosts): laptop3 fetches from the forge again",

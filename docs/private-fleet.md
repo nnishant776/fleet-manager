@@ -467,6 +467,13 @@ stops and says so. The run then makes the host's bundle key too. The steps
 are under
 [Moving a host to delivery](delivery-runbook.md#moving-a-host-to-delivery).
 
+**A host moves to another registry** with
+`fleetmgr host enroll <host> --delivery <oci address>`, and keeps its id. A
+change of `deliveryUrl` moves every host that takes it, and
+`fleetmgr host enroll <host>`, with no flag, finishes each one's move. The
+steps are under
+[Moving a host to another registry](delivery-runbook.md#moving-a-host-to-another-registry).
+
 **Moving back to the forge.** Run `fleetmgr host enroll <host> --forge`. It
 makes and registers the host's deploy keys if it has none, takes
 `conf.fleet.delivery` out of the host's folder in the inventory, and sends the

@@ -228,7 +228,8 @@ var enrollDeliverySteps = []engine.Step{
 		Title: "Write {{.host}}'s registry into the inventory",
 		Why: "{{.host}} is to take its configuration and secrets from a registry: the one --delivery names, or else the fleet's, deliveryUrl in the inventory's lib.mkFleet. " +
 			"delivery.nix, beside its definition, sets its id there, and the registry too when it is not the fleet's; it is shown first, and committed once it evaluates. " +
-			"A host that has a registry already keeps it, and nothing is written. With neither registry the run stops here, before anything changes. " +
+			"A host that has a registry already keeps it, and nothing is written, unless --delivery names another one: then the url is changed where its files set it, or added beside its id, " +
+			"and the host keeps its id (a move, which the steps after the switch finish). With neither registry the run stops here, before anything changes. " +
 			"The inventory must be clean, level with origin's main, and that commit signed by a key you trust.",
 		Required: true,
 		Do:       engine.Func(writeEnrollDelivery),
@@ -289,7 +290,7 @@ func writeEnrollDelivery(x *engine.Ctx) error {
 	}
 	if s, ok := settings[host]; ok {
 		if given := x.Value("delivery"); given != "" && given != s.URL {
-			return fmt.Errorf("%s takes its configuration from %s already, not %s: change conf.fleet.delivery in %s by hand", host, s.URL, given, rel)
+			return writeRegistryMove(x, rel, s, given)
 		}
 		if given := x.Value("delivery-id"); given != "" && given != s.ID {
 			return fmt.Errorf("%s has the id %s at %s already, not %s", host, s.ID, s.URL, given)
@@ -363,6 +364,7 @@ var deliverEnrolledStep = withDelivery(engine.Step{
 	Title: "Deliver {{.host}} through its registry",
 	Why: "fleetmgr host deliver signs {{.host}}'s manifest, the tag delivery/{{.host}}, which names its branch of the inventory and its branch of the secrets, " +
 		"and pushes its file, encrypted to its bundle key alone, to its registry: from now on that is where it takes them from. At ghcr.io the inventory's workflow pushes the first file a few minutes later. " +
+		"A host moving to another registry gets this delivery at its old one, which it still fetches from. " +
 		"Any deploy keys it has stay registered, unused by its sync, until the end of the run.",
 	When: func(x *engine.Ctx) (bool, string) {
 		if x.Value("delivery_url") == "" {

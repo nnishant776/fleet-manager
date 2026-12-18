@@ -62,6 +62,12 @@ var HostDeliver = &engine.Flow{
 		"CI pushes the last delivery under that manifest, as for any host, and never signs or deletes one.\n" +
 		"A leaving host whose enrollment record names no deploy keys gets no last delivery, as it would have\n" +
 		"nothing to fetch from the forge with: fleetmgr host enroll <host> --forge makes and registers them first, then sends it.\n\n" +
+		"A host whose registry changed (its own conf.fleet.delivery.url, or the fleet's deliveryUrl it takes), with the same id,\n" +
+		"is moving: it fetches from the registry its manifest names until it runs the configuration that names the new\n" +
+		"one, and refuses a manifest that names another. So its deliveries keep going to the registry its manifest names,\n" +
+		"with the tips of now, which carry the change, and the run says so; CI pushes them there too. --moved, with the\n" +
+		"hosts named, says they have switched: their manifests are signed for the new registry, and their files go there.\n" +
+		"fleetmgr host enroll <host> gives it once it has seen the switch, and checks the host takes its delivery there.\n\n" +
 		"--protocol says how the files go. oci, the default, is all of the above. ssh is the escape hatch\n" +
 		"when the registry fails: no registry is asked, and for each host the file is built as for the\n" +
 		"registry, copied as support into the host's inbox (/var/lib/fleet-sync/delivery/inbox), and\n" +
@@ -92,6 +98,7 @@ var HostDeliver = &engine.Flow{
 			Default: func(*engine.Ctx) (string, error) { return "oci", nil }},
 		{Name: "out", Prompt: "Directory to write the files to", Optional: true,
 			Help: "With --protocol file, and only with it: the directory each host's file, <id>.age, is written to"},
+		movedInput,
 		deliveryRepoInput,
 	},
 	Needs:   []string{"git", "nix", "age", "ssh-keygen"},
@@ -205,6 +212,7 @@ func deliverStart(x *engine.Ctx) error {
 	r := runOf(x)
 	r.flake, r.repo = x.Value("flake"), x.Value("repo")
 	r.ci, r.renew, r.all = x.Value("ci") == "true", x.Value("renew") == "true", x.Value("all") == "true"
+	r.moved = x.Value("moved") == "true"
 	r.protocol, r.out = x.Value("protocol"), x.Value("out")
 	if r.protocol == "" {
 		r.protocol = "oci"
@@ -214,6 +222,8 @@ func deliverStart(x *engine.Ctx) error {
 	switch {
 	case r.ci && r.renew:
 		return errors.New("--ci never signs a manifest, so it cannot --renew one")
+	case r.moved && (all || r.ci):
+		return errMovedAll
 	case len(hosts) == 0 && !all:
 		return errors.New("name the hosts to deliver, or give --all")
 	case len(hosts) > 0 && all:

@@ -35,6 +35,14 @@ fleetmgr host deliver signs its manifest and pushes its file (at ghcr.io the inv
 one a few minutes later), before the switch or the sync that moves it to the registry. Such a host needs no
 deploy keys: its init makes none. On a host that runs already, this is how it moves to a registry.
 
+A host that has a registry moves to another one with --delivery \<its url>: the url is changed where its files set
+it, or added beside its id, committed, pushed and published; it keeps its id. A change of deliveryUrl moves every
+host that takes it, and host enroll \<host>, with no flag, finishes each one's move. A host fetches only from the
+registry its running configuration names, so its deliveries go to its old registry, carrying the change, until it
+has switched: the run waits for its file there, syncs the host until it has taken it, runs fleetmgr host deliver
+--moved, which signs its manifest for the new registry and sends its file there, and checks that the host takes
+its deliveries from there.
+
 A host that takes deliveries and still has deploy keys, from the time it fetched from the forge, loses them at the end,
 once it is proven to take its deliveries: /etc/nixos fetches from its delivery mirror, it took the delivery its manifest
 names (and the registry's newest file), its syncs took that delivery's commits, its sync has no notice, and its
@@ -89,7 +97,7 @@ A value that is neither given nor has a default is asked for on a terminal.
 
 2. **Compare the checkout's keys with the ones you trust.** Commits are checked against your own copy of each repository's keys, not against the checkout's fleet/allowed_signers. A difference means the keys changed since you trusted them: expected if you changed them, worth a look if not.
 
-3. **Write HOST's registry into the inventory.** HOST is to take its configuration and secrets from a registry: the one --delivery names, or else the fleet's, deliveryUrl in the inventory's lib.mkFleet. delivery.nix, beside its definition, sets its id there, and the registry too when it is not the fleet's; it is shown first, and committed once it evaluates. A host that has a registry already keeps it, and nothing is written. With neither registry the run stops here, before anything changes. The inventory must be clean, level with origin's main, and that commit signed by a key you trust.
+3. **Write HOST's registry into the inventory.** HOST is to take its configuration and secrets from a registry: the one --delivery names, or else the fleet's, deliveryUrl in the inventory's lib.mkFleet. delivery.nix, beside its definition, sets its id there, and the registry too when it is not the fleet's; it is shown first, and committed once it evaluates. A host that has a registry already keeps it, and nothing is written, unless --delivery names another one: then the url is changed where its files set it, or added beside its id, and the host keeps its id (a move, which the steps after the switch finish). With neither registry the run stops here, before anything changes. The inventory must be clean, level with origin's main, and that commit signed by a key you trust.
 
 4. **Push it.** Puts the commit on origin's main. A push that is not a fast-forward is refused: then someone else pushed first.
 
@@ -121,7 +129,7 @@ A value that is neither given nor has a default is asked for on a terminal.
 
 16. **Register HOST's configuration key, read-only.** Its configuration comes over SSH, from a private repository, and this key is how HOST fetches it. Read-only, like the deploy key.
 
-17. **Deliver HOST through its registry.** fleetmgr host deliver signs HOST's manifest, the tag delivery/HOST, which names its branch of the inventory and its branch of the secrets, and pushes its file, encrypted to its bundle key alone, to its registry: from now on that is where it takes them from. At ghcr.io the inventory's workflow pushes the first file a few minutes later. Any deploy keys it has stay registered, unused by its sync, until the end of the run.
+17. **Deliver HOST through its registry.** fleetmgr host deliver signs HOST's manifest, the tag delivery/HOST, which names its branch of the inventory and its branch of the secrets, and pushes its file, encrypted to its bundle key alone, to its registry: from now on that is where it takes them from. At ghcr.io the inventory's workflow pushes the first file a few minutes later. A host moving to another registry gets this delivery at its old one, which it still fetches from. Any deploy keys it has stay registered, unused by its sync, until the end of the run.
 
 18. **Check its configuration fits HOST as it is.** Without a reinstall, the configuration must describe the disks the machine has and boot the way it boots: a root or boot filesystem it does not have, or a UEFI boot loader on a machine without UEFI, would leave it unbootable after the switch.
 
@@ -149,32 +157,38 @@ A value that is neither given nor has a default is asked for on a terminal.
 
 30. **Move HOST to the forge.** Once the registry has the last delivery, the host is synced: that sync takes it and switches to the configuration without a registry, and the next fetches from the forge, with its keys. At ghcr.io this asks the registry every 30 seconds, for up to 20 minutes. Then it checks that /etc/nixos fetches from the forge, that the host took the commits of its last delivery, and that its sync has no notice.
 
-31. **Make /etc/nixos the configuration repository's checkout.** The sync owns /etc/nixos and fetches the repository the configuration names. What was there is deleted, and the first-boot clone, fleetmgr-bootstrap, makes the checkout at the commit the host runs and records it as the first the machine accepted.
+31. **Move HOST to its new registry.** A host whose registry changed fetches from its old one until it runs the configuration that names the new one, and host deliver sent it that configuration there. This waits for that file (at ghcr.io the inventory's workflow pushes it a few minutes after the manifest, so it asks every 30 seconds, for up to 20 minutes), then syncs the host, twice at most, until it has taken the delivery's commits. A host whose manifest names the registry its definition names is not moving, and nothing is done.
 
-32. **Sync HOST.** Its first sync with secrets: fetch and verify them, then its configuration.
+32. **Deliver HOST at its new registry.** fleetmgr host deliver --moved signs HOST's manifest for the registry it now runs with, and its file goes there: at ghcr.io the inventory's workflow pushes it a few minutes later.
+
+33. **Check HOST takes its deliveries from there.** As the proof before a removal of deploy keys checks: /etc/nixos fetches from its delivery mirror, it took the delivery delivery/HOST names, the registry's newest file, and its commits, and its sync has no notice. Until the registry has the file this asks every 30 seconds, for up to 20 minutes; then it syncs the host once and looks again.
+
+34. **Make /etc/nixos the configuration repository's checkout.** The sync owns /etc/nixos and fetches the repository the configuration names. What was there is deleted, and the first-boot clone, fleetmgr-bootstrap, makes the checkout at the commit the host runs and records it as the first the machine accepted.
+
+35. **Sync HOST.** Its first sync with secrets: fetch and verify them, then its configuration.
 
    ```
    $ ssh -o ForwardAgent=no -o BatchMode=yes -o ConnectTimeout=10 USER@ADDRESS 'sudo -n systemctl start config-auto-update'
    ```
 
-33. **Check HOST.** fleetmgr host check, as support with nothing forwarded: this also shows support works.
+36. **Check HOST.** fleetmgr host check, as support with nothing forwarded: this also shows support works.
 
    ```
    $ fleetmgr host check HOST --address ADDRESS --flake FLAKE
    ```
 
-34. **Prove HOST takes its deliveries.** Its deploy keys go only once it is shown to take its configuration and secrets from its registry: /etc/nixos fetches from its delivery mirror; the delivery it took last is the one delivery/HOST names, and, from the registry, the registry's newest file; its syncs took that delivery's commits; its sync has no notice; and its fleetmgr-secrets-sync runs without deploy keys. At ghcr.io the first file comes a few minutes after the manifest, from the inventory's workflow: until the registry has it, this asks every 30 seconds, for up to 20 minutes. Then it syncs the host once and looks again. When something still does not hold, the run stops here, and the keys stay.
+37. **Prove HOST takes its deliveries.** Its deploy keys go only once it is shown to take its configuration and secrets from its registry: /etc/nixos fetches from its delivery mirror; the delivery it took last is the one delivery/HOST names, and, from the registry, the registry's newest file; its syncs took that delivery's commits; its sync has no notice; and its fleetmgr-secrets-sync runs without deploy keys. At ghcr.io the first file comes a few minutes after the manifest, from the inventory's workflow: until the registry has it, this asks every 30 seconds, for up to 20 minutes. Then it syncs the host once and looks again. When something still does not hold, the run stops here, and the keys stay.
 
-35. **Remove HOST's deploy keys.** Asked first. Their registrations on the forge go first, as that is what ends their access, matched by the key itself; then the key files on the host; then init makes its enrollment file again, without them, and it is copied here and checked.
+38. **Remove HOST's deploy keys.** Asked first. Their registrations on the forge go first, as that is what ends their access, matched by the key itself; then the key files on the host; then init makes its enrollment file again, without them, and it is copied here and checked.
 
-36. **Update its record on host/HOST.** fleetmgr secrets host-enroll updates the record alone, in a commit of its own, host-enroll: HOST, its deploy keys removed.
+39. **Update its record on host/HOST.** fleetmgr secrets host-enroll updates the record alone, in a commit of its own, host-enroll: HOST, its deploy keys removed.
 
-37. **Push host/HOST.** The record is part of the branch HOST takes its secrets from.
+40. **Push host/HOST.** The record is part of the branch HOST takes its secrets from.
 
    ```
    $ cd REPO && git push origin host/HOST
    ```
 
-38. **Deliver HOST again.** Its secrets branch moved, and it takes only the commit its manifest names: fleetmgr host deliver signs the manifest anew and sends its file.
+41. **Deliver HOST again.** Its secrets branch moved, and it takes only the commit its manifest names: fleetmgr host deliver signs the manifest anew and sends its file.
 
 It needs `ssh`, `ssh-agent`, `ssh-add`, `ssh-keygen`, `ssh-keyscan`, `git`, `sops`, `age` on the PATH; `fleetmgr doctor` says where to get them.

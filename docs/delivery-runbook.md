@@ -31,6 +31,7 @@ In this chapter:
 - [GitHub settings for the inventory](#github-settings-for-the-inventory)
 - [The workflow](#the-workflow)
 - [Moving a host to delivery](#moving-a-host-to-delivery)
+- [Moving a host to another registry](#moving-a-host-to-another-registry)
 - [Delivering and renewing](#delivering-and-renewing)
 - [When the registry is down](#when-the-registry-is-down)
 - [Moving a host back](#moving-a-host-back)
@@ -320,8 +321,9 @@ with no id gets no url and takes no deliveries. A host that sets its own
 `conf.fleet.delivery.url` keeps it: this is the per-host override, so that
 hosts can take their deliveries from different registries. Changing the
 address a host has, its own url or `deliveryUrl` for every host that inherits
-it, moves the host to another registry, and a host cannot make that move
-straight: see the end of this section. A host that sets an id and has no
+it, moves the host to another registry: see
+[Moving a host to another registry](#moving-a-host-to-another-registry). A
+host that sets an id and has no
 registry at all, no url of its own and no `deliveryUrl`, does not evaluate:
 
 ```text
@@ -365,7 +367,8 @@ The choices, the same for the three:
 `host enroll` on a host whose definition already gives it a registry, its own
 url or the fleet's through its id, writes nothing: it only reads the inventory,
 which need not be clean. `--delivery` naming another registry than the host
-has is refused, with `change conf.fleet.delivery in <folder> by hand`.
+has moves the host there, as under
+[Moving a host to another registry](#moving-a-host-to-another-registry).
 
 A run that goes on from a folder an earlier run wrote must ask for what the
 folder says. A folder with no registry needs `--forge` again, a folder with a
@@ -524,20 +527,114 @@ takes deliveries, and names `host enroll` to remove them. Once a host's
 definition has a registry, `host enroll` takes it from there, so
 `fleetmgr host enroll desk1` needs no flag.
 
-A host cannot move straight from one address to another. It fetches only from
-the address it has, and refuses a manifest that names another. Move it back to
-the forge first, as under [Moving a host back](#moving-a-host-back), then give
-it the new address with `fleetmgr host enroll desk1 --delivery <oci address>`.
-The same holds for a change of `deliveryUrl`: every host that inherits it would
-be left fetching from the old address, which gets no more deliveries. Move
-those hosts first, one by one, then change `deliveryUrl`.
-
 **By hand.** The tools write nothing you cannot write. Set
 `conf.fleet.delivery = { url = "oci://ghcr.io/example-org/fleet-delivery"; id = "<id>"; };` in
 the host's definition, with an id from `openssl rand -hex 16` that nothing else
 uses, commit it signed, push `main`, and run
 `fleetmgr inventory publish --flake inventory --repo secrets`. Publish pushes the
 host's branch, then does what `host deliver` does for every host that has a registry address.
+
+## Moving a host to another registry
+
+A host fetches only from the registry its running configuration names, and
+refuses a manifest that names another (`its manifest names another registry`).
+So the commit that gives it a new registry can reach it only from its old one.
+`fleetmgr host enroll` makes the move in that order. The host keeps its id.
+
+**One host.** To move desk1 from the registry it has to another:
+
+```sh
+fleetmgr host enroll desk1 --flake inventory --repo secrets \
+  --delivery oci://registry2.example.org/example-org/fleet
+```
+
+The run:
+
+1. In the step "Write desk1's registry into the inventory" it changes
+   `conf.fleet.delivery.url` where desk1's files set it. For a host that takes
+   the fleet's registry, it adds the url beside the id. When the new address is
+   the fleet's `deliveryUrl`, it takes the url out instead, and the host takes
+   the fleet's. It shows each file as it becomes, and asks. It checks that the
+   host evaluates with the new address and the same id, and commits
+   `feat(hosts): desk1 moves to another registry`. The inventory must be clean,
+   level with origin's `main`, and that commit signed by a key you trust.
+2. It pushes the commit to `main`, and publishes desk1's branch when the
+   inventory sets `hostBranches`.
+3. In the step "Deliver desk1 through its registry" it runs `fleetmgr host
+   deliver desk1`. desk1 still fetches from its old registry, so the delivery
+   goes there, and carries the commit with the new address. The run says
+   `desk1's registry changed, from <old> to <new>`, and that
+   `fleetmgr host enroll desk1 finishes the move`.
+4. In the step "Move desk1 to its new registry" it waits for that file at the
+   old registry. At `ghcr.io` the inventory's workflow pushes it a few minutes
+   after the manifest, so the run asks every 30 seconds, for up to 20 minutes.
+   Then it syncs desk1, twice at most, until desk1 has taken that delivery's
+   commits. desk1 now runs the configuration with the new registry, which has
+   no file for it yet: its sync shows `delivery-missing`, which this step
+   expects.
+5. In the step "Deliver desk1 at its new registry" it runs
+   `fleetmgr host deliver desk1 --moved`. That signs desk1's manifest for the
+   new registry, and sends its file there.
+6. In the step "Check desk1 takes its deliveries from there" it waits for that
+   file, the same way, then syncs desk1 once. It checks what the proof before a
+   removal of deploy keys checks: `/etc/nixos` fetches from its delivery
+   mirror, desk1 took the delivery its manifest names, which is the registry's
+   newest file, its syncs took that delivery's commits, and its sync has no
+   notice.
+
+A run that stops partway is finished by the next. `fleetmgr host enroll
+desk1`, with no flag, finds that desk1's manifest names another registry than
+its definition, writes nothing, and goes on from step 3. With `--sync=false`
+the run stops before step 4: desk1 then takes the change at its own next sync,
+and fetches from its new registry, which has nothing for it until a later
+`fleetmgr host enroll desk1` finishes the move.
+
+The step "Write desk1's registry into the inventory" changes only what it can
+read. It stops, and changes nothing, when the url may be set in a way it does
+not follow, such as `conf.fleet = common;`, when the url is set in more than
+one place, or when the host takes the fleet's registry and its id is not set in
+exactly one place to add the url beside. Each message ends `change it to <new
+address> by hand, commit and push it, and run fleetmgr host enroll desk1
+again`. The next run then finds the move already written. `--delivery-id` with
+another id than desk1's is refused: a host keeps its id when it moves.
+
+**While a host moves.** Until step 5, every delivery for desk1 goes to its old
+registry, under a manifest that names that registry: your runs of
+`host deliver` and `inventory publish`, and CI's. Each run says so. Once
+desk1's manifest names the new registry, its deliveries go there. Each
+registry counts its own versions, so desk1's first file at the new registry is
+version 1. Its records do not look at that number: they look at the signed
+time and the commits, so nothing in them moves back. The files at the old
+registry are not deleted. desk1 no longer asks for them, and only its bundle
+key decrypts them. Delete them when you retire that registry.
+
+`fleetmgr host deliver <host> --moved` is the step the run takes once it has
+seen the host switch. Give it by hand only when `fleetmgr host check <host>`
+shows that the host runs the configuration with its new registry: a host that
+has not switched would find nothing at its old registry. It goes only with
+hosts named, not with `--all` or `--ci`.
+
+**Moving the fleet's registry.** A host that takes `deliveryUrl` moves when
+`deliveryUrl` changes. To move every host in stages:
+
+1. Move the hosts you choose, one at a time, with
+   `fleetmgr host enroll <host> --delivery <new address>`. Each gets the new
+   address in its own files, so the change of `deliveryUrl` does not move it
+   again.
+2. Change `deliveryUrl` in the inventory's `lib.mkFleet` to the new address,
+   commit it signed, push `main`, and run
+   `fleetmgr inventory publish --flake inventory --repo secrets`. Every host
+   that still takes the fleet's registry is now moving. Publish sends each its
+   delivery at the old registry, and names `fleetmgr host enroll <host>` for
+   it.
+3. Run `fleetmgr host enroll <host> --flake inventory --repo secrets`, with no
+   flag, for each of those hosts. Each run writes nothing, and makes steps 3
+   to 6 above.
+
+Step 1 may cover no host, or every host. A host moved in step 1 keeps the url
+in its files after step 2. It is the fleet's address then, so nothing changes
+for that host. Keep the old registry, and your access to it, until every host
+has moved: hosts that have not moved yet still take their deliveries there.
 
 ## Delivering and renewing
 

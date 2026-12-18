@@ -37,6 +37,13 @@ CI pushes the last delivery under that manifest, as for any host, and never sign
 A leaving host whose enrollment record names no deploy keys gets no last delivery, as it would have
 nothing to fetch from the forge with: fleetmgr host enroll \<host> --forge makes and registers them first, then sends it.
 
+A host whose registry changed (its own conf.fleet.delivery.url, or the fleet's deliveryUrl it takes), with the same id,
+is moving: it fetches from the registry its manifest names until it runs the configuration that names the new
+one, and refuses a manifest that names another. So its deliveries keep going to the registry its manifest names,
+with the tips of now, which carry the change, and the run says so; CI pushes them there too. --moved, with the
+hosts named, says they have switched: their manifests are signed for the new registry, and their files go there.
+fleetmgr host enroll \<host> gives it once it has seen the switch, and checks the host takes its delivery there.
+
 --protocol says how the files go. oci, the default, is all of the above. ssh is the escape hatch
 when the registry fails: no registry is asked, and for each host the file is built as for the
 registry, copied as support into the host's inbox (/var/lib/fleet-sync/delivery/inbox), and
@@ -69,6 +76,7 @@ fleetmgr host deliver laptop3 --protocol file --out /media/stick
 | `--ci` | Push with the job's GITHUB_TOKEN (for a registry on ghcr.io), never sign a manifest, skip a host whose manifest is behind, and ask nothing |
 | `--protocol` | oci: push to the hosts' registries; ssh: copy each into its host's inbox as support, and sync it; file: write each to --out |
 | `--out` | With --protocol file, and only with it: the directory each host's file, \<id>.age, is written to |
+| `--moved` | For a host whose registry changed: it runs the configuration with the new one, so its manifest is signed for it and its file goes there. fleetmgr host enroll gives it once it has seen the host switch; without it such a host gets its deliveries from its old registry, which carry the change. Only with hosts named, not --all or --ci |
 | `--repo` | For hosts that deliver through a registry: your clone of the secrets repository, or its name (fleetmgr repo list); by default the tool's own clone of the hosts' conf.secrets.repo.url, then FLEETMGR_SECRETS_REPO |
 
 Every command also takes `--dry-run` (show every step and command; look, but
