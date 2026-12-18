@@ -4,8 +4,9 @@
 # registry, Distribution (services.dockerRegistry), open to all, with TLS for
 # acme.test from nixpkgs' test certificate; the registry is a repository there,
 # and fleetmgr host deliver uploads to it with no credential. The checks:
-# - host new --delivery, part 1, writes desk1's conf.nix, with its registry and
-#   id, and default.nix, the files the Go tests keep in
+# - host new, part 1, in an inventory whose lib.mkFleet sets deliveryUrl and
+#   with no --delivery, writes desk1's conf.nix, with its id alone (it takes
+#   the fleet's registry), and default.nix, the files the Go tests keep in
 #   tools/fleetmgr/flows/testdata/install-delivery, publishes them, and prints
 #   the install line, which also
 #   names the registry, the id, and the SHA-256 of fleet/allowed_signers;
@@ -92,6 +93,7 @@ let
       };
       hosts = golden + "/config/hosts";
       hostBranches = true;
+      deliveryUrl = registryUrl;
     }).nixosConfigurations.desk1.extendModules
       { modules = [ vmModule ]; };
   diskoScript =
@@ -174,6 +176,7 @@ let
             hosts = ./config/hosts;
             hostBranches = true;
             shared = [ "config/vm.nix" "config/install-vm.nix" ];
+            deliveryUrl = "${registryUrl}";
           };
           vm = import ./config/vm.nix {
             forge = "${addresses.forge}"; address = "${addresses.desk1}"; address6 = "${addresses.desk1v6}";
@@ -234,7 +237,9 @@ let
     accounts() { printf '['; grep -ho 'users\.accounts\.[a-z0-9-]*' "$hosts/$1"/*.nix | sed 's/.*\.\(.*\)/"\1"/' | paste -sd, | tr -d '\n'; printf ']'; }
     stored() {
       if grep -q 'delivery = {' "$hosts/$1"/*.nix; then
-        printf '{"url":%s,"id":%s,"windowDays":14,"secretsUrl":%s}' "$(field '        url = ' "$1")" "$(field '        id = ' "$1")" "$(field secrets.repo.url "$1")"
+        # A host that sets its id alone takes the fleet's registry.
+        url=$(field '        url = ' "$1")
+        printf '{"url":%s,"id":%s,"windowDays":14,"secretsUrl":%s}' "''${url:-\"${registryUrl}\"}" "$(field '        id = ' "$1")" "$(field secrets.repo.url "$1")"
       else
         printf null
       fi
@@ -248,7 +253,7 @@ let
       *".options --apply"*sops*secrets*)
         echo '[{"exists":true,"rest":["note"],"type":"attrsOf","entry":true,"prio":100,"defined":true,"files":["/nix/store/11111111111111111111111111111111-source/modules/secrets.nix"]}]' ;;
       *"conf.fleet.delivery"*) each stored ;;
-      *"#fleetLayout"*) echo '{"hostBranches":true,"hosts":"config/hosts","users":null,"shared":["config/vm.nix","config/install-vm.nix"]}' ;;
+      *"#fleetLayout"*) echo '{"hostBranches":true,"hosts":"config/hosts","users":null,"shared":["config/vm.nix","config/install-vm.nix"],"deliveryUrl":"${registryUrl}"}' ;;
       *"c.config.conf.fleet.repo.url) cs"*) each field repo.url ;;
       *"c.config.conf.secrets.repo.url) cs"*) each field secrets.repo.url ;;
       *"c.config.conf.host.timezone) cs"*) each field timezone ;;
@@ -327,7 +332,7 @@ let
       --network networkd --timezone Europe/Berlin --locale en_US.UTF-8 --state-version 26.05 \
       --account 'alice:Alice Liddell:admin' --no-password alice --keys alice=/home/git/alice.pub \
       --secrets-address ${secretsUrl} --register-with /home/git/bin/register \
-      --delivery ${registryUrl} --delivery-id ${id} "$@"
+      --delivery-id ${id} "$@"
   '';
 
   osInstall = import ../../lib/apps/os-install.nix {
@@ -490,7 +495,7 @@ pkgs.testers.runNixOSTest {
     forge.wait_for_open_port(443)
     forge.succeed("su git -c ${maintainer}")
 
-    with subtest("host new --delivery writes desk1's folder with its registry, and the line names the registry"):
+    with subtest("host new writes desk1's folder with its id at the fleet's registry, and the line names the registry"):
         status, out = host_new()
         assert status != 0 and "--from" in out, "part 2 went on with no enrollment file"
         status, diff = forge.execute("diff -r ${golden}/config/hosts/desk1 /home/git/inv/config/hosts/desk1")

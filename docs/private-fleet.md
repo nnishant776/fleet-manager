@@ -44,9 +44,19 @@ hosts with `lib.mkFleet`:
     users = ./config/users;             # optional, as users/ in fleet-manager
     extraSystems = [ "x86_64-linux" ];  # the apps where you and CI run them
     hostBranches = true;                # each host fetches only its own files (below)
+    deliveryUrl = "oci://ghcr.io/example-org/fleet";  # the fleet's registry (optional)
   };
 }
 ```
+
+`deliveryUrl` is the fleet's OCI registry. It is optional and `null` by
+default. Every host that sets `conf.fleet.delivery.id` and no
+`conf.fleet.delivery.url` of its own takes it as its registry, so the address is
+written once, here. A host that sets its own url keeps it. A host with an id
+and no registry at all, neither its own nor this one, does not evaluate. See
+[Hosts that take their configuration from a
+registry](#hosts-that-take-their-configuration-from-a-registry) below, and the
+[delivery runbook](delivery-runbook.md) for setting a registry up.
 
 The inventory then looks like this:
 
@@ -218,8 +228,11 @@ refused. The diagram under
 [Enrolling during the install](installing.md#enrolling-during-the-install) in *Installing a machine* shows what
 moves where.
 
-The host can't read the repository before it is enrolled, so the install does
-things in this order:
+The host can't read the repository before it is enrolled, so the install of a
+host on the forge (`host new --forge`) does things in this order. A host that
+takes deliveries, which `host new` sets up by default, is installed from its
+file at the registry instead, and has no deploy keys to register: see
+[From a registry](installing.md#from-a-registry) in *Installing a machine*.
 
 1. It makes the host's identity, in memory, and shows the enrollment file's
    SHA-256.
@@ -305,7 +318,8 @@ order:
 2. Makes the host's identity with `fleetmgr-secrets-sync` from the checked
    fleet-manager commit.
 3. Enrolls the host and registers its deploy keys, which a host set up for
-   deliveries does not have.
+   deliveries does not have (a host takes deliveries unless you give
+   `--forge`).
 4. Checks the configuration fits the machine as it is.
 5. Checks that the host's secrets branch holds every secret the
    configuration declares, reading the sops files without decrypting them,
@@ -382,11 +396,15 @@ of the forge: one file, encrypted to the host alone, which holds its branch of t
 inventory, its branch of the secrets, its users' branches, and a manifest you
 signed for it. It checks all of it before it takes any (see
 [A host that takes deliveries](how-it-works.md#a-host-that-takes-deliveries)
-in *How it works*). It is opt-in, per host, with `conf.fleet.delivery.url`; a
-host without it fetches from the forge as before. A host that takes
-deliveries needs no deploy keys and is set up with none. A running host that
-has them from the forge loses them when it is moved to delivery, once
-`fleetmgr host enroll --delivery` has shown that it takes its deliveries.
+in *How it works*). A host takes deliveries when it sets
+`conf.fleet.delivery.id`; its registry is its own `conf.fleet.delivery.url`, or,
+if it sets none, the fleet's `deliveryUrl` in `lib.mkFleet`. A host with no id
+fetches from the forge. `fleetmgr host new`, `host adopt` and `host enroll` set
+a host up for deliveries by default, and the forge is the last resort, with
+`--forge`. A host that takes deliveries needs no deploy keys and is set up with
+none. A running host that has them from the forge loses them when it is moved
+to delivery, once `fleetmgr host enroll` has shown that it takes its
+deliveries.
 
 **The registry.** It is a public package on GitHub's `ghcr.io`, with
 the address `oci://ghcr.io/example-org/fleet-delivery`, or a registry of
@@ -394,18 +412,37 @@ yours. Nothing runs on a machine of yours. The inventory's workflow pushes to
 it with its own `GITHUB_TOKEN`, and the hosts read it without a credential.
 [The GHCR package](delivery-runbook.md#the-ghcr-package) says how to set it up.
 
-**A new host, or one you bring in.** `fleetmgr host new`, `host adopt` and
-`host enroll` take `--delivery <oci address>`. `host new` and `host adopt` write
-`conf.fleet.delivery` into the `conf.nix` they write, with a new random id
-(`--delivery-id` gives one); `host enroll`, whose host the inventory has
-already, adds `delivery.nix` beside its definition, commits, pushes and
-publishes it. Each then enrolls the host as without, registers the keys it has (a host set
-up for deliveries has none), and
+**A new host, or one you bring in.** `fleetmgr host new`, `host adopt` (for a
+machine the inventory does not have) and `host enroll` set the host up for
+deliveries unless you give `--forge`. With neither flag the host takes the
+fleet's registry, `deliveryUrl`, and its files set only its id: a new random id
+(`--delivery-id` gives one). `--delivery <oci address>` names another registry
+instead, and then the url is written too, unless the address is `deliveryUrl`,
+when only the id is. `host new` and `host adopt` write
+`conf.fleet.delivery` into the `conf.nix` they write; `host enroll`, whose host
+the inventory has already, adds `delivery.nix` beside its definition, commits,
+pushes and publishes it. Each then enrolls the host as without, registers the
+keys it has (a host set up for deliveries has none), and
 runs `fleetmgr host deliver` for it once its secrets are pushed. At `ghcr.io` that
 starts the workflow, which pushes the host's first file a few minutes later.
-For `host new` the install line names the address too, and the installer takes
-the host's file from it; see [From a registry](installing.md#from-a-registry)
-in *Installing a machine*. Without `--delivery` the three commands do exactly what they did.
+For `host new` the install line names the registry the host evaluates to, and
+the installer takes the host's file from it; see [From a
+registry](installing.md#from-a-registry) in *Installing a machine*.
+
+If the inventory's `lib.mkFleet` sets no `deliveryUrl` and you gave no
+`--delivery`, the run stops before it changes anything and says so: set
+`deliveryUrl`, name a registry with `--delivery`, or, as the last resort, put
+the host on the forge with `--forge`. `--forge` makes the host fetch from the
+forge with deploy keys made and registered; it cannot be given with
+`--delivery` or `--delivery-id`. A second run that goes on from a folder an
+earlier run wrote asks for what the folder says: a folder with no registry needs
+`--forge` again, a folder with a registry refuses `--forge`, and a folder with
+an explicit url other than the fleet's needs `--delivery <that url>` again.
+
+`host enroll` on a host whose definition already gives it a registry, its own
+url or the fleet's through its id, writes nothing: it only reads the inventory,
+which need not be clean. `--delivery` naming another registry than the host has
+is refused, with `change conf.fleet.delivery in <folder> by hand`.
 
 **A host needs a bundle key.** `fleetmgr host deliver` skips a host whose enrollment
 record names no bundle key, with `its enrollment record names no bundle key:
@@ -420,10 +457,10 @@ before the bundle key existed, see
 uploads its file. A manifest is good for `conf.fleet.delivery.windowDays`, 14
 days by default: run `fleetmgr host deliver --all --renew` weekly.
 
-**A running host moves to the registry** with
-`fleetmgr host enroll <host> --delivery <oci address>`. Its sync takes the
-change from the forge, switches, and from then on fetches only from the
-registry. Its records stay those of `conf.fleet.repo.url`, so this is not a move
+**A running host moves to the registry** with `fleetmgr host enroll <host>`,
+which takes the fleet's `deliveryUrl`. A running forge host that you want to
+keep on the forge needs `--forge`. Its sync takes the change from the forge,
+switches, and from then on fetches only from the registry. Its records stay those of `conf.fleet.repo.url`, so this is not a move
 of repository. A host on a release from before bundle keys needs an order:
 pin a fleet-manager that has them and sync the host first, or `host enroll`
 stops and says so. The run then makes the host's bundle key too. The steps

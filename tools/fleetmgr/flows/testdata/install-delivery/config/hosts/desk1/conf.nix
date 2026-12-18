@@ -39,10 +39,10 @@
       repo.url = "ssh://git@forge/var/lib/forge/inventory.git";
       signing.allowedSignersFile = ../../../fleet/allowed_signers;
       support.keysFromSecrets = true;
-      # It takes its configuration and secrets from this registry, as one file
-      # encrypted to it, instead of from the forge, and needs no deploy keys.
+      # It takes its configuration and secrets from the fleet's registry,
+      # deliveryUrl in the inventory's lib.mkFleet, as one file encrypted to it,
+      # instead of from the forge, and needs no deploy keys: this is its id there.
       delivery = {
-        url = "oci://acme.test/example-org/fleet-delivery";
         id = "0123456789abcdef0123456789abcdef";
       };
     };

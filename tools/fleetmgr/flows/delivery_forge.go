@@ -26,16 +26,20 @@ import (
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/nixedit"
 )
 
-// forgeInput is --forge, for host enroll: the host fetches from the forge,
-// with deploy keys, and one that takes deliveries moves back there.
+// forgeInput is --forge, for host new, host enroll and host adopt: the host
+// fetches from the forge, with deploy keys, and with host enroll one that
+// takes deliveries moves back there.
 var forgeInput = engine.Input{Name: "forge", Prompt: "Fetch from the forge, with deploy keys?", Bool: true,
 	Help: "The last resort: the host fetches its configuration and secrets from the forge, with deploy keys made and registered for it, " +
-		"instead of from a registry. A host that takes deliveries moves back: its conf.fleet.delivery is taken out of the inventory, " +
+		"instead of from a registry. With host enroll, a host that takes deliveries moves back: its conf.fleet.delivery is taken out of the inventory, " +
 		"and one last delivery moves it",
 	Default: func(*engine.Ctx) (string, error) { return "false", nil },
 	Resolve: func(x *engine.Ctx, v string) (string, error) {
-		if v == "true" && x.Value("delivery") != "" {
+		switch {
+		case v == "true" && x.Value("delivery") != "":
 			return "", errors.New("--forge and --delivery ask for opposite things: give one of them")
+		case v == "true" && x.Value("delivery-id") != "":
+			return "", errors.New("--delivery-id is a host's id at its registry, and --forge gives it none: give one of them")
 		}
 		return v, nil
 	}}

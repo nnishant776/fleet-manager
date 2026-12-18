@@ -100,6 +100,16 @@ let
 in
 {
   config = lib.mkMerge [
+    {
+      assertions = [
+        {
+          assertion = d.id == null || d.url != null;
+          message =
+            "conf.fleet.delivery.id is set but no registry is: set conf.fleet.delivery.url,"
+            + " or deliveryUrl in the inventory's lib.mkFleet, which a host with an id takes.";
+        }
+      ];
+    }
     (lib.mkIf (d.url != null) {
       assertions = [
         {

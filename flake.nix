@@ -130,6 +130,11 @@
             '';
         # lib/rawHost.nix: a host's platform and branch, from default.nix or conf.nix.
         lib-raw-host = import ./tests/lib/raw-host.nix { pkgs = nixpkgs.legacyPackages.x86_64-linux; };
+        # lib.mkFleet's deliveryUrl: which hosts take the fleet's registry.
+        lib-fleet-delivery = import ./tests/lib/fleet-delivery.nix {
+          pkgs = nixpkgs.legacyPackages.x86_64-linux;
+          inherit mkFleet;
+        };
         # Builds fleetmgr, which runs its unit tests.
         fleetmgr = self.packages.x86_64-linux.fleetmgr;
         # The runbooks and the book in docs/ are what fleetmgr docs writes, and every link leads somewhere.

@@ -146,7 +146,11 @@ macOS hosts get the sops wiring but no secrets sync yet, and their accounts
 come from MDM.
 
 For a host in a private fleet, `fleetmgr host new <host>` does this whole flow
-in one run: see [Installing a host from it](private-fleet.md#installing-a-host-from-it).
+in one run. By default the host then takes its configuration and secrets from
+the fleet's registry and has no deploy keys, so the deploy-key parts below do
+not apply; with `--forge`, the last resort, it fetches from the forge, deploy
+keys included, as below. See
+[Installing a host from it](private-fleet.md#installing-a-host-from-it).
 
 ### 1. Declare the host
 
@@ -210,13 +214,14 @@ ssh nixos@<its address> sudo cat <the path shown> > laptop1.enroll
 ### 3. Enroll the host (maintainer)
 
 ```bash
-fleetmgr host enroll laptop1 --flake <configuration checkout>
+fleetmgr host enroll laptop1 --forge --flake <configuration checkout>
 ```
 
 does this step's work for a host that already runs (not for one waiting at the
 installer), asking before each change; it also registers the deploy keys
-(a host set up for deliveries has none, and the step says so), pushes, and
-switches the host, and it checks that the host's branch holds
+(`--forge` keeps the host on the forge, as step 1 declares it; without it the
+host is given the fleet's registry and has none, and the step says so),
+pushes, and switches the host, and it checks that the host's branch holds
 what step 4 sets, stopping before the switch if not. It copies the enrollment
 file over SSH and compares its SHA-256 on both ends itself, so it takes no
 `--enroll-sha256`. The pieces of this step, if you run them by hand, in the

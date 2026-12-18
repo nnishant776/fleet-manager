@@ -44,10 +44,13 @@ var HostNew = &engine.Flow{
 		"for a host that fetches from the forge, registers its deploy key on the secrets repository and its configuration\n" +
 		"key on the inventory, both read-only. Then you press Enter on the installer, which installs.\n" +
 		"\n" +
-		"With --delivery <registry url>, the host takes its configuration and secrets from that registry instead of the forge:\n" +
-		"conf.nix also sets conf.fleet.delivery, with a new random id, the install line also names the registry, the id and\n" +
-		"the SHA-256 of the signers file you trust, and part 2 ends by running fleetmgr host deliver for the host, so that its\n" +
-		"file is at the registry. Such a host has no deploy keys: the installer makes none, and none is registered.",
+		"The host takes its configuration and secrets from a registry instead of the forge: the one --delivery <registry url>\n" +
+		"names, or else the fleet's, deliveryUrl in the inventory's lib.mkFleet. conf.nix also sets conf.fleet.delivery, with\n" +
+		"a new random id, and the registry only when it is not the fleet's; the install line also names the registry, the id\n" +
+		"and the SHA-256 of the signers file you trust, and part 2 ends by running fleetmgr host deliver for the host, so that\n" +
+		"its file is at the registry. Such a host has no deploy keys: the installer makes none, and none is registered. With\n" +
+		"neither registry the run stops before it writes anything. --forge, the last resort, puts the host on the forge\n" +
+		"instead: the installer makes its deploy keys, and part 2 registers them.",
 	Example: "  fleetmgr host new desk1 --flake inventory --repo secrets\n" +
 		"  fleetmgr host new desk1 --flake inventory --repo secrets --platform x86_64-linux --role developer \\\n" +
 		"      --machine-type desktop --boot uefi --disk /dev/nvme0n1 --network networkmanager \\\n" +
@@ -83,7 +86,7 @@ var HostNew = &engine.Flow{
 			Help: "The NixOS release it is installed with; by default the release the inventory's hosts build with"},
 		{Name: "secrets-address", Prompt: "The secrets repository's address", Optional: true,
 			Help: "The secrets repository's address, conf.secrets.repo.url, for the host; by default the one the inventory's hosts share"},
-		deliveryRegistryInput, deliveryIDInput,
+		deliveryRegistryInput, deliveryIDInput, forgeInput,
 		setInput, overrideInput,
 		secrets.RepoInput, secrets.RecoveryInput,
 		{Name: "from", Prompt: "Its enrollment file", Optional: true,
@@ -277,9 +280,11 @@ func checkNewHostTarget(x *engine.Ctx) error {
 	return newHostDelivery(x)
 }
 
-// newHostDelivery settles, with --delivery, the registry and the id the host
-// gets, from the folder an earlier run wrote if there is one; and refuses a
-// run that does not say what that folder says.
+// newHostDelivery settles the registry and the id the host gets
+// (deliveryChosen), or none with --forge, from the folder an earlier run
+// wrote if there is one; and refuses a run that does not ask for what that
+// folder says. Without a registry to give, the run stops here, before it
+// writes anything.
 func newHostDelivery(x *engine.Ctx) error {
 	if x.Value("adopt_in_inventory") == "true" || x.Value("adopt_written") == "true" {
 		return settleWrittenDelivery(x, filepath.Join(x.Value("flake"), filepath.FromSlash(x.Value("imp_paths"))))
@@ -387,7 +392,7 @@ func writeNewHostFolder(x *engine.Ctx) error {
 		StateVersion: release, Role: x.Value("role"), MachineType: x.Value("machine-type"), Accounts: accounts,
 	}
 	s := fleetSettings{RepoURL: address, SecretsURL: secretsURL, SignersPath: signersFrom(x.Value("imp_hosts_dir")),
-		DeliveryURL: x.Value("delivery_url"), DeliveryID: x.Value("delivery_id")}
+		DeliveryURL: x.Value("delivery_url"), DeliveryID: x.Value("delivery_id"), DeliveryInherited: x.Value("delivery_inherited") == "true"}
 	rel := x.Value("imp_paths")
 	files := newHostFiles(f, newHostDisk{Device: x.Value("disk"), Encrypt: x.Value("encrypt") == "true"}, s)
 	if err := layOutHostFiles(rel, files); err != nil {
@@ -514,7 +519,7 @@ func takeNewHostEnrollment(x *engine.Ctx) error {
 		return errors.New("secrets_deploy_pubkey in the enrollment file is not an ssh-ed25519 key")
 	case e.DeployKey == "" && !takesDeliveries(x):
 		return errors.New("the enrollment file lists no deploy key, which a host that fetches from the forge fetches its secrets with: " +
-			"the installer made none, as for a host that takes deliveries; give --delivery, or install it again without")
+			"the installer made none, as for a host that takes deliveries; run this again without --forge, or install it again from the line this run printed")
 	}
 	if err := secrets.CheckBundleRecipient(e.BundleRecipient, e.AgeRecipient); err != nil {
 		return err

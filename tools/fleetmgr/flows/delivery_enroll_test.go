@@ -1,6 +1,7 @@
 package flows
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -8,11 +9,18 @@ import (
 	"testing"
 
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/engine"
+	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/nixedit"
 )
 
+// fleetDeliveryURL is the fleet's registry in these tests, lib.mkFleet's
+// deliveryUrl.
+const fleetDeliveryURL = "oci://ghcr.io/example-org/fleet"
+
 // The install VM test with delivery (tests/fleet/install-delivery.nix) runs
-// fleetmgr host new with these answers and --delivery, and installs desk1
-// from what it writes; the installer gets the system built from this file.
+// fleetmgr host new with these answers, in an inventory whose lib.mkFleet
+// sets deliveryUrl, and installs desk1 from what it writes; the installer
+// gets the system built from this file. desk1 takes the fleet's registry:
+// its conf.nix sets its id alone.
 func TestTheDeliveryInstallTestHostIsTheGoldenOne(t *testing.T) {
 	f := machineFacts{
 		Host: "desk1", Platform: "x86_64-linux", Boot: "uefi", Loader: "systemd-boot", Backend: "networkd",
@@ -25,6 +33,8 @@ func TestTheDeliveryInstallTestHostIsTheGoldenOne(t *testing.T) {
 		SignersPath: signersFrom("config/hosts"),
 		DeliveryURL: "oci://acme.test/example-org/fleet-delivery",
 		DeliveryID:  "0123456789abcdef0123456789abcdef",
+
+		DeliveryInherited: true,
 	}
 	files := laidOut(t, "desk1", newHostFiles(f, newHostDisk{Device: "/dev/nvme0n1", Encrypt: true}, s))
 	checkGoldenIn(t, "testdata/install-delivery", "desk1", files)
@@ -35,10 +45,10 @@ func TestTheDeliveryInstallTestHostIsTheGoldenOne(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := []string{
-		"      # It takes its configuration and secrets from this registry, as one file",
-		"      # encrypted to it, instead of from the forge, and needs no deploy keys.",
+		"      # It takes its configuration and secrets from the fleet's registry,",
+		"      # deliveryUrl in the inventory's lib.mkFleet, as one file encrypted to it,",
+		"      # instead of from the forge, and needs no deploy keys: this is its id there.",
 		"      delivery = {",
-		`        url = "oci://acme.test/example-org/fleet-delivery";`,
 		`        id = "0123456789abcdef0123456789abcdef";`,
 		"      };",
 	}
@@ -70,11 +80,12 @@ func extraLines(a, b string) []string {
 }
 
 // What fleetmgr writes, writtenDelivery reads back, from whichever file of
-// the folder sets it; without a registry there is nothing to read.
+// the folder sets it; without a registry there is nothing to read. Files
+// that set the id alone give the fleet's registry.
 func TestWrittenDeliveryReadsWhatFleetmgrWrites(t *testing.T) {
 	f := goldenFacts("desk1", nil)
 	d := newHostDisk{Device: "/dev/vda"}
-	if _, _, ok := writtenDelivery(newHostFiles(f, d, goldenSettings)); ok {
+	if _, _, ok := writtenDelivery(newHostFiles(f, d, goldenSettings), fleetDeliveryURL); ok {
 		t.Error("read a registry from files without one")
 	}
 	if strings.Contains(string(newHostFiles(f, d, goldenSettings)["conf.nix"]), "delivery") {
@@ -87,11 +98,28 @@ func TestWrittenDeliveryReadsWhatFleetmgrWrites(t *testing.T) {
 		"host adopt": skeletonFiles(f, s),
 		"by hand": {"default.nix": []byte("{ ... }:\n{\n  conf.fleet.delivery.url = \"" + s.DeliveryURL + "\";\n" +
 			"  conf.fleet.delivery.id = lib.mkDefault \"" + dlID + "\";\n}\n")},
-		"host enroll": {"default.nix": newHostFiles(f, d, goldenSettings)["conf.nix"], "delivery.nix": []byte(deliveryModule("desk1", s.DeliveryURL, dlID))},
+		"host enroll": {"default.nix": newHostFiles(f, d, goldenSettings)["conf.nix"], "delivery.nix": []byte(deliveryModule("desk1", s.DeliveryURL, dlID, false))},
 	} {
-		url, id, ok := writtenDelivery(files)
+		url, id, ok := writtenDelivery(files, fleetDeliveryURL)
 		if !ok || url != s.DeliveryURL || id != dlID {
 			t.Errorf("%s: read %q %q %v", name, url, id, ok)
+		}
+	}
+	s.DeliveryURL, s.DeliveryInherited = fleetDeliveryURL, true
+	for name, files := range map[string]map[string][]byte{
+		"host new":    newHostFiles(f, d, s),
+		"host adopt":  skeletonFiles(f, s),
+		"host enroll": {"default.nix": newHostFiles(f, d, goldenSettings)["conf.nix"], "delivery.nix": []byte(deliveryModule("desk1", fleetDeliveryURL, dlID, true))},
+	} {
+		if strings.Contains(string(files["conf.nix"])+string(files["default.nix"])+string(files["delivery.nix"]), "url = \"oci:") {
+			t.Errorf("%s: the fleet's registry is written into the host's files", name)
+		}
+		url, id, ok := writtenDelivery(files, fleetDeliveryURL)
+		if !ok || url != fleetDeliveryURL || id != dlID {
+			t.Errorf("%s, the fleet's registry: read %q %q %v", name, url, id, ok)
+		}
+		if url, _, ok := writtenDelivery(files, ""); !ok || url != "" {
+			t.Errorf("%s, without a fleet registry: read %q %v", name, url, ok)
 		}
 	}
 }
@@ -126,9 +154,11 @@ func TestNewDeliveryIDIsRandomHex(t *testing.T) {
 // once.
 func TestDeliveryChosenMakesOneIDARun(t *testing.T) {
 	x, _, _ := newFakeCtx(nil)
+	x.Values["forge"] = "true"
 	if url, id, err := deliveryChosen(x); err != nil || url != "" || id != "" || x.Value("delivery_id") != "" {
-		t.Fatalf("without --delivery: %q %q %v", url, id, err)
+		t.Fatalf("with --forge: %q %q %v", url, id, err)
 	}
+	x, _, _ = newFakeCtx(nil)
 	x.Values["delivery"] = "oci://registry.example.org/fleet"
 	_, id, err := deliveryChosen(x)
 	if err != nil || id == "" {
@@ -141,6 +171,37 @@ func TestDeliveryChosenMakesOneIDARun(t *testing.T) {
 	x.Values["delivery"], x.Values["delivery-id"] = "oci://registry.example.org/fleet", dlID
 	if _, id, _ := deliveryChosen(x); id != dlID || x.Value("delivery_url") != "oci://registry.example.org/fleet" {
 		t.Errorf("--delivery-id gives %s", id)
+	}
+}
+
+// Without --delivery the host gets the fleet's registry, which its files
+// then leave out; a run with neither stops, and says what to do.
+func TestDeliveryChosenDefaultsToTheFleetsRegistry(t *testing.T) {
+	for name, c := range map[string]struct {
+		delivery, fleet, url string
+		inherited            bool
+	}{
+		"the fleet's":            {"", fleetDeliveryURL, fleetDeliveryURL, true},
+		"--delivery, the same":   {fleetDeliveryURL, fleetDeliveryURL, fleetDeliveryURL, true},
+		"--delivery, another":    {"oci://registry.example.org/fleet", fleetDeliveryURL, "oci://registry.example.org/fleet", false},
+		"--delivery, none there": {"oci://registry.example.org/fleet", "", "oci://registry.example.org/fleet", false},
+	} {
+		x, _, _ := newFakeCtx(nil)
+		x.Values["delivery"], x.Values["fleet_delivery_url"] = c.delivery, c.fleet
+		url, id, err := deliveryChosen(x)
+		if err != nil || url != c.url || id == "" || x.Value("delivery_inherited") != fmt.Sprint(c.inherited) {
+			t.Errorf("%s: %q %q %v, inherited %s", name, url, id, err, x.Value("delivery_inherited"))
+		}
+	}
+	x, _, _ := newFakeCtx(nil)
+	_, _, err := deliveryChosen(x)
+	for _, want := range []string{"deliveryUrl", "--delivery", "--forge"} {
+		if err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("with neither registry: %v, want %q", err, want)
+		}
+	}
+	if x.Value("delivery_url") != "" || x.Value("delivery_id") != "" {
+		t.Error("with neither registry, it settled one")
 	}
 }
 
@@ -159,30 +220,52 @@ func TestSettleWrittenDelivery(t *testing.T) {
 	if err := writeHostFolder(stored, newHostFiles(f, d, s)); err != nil {
 		t.Fatal(err)
 	}
+	s.DeliveryURL, s.DeliveryInherited = fleetDeliveryURL, true
+	inherits := filepath.Join(dir, "inherits")
+	if err := writeHostFolder(inherits, newHostFiles(f, d, s)); err != nil {
+		t.Fatal(err)
+	}
 	missing := filepath.Join(dir, "missing")
+	const other = "oci://other.example.org/fleet"
 	for name, c := range map[string]struct {
-		file, delivery, id, want string
+		file, delivery, id, fleet string
+		forge                     bool
+		want                      string
 	}{
-		"no registry, none asked": {plain, "", "", ""},
-		"a registry, the same":    {stored, "oci://registry.example.org/fleet", "", ""},
-		"a registry, its id":      {stored, "oci://registry.example.org/fleet", dlID, ""},
-		"no registry, one asked":  {plain, "oci://registry.example.org/fleet", "", "asks for one"},
-		"a registry, none asked":  {stored, "", "", "run this again with --delivery oci://registry.example.org/fleet"},
-		"a registry, another":     {stored, "oci://other.example.org/fleet", "", "not oci://other.example.org/fleet"},
-		"a registry, another id":  {stored, "oci://registry.example.org/fleet", strings.Repeat("f", 32), "the id " + dlID},
-		"no folder, none asked":   {missing, "", "", ""},
-		"no folder, one asked":    {missing, "oci://registry.example.org/fleet", "", "no such folder"},
+		"no registry, --forge":               {plain, "", "", fleetDeliveryURL, true, ""},
+		"no registry, the fleet's":           {plain, "", "", fleetDeliveryURL, false, "run this again with --forge"},
+		"no registry, one asked":             {plain, "oci://registry.example.org/fleet", "", "", false, "run this again with --forge"},
+		"a registry, the same":               {stored, "oci://registry.example.org/fleet", "", "", false, ""},
+		"a registry, its id":                 {stored, "oci://registry.example.org/fleet", dlID, fleetDeliveryURL, false, ""},
+		"a registry, none asked":             {stored, "", "", "", false, "run this again with --delivery oci://registry.example.org/fleet"},
+		"a registry, the fleet's another":    {stored, "", "", fleetDeliveryURL, false, "run this again with --delivery oci://registry.example.org/fleet"},
+		"a registry, another":                {stored, other, "", "", false, "not " + other},
+		"a registry, another id":             {stored, "oci://registry.example.org/fleet", strings.Repeat("f", 32), "", false, "the id " + dlID},
+		"a registry, --forge":                {stored, "", "", "", true, "without --forge"},
+		"the fleet's, none asked":            {inherits, "", "", fleetDeliveryURL, false, ""},
+		"the fleet's, named":                 {inherits, fleetDeliveryURL, "", fleetDeliveryURL, false, ""},
+		"the fleet's, another asked":         {inherits, other, "", fleetDeliveryURL, false, "not " + other},
+		"the fleet's, none in the inventory": {inherits, "", "", "", false, "sets no deliveryUrl"},
+		"no folder, --forge":                 {missing, "", "", "", true, ""},
+		"no folder, the fleet's":             {missing, "", "", fleetDeliveryURL, false, "no such folder"},
 	} {
 		x, _, _ := newFakeCtx(nil)
-		x.Values["delivery"], x.Values["delivery-id"] = c.delivery, c.id
+		x.Values["delivery"], x.Values["delivery-id"], x.Values["fleet_delivery_url"] = c.delivery, c.id, c.fleet
+		x.Values["forge"] = fmt.Sprint(c.forge)
 		err := settleWrittenDelivery(x, c.file)
+		url := c.delivery
+		if url == "" && !c.forge {
+			url = c.fleet
+		}
 		switch {
 		case c.want == "" && err != nil:
 			t.Errorf("%s: %v", name, err)
 		case c.want != "" && (err == nil || !strings.Contains(err.Error(), c.want)):
 			t.Errorf("%s: %v, want %q", name, err, c.want)
-		case c.want == "" && c.delivery != "" && (x.Value("delivery_url") != c.delivery || x.Value("delivery_id") != dlID):
+		case c.want == "" && !c.forge && (x.Value("delivery_url") != url || x.Value("delivery_id") != dlID):
 			t.Errorf("%s: took %q %q", name, x.Value("delivery_url"), x.Value("delivery_id"))
+		case c.want == "" && c.forge && x.Value("delivery_url") != "":
+			t.Errorf("%s: took %q with --forge", name, x.Value("delivery_url"))
 		case c.want == "" && x.Value("delivery_known") != "true":
 			t.Errorf("%s: install prep is left to ask nix", name)
 		}
@@ -190,24 +273,32 @@ func TestSettleWrittenDelivery(t *testing.T) {
 }
 
 func TestDeliveryModuleSetsTheOptions(t *testing.T) {
-	doc := deliveryModule("laptop3", "oci://registry.example.org/fleet", dlID)
+	doc := deliveryModule("laptop3", "oci://registry.example.org/fleet", dlID, false)
 	for _, want := range []string{"{ ... }:\n{\n  conf.fleet.delivery = {\n", "    url = \"oci://registry.example.org/fleet\";\n", "    id = \"" + dlID + "\";\n"} {
 		if !strings.Contains(doc, want) {
 			t.Errorf("delivery.nix lacks %q:\n%s", want, doc)
 		}
 	}
+	// The fleet's registry: the id alone, and the comment says where the url is.
+	doc = deliveryModule("laptop3", fleetDeliveryURL, dlID, true)
+	if !strings.Contains(doc, "{ ... }:\n{\n  conf.fleet.delivery.id = \""+dlID+"\";\n}\n") || strings.Contains(doc, "url =") ||
+		!strings.Contains(doc, "deliveryUrl in the inventory's lib.mkFleet") {
+		t.Errorf("delivery.nix for the fleet's registry:\n%s", doc)
+	}
+	if _, err := nixedit.Parse([]byte(doc)); err != nil {
+		t.Error(err)
+	}
 }
 
-// Without --delivery, the steps of delivery are not even listed, in any of
-// the three commands; with it, they are, in their places.
-func TestDeliveryStepsAreListedOnlyWithDelivery(t *testing.T) {
+// With --forge, the steps of delivery are not even listed, in any of the
+// three commands; without it, with --delivery or not, they are, in their
+// places.
+func TestDeliveryStepsAreLeftOutOnlyWithForge(t *testing.T) {
 	for _, f := range []*engine.Flow{HostNew, HostEnroll, HostAdopt} {
 		for _, with := range []bool{false, true} {
 			x, _, _ := newFakeCtx(nil)
 			x.Values["adopt_case"] = "machine"
-			if with {
-				x.Values["delivery"] = "oci://registry.example.org/fleet"
-			}
+			x.Values["forge"] = fmt.Sprint(!with)
 			var listed []string
 			for _, s := range f.Steps {
 				if s.Hide == nil || !s.Hide(x) {
@@ -218,12 +309,12 @@ func TestDeliveryStepsAreListedOnlyWithDelivery(t *testing.T) {
 			deliver := strings.Index(all, "Deliver {{.host}} through its registry")
 			if !with {
 				if deliver >= 0 || strings.Contains(all, "registry into the inventory") {
-					t.Errorf("%s without --delivery lists:\n%s", strings.Join(f.Path, " "), all)
+					t.Errorf("%s with --forge lists:\n%s", strings.Join(f.Path, " "), all)
 				}
 				continue
 			}
 			if deliver < 0 {
-				t.Errorf("%s with --delivery does not deliver:\n%s", strings.Join(f.Path, " "), all)
+				t.Errorf("%s without --forge does not deliver:\n%s", strings.Join(f.Path, " "), all)
 				continue
 			}
 			// After the secrets are pushed, before any switch.
@@ -238,7 +329,7 @@ func TestDeliveryStepsAreListedOnlyWithDelivery(t *testing.T) {
 			return
 		}
 	}
-	t.Error("host enroll --delivery does not write the registry into the inventory")
+	t.Error("host enroll does not write the registry into the inventory")
 }
 
 // host-retire, for a host that took deliveries: the manifest goes from

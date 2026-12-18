@@ -40,18 +40,21 @@ var HostEnroll = &engine.Flow{
 		"such as its bundle key, and when the enrollment file names a bundle key the record on host/<host>\n" +
 		"lacks, or another one, the record is updated in a commit of its own and pushed. That needs a host\n" +
 		"whose fleetmgr-secrets-sync makes bundle keys: when it makes none, the run stops, and enrolls\n" +
-		"nothing. For a host that takes deliveries, give --delivery, or run fleetmgr host deliver <host> after it.\n" +
+		"nothing. A host that takes deliveries is then delivered again, to the bundle key its record names.\n" +
 		"\n" +
 		"The switch is a trial. The host fetches its secrets first, so that the new system has\n" +
 		"support's keys. The new system is activated with a timer armed that brings back the one\n" +
 		"before after --trial-minutes, and it stays, as the boot default, only once fleetmgr has\n" +
 		"logged in to it as support. A configuration that cuts the host off so undoes itself.\n" +
 		"\n" +
-		"With --delivery <registry url>, the host is to take its configuration and secrets from that registry instead of the\n" +
-		"forge. First, delivery.nix beside its definition in the inventory sets conf.fleet.delivery, with a new random\n" +
-		"id; it is committed, pushed and published. Once the host is enrolled, fleetmgr host deliver signs its manifest and\n" +
-		"pushes its file (at ghcr.io the inventory's workflow pushes the first one a few minutes later), before the switch or the sync that moves it to the registry. Such a host\n" +
-		"needs no deploy keys: its init makes none. On a host that runs already, this is how it moves to a registry.\n" +
+		"The host is to take its configuration and secrets from a registry instead of the forge: the one --delivery\n" +
+		"<registry url> names, or else the fleet's, deliveryUrl in the inventory's lib.mkFleet. A host whose definition\n" +
+		"gives it a registry already keeps it. Otherwise delivery.nix, beside its definition in the inventory, sets\n" +
+		"conf.fleet.delivery, with a new random id, and the registry only when it is not the fleet's; it is committed,\n" +
+		"pushed and published. With neither registry the run stops before it changes anything. Once the host is enrolled,\n" +
+		"fleetmgr host deliver signs its manifest and pushes its file (at ghcr.io the inventory's workflow pushes the first\n" +
+		"one a few minutes later), before the switch or the sync that moves it to the registry. Such a host needs no\n" +
+		"deploy keys: its init makes none. On a host that runs already, this is how it moves to a registry.\n" +
 		"\n" +
 		"A host that takes deliveries and still has deploy keys, from the time it fetched from the forge, loses them at the end,\n" +
 		"once it is proven to take its deliveries: /etc/nixos fetches from its delivery mirror, it took the delivery its manifest\n" +
@@ -59,9 +62,10 @@ var HostEnroll = &engine.Flow{
 		"fleetmgr-secrets-sync runs without deploy keys. At ghcr.io this waits up to 20 minutes for the workflow's file, then syncs\n" +
 		"the host once. Then, once you confirm, the keys are deleted on the forge (with gh, or on the web page) and on the host,\n" +
 		"its record is updated and pushed, and the host is delivered again. Until the proof holds, the keys stay, and the run\n" +
-		"stops: run it again later. A host whose definition gives it a registry takes deliveries without --delivery too.\n" +
+		"stops: run it again later.\n" +
 		"\n" +
-		"With --forge, the last resort, a host that takes deliveries moves back to the forge. Its init makes its deploy keys again,\n" +
+		"With --forge, the last resort, the host fetches from the forge, with deploy keys, and one that takes deliveries moves\n" +
+		"back there. Its init makes its deploy keys again,\n" +
 		"its record is updated, \"its deploy keys added\", and pushed, and both keys are registered read-only. Then conf.fleet.delivery\n" +
 		"is taken out of its folder in the inventory (delivery.nix goes when it sets nothing else), committed, pushed and published;\n" +
 		"fleetmgr host deliver sends the host one last delivery, which holds that change; and once the registry has it, the host is\n" +

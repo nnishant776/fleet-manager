@@ -50,6 +50,14 @@ var HostAdopt = &engine.Flow{
 		"in to the new system, the machine goes back by itself. Then /etc/nixos becomes the fleet's checkout,\n" +
 		"and the host syncs.\n" +
 		"\n" +
+		"Such a machine takes its configuration and secrets from a registry instead of the forge: the one --delivery\n" +
+		"<registry url> names, or else the fleet's, deliveryUrl in the inventory's lib.mkFleet. Its folder sets\n" +
+		"conf.fleet.delivery, with a new random id, and the registry only when it is not the fleet's; once it is\n" +
+		"enrolled, fleetmgr host deliver signs its manifest and pushes its file, before the switch. It needs no deploy\n" +
+		"keys: its init makes none, and any it had are removed at the end, once it is proven to take its\n" +
+		"deliveries, as with fleetmgr host enroll. With neither registry the run stops before it writes anything.\n" +
+		"--forge, the last resort, puts it on the forge instead, with deploy keys made and registered for it.\n" +
+		"\n" +
 		"A personal machine (conf.fleet.personal) lets its owner make their own account at the first boot, and\n" +
 		"keeps that account out of the configuration. This starts bringing it in. fleetmgr logs in to the host as\n" +
 		"support and reads who the owner is (/var/lib/fleet/owner), their full name and home, their password hash\n" +

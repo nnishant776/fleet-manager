@@ -81,6 +81,8 @@ in
         description = ''
           The host's id at the registry, 32 hexadecimal digits, made when the
           host is set up: at a registry, its tag. Required when `url` is set.
+          In an inventory whose `lib.mkFleet` sets `deliveryUrl`, a host with
+          an id takes that registry as its `url`, unless it sets its own.
         '';
       };
       blobHosts = lib.mkOption {

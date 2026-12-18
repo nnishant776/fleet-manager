@@ -243,11 +243,12 @@ configuration sets `fleet.support.keysFromSecrets`, `fleetmgr support-key add`,
 `fleetmgr host enroll` checks, before it switches the host, that its branch holds every
 secret the configuration declares, reading the sops files without decrypting them.
 Run on a host that is already enrolled, `fleetmgr host enroll` completes its
-identity: it makes a missing bundle key and updates the host's record; for a
-host that takes deliveries, give it `--delivery`, or run `fleetmgr host deliver`
-after it. The host's own `fleetmgr-secrets-sync` makes the key, so the host
-must run a fleet-manager that has bundle keys. If it runs an older one,
-`host enroll` stops with "desk1's own fleetmgr-secrets-sync makes no bundle
+identity: it makes a missing bundle key and updates the host's record, and a
+host that takes deliveries is then delivered again, to that key. A host that
+still fetches from the forge moves to the fleet's registry in the same run,
+unless you give `--forge`. The host's own `fleetmgr-secrets-sync` makes the
+key, so the host must run a fleet-manager that has bundle keys. If it runs an
+older one, `host enroll` stops with "desk1's own fleetmgr-secrets-sync makes no bundle
 key: sync desk1 to a fleet-manager that has bundle keys, then run this
 again", and enrolls nothing. A host in that state needs the order in
 [Hosts from before the bundle key](delivery-runbook.md#hosts-from-before-the-bundle-key).

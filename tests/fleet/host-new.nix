@@ -8,6 +8,10 @@
 # fleet-manager's address is rewritten to a local repository. The deploy keys
 # are registered by the real gh, pointed at a stand-in for GitHub's API
 # (host-new-github.py), an HTTPS server on this machine. The checks:
+# - with no --forge, and no registry in the inventory's lib.mkFleet, the run
+#   stops before it writes anything, naming deliveryUrl and --forge;
+# - the rest runs with --forge, in an inventory whose lib.mkFleet sets
+#   deliveryUrl: --forge wins, and desk1 gets no registry;
 # - part 1, with every answer a flag: config/hosts/desk1/conf.nix, with the
 #   answers, and an empty default.nix are written, laid out with nixfmt (Nix
 #   reads them back), and committed with the subject the command knows its
@@ -106,7 +110,7 @@ pkgs.runCommand "fleet-host-new"
     cat > bin/nix <<'EOF2'
     #!/bin/sh
     case "$*" in
-      *"#fleetLayout"*) echo '{"hostBranches":true,"hosts":"config/hosts","users":null,"shared":[]}' ;;
+      *"#fleetLayout"*) echo '{"hostBranches":true,"hosts":"config/hosts","users":null,"shared":[],"deliveryUrl":'"''${FLEET_DELIVERY_URL:-null}"'}' ;;
       *"c.config.conf.fleet.repo.url) cs"*) printf '{"alpha":"%s"}\n' "$INV_URL" ;;
       *"c.config.conf.secrets.repo.url) cs"*) printf '{"alpha":"%s"}\n' "$SECRETS_URL" ;;
       *"c.config.conf.host.timezone) cs"*) echo '{"alpha":"Europe/Berlin"}' ;;
@@ -239,6 +243,17 @@ pkgs.runCommand "fleet-host-new"
     new_typed() { expect bin/typed.exp fleetmgr host new desk1 "''${answers[@]}" "$@"; }
     refs() { git -C "$1" for-each-ref --format='%(refname) %(objectname)'; }
 
+    # Without --forge, and with no registry in the inventory's lib.mkFleet,
+    # the run stops before it writes anything, and says what to do.
+    if new > out0 2>&1; then echo "host new went on with no registry to give"; cat out0; exit 1; fi
+    { grep -qF deliveryUrl out0 && grep -qF -e --forge out0; } || { echo "the stop does not name deliveryUrl and --forge"; cat out0; exit 1; }
+    [ ! -e inv/config/hosts/desk1 ] || { echo "host new wrote desk1's folder with no registry to give"; cat out0; exit 1; }
+
+    # From here on the inventory has a registry, and desk1 fetches from the
+    # forge all the same: --forge.
+    export FLEET_DELIVERY_URL='"oci://ghcr.io/example-org/fleet"'
+    answers+=(--forge)
+
     # Part 1, and part 2 stopping for want of the enrollment file.
     if new > out1 2>&1; then echo "part 2 went on with no enrollment file"; cat out1; exit 1; fi
     grep -qF -e "--from" out1 || { echo "the stop does not say to give --from"; cat out1; exit 1; }
@@ -251,6 +266,7 @@ pkgs.runCommand "fleet-host-new"
       grep -qF -e "$want" $d || { echo "conf.nix lacks: $want"; cat $d; exit 1; }
     done
     if grep -q 'nixpkgs.hostPlatform\|system.stateVersion' inv/config/hosts/desk1/*.nix; then echo "wrote NixOS's own options, not conf's"; exit 1; fi
+    if grep -q 'delivery' inv/config/hosts/desk1/*.nix; then echo "--forge, and desk1 has a registry"; cat $d; exit 1; fi
     ${pkgs.nixfmt}/bin/nixfmt --check inv/config/hosts/desk1/*.nix || { echo "not laid out with nixfmt"; exit 1; }
     [ "$(git -C origin.git log -1 --format=%s main)" = "feat(hosts): desk1, set up by fleetmgr host new" ] \
       || { echo "main lacks the commit"; cat out1; exit 1; }

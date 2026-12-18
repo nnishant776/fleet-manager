@@ -78,6 +78,9 @@ type layout struct {
 	Hosts        string   `json:"hosts"`
 	Users        *string  `json:"users"`
 	Shared       []string `json:"shared"`
+	// DeliveryURL is the fleet's registry, lib.mkFleet's deliveryUrl: a host
+	// with conf.fleet.delivery.id and no url of its own takes it.
+	DeliveryURL *string `json:"deliveryUrl"`
 }
 
 func publishGit(args ...string) *engine.Command {

@@ -170,7 +170,7 @@ func TestAnInterruptedEnrollmentStillStopsTheAgent(t *testing.T) {
 	}
 	err := engine.RunWith(x, HostEnroll, map[string]string{
 		"host": "pi", "flake": "/no/such/flake", "key": "/keys/home", "repo": t.TempDir(), "recovery": "",
-		"register-with": "cat >> /forge/authorized_keys", "sync": "false",
+		"forge": "true", "register-with": "cat >> /forge/authorized_keys", "sync": "false",
 	})
 	if !errors.Is(err, engine.ErrInterrupted) {
 		t.Fatalf("got %v\n%s", err, &out)

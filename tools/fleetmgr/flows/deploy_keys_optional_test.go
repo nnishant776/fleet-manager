@@ -23,7 +23,8 @@ const (
 	registryForTesting = "oci://registry.example.org/example-org/fleet"
 )
 
-// runEnrollWith is runEnroll with more values given, as the flags would.
+// runEnrollWith is runEnroll with more values given, as the flags would; a
+// host given no registry fetches from the forge, as with --forge.
 func runEnrollWith(t *testing.T, respond func(engine.Spec) (engine.Result, error), extra map[string]string) (error, *engine.Fake, string) {
 	t.Helper()
 	var out bytes.Buffer
@@ -39,6 +40,9 @@ func runEnrollWith(t *testing.T, respond func(engine.Spec) (engine.Result, error
 	}
 	for k, v := range extra {
 		values[k] = v
+	}
+	if values["delivery_url"] == "" && values["forge"] == "" {
+		values["forge"] = "true"
 	}
 	err := engine.RunWith(x, flowFor(values), values)
 	return err, fake, out.String()

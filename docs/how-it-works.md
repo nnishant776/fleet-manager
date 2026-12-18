@@ -414,10 +414,12 @@ shows nothing; see [Things to know about the sync](#things-to-know-about-the-syn
 
 ### A host that takes deliveries
 
-A host with `conf.fleet.delivery.url` takes its configuration and secrets from
-the registry instead of the forge: one file, encrypted to the host's bundle
-key, holding a git bundle of its branches and a manifest the maintainer signed
-for it. Its runs start with one more step, and steps 1 and 3 above
+A host with a `conf.fleet.delivery.id` takes its configuration and secrets
+from a registry instead of the forge, the one at its own
+`conf.fleet.delivery.url` or else the fleet's `deliveryUrl` in `lib.mkFleet`
+(a host with an id and neither does not evaluate): one file, encrypted to the
+host's bundle key, holding a git bundle of its branches and a manifest the
+maintainer signed for it. Its runs start with one more step, and steps 1 and 3 above
 fetch from two mirrors on the host, with no key. The rest is the same. What
 delivery is, the manifest and the registry are in
 [Delivery: hosts that fetch from a registry](delivery.md).
@@ -457,8 +459,8 @@ delivery is, the manifest and the registry are in
 A delivery whose commits are older than what the host took, though signed
 and inside its window, is a registry a little behind. That is a
 `delivery-behind` notice for three runs, then `rollback`. Unsetting
-`delivery.url` moves a host back to the forge, once it has taken one last
-delivery that carries that change, if it still has its deploy keys: the sync
+`conf.fleet.delivery` moves a host back to the forge, once it has taken one
+last delivery that carries that change, if it still has its deploy keys: the sync
 does not use them, and `fleetmgr host enroll` removes them once the host is
 shown to take its deliveries. For a host that has none, `fleetmgr host enroll
 <host> --forge` makes and registers them first, and does the whole move. At
@@ -572,9 +574,12 @@ installs, and makes the host's identity:
 - For a **public configuration**, it installs first, makes the identity on the
   new disk, and then waits while the maintainer enrolls the host.
 - For a **private configuration**, which the host cannot read yet, it makes the
-  identity first, in memory. It waits for its deploy keys to be registered,
+  identity first, in memory. A host that fetches from the forge (set up with
+  `fleetmgr host new --forge`) waits for its deploy keys to be registered,
   clones the configuration at the pinned commit with the configuration key,
-  installs from that clone, and writes the identity onto the new disk.
+  installs from that clone, and writes the identity onto the new disk. A host
+  that takes deliveries, which is what `host new` sets up by default, takes its
+  file from the registry instead and has no deploy keys.
 
 **Enrollment.** The install makes the host's enrollment file, which holds its
 public keys, and shows the file's SHA-256 on screen. The file reaches the
@@ -635,6 +640,16 @@ from outside:
 For a host that already runs a fleet configuration from another repository,
 it moves the host to the new one instead.
 
+By default the host is set up to take deliveries: with no flag it takes the
+fleet's registry, `deliveryUrl`, and the run writes only the host's id into
+`delivery.nix`. `--delivery <oci address>` names another registry, and
+`--forge` keeps the host on the forge, with deploy keys, as the last resort
+(a running forge host with no flag is moved to the fleet's registry, and its
+deploy keys are removed at the end, once it has shown it takes its
+deliveries). If there is no `deliveryUrl` and no `--delivery`, the run stops
+before it changes anything. A host whose definition already gives it a registry
+is not changed.
+
 **A NixOS machine the inventory does not have.** `fleetmgr host adopt` takes in
 a machine that runs NixOS but no fleet configuration. It logs in as an
 administrator account, as `host enroll` does, and reads the machine: how it
@@ -664,7 +679,9 @@ its hardware configuration, its `/etc/nixos`, and the people's accounts. Then:
    that everyone keeps theirs, and support's keys.
 5. It lists the services that run now and would stop, and asks.
 6. The rest is `host enroll`'s: the identity, the trial switch, `/etc/nixos`
-   and the first sync.
+   and the first sync. As for `host enroll`, the host takes deliveries from
+   the fleet's registry unless you give `--delivery` for another one or
+   `--forge`, and the `conf.nix` it wrote then holds its delivery id.
 
 **A host fleet-manager defines.** `fleetmgr inventory import` copies a host's
 folder and its users' folders from a commit of fleet-manager into the

@@ -14,7 +14,7 @@ import (
 // --delivery writes it goes altogether; elsewhere each binding goes, and the
 // rest of the file stays.
 func TestDeliveryRemoval(t *testing.T) {
-	written := deliveryModule("desk1", "oci://acme.test/example-org/fleet-delivery", "0123456789abcdef0123456789abcdef")
+	written := deliveryModule("desk1", "oci://acme.test/example-org/fleet-delivery", "0123456789abcdef0123456789abcdef", false)
 	nested := `{ ... }:
 {
   conf.fleet = {
@@ -72,6 +72,22 @@ func TestDeliveryRemoval(t *testing.T) {
 	if !strings.Contains(string(byName["conf.nix"].text), `repo.url = "ssh://git@forge/inventory.git";`) ||
 		!strings.Contains(string(byName["default.nix"].text), `conf.host.name = "desk1";`) {
 		t.Errorf("the rest went too:\n%s\n%s", byName["conf.nix"].text, byName["default.nix"].text)
+	}
+
+	// The fleet's registry: delivery.nix and conf.nix set the id alone.
+	s := goldenSettings
+	s.DeliveryURL, s.DeliveryID, s.DeliveryInherited = "oci://acme.test/example-org/fleet-delivery", "0123456789abcdef0123456789abcdef", true
+	conf := newHostFiles(goldenFacts("desk1", nil), newHostDisk{Device: "/dev/vda"}, s)["conf.nix"]
+	ch, maybes, err = deliveryRemoval(map[string][]byte{
+		"delivery.nix": []byte(deliveryModule("desk1", s.DeliveryURL, s.DeliveryID, true)), "conf.nix": conf,
+	})
+	byName = map[string]folderChange{}
+	for _, c := range ch {
+		byName[c.name] = c
+	}
+	if err != nil || len(maybes) != 0 || len(ch) != 2 || !byName["delivery.nix"].remove ||
+		byName["conf.nix"].remove || strings.Contains(string(byName["conf.nix"].text), "delivery") {
+		t.Errorf("the fleet's registry: %v %v %+v", err, maybes, ch)
 	}
 
 	// A delivery.nix that sets something else as well is edited, not removed.

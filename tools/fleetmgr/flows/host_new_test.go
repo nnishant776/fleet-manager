@@ -101,6 +101,9 @@ func TestCheckNewHostTargetRefusesAHostItDidNotAdd(t *testing.T) {
 func TestCheckNewHostTargetGoesOnFromItsOwnCommit(t *testing.T) {
 	// git log lists newest first: the adding commit is the last line.
 	x, _ := newHostTargetCtx(t, "fix(hosts): later change\n"+newHostSubject("desk1")+"\n")
+	// Its folder, which the fake git lists, is not on disk: a host on the
+	// forge has nothing to read there.
+	x.Values["forge"] = "true"
 	if err := checkNewHostTarget(x); err != nil {
 		t.Fatal(err)
 	}

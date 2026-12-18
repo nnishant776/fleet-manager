@@ -272,7 +272,11 @@ flowchart TB
 | 13 | The age key | Decrypts it |
 | 14 | Passwords, keys and other secrets | In `/run/secrets`, with the owner and mode each secret declares |
 
-Steps 6 to 8 are for a host that fetches from the forge. `os-install` has
+Steps 6 to 8 are for a host that fetches from the forge, which `fleetmgr host
+new` sets up only with `--forge`: without it the host takes deliveries, from
+the fleet's registry, `deliveryUrl` in the inventory's `lib.mkFleet`. If that
+sets none and you name no registry with `--delivery`, `host new` stops before
+it changes anything. `os-install` has
 `fleetmgr-secrets-sync init` make the deploy keys, with `--deploy-keys`, only
 for a host that is not installed with `--delivery`. A host that takes
 deliveries has none, and there is nothing to register for it.
@@ -286,15 +290,17 @@ deploy keys to be registered, then clones the configuration, installs, and
 writes the identity onto the new disk.
 
 The flake check `fleet-install` runs the private case from start to end in
-VMs: a host set up by `fleetmgr host new`, installed by `os-install` on an
-encrypted disk while it is enrolled, then booted from that disk. It checks the
+VMs: a host set up by `fleetmgr host new --forge`, installed by `os-install`
+on an encrypted disk while it is enrolled, then booted from that disk. It checks the
 first-boot clone, the secrets, support's login, `fleetmgr host check` and the
 sync. Run it with `nix build .#checks.x86_64-linux.fleet-install`.
 
 ## From a registry
 
-A host whose `conf.fleet.delivery.url` is set takes its configuration and
-secrets from a registry, as one file encrypted to it (see
+A host with a `conf.fleet.delivery.id` takes its configuration and secrets
+from a registry, its own `conf.fleet.delivery.url` or else the fleet's
+`deliveryUrl`, and `fleetmgr host new` sets a host up this way unless you give
+`--forge`. It is one file encrypted to the host (see
 [A host that takes deliveries](how-it-works.md#a-host-that-takes-deliveries)
 in *How it works*). It is installed from that file too, never from the forge,
 with the line `fleetmgr install prep` prints for it. The installer has nothing
@@ -304,9 +310,11 @@ the signers file in that commit.
 
 1. `os-install` makes the host's identity, in memory, and shows the
    enrollment file's SHA-256, as for a private flake.
-2. On your machine, `fleetmgr host new <host> --delivery <oci address> --from <the
-   file> --enroll-sha256 '<the hash shown>'`, with the flags the host was set
-   up with, enrolls the host and runs `fleetmgr host deliver` for it. The host
+2. On your machine, `fleetmgr host new <host> --from <the file>
+   --enroll-sha256 '<the hash shown>'`, with the flags the host was set up
+   with (and `--delivery <oci address>` if part one named a registry other
+   than the fleet's), enrolls the host and runs `fleetmgr host deliver` for
+   it. The host
    has no deploy keys, so there is none to register: each register step says
    so. By hand, that is `fleetmgr secrets host-enroll` with the same
    `--from` and `--enroll-sha256`, pushing `host/<host>`, and

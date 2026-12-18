@@ -399,9 +399,9 @@ A host enrolled before the bundle key existed has no `bundle_recipient`, and
 the record, in a commit of `enroll` alone, `host-enroll: <host>, its bundle
 key`; on an older one it stops with `<host>'s own fleetmgr-secrets-sync makes
 no bundle key: sync <host> to a fleet-manager that has bundle keys, then run
-this again`, and enrolls nothing. Then `fleetmgr host deliver <host>` delivers, or
-`host enroll --delivery` does it. A host that took deliveries from a store
-before the bundle key moves back to the forge first: see
+this again`, and enrolls nothing. Then `fleetmgr host deliver <host>` delivers,
+or `host enroll` does it, for a host that takes deliveries. A host that took
+deliveries from a store before the bundle key moves back to the forge first: see
 [Hosts from before the bundle key](delivery-runbook.md#hosts-from-before-the-bundle-key).
 
 **The padding is inside the encryption.** age refuses bytes after its last
@@ -1158,17 +1158,92 @@ the manifest.
 
 ### How a host gets its address
 
-`fleetmgr host new`, `host enroll` and `host adopt` (of a NixOS machine) take
-`--delivery <oci address>`, and `--delivery-id <id>` if you want to choose the
-id. The address is `oci://`, a lowercase registry host with perhaps a port, and
-a repository path. Without `--delivery-id` the id is 16 random bytes in
-hexadecimal, made once. Without `--delivery` the delivery steps are not even
-listed, and the commands do what they always did.
+`fleetmgr host new`, `host enroll` and `host adopt` (of a machine the inventory
+does not have) set every host up for deliveries by default, since every host
+they set up has secrets. Where the host takes its configuration from depends on
+the flags:
+
+- With neither `--delivery` nor `--forge`, the host takes the fleet's registry,
+  `deliveryUrl` in the inventory's `lib.mkFleet`. Its files set only its id,
+  and its `conf.fleet.delivery.url` comes from `deliveryUrl`: see *The fleet's
+  registry* below.
+- With `--delivery <oci address>`, the host takes that registry, and its files
+  set the address and the id. If the address is the one `deliveryUrl` has, only
+  the id is written.
+- With `--forge`, the last resort, the host is not set up for deliveries: it
+  fetches from the forge, with deploy keys made and registered for it.
+  `--forge` cannot be given with `--delivery` or
+  `--delivery-id`. On `host enroll` it also moves a host that takes deliveries
+  back to the forge: see [The move back to the forge](#the-move-back-to-the-forge).
+
+The id is chosen with `--delivery-id <id>`; without it the id is 16 random
+bytes in hexadecimal, made once. The address is `oci://`, a lowercase registry
+host with perhaps a port, and a repository path.
+
+With neither `--delivery` nor a `deliveryUrl`, the run **stops before it
+changes anything**, saying: `the inventory's lib.mkFleet sets no deliveryUrl, so
+there is no registry for the host to take its configuration from: set
+deliveryUrl there, name a registry with --delivery, or, as the last resort, put
+the host on the forge, with deploy keys, with --forge`. Set `deliveryUrl`, name
+a registry, or give `--forge`.
+
+**A host on the forge.** `fleetmgr host enroll` on a running host that
+fetches from the forge, with no flags, moves it to the fleet's registry, and
+removes its deploy keys at the end, once the proof holds (see
+[The proof, and the removal](#the-proof-and-the-removal)). To keep such a host
+on the forge, give `--forge`. `host new` and `host adopt` likewise put a host
+on the forge only with `--forge`.
+
+The delivery steps are listed in every run except one with `--forge`. When the
+host has no registry, the step "Deliver <host> through its registry" is skipped,
+with "it has no registry: it fetches from the forge".
 
 | Command | What it writes |
 |---|---|
-| `host new`, `host adopt` | `conf.fleet.delivery = { url = …; id = …; };` in the `conf.nix` it writes for the host |
-| `host enroll` | The host is in the inventory already, so a file of its own, `delivery.nix`, beside its definition (every `.nix` file there is a module of the host). It is shown first, committed once it evaluates, pushed to `main`, and published to the host's branch. A host that has an address already keeps it; another `--delivery` is an error, since a host cannot move straight from one address to another: move it back to the forge first, as in [The move back to the forge](#the-move-back-to-the-forge), then give it the new address |
+| `host new`, `host adopt` | In the `conf.nix` it writes for the host, `conf.fleet.delivery = { id = …; };` for the fleet's registry, or `conf.fleet.delivery = { url = …; id = …; };` for another one |
+| `host enroll` | The host is in the inventory already, so a file of its own, `delivery.nix`, beside its definition (every `.nix` file there is a module of the host). It is shown first, committed once it evaluates, pushed to `main`, and published to the host's branch. It sets only `conf.fleet.delivery.id` for the fleet's registry, and the `url` and `id` for another one. A host whose definition gives it a registry already, its own url or the fleet's through its id, keeps it: nothing is written, and the inventory is only read, so it need not be clean. A `--delivery` that names another registry than the one it has is refused, with `change conf.fleet.delivery in <folder> by hand`, since a host cannot move straight from one address to another: move it back to the forge first, as in [The move back to the forge](#the-move-back-to-the-forge), then give it the new address |
+
+The file `host enroll` writes for the fleet's registry is:
+
+```nix
+# laptop3 takes its configuration and secrets from the fleet's registry,
+# deliveryUrl in the inventory's lib.mkFleet, as one file encrypted to it,
+# instead of from the forge: this is its id there. Written by fleetmgr host enroll.
+# Without this file it fetches from the forge again, which needs its deploy
+# keys: a host that has none gets them made and registered first.
+{ ... }:
+{
+  conf.fleet.delivery.id = "0123456789abcdef0123456789abcdef";
+}
+```
+
+Its commit says `Written by fleetmgr host enroll: laptop3 fetches its
+configuration and secrets from the fleet's registry, <url>, as one file
+encrypted to it, instead of from the forge. Any deploy keys it has stay until
+it has taken a delivery.`
+
+**The fleet's registry.** The inventory's flake sets it once, in the call to
+`lib.mkFleet`:
+
+```nix
+deliveryUrl = "oci://ghcr.io/example-org/fleet";
+```
+
+It defaults to `null`, no registry. Every host that sets
+`conf.fleet.delivery.id` and no `conf.fleet.delivery.url` of its own takes this
+address (as a `mkDefault`). A host with no id gets no url and takes no
+deliveries. A host that sets its own url keeps it: the per-host override, so
+that hosts can take their deliveries from different registries. Changing the
+address a host has, its own url or `deliveryUrl` for every host that inherits
+it, is a move from one registry to another, which a host cannot make straight:
+see the move back to the forge, below. `fleetLayout`, the output of
+`lib.mkFleet` that `fleetmgr` reads, holds `deliveryUrl` too.
+
+A host that has an id and no registry at all, neither its own url nor a
+`deliveryUrl`, does not evaluate. The assertion in
+`modules/linux/fleet/delivery.nix` says `conf.fleet.delivery.id is set but no
+registry is: set conf.fleet.delivery.url, or deliveryUrl in the inventory's
+lib.mkFleet, which a host with an id takes.`
 
 An `https://` address is refused in three places. `fleetmgr` says
 `conf.fleet.delivery.url "<address>" is not an oci:// address`. The assertion in
@@ -1179,14 +1254,16 @@ only.` The installer says `os-install: --delivery must be
 oci://<registry>/<repository>: <address>`. This release takes no such
 address.
 
-Each then enrolls the host's secrets, registers the deploy keys it has, which
-for a host set up for deliveries is none, and then runs
-`fleetmgr host deliver <host>`. At `ghcr.io` that starts the
-workflow, which pushes the host's first file a few minutes later. A running
-host that syncs before then records `delivery-missing` once, and the installer
-waits. A run that is begun again takes the
-address and the id from the folder it wrote, and refuses a `--delivery` that
-differs.
+Each then enrolls the host's secrets, registers the deploy keys it has (none
+for a host set up for deliveries; with `--forge` it has them), and, unless
+given `--forge`, runs `fleetmgr host deliver <host>`. At `ghcr.io` that starts
+the workflow, which pushes the host's first file a few minutes later. A
+running host that syncs before then records `delivery-missing` once, and the
+installer waits. A run that is begun again takes the address and the id from
+the folder it wrote, and asks for what the folder says:
+a folder with no registry needs `--forge` again, a folder with a registry
+refuses `--forge`, and a folder with an explicit url other than the fleet's
+needs `--delivery <that url>` again. It refuses a `--delivery` that differs.
 
 ### The install line
 
@@ -1216,8 +1293,8 @@ Before it prints the line, prep checks, and stops with what to run if any of
 this is wrong:
 
 1. The host's `conf.fleet.delivery` is read with `nix eval`. A host with no
-   `url` gets the line it always had. If the read fails, prep says so and
-   prints that line.
+   `url`, its own or the fleet's, gets the line it always had. If the read
+   fails, prep says so and prints that line.
 2. `fleet/allowed_signers` in the commit the line pins is your trusted copy,
    byte for byte. If the keys changed on purpose, take the change with `fleetmgr
    trust signers` first.
@@ -1469,8 +1546,8 @@ here so that nobody reads more into the checks than they give.
 A host needs deploy keys only to fetch from the forge over SSH. `init` makes them
 only with `--deploy-keys`, and only the ones that are missing. The enrollment
 file names only the keys the host has, and `host new`, `host enroll` and `host
-adopt` register only those. A host set up for deliveries gets none: `host new
---delivery`, `host enroll --delivery`, `host adopt --delivery`, `os-install
+adopt` register only those. A host set up for deliveries gets none: `host
+new`, `host enroll` and `host adopt` without `--forge`, `os-install
 --delivery` and its first boot pass no `--deploy-keys`. A host with none has
 nothing to fetch the whole inventory or the other hosts' branches with.
 
@@ -1479,8 +1556,8 @@ it is shown to take its deliveries. It does not use them to sync, but delivery
 changes where the sync reads from, not what the keys can read: root on such a
 host can still fetch the whole inventory, with every host's definition, and
 every other host's branch of the secrets repository. So the last steps of `host
-enroll --delivery` and `host adopt --delivery` remove them, once the proof
-below holds. Until then they stay.
+enroll` and `host adopt` remove them, once the proof below holds. Until then
+they stay.
 
 ### The proof, and the removal
 

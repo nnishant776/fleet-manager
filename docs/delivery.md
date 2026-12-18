@@ -77,7 +77,7 @@ A host chooses its source with `conf.fleet.delivery`:
 | Option | Default | What it is |
 |---|---|---|
 | `url` | `null` | The registry address, `oci://<registry>/<repository>`. `null` is today's path: the forge, with the host's deploy keys |
-| `id` | `null` | The host's delivery id, 32 hexadecimal digits; needed when `url` is set |
+| `id` | `null` | The host's delivery id, 32 hexadecimal digits; needed when `url` is set. A host that sets it and no `url` takes the fleet's `deliveryUrl` |
 | `windowDays` | 14 | How long a manifest is good for; hosts refuse one good for more than twice this |
 | `maxBytes` | 32 MiB | The largest file the host downloads |
 
@@ -88,11 +88,15 @@ conf.fleet.delivery = {
 };
 ```
 
-You do not write this by hand, or make the id. `fleetmgr host new`,
-`host enroll` and `host adopt` take `--delivery <oci address>`, write the address
-and a new random id into the host's definition, and see to the rest, as
+You do not write this by hand, or make the id. The inventory names the fleet's
+registry once, as `deliveryUrl` in `lib.mkFleet`, and a host that sets an `id`
+and no `url` of its own takes that address as its `url`. `fleetmgr host new`,
+`host enroll` and `host adopt` write a new random id into the host's
+definition by default, and see to the rest, as
 [Install, first boot and moving back](#install-first-boot-and-moving-back)
-says.
+says. A host with an `id` and no registry at all, no `url` and no
+`deliveryUrl`, does not evaluate. The runbook has the details, under [Moving a
+host to delivery](delivery-runbook.md#moving-a-host-to-delivery).
 
 A host with `url` set also needs `conf.secrets.repo.url`, since its file is
 encrypted to its bundle key, which only a host with secrets has, and
@@ -104,15 +108,15 @@ the `id` or the `url` is not of the right form.
 forge over SSH needs them. `fleetmgr-secrets-sync init` makes them only when
 it is given `--deploy-keys`, the enrollment file names only the keys the host
 has, and `host new`, `host enroll` and `host adopt` register only those. A host
-set up for deliveries gets none: `host new --delivery`, `host enroll
---delivery`, `host adopt --delivery`, `os-install --delivery` and its first boot
-make none. It has one source and no fallback from one to the other at run time,
-so it does not use them to sync even when it has them. A host that already runs
-and has the keys loses them when it is moved to delivery: the last steps of
-`host enroll --delivery` and `host adopt --delivery` remove them, on the forge
-and on the host, once the host is shown to take its deliveries. Until then
-root on such a host can still fetch the whole inventory and the whole secrets
-repository with those keys; on a host that has none, it cannot.
+set up for deliveries gets none: `host new`, `host enroll` and `host adopt`
+without `--forge`, `os-install --delivery` and its first boot make none. It
+has one source and no fallback from one to the other at run time, so it does
+not use them to sync even when it has them. A host that already runs and has
+the keys loses them when it is moved to delivery: the last steps of `host
+enroll` and `host adopt` remove them, on the forge and on the host, once the
+host is shown to take its deliveries. Until then root on such a host can still
+fetch the whole inventory and the whole secrets repository with those keys; on
+a host that has none, it cannot.
 
 **A host without `url` is untouched.** Its syncs, records, assertions and
 notices are what they were.
@@ -508,15 +512,21 @@ over SSH, and to a file](delivery-internals.md#delivery-over-ssh-and-to-a-file).
 
 ## Install, first boot and moving back
 
-**A host is given its address by the command that sets it up.** `fleetmgr host
-new`, `host enroll` and `host adopt` take `--delivery <oci address>`, and
-`--delivery-id` if you want to choose the id. They write
-`conf.fleet.delivery` into the host's definition with a new random id, enroll
-the host and register the deploy keys it has (a host set up for deliveries has
-none, and each register step says so), and then run
-`fleetmgr host deliver` for it. At `ghcr.io` that starts the workflow, which pushes
-the host's first file a few minutes later. Nobody makes an id by hand. Without
-`--delivery` they do what they always did.
+**A host is given its registry by the command that sets it up.** `fleetmgr host
+new`, `host enroll` and `host adopt` set every host up for deliveries by
+default, with the fleet's registry, `deliveryUrl` in the inventory's
+`lib.mkFleet`. They write `conf.fleet.delivery.id` into the host's definition,
+a new random id, or the one `--delivery-id` gives. They enroll the host and
+register the deploy keys it has (a host set up for deliveries has none, and
+each register step says so), and then run `fleetmgr host deliver` for it. At
+`ghcr.io` that starts the workflow, which pushes the host's first file a few
+minutes later. Nobody makes an id by hand. With `--delivery <oci address>` the
+host takes another registry, and its url is written too. If the inventory has
+no `deliveryUrl` and no `--delivery` is given, the command stops before it
+changes anything, and says to set `deliveryUrl`, name a registry with
+`--delivery`, or give `--forge`. `--forge`, the last resort, puts the host on
+the forge, with deploy keys made and registered. It cannot be given with
+`--delivery`.
 
 **Install.** The line that `fleetmgr install prep` prints for such a host has
 three more words: the registry address, the host's id there, and the SHA-256 of
@@ -541,8 +551,8 @@ answer is that nothing is newer. If the registry cannot be reached, the first
 boot goes on with the delivery the installer took and recorded, as a sync keeps
 what it has.
 
-**A host already running** is moved with
-`fleetmgr host enroll <host> --delivery <oci address>`. Its sync takes the
+**A host already running** is moved with `fleetmgr host enroll <host>`, to
+the fleet's registry, or to the one `--delivery` names. Its sync takes the
 change from the forge, switches, and from then on fetches only from the
 registry. Its records hold across the move, since the commits are the same and
 the records look at ancestry, not at where a commit came from. They name
@@ -551,8 +561,8 @@ move.
 
 The order matters for a host that runs a release from before bundle keys. Pin
 a fleet-manager that has them and the OCI path, and sync the host so that it
-runs it. Then `fleetmgr host enroll <host> --delivery` makes the host's bundle
-key, records it, and gives the host its address. Before the sync, `host
+runs it. Then `fleetmgr host enroll <host>` makes the host's bundle
+key, records it, and gives the host its id. Before the sync, `host
 enroll` stops, and says to sync the host first. The steps are under
 [Moving a host to delivery](delivery-runbook.md#moving-a-host-to-delivery).
 

@@ -240,7 +240,7 @@ pkgs.testers.runNixOSTest {
         # Bounded and printed, so that a step that hangs shows where.
         status, out = forge.execute(
             "cd /home/git && timeout 180 su git -c 'SOPS_AGE_KEY_FILE=/home/git/recovery.key"
-            " fleetmgr host enroll newhost --flake /var/empty --key /home/git/admin"
+            " fleetmgr host enroll newhost --forge --flake /var/empty --key /home/git/admin"
             " --repo /home/git/w --recovery \"\" --sync=false --yes"
             " --register-with \"cat >> /home/git/.ssh/authorized_keys\"' 2>&1"
         )
@@ -412,7 +412,7 @@ pkgs.testers.runNixOSTest {
     def switch_to(flake):
         status, out = forge.execute(
             "cd /home/git && timeout 600 su git -c 'SOPS_AGE_KEY_FILE=/home/git/recovery.key"
-            f" fleetmgr host enroll newhost --flake {flake} --switch-to {flake} --trial-minutes {trial_seconds / 60:.2f}"
+            f" fleetmgr host enroll newhost --forge --flake {flake} --switch-to {flake} --trial-minutes {trial_seconds / 60:.2f}"
             " --key /home/git/admin --repo /home/git/w --recovery \"\" --sync=false --yes"
             " --register-with \"cat >> /home/git/.ssh/authorized_keys\"' 2>&1"
         )

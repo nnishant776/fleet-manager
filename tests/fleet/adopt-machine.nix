@@ -275,7 +275,7 @@ pkgs.testers.runNixOSTest {
         status, out = forge.execute(
             "cd /home/git && echo alice-sudo-pw | timeout 900 su git -c 'PATH=/home/git/bin:$PATH INV=/home/git/inv"
             " SOPS_AGE_KEY_FILE=/home/git/recovery.key"
-            f" fleetmgr host adopt {name} --address laptop3 --flake /home/git/inv --repo /home/git/secrets --recovery \"\""
+            f" fleetmgr host adopt {name} --forge --address laptop3 --flake /home/git/inv --repo /home/git/secrets --recovery \"\""
             f" --admin alice --key /home/git/admin --admin-password-stdin --yes {args}' 2>&1"
         )
         print(out)

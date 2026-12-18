@@ -63,9 +63,12 @@ type fleetSettings struct {
 	SecretsURL  string // conf.secrets.repo.url
 	SignersPath string // conf.fleet.signing.allowedSignersFile, from the host's folder
 	// DeliveryURL and DeliveryID are conf.fleet.delivery.{url,id}, for a host
-	// that takes its configuration and secrets from a registry (--delivery);
-	// both empty for one that fetches them from the forge.
+	// that takes its configuration and secrets from a registry; both empty
+	// for one that fetches them from the forge (--forge). DeliveryInherited
+	// says the registry is the fleet's, lib.mkFleet's deliveryUrl: then only
+	// the id is written, and the host takes the url from the fleet.
 	DeliveryURL, DeliveryID string
+	DeliveryInherited       bool
 }
 
 // privilegedGroups are the groups conf.users.accounts gives through
@@ -120,7 +123,14 @@ func fleetAttrs(s fleetSettings) nixedit.Attrs {
 	fleet.Set(s.RepoURL, "repo", "url").
 		Set(nixedit.Path(s.SignersPath), "signing", "allowedSignersFile").
 		Set(true, "support", "keysFromSecrets")
-	if s.DeliveryURL != "" {
+	switch {
+	case s.DeliveryURL != "" && s.DeliveryInherited:
+		var d nixedit.Attrs
+		d.Set(s.DeliveryID, "id")
+		fleet.Note("It takes its configuration and secrets from the fleet's registry,\n"+
+			"deliveryUrl in the inventory's lib.mkFleet, as one file encrypted to it,\n"+
+			"instead of from the forge, and needs no deploy keys: this is its id there.", d, "delivery")
+	case s.DeliveryURL != "":
 		var d nixedit.Attrs
 		d.Set(s.DeliveryURL, "url").Set(s.DeliveryID, "id")
 		fleet.Note("It takes its configuration and secrets from this registry, as one file\n"+

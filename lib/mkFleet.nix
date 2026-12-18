@@ -35,6 +35,14 @@
   # Paths, relative to the flake, that every host's branch gets as well,
   # such as modules the hosts share: [ "config/common" ].
   shared ? [ ],
+  # The registry the fleet's hosts take their configuration and secrets
+  # from, oci://<registry>/<repository>, or null for none. A host with a
+  # delivery id (conf.fleet.delivery.id) takes it as its
+  # conf.fleet.delivery.url, unless it sets its own: a move to another
+  # registry can go host by host, and then change this. fleetmgr host new,
+  # host enroll and host adopt give a host an id, and so this registry, by
+  # default.
+  deliveryUrl ? null,
 }:
 let
   lib = inputs.nixpkgs.lib;
@@ -44,10 +52,18 @@ let
   hostBranch = { config, lib, ... }: {
     conf.fleet.repo.ref = lib.mkDefault "host/${config.conf.host.name}";
   };
+  fleetDelivery =
+    { config, lib, ... }:
+    {
+      conf.fleet.delivery.url = lib.mkIf (config.conf.fleet.delivery.id != null) (
+        lib.mkDefault deliveryUrl
+      );
+    };
   mkHost = import ./mkHost.nix {
     inputs = fleetInputs;
     usersDir = users;
-    extraModules = lib.optional hostBranches hostBranch;
+    extraModules =
+      lib.optional hostBranches hostBranch ++ lib.optional (deliveryUrl != null) fleetDelivery;
   };
 
   # A path of the flake as fleetmgr inventory publish names it, relative to it.
@@ -120,7 +136,7 @@ in
 
   # What fleetmgr inventory publish needs to cut each host's branch.
   fleetLayout = {
-    inherit hostBranches shared;
+    inherit hostBranches shared deliveryUrl;
     hosts = relative hosts;
     users = if users == null then null else relative users;
   };

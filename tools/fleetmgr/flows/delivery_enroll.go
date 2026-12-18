@@ -1,16 +1,17 @@
 package flows
 
-// Delivery through a registry, for a host being set up or enrolled: given
-// --delivery <registry url>, fleetmgr host new and host adopt write
-// conf.fleet.delivery.{url,id} into the definition they write, and host
-// enroll, whose host the inventory has already, adds it in a file of its own
-// beside the definition, delivery.nix. Each publishes the host's branch as
-// it does without, enrolls the host's secrets, registers the deploy keys it
-// has (a host set up for deliveries makes none), and then runs fleetmgr host
-// deliver for it. A registry that takes pushes then
-// has its first file before the host looks there; at ghcr.io the inventory's
-// workflow pushes it a few minutes later. Without --delivery none of this runs:
-// the steps are not even listed.
+// Delivery through a registry, for a host being set up or enrolled: fleetmgr
+// host new and host adopt write conf.fleet.delivery into the definition they
+// write, and host enroll, whose host the inventory has already, adds it in a
+// file of its own beside the definition, delivery.nix. The registry is the
+// one --delivery names, or else the fleet's, lib.mkFleet's deliveryUrl,
+// which a host whose files set only its id takes. Each publishes the host's
+// branch as it does without, enrolls the host's secrets (a host set up for
+// deliveries makes no deploy keys), and then runs fleetmgr host deliver for
+// it. A registry that takes pushes then has its first file before the host
+// looks there; at ghcr.io the inventory's workflow pushes it a few minutes
+// later. With --forge, the last resort, none of this runs: the steps are not
+// even listed.
 
 import (
 	"crypto/rand"
@@ -39,9 +40,10 @@ var (
 	deliveryRegistryInput = engine.Input{Name: "delivery", Prompt: "Registry it takes its configuration from", Optional: true, Pattern: deliveryURLPattern,
 		Help: "The oci://<registry>/<repository> of a registry: the host takes its configuration and secrets from it, as one file " +
 			"encrypted to it, instead of from the forge (conf.fleet.delivery.url), and needs no deploy keys: it makes none, and host enroll and host adopt remove any it has at the end, once it has taken a delivery. " +
-			"Without it, the host fetches from the forge as before, with deploy keys made and registered for it"}
+			"By default the fleet's registry, deliveryUrl in the inventory's lib.mkFleet, which the host's files leave to the fleet: they set only its id. " +
+			"Without either, the run stops before it changes anything; --forge puts the host on the forge instead"}
 	deliveryIDInput = engine.Input{Name: "delivery-id", Prompt: "Its id at the registry", Optional: true, Pattern: `^[0-9a-f]{32}$`,
-		Help: "With --delivery: the host's id at the registry, 32 hexadecimal digits; by default a new random one"}
+		Help: "The host's id at its registry, 32 hexadecimal digits; by default a new random one"}
 )
 
 // newDeliveryID is a host's id at its registry: 32 random hexadecimal digits.
@@ -53,12 +55,27 @@ func newDeliveryID() (string, error) {
 	return hex.EncodeToString(b), nil
 }
 
+// errNoRegistry stops a run that would give a host a registry when there is
+// none to give.
+var errNoRegistry = errors.New("the inventory's lib.mkFleet sets no deliveryUrl, so there is no registry for the host to take its configuration from: " +
+	"set deliveryUrl there, name a registry with --delivery, or, as the last resort, put the host on the forge, with deploy keys, with --forge")
+
 // deliveryChosen settles the registry and the id this run gives the host, as
-// delivery_url and delivery_id: --delivery, and --delivery-id or a new
-// random id, made once. Both are empty without --delivery.
+// delivery_url and delivery_id: none with --forge; else the registry
+// --delivery names, or the fleet's (fleet_delivery_url, lib.mkFleet's
+// deliveryUrl), which the host's files then leave out (delivery_inherited);
+// and --delivery-id or a new random id, made once. Without a registry to
+// give, it stops the run.
 func deliveryChosen(x *engine.Ctx) (url, id string, err error) {
-	if url = x.Value("delivery"); url == "" {
+	if toForge(x) {
 		return "", "", nil
+	}
+	fleet := x.Value("fleet_delivery_url")
+	if url = x.Value("delivery"); url == "" {
+		url = fleet
+	}
+	if url == "" {
+		return "", "", errNoRegistry
 	}
 	if id = x.Value("delivery_id"); id == "" {
 		if id = x.Value("delivery-id"); id == "" {
@@ -68,12 +85,13 @@ func deliveryChosen(x *engine.Ctx) (url, id string, err error) {
 		}
 	}
 	x.Values["delivery_url"], x.Values["delivery_id"] = url, id
+	x.Values["delivery_inherited"] = fmt.Sprint(url == fleet)
 	return url, id, nil
 }
 
-// withDelivery leaves a step out of the run unless --delivery is given.
+// withDelivery leaves a step out of the run with --forge.
 func withDelivery(s engine.Step) engine.Step {
-	s.Hide = func(x *engine.Ctx) bool { return x.Value("delivery") == "" }
+	s.Hide = toForge
 	return s
 }
 
@@ -81,8 +99,9 @@ func withDelivery(s engine.Step) engine.Step {
 var writtenDeliveryID = regexp.MustCompile(`^[0-9a-f]{32}$`)
 
 // writtenDelivery reads the registry and the id from the host's files, if
-// they give it one: conf.fleet.delivery's url and id, as plain strings.
-func writtenDelivery(files map[string][]byte) (url, id string, ok bool) {
+// they give it one: conf.fleet.delivery's url and id, as plain strings, or
+// its id alone, with which it takes the fleet's registry, fleet.
+func writtenDelivery(files map[string][]byte, fleet string) (url, id string, ok bool) {
 	plain := func(f *nixedit.File, p ...string) string {
 		for _, s := range f.Find(append([]string{"conf", "fleet", "delivery"}, p...)) {
 			inner, _ := nixedit.Peel(s.Value)
@@ -102,7 +121,10 @@ func writtenDelivery(files map[string][]byte) (url, id string, ok bool) {
 		if err != nil {
 			continue
 		}
-		if u, i := plain(f, "url"), plain(f, "id"); u != "" && writtenDeliveryID.MatchString(i) {
+		if u, i := plain(f, "url"), plain(f, "id"); writtenDeliveryID.MatchString(i) {
+			if u == "" {
+				u = fleet
+			}
 			return u, i, true
 		}
 	}
@@ -133,26 +155,35 @@ func hostFolderFiles(dir string) (map[string][]byte, error) {
 }
 
 // settleWrittenDelivery checks, for a host whose folder an earlier run
-// wrote, that --delivery says what its files say, and takes the id from
-// them.
+// wrote, that this run asks for what its files say, and takes the id from
+// them: the registry --delivery names, or else the fleet's; none with
+// --forge.
 func settleWrittenDelivery(x *engine.Ctx, dir string) error {
-	given := x.Value("delivery")
 	files, err := hostFolderFiles(dir)
 	if err != nil {
 		return err
 	}
-	if files == nil && given != "" {
+	if files == nil && !toForge(x) {
 		return fmt.Errorf("%s: no such folder", dir)
 	}
-	url, id, has := writtenDelivery(files)
+	fleet := x.Value("fleet_delivery_url")
+	url, id, has := writtenDelivery(files, fleet)
+	want := x.Value("delivery")
+	if want == "" {
+		want = fleet
+	}
 	switch {
-	case !has && given == "":
+	case !has && toForge(x):
 	case !has:
-		return fmt.Errorf("%s gives the host no registry, and --delivery %s asks for one: run this without --delivery, or add conf.fleet.delivery to its conf.nix by hand", dir, given)
-	case given == "":
+		return fmt.Errorf("%s gives the host no registry, as a run with --forge wrote it: run this again with --forge, or add conf.fleet.delivery to its conf.nix by hand", dir)
+	case toForge(x):
+		return fmt.Errorf("%s gives the host a registry, %s: run this again without --forge", dir, url)
+	case url == "":
+		return fmt.Errorf("%s sets the host's id at a registry but no registry, and the inventory's lib.mkFleet sets no deliveryUrl: set it there, or conf.fleet.delivery.url in the host's files", dir)
+	case want == "":
 		return fmt.Errorf("%s gives the host the registry %s: run this again with --delivery %s, as before", dir, url, url)
-	case given != url:
-		return fmt.Errorf("%s gives the host the registry %s, not %s", dir, url, given)
+	case want != url:
+		return fmt.Errorf("%s gives the host the registry %s, not %s: run this again with --delivery %s, as before", dir, url, want, url)
 	case x.Value("delivery-id") != "" && x.Value("delivery-id") != id:
 		return fmt.Errorf("%s gives the host the id %s at its registry, not %s", dir, id, x.Value("delivery-id"))
 	default:
@@ -165,18 +196,27 @@ func settleWrittenDelivery(x *engine.Ctx, dir string) error {
 }
 
 // deliveryModule is the file host enroll adds to a host's folder: every .nix
-// file there is a module of the host (lib/mkHost.nix).
-func deliveryModule(host, url, id string) string {
-	return "# " + host + " takes its configuration and secrets from this registry, as one file\n" +
-		"# encrypted to it, instead of from the forge; written by fleetmgr host enroll.\n" +
+// file there is a module of the host (lib/mkHost.nix). With inherited, the
+// registry is the fleet's, and the file sets the host's id alone.
+func deliveryModule(host, url, id string, inherited bool) string {
+	head := "# " + host + " takes its configuration and secrets from this registry, as one file\n" +
+		"# encrypted to it, instead of from the forge; written by fleetmgr host enroll.\n"
+	body := "  conf.fleet.delivery = {\n" +
+		"    url = " + nixString(url) + ";\n" +
+		"    id = " + nixString(id) + ";\n" +
+		"  };\n"
+	if inherited {
+		head = "# " + host + " takes its configuration and secrets from the fleet's registry,\n" +
+			"# deliveryUrl in the inventory's lib.mkFleet, as one file encrypted to it,\n" +
+			"# instead of from the forge: this is its id there. Written by fleetmgr host enroll.\n"
+		body = "  conf.fleet.delivery.id = " + nixString(id) + ";\n"
+	}
+	return head +
 		"# Without this file it fetches from the forge again, which needs its deploy\n" +
 		"# keys: a host that has none gets them made and registered first.\n" +
 		"{ ... }:\n" +
 		"{\n" +
-		"  conf.fleet.delivery = {\n" +
-		"    url = " + nixString(url) + ";\n" +
-		"    id = " + nixString(id) + ";\n" +
-		"  };\n" +
+		body +
 		"}\n"
 }
 
@@ -186,8 +226,9 @@ func deliveryModule(host, url, id string) string {
 var enrollDeliverySteps = []engine.Step{
 	withDelivery(engine.Step{
 		Title: "Write {{.host}}'s registry into the inventory",
-		Why: "{{.host}} is to take its configuration and secrets from {{.delivery}}. delivery.nix, beside its definition, sets conf.fleet.delivery.url and its id there; " +
-			"it is shown first, and committed once it evaluates. A host that has that registry already keeps it. " +
+		Why: "{{.host}} is to take its configuration and secrets from a registry: the one --delivery names, or else the fleet's, deliveryUrl in the inventory's lib.mkFleet. " +
+			"delivery.nix, beside its definition, sets its id there, and the registry too when it is not the fleet's; it is shown first, and committed once it evaluates. " +
+			"A host that has a registry already keeps it, and nothing is written. With neither registry the run stops here, before anything changes. " +
 			"The inventory must be clean, level with origin's main, and that commit signed by a key you trust.",
 		Required: true,
 		Do:       engine.Func(writeEnrollDelivery),
@@ -219,10 +260,10 @@ var enrollDeliverySteps = []engine.Step{
 	}),
 }
 
+// writeEnrollDelivery gives the host its registry in delivery.nix, unless
+// its definition gives it one already: then the inventory is only read, and
+// need not be clean.
 func writeEnrollDelivery(x *engine.Ctx) error {
-	if err := checkInventoryCheckout(x); err != nil {
-		return err
-	}
 	res, err := engine.Cmd("nix", "eval", "--json", "{{.flake}}#fleetLayout").ReadOnly().Quiet().OK("read the inventory's layout").Run(x)
 	if err != nil {
 		return err
@@ -238,16 +279,17 @@ func writeEnrollDelivery(x *engine.Ctx) error {
 	host, flake := x.Value("host"), x.Value("flake")
 	rel := hosts + "/" + host
 	x.Values["imp_paths"], x.Values["imp_host_branches"] = rel, fmt.Sprint(l.HostBranches)
-	if tracked, _ := engine.Silently(x, nil, "git", "-C", flake, "ls-files", "--", rel+"/default.nix"); tracked == "" && !x.Options.DryRun {
-		return fmt.Errorf("%s has no %s/default.nix: host enroll gives a registry to a host the inventory has", flake, rel)
+	x.Values["fleet_delivery_url"] = ""
+	if l.DeliveryURL != nil {
+		x.Values["fleet_delivery_url"] = *l.DeliveryURL
 	}
 	settings, err := readDeliverySettings(x, flake)
 	if err != nil && !x.Options.DryRun {
 		return err
 	}
 	if s, ok := settings[host]; ok {
-		if s.URL != x.Value("delivery") {
-			return fmt.Errorf("%s takes its configuration from %s already, not %s: change conf.fleet.delivery in %s by hand", host, s.URL, x.Value("delivery"), rel)
+		if given := x.Value("delivery"); given != "" && given != s.URL {
+			return fmt.Errorf("%s takes its configuration from %s already, not %s: change conf.fleet.delivery in %s by hand", host, s.URL, given, rel)
 		}
 		if given := x.Value("delivery-id"); given != "" && given != s.ID {
 			return fmt.Errorf("%s has the id %s at %s already, not %s", host, s.ID, s.URL, given)
@@ -260,11 +302,18 @@ func writeEnrollDelivery(x *engine.Ctx) error {
 	if err != nil {
 		return err
 	}
+	if err := checkInventoryCheckout(x); err != nil {
+		return err
+	}
+	if tracked, _ := engine.Silently(x, nil, "git", "-C", flake, "ls-files", "--", rel+"/default.nix"); tracked == "" && !x.Options.DryRun {
+		return fmt.Errorf("%s has no %s/default.nix: host enroll gives a registry to a host the inventory has", flake, rel)
+	}
+	inherited := x.Value("delivery_inherited") == "true"
 	file := filepath.Join(flake, filepath.FromSlash(rel), "delivery.nix")
 	if fileExists(file) {
 		return fmt.Errorf("%s exists and gives %s no registry: look at it, and remove it or set conf.fleet.delivery there", file, host)
 	}
-	doc := deliveryModule(host, url, id)
+	doc := deliveryModule(host, url, id, inherited)
 	x.UI.Text("delivery.nix, as fleetmgr writes it:\n\n" + doc)
 	if ok, err := x.Approve("Write " + flake + "/" + rel + "/delivery.nix?"); !ok || err != nil {
 		return err
@@ -291,7 +340,11 @@ func writeEnrollDelivery(x *engine.Ctx) error {
 	}
 	x.UI.OK(host + " takes its configuration from " + url + ", as id " + id)
 	x.Values["imp_subject"] = "feat(hosts): " + host + " takes its configuration from its registry"
-	x.Values["imp_body"] = "Written by fleetmgr host enroll --delivery: " + host + " fetches its configuration and secrets from " + url +
+	from := url
+	if inherited {
+		from = "the fleet's registry, " + url + ","
+	}
+	x.Values["imp_body"] = "Written by fleetmgr host enroll: " + host + " fetches its configuration and secrets from " + from +
 		" as one file encrypted to it, instead of from the forge. Any deploy keys it has stay until it has taken a delivery."
 	if _, err := engine.Cmd("git", "-C", "{{.flake}}", "commit", "-q", "-m", "{{.imp_subject}}", "-m", "{{.imp_body}}", "--", rel+"/delivery.nix").
 		OK("committed: {{.imp_subject}}").Run(x); err != nil {
@@ -309,8 +362,14 @@ func writeEnrollDelivery(x *engine.Ctx) error {
 var deliverEnrolledStep = withDelivery(engine.Step{
 	Title: "Deliver {{.host}} through its registry",
 	Why: "fleetmgr host deliver signs {{.host}}'s manifest, the tag delivery/{{.host}}, which names its branch of the inventory and its branch of the secrets, " +
-		"and pushes its file, encrypted to its bundle key alone, to {{.delivery}}: from now on that is where it takes them from. At ghcr.io the inventory's workflow pushes the first file a few minutes later. " +
+		"and pushes its file, encrypted to its bundle key alone, to its registry: from now on that is where it takes them from. At ghcr.io the inventory's workflow pushes the first file a few minutes later. " +
 		"Any deploy keys it has stay registered, unused by its sync, until the end of the run.",
+	When: func(x *engine.Ctx) (bool, string) {
+		if x.Value("delivery_url") == "" {
+			return false, "it has no registry: it fetches from the forge"
+		}
+		return true, ""
+	},
 	Do: engine.Func(deliverEnrolled),
 })
 

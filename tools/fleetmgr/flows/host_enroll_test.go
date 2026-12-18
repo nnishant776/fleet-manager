@@ -108,7 +108,7 @@ func runEnroll(t *testing.T, respond func(engine.Spec) (engine.Result, error)) (
 	repo := t.TempDir()
 	err := engine.RunWith(x, HostEnroll, map[string]string{
 		"host": "pi", "flake": "/no/such/flake", "key": "/keys/home", "repo": repo, "recovery": "",
-		"register-with": "cat >> /forge/authorized_keys", "sync": "false",
+		"forge": "true", "register-with": "cat >> /forge/authorized_keys", "sync": "false",
 	})
 	return err, fake, out.String()
 }
@@ -211,7 +211,7 @@ func runSwitchSync(t *testing.T, respond func(engine.Spec) (engine.Result, error
 	}
 	err := engine.RunWith(x, HostEnroll, map[string]string{
 		"host": "pi", "flake": flake, "key": "/keys/home", "repo": t.TempDir(), "recovery": "",
-		"register-with": "true", "sync": sync,
+		"forge": "true", "register-with": "true", "sync": sync,
 	})
 	return err, fake, out.String()
 }
@@ -564,7 +564,7 @@ func TestEnrollSyncsAsSupportWithNothingForwarded(t *testing.T) {
 	}
 	err := engine.RunWith(x, HostEnroll, map[string]string{
 		"host": "pi", "flake": "/no/such/flake", "key": "/keys/home", "repo": t.TempDir(), "recovery": "",
-		"register-with": "true", "sync": "true",
+		"forge": "true", "register-with": "true", "sync": "true",
 	})
 	if err != nil {
 		t.Fatalf("%v\n%s", err, out.String())
@@ -707,7 +707,7 @@ func TestEnrollAPrivateHostWithoutReinstalling(t *testing.T) {
 	}
 	err := engine.RunWith(x, HostEnroll, map[string]string{
 		"host": "pi", "flake": dir, "key": "/keys/home", "repo": t.TempDir(), "recovery": "",
-		"register-with": "cat >> /forge/authorized_keys", "sync": "false",
+		"forge": "true", "register-with": "cat >> /forge/authorized_keys", "sync": "false",
 	})
 	if err != nil {
 		t.Fatalf("%v\n%s", err, out.String())
@@ -933,7 +933,7 @@ func TestEnrollDryRunNotesAFileWithNoBundleKeyAndGoesOn(t *testing.T) {
 	}
 	err := engine.RunWith(x, HostEnroll, map[string]string{
 		"host": "pi", "flake": "/no/such/flake", "key": "/keys/home", "repo": t.TempDir(), "recovery": "",
-		"register-with": "cat >> /forge/authorized_keys", "sync": "false",
+		"forge": "true", "register-with": "cat >> /forge/authorized_keys", "sync": "false",
 	})
 	if err != nil && strings.Contains(err.Error(), "makes no bundle key") {
 		t.Fatalf("stopped in a dry run: %v\n%s", err, &out)

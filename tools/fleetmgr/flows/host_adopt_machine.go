@@ -92,6 +92,7 @@ var machineInputs = []engine.Input{
 		Help: "Keep its /etc/nixos in previous/ even when that is more than 50 files or 1 MiB"},
 	withSkip(deliveryRegistryInput, onlyFor("machine")),
 	withSkip(deliveryIDInput, onlyFor("machine")),
+	withSkip(forgeInput, onlyFor("machine")),
 }
 
 func withSkip(in engine.Input, skip func(*engine.Ctx) bool) engine.Input {
@@ -222,6 +223,10 @@ func checkAdoptTarget(x *engine.Ctx) error {
 		return err
 	}
 	x.Values["imp_hosts_dir"], x.Values["imp_host_branches"] = hosts, fmt.Sprint(l.HostBranches)
+	x.Values["fleet_delivery_url"] = ""
+	if l.DeliveryURL != nil {
+		x.Values["fleet_delivery_url"] = *l.DeliveryURL
+	}
 	host := x.Value("host")
 	rel := hosts + "/" + host
 	x.Values["imp_paths"], x.Values["imp_kind"] = rel, "nixos"
@@ -659,7 +664,7 @@ func writeAdoptFolder(x *engine.Ctx) error {
 		return err
 	}
 	s := fleetSettings{RepoURL: address, SecretsURL: secretsURL, SignersPath: signersFrom(x.Value("imp_hosts_dir")),
-		DeliveryURL: url, DeliveryID: id}
+		DeliveryURL: url, DeliveryID: id, DeliveryInherited: x.Value("delivery_inherited") == "true"}
 	files, err := adoptFiles(adoptMachine, s, x.Value("adopt_start") == "copy")
 	if err != nil {
 		return err
@@ -855,14 +860,17 @@ func skeletonReady(host string, f machineFacts) error {
 	return nil
 }
 
-// checkAdoptMachineTarget checks the inventory, and that a folder an earlier
-// run wrote gives the host the registry --delivery names, or none without it.
+// checkAdoptMachineTarget checks the inventory, and settles the registry the
+// host gets (deliveryChosen), or none with --forge: the run stops here,
+// before it writes anything, without a registry to give. A folder an earlier
+// run wrote must give the host the registry this run asks for.
 func checkAdoptMachineTarget(x *engine.Ctx) error {
 	if err := checkAdoptTarget(x); err != nil {
 		return err
 	}
 	if x.Value("adopt_in_inventory") != "true" && x.Value("adopt_written") != "true" {
-		return nil
+		_, _, err := deliveryChosen(x)
+		return err
 	}
 	return settleWrittenDelivery(x, filepath.Join(x.Value("flake"), filepath.FromSlash(x.Value("imp_paths"))))
 }

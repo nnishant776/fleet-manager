@@ -348,7 +348,7 @@ let
       --platform x86_64-linux --role minimal --machine-type vm --boot uefi --disk /dev/nvme0n1 \
       --network networkd --timezone Europe/Berlin --locale en_US.UTF-8 --state-version 26.05 \
       --account 'alice:Alice Liddell:admin' --no-password alice --keys alice=/home/git/alice.pub \
-      --secrets-address ${secretsUrl} --register-with /home/git/bin/register "$@"
+      --secrets-address ${secretsUrl} --register-with /home/git/bin/register --forge "$@"
   '';
 
   osInstall = import ../../lib/apps/os-install.nix {
