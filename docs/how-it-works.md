@@ -115,10 +115,11 @@ flowchart TB
   against them ([The maintainer's machine](#the-maintainers-machine)).
 - **A user's machine**, for a user who keeps their own secrets, holds that
   user's own age identity and signing key, and runs `fleetmgr user`.
-- **A host** has an identity of four keys: an age key that decrypts its
-  secrets, a bundle key that decrypts only its delivery bundles, and two
-  read-only deploy keys, one for the secrets and one for a private
-  configuration. It makes them itself, at install, at its first boot, or when
+- **A host** has an identity of two keys: an age key that decrypts its
+  secrets, and a bundle key that decrypts only its delivery bundles. A host that
+  fetches from the forge has two more, read-only deploy keys, one for the
+  secrets and one for a private configuration; a host that takes deliveries
+  needs none. It makes them itself, at install, at its first boot, or when
   `fleetmgr host enroll` brings it in. They leave it only through
   `fleetmgr-identity --export`, for a planned reinstall.
 - **CI** on the forge tests the `fleetmgr` tool, publishes its static binaries as
@@ -289,7 +290,7 @@ flowchart TB
 | Secrets from a user | `fleetmgr user password`, `keys`, `secret` | ciphertext, to the user's branch | the user's own key; the host checks the recipients | [Users who keep their own secrets](#users-who-keep-their-own-secrets) |
 | A user joins, or leaves | `fleetmgr user init`, `fleetmgr secrets user-enroll`, `user-retire` | the user's enrollment file, to the maintainer; the user's files, to their branch | a channel the maintainer trusts | [Users who keep their own secrets](#users-who-keep-their-own-secrets) |
 | A new machine | `bootstrap`, or the line `fleetmgr install prep` prints | the install line, the `fleetmgr` binary, the configuration | the commits' signatures; bootstrap's SHA-256 | [A new machine](#a-new-machine) |
-| Enrollment at install | the installer, then `fleetmgr secrets host-enroll` | the enrollment file, to the maintainer; deploy keys, to the forge | the file's SHA-256, shown by the installer and typed by the maintainer | [A new machine](#a-new-machine) |
+| Enrollment at install | the installer, then `fleetmgr secrets host-enroll` | the enrollment file, to the maintainer; deploy keys, to the forge, for a host that fetches from it | the file's SHA-256, shown by the installer and typed by the maintainer | [A new machine](#a-new-machine) |
 | The first boot | `fleetmgr-bootstrap`, on the host | the secrets, then the configuration's checkout | as in the sync | [A new machine](#a-new-machine) |
 | A running machine comes in | `fleetmgr host enroll` | the host's identity; a switch, over SSH | the commit, on the maintainer's machine | [Bringing in a running machine](#bringing-in-a-running-machine) |
 | A machine the inventory does not have | `fleetmgr host adopt` | its folder, to the inventory; its accounts' password hashes and keys, to the secrets; a switch, over SSH | the host's key, compared with its console; the commit, on the maintainer's machine | [Bringing in a running machine](#bringing-in-a-running-machine) |
@@ -455,9 +456,10 @@ delivery is, the manifest and the registry are in
 
 A delivery whose commits are older than what the host took, though signed
 and inside its window, is a registry a little behind. That is a
-`delivery-behind` notice for three runs, then `rollback`. The deploy keys
-stay, unused by the sync, so unsetting `delivery.url` moves the host back to
-the forge, once it has taken one last delivery that carries that change. At
+`delivery-behind` notice for three runs, then `rollback`. A host that has
+deploy keys keeps them, unused by the sync, so unsetting `delivery.url` moves
+it back to the forge, once it has taken one last delivery that carries that
+change. A host that has none cannot move back yet. At
 `ghcr.io` your run signs that last manifest and starts the inventory's
 workflow, which pushes the delivery under it. A host without it syncs exactly
 as above.
@@ -568,7 +570,7 @@ installs, and makes the host's identity:
 - For a **public configuration**, it installs first, makes the identity on the
   new disk, and then waits while the maintainer enrolls the host.
 - For a **private configuration**, which the host cannot read yet, it makes the
-  identity first, in memory. It waits for both deploy keys to be registered,
+  identity first, in memory. It waits for its deploy keys to be registered,
   clones the configuration at the pinned commit with the configuration key,
   installs from that clone, and writes the identity onto the new disk.
 
@@ -577,8 +579,8 @@ public keys, and shows the file's SHA-256 on screen. The file reaches the
 maintainer's machine on a USB stick (`--enroll-out`) or over SSH. There,
 `fleetmgr secrets host-enroll`, given that SHA-256, checks that the file is
 the one the host made and makes the host's branch; support's keys and each
-account's password are added, and the branch is pushed. The deploy keys are
-registered read-only on the forge. When the maintainer presses Enter, the
+account's password are added, and the branch is pushed. For a host that fetches from the forge, the deploy keys are
+registered read-only on the forge; a host that takes deliveries has none. When the maintainer presses Enter, the
 installer fetches the host's secrets and checks that they decrypt, before the
 first boot.
 
@@ -610,8 +612,9 @@ from outside:
 3. It makes the host's identity on the host, from the checked fleet-manager
    commit if the host lacks the tool, copies the enrollment file back and
    compares its SHA-256.
-4. It enrolls the host in the secrets, pushes, and registers both deploy keys
-   read-only with `gh`, then checks that they are read-only.
+4. It enrolls the host in the secrets, pushes, and registers the deploy keys it has
+   read-only with `gh`, then checks that they are read-only. A host set up for
+   deliveries has none, and the step says so.
 5. It checks that the configuration fits the machine as it is, and that the
    host's branch holds every secret the configuration declares.
 6. It warns that `/etc/nixos` will be replaced, and asks.

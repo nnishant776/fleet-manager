@@ -209,7 +209,7 @@ they decrypt. These flags control the step:
 | `--no-enroll` | Do not wait for enrollment; the host boots with locked accounts and retries the secrets fetch until it is enrolled |
 | `--enroll-out PATH` | Also copy the enrollment file to `PATH`, for example a mounted USB stick |
 | `--flake git+ssh://…` | A private flake, which the host reads with its own configuration key: the identity is made first, the install waits until its keys are registered, then clones the flake and installs from it. With `?rev=<commit>`, as `fleetmgr install prep` gives it, it installs exactly that commit, and stops if the repository does not have it. See [A private fleet](private-fleet.md) |
-| `--delivery URL`, `--delivery-id ID`, `--signers-sha256 HEX` | A host that takes its configuration from a registry: the install takes its file from there, checked against these, instead of the configuration from the forge. It does not go with `--no-enroll`: the file is made once the host is enrolled. See [From a registry](#from-a-registry) |
+| `--delivery URL`, `--delivery-id ID`, `--signers-sha256 HEX` | A host that takes its configuration from a registry: the install takes its file from there, checked against these, instead of the configuration from the forge. It makes no deploy keys. It does not go with `--no-enroll`: the file is made once the host is enrolled. See [From a registry](#from-a-registry) |
 | `--delivery-file PATH` | With `--delivery`: take the host's file from `PATH` instead of the registry, checked the same way. See [From a file](#from-a-file) |
 
 What moves where when a host is installed from the stock ISO and enrolled. The
@@ -258,8 +258,8 @@ flowchart TB
 |---|---|---|
 | 1 | The host's definition, in a signed commit | Pushed before the install |
 | 1a | The line that runs the install: the configuration commit and the fleet-manager commit the installer comes from, and `bootstrap`'s SHA-256 | `fleetmgr install prep HOST` checks both commits' signatures; the line is pasted on the installer |
-| 2 | Its age key, bundle key, secrets deploy key and configuration deploy key | Made on the host; the private halves never leave it |
-| 3 | The enrollment file: the age recipient, the bundle recipient and both deploy public keys | Its SHA-256 is shown on the installer's screen; the file is copied to a USB stick with `--enroll-out`, or over SSH |
+| 2 | Its age key and bundle key, and, for a host that fetches from the forge, its secrets deploy key and configuration deploy key | Made on the host; the private halves never leave it |
+| 3 | The enrollment file: the age recipient, the bundle recipient and the deploy public keys the host has | Its SHA-256 is shown on the installer's screen; the file is copied to a USB stick with `--enroll-out`, or over SSH |
 | 4 | The enrollment file, and its SHA-256 read off the installer's screen | `fleetmgr secrets host-enroll HOST --from FILE --enroll-sha256 HASH`, which refuses a file that does not match |
 | 5 | Signed commits on the host's own branch, `host/HOST`, one per command: its enrollment record, support's keys, and the host's and its accounts' files, encrypted to the host and the recovery key | `host-enroll`, `user-keys support`, then `user-password` for each account, then `git push origin host/HOST` |
 | 6 | Deploy public keys, registered read-only | The secrets deploy key on the secrets repository; the configuration deploy key on the configuration repository, for a private one only |
@@ -271,6 +271,11 @@ flowchart TB
 | 12 | The ciphertext | Read at activation |
 | 13 | The age key | Decrypts it |
 | 14 | Passwords, keys and other secrets | In `/run/secrets`, with the owner and mode each secret declares |
+
+Steps 6 to 8 are for a host that fetches from the forge. `os-install` has
+`fleetmgr-secrets-sync init` make the deploy keys, with `--deploy-keys`, only
+for a host that is not installed with `--delivery`. A host that takes
+deliveries has none, and there is nothing to register for it.
 
 The order depends on the configuration. A public one is installed first:
 `init` makes the identity on the new disk after `nixos-install`, and the
@@ -301,8 +306,9 @@ the signers file in that commit.
    enrollment file's SHA-256, as for a private flake.
 2. On your machine, `fleetmgr host new <host> --delivery <oci address> --from <the
    file> --enroll-sha256 '<the hash shown>'`, with the flags the host was set
-   up with, enrolls the host, registers its keys and runs `fleetmgr host deliver`
-   for it. By hand, that is `fleetmgr secrets host-enroll` with the same
+   up with, enrolls the host and runs `fleetmgr host deliver` for it. The host
+   has no deploy keys, so there is none to register: each register step says
+   so. By hand, that is `fleetmgr secrets host-enroll` with the same
    `--from` and `--enroll-sha256`, pushing `host/<host>`, and
    `fleetmgr host deliver <host>`.
 3. The installer asks the registry for the host's file, as the host does: a
@@ -332,8 +338,9 @@ the signers file in that commit.
    built from. It takes nothing else; with the records written at the
    install, the registry's answer is that nothing is newer.
 
-The deploy keys are made and registered all the same, unused by the install
-and the sync. The flake check `fleet-install-delivery` runs this from start
+The host has no deploy keys: `os-install --delivery` says `It has no deploy
+keys: it takes its configuration and secrets from its file only.` The flake
+check `fleet-install-delivery` runs this from start
 to end, against a real registry on the forge VM, through to a second
 delivery reaching the host. Run it with
 `nix build .#checks.x86_64-linux.fleet-install-delivery`.

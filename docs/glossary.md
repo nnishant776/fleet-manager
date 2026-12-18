@@ -62,7 +62,8 @@ In this chapter: [A](#a) · [B](#b) · [C](#c) · [D](#d) · [E](#e) · [F](#f) 
 - **configuration**: The flake a host builds, either fleet-manager itself or a
   private inventory. See [The pieces](how-it-works.md#the-pieces).
 - **configuration deploy key**: A host's read-only key for a private
-  configuration, `config_deploy_key`. See
+  configuration, `config_deploy_key`. Only a host that
+  fetches from the forge over SSH has one. See
   [The configuration key](private-fleet.md#the-configuration-key).
 - **`config-auto-update`**: The systemd service that runs the sync, on a
   timer. See
@@ -83,7 +84,8 @@ In this chapter: [A](#a) · [B](#b) · [C](#c) · [D](#d) · [E](#e) · [F](#f) 
   run too, for a registry of your own), and CI cannot delete. See
   [Delivery through an OCI registry](delivery.md#delivery-through-an-oci-registry).
 - **deploy key**: An SSH key registered on one repository, read-only here. Each
-  host has one for the secrets and one for a private configuration. See
+  host that fetches from the forge has one for the secrets and, for a private
+  configuration, one for it. A host that takes deliveries needs none. See
   [Trust model](secrets.md#trust-model).
 - **`disk-extend`**: The command that adds a disk to a running machine's
   volume group. See
@@ -146,8 +148,9 @@ In this chapter: [A](#a) · [B](#b) · [C](#c) · [D](#d) · [E](#e) · [F](#f) 
 - **host branch**: `host/<name>`, the branch a host fetches, in the secrets
   repository and in an inventory with host branches. See
   [Each host gets only its own files](private-fleet.md#each-host-gets-only-its-own-files).
-- **host identity**: A host's four keys, made on the host and never sent
-  anywhere: its age key, its bundle key and two deploy keys. See
+- **host identity**: A host's keys, made on the host and never sent
+  anywhere: its age key and its bundle key, and two deploy keys for a host that
+  fetches from the forge. See
   [On the host](secrets.md#on-the-host).
 - **host secret**: A secret in `hosts/<host>.yaml` that a module of the host
   declares. See [Host secrets](secrets.md#host-secrets).

@@ -284,7 +284,7 @@ var hostSecretsStep = engine.Step{
 				case name == "none":
 					return "none (this host takes no secrets)", nil
 				case name == "missing":
-					return "", errors.New("an identity but no snapshot yet: not enrolled, or its deploy key is not registered")
+					return "", errors.New("an identity but no snapshot yet: not enrolled, its deploy key not registered, or no delivery taken yet")
 				}
 				// The snapshot is named by the hash of its manifest, which
 				// says which commits it was made from; one from before the

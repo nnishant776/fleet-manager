@@ -27,7 +27,7 @@ in
     text = ''
       usage() {
         cat >&2 <<'EOF'
-      usage: fleetmgr-secrets-sync init  --state DIR --host H [--from-identity FILE] [--force]
+      usage: fleetmgr-secrets-sync init  --state DIR --host H [--deploy-keys] [--from-identity FILE] [--force]
              fleetmgr-secrets-sync sync  --state DIR --host H --repo URL [--ref main] --signers FILE
                                          [--stage] [--keep NAME]...
              fleetmgr-secrets-sync use   --state DIR --host H --snapshot NAME [--keep NAME]...
@@ -35,9 +35,12 @@ in
              fleetmgr-secrets-sync rekey --state DIR --host H [--status | --finish]
 
         init     make the host's keys: age.key, bundle.key (opens the delivery
-                 bundles in stage one, which so never holds age.key), the two
-                 deploy keys, and the enrollment file; whatever is missing is
-                 made, the rest is kept
+                 bundles in stage one, which so never holds age.key), and the
+                 enrollment file; whatever is missing is made, the rest is kept
+        --deploy-keys
+                 with init, make the two deploy keys too, when missing: only a
+                 host that fetches from the forge over SSH needs them. Without
+                 it, init makes none, and keeps any the host has
         sync     fetch, check and make a snapshot, and make it the one in use;
                  with --stage, only make it, and print its name for use
         use      make a snapshot the one in use, once it opens with this host's key
@@ -79,6 +82,7 @@ in
       state=/var/lib/fleet
       host=""
       from_identity=""
+      deploy_keys=0
       force=0
       repo=""
       ref=main
@@ -95,6 +99,7 @@ in
           --state)         state="''${2:?--state needs a value}"; shift 2 ;;
           --host)          host="''${2:?--host needs a value}"; shift 2 ;;
           --from-identity) from_identity="''${2:?--from-identity needs a value}"; shift 2 ;;
+          --deploy-keys)   deploy_keys=1; shift ;;
           --force)         force=1; shift ;;
           --repo)          repo="''${2:?--repo needs a value}"; shift 2 ;;
           --ref)           ref="''${2:?--ref needs a value}"; shift 2 ;;
@@ -228,29 +233,39 @@ in
 
       # The enrollment file, $host.enroll, for the keys in the state directory
       # (the current one): the first identity of age.key, the recipient of
-      # bundle.key and the two deploy keys. Rewritten only when missing or out
-      # of step with the key files, so a second run changes nothing; a file
-      # from before the keys were renamed is rewritten once.
+      # bundle.key, and each deploy key the host has. A host with no deploy
+      # keys, as one that takes deliveries has, gets a file without their
+      # fields. Rewritten only when missing or out of step with the key
+      # files, so a second run changes nothing; a file from before the keys
+      # were renamed is rewritten once.
       write_enroll() {
-        local recipient bundle_recipient secrets_pubkey config_pubkey
+        local recipient bundle_recipient secrets_pubkey="" config_pubkey=""
         ensure_bundle_key
         recipient="$(first_recipient age.key)" || fail 14 "cannot read the recipient of age.key"
         bundle_recipient="$(first_recipient bundle.key)" || fail 14 "cannot read the recipient of bundle.key"
-        secrets_pubkey="$(cat secrets_deploy_key.pub)"
-        config_pubkey="$(cat config_deploy_key.pub)"
+        if [ -f secrets_deploy_key ]; then
+          secrets_pubkey="$(cat secrets_deploy_key.pub)" || fail 14 "cannot read secrets_deploy_key.pub"
+        fi
+        if [ -f config_deploy_key ]; then
+          config_pubkey="$(cat config_deploy_key.pub)" || fail 14 "cannot read config_deploy_key.pub"
+        fi
         if [ ! -f "$host.enroll" ] \
            || [ "$(yq '.age_recipient' "$host.enroll")" != "$recipient" ] \
            || [ "$(yq '.bundle_recipient' "$host.enroll")" != "$bundle_recipient" ] \
-           || [ "$(yq '.secrets_deploy_pubkey' "$host.enroll")" != "$secrets_pubkey" ] \
-           || [ "$(yq '.config_deploy_pubkey' "$host.enroll")" != "$config_pubkey" ]; then
+           || [ "$(yq '.secrets_deploy_pubkey // ""' "$host.enroll")" != "$secrets_pubkey" ] \
+           || [ "$(yq '.config_deploy_pubkey // ""' "$host.enroll")" != "$config_pubkey" ]; then
           {
             echo "version: 1"
             echo "host: $host"
             echo "created: $(date -u +%FT%TZ)"
             echo "age_recipient: $recipient"
             echo "bundle_recipient: $bundle_recipient"
-            echo "secrets_deploy_pubkey: $secrets_pubkey"
-            echo "config_deploy_pubkey: $config_pubkey"
+            if [ -n "$secrets_pubkey" ]; then
+              echo "secrets_deploy_pubkey: $secrets_pubkey"
+            fi
+            if [ -n "$config_pubkey" ]; then
+              echo "config_deploy_pubkey: $config_pubkey"
+            fi
           } > "$host.enroll.tmp" || fail 14 "cannot write $host.enroll"
           chmod 644 "$host.enroll.tmp"
           mv -f "$host.enroll.tmp" "$host.enroll"
@@ -275,17 +290,24 @@ in
             if [ -e age.key ] || [ -e secrets_deploy_key ]; then
               [ "$force" -eq 1 ] || fail 14 "$state already has an identity; --force replaces it"
             fi
-            # Documents exported before the keys were renamed say deploy_key and
-            # config_key.
             yq '.age_key' "$from_identity" > age.key || fail 14 "cannot write age.key"
-            yq '.secrets_deploy_key // .deploy_key' "$from_identity" > secrets_deploy_key \
-              || fail 14 "cannot write secrets_deploy_key"
-            chmod 600 age.key secrets_deploy_key
-            ssh-keygen -y -f secrets_deploy_key > secrets_deploy_key.pub \
-              || fail 14 "secrets deploy key in $from_identity is not a valid private key"
-            chmod 644 secrets_deploy_key.pub
-            # Documents exported before the configuration key existed have none; one
-            # is made below.
+            chmod 600 age.key
+            # Documents exported before the keys were renamed say deploy_key and
+            # config_key. A host without deploy keys exports none, and the
+            # identity is the document's: a key it lacks goes, and
+            # --deploy-keys makes a new one below.
+            if yq -e '.secrets_deploy_key // .deploy_key' "$from_identity" >/dev/null 2>&1; then
+              yq '.secrets_deploy_key // .deploy_key' "$from_identity" > secrets_deploy_key \
+                || fail 14 "cannot write secrets_deploy_key"
+              chmod 600 secrets_deploy_key
+              ssh-keygen -y -f secrets_deploy_key > secrets_deploy_key.pub \
+                || fail 14 "secrets deploy key in $from_identity is not a valid private key"
+              chmod 644 secrets_deploy_key.pub
+            else
+              rm -f secrets_deploy_key secrets_deploy_key.pub
+            fi
+            # Documents exported before the configuration key existed have
+            # none, nor do a host's without deploy keys; the same holds.
             if yq -e '.config_deploy_key // .config_key' "$from_identity" >/dev/null 2>&1; then
               yq '.config_deploy_key // .config_key' "$from_identity" > config_deploy_key \
                 || fail 14 "cannot write config_deploy_key"
@@ -293,6 +315,8 @@ in
               ssh-keygen -y -f config_deploy_key > config_deploy_key.pub \
                 || fail 14 "configuration deploy key in $from_identity is not a valid private key"
               chmod 644 config_deploy_key.pub
+            else
+              rm -f config_deploy_key config_deploy_key.pub
             fi
             # Documents exported before the bundle key existed have none; one is
             # made below.
@@ -314,31 +338,36 @@ in
               age-keygen -pq -o age.key >/dev/null 2>&1 || fail 14 "age-keygen failed"
               chmod 600 age.key
             fi
-            if [ ! -e secrets_deploy_key ]; then
-              rm -f secrets_deploy_key.pub
-              ssh-keygen -q -t ed25519 -N "" -C "fleet-secrets@$host" -f secrets_deploy_key \
-                || fail 14 "ssh-keygen failed"
-              chmod 600 secrets_deploy_key
-              chmod 644 secrets_deploy_key.pub
-            fi
           fi
 
-          # The key that reads the configuration repository, for a fleet whose
-          # configuration is private (an SSH conf.fleet.repo.url). Made like the
-          # others, and added to an identity made before it existed.
-          if [ ! -e config_deploy_key ]; then
-            rm -f config_deploy_key.pub
-            ssh-keygen -q -t ed25519 -N "" -C "fleet-config@$host" -f config_deploy_key \
-              || fail 14 "ssh-keygen failed"
-            chmod 600 config_deploy_key
-            chmod 644 config_deploy_key.pub
+          # The deploy keys, for a host that fetches from the forge over SSH:
+          # secrets_deploy_key reads the secrets repository, config_deploy_key
+          # a private configuration repository. Made only with --deploy-keys,
+          # and then added to an identity made before either existed. A host
+          # that takes deliveries needs neither, so without the flag none is
+          # made, and any it has is kept: removing one is a step of its own.
+          # (An identity replaced from a document has only the document's.)
+          if [ "$deploy_keys" -eq 1 ]; then
+            for pair in secrets_deploy_key:fleet-secrets config_deploy_key:fleet-config; do
+              key="''${pair%%:*}"
+              if [ ! -e "$key" ]; then
+                rm -f "$key.pub"
+                ssh-keygen -q -t ed25519 -N "" -C "''${pair##*:}@$host" -f "$key" \
+                  || fail 14 "ssh-keygen failed"
+                chmod 600 "$key"
+                chmod 644 "$key.pub"
+              fi
+            done
           fi
 
-          # Keys may have been restored without their public half.
+          # Keys may have been restored without their public half; a public
+          # half without its key is left from one removed, and goes too.
           for key in secrets_deploy_key config_deploy_key; do
-            if [ ! -e "$key.pub" ]; then
+            if [ -e "$key" ] && [ ! -e "$key.pub" ]; then
               ssh-keygen -y -f "$key" > "$key.pub" || fail 14 "cannot derive $key.pub"
               chmod 644 "$key.pub"
+            elif [ ! -e "$key" ]; then
+              rm -f "$key.pub"
             fi
           done
 
@@ -353,15 +382,23 @@ in
           lock_state
           rename_old_keys
           [ -f age.key ] || fail 14 "no identity: $state/age.key is missing (run init)"
-          [ -f secrets_deploy_key ] || fail 14 "no identity: $state/secrets_deploy_key is missing (run init)"
           umask 077
 
           tmp="$(mktemp -d)"
           trap 'rm -rf "$tmp"' EXIT
 
-          # The host's key only: a forge that also takes passwords fails the
+          # A repository on this machine, as the mirror a delivery fills, is
+          # read with no key. Anything else is the forge, over SSH, with the
+          # host's key only: a forge that also takes passwords fails the
           # fetch rather than asking for one, at the install's terminal too.
-          export GIT_SSH_COMMAND="ssh -i $state/secrets_deploy_key -o IdentitiesOnly=yes -o BatchMode=yes ${pins.options} -o UserKnownHostsFile=$state/known_hosts -o StrictHostKeyChecking=accept-new"
+          case "$repo" in
+            file://*|/*) ;;
+            *)
+              [ -f secrets_deploy_key ] \
+                || fail 14 "no identity: $state/secrets_deploy_key is missing, which fetching $repo needs (run init --deploy-keys)"
+              export GIT_SSH_COMMAND="ssh -i $state/secrets_deploy_key -o IdentitiesOnly=yes -o BatchMode=yes ${pins.options} -o UserKnownHostsFile=$state/known_hosts -o StrictHostKeyChecking=accept-new"
+              ;;
+          esac
 
           # One bare repository for the whole run, a ref per branch. Nothing is
           # checked out: the files are read with git show.
@@ -858,8 +895,12 @@ in
           fi
 
           if [ "$finish" -eq 0 ]; then
-            for key in secrets_deploy_key.pub config_deploy_key.pub; do
-              [ -f "$key" ] || fail 14 "no $state/$key: run init first"
+            # The enrollment file names each deploy key the host has, so a
+            # key needs its public half; a host with none has nothing to name.
+            for key in secrets_deploy_key config_deploy_key; do
+              if [ -f "$key" ] && [ ! -f "$key.pub" ]; then
+                fail 14 "no $state/$key.pub: run init first"
+              fi
             done
             case "$move" in
               dropped)
@@ -1040,12 +1081,15 @@ in
             echo "bundle_key: |"
             sed 's/^/  /' "$state/bundle.key"
           fi
-          # A key init or the sync has not renamed yet goes by an old name.
+          # A key init or the sync has not renamed yet goes by an old name. A
+          # host without deploy keys, as one that takes deliveries, has none.
           for secrets_key in secrets_deploy_key secrets_deploy_ed25519 deploy_ed25519; do
-            [ -f "$state/$secrets_key" ] && break
+            if [ -f "$state/$secrets_key" ]; then
+              echo "secrets_deploy_key: |"
+              sed 's/^/  /' "$state/$secrets_key"
+              break
+            fi
           done
-          echo "secrets_deploy_key: |"
-          sed 's/^/  /' "$state/$secrets_key"
           for config_key in config_deploy_key config_deploy_ed25519; do
             if [ -f "$state/$config_key" ]; then
               echo "config_deploy_key: |"

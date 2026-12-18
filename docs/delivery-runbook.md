@@ -337,8 +337,11 @@ Each command in the table:
    into the `conf.nix` they write. `host enroll`, whose host the inventory has
    already, writes `delivery.nix` beside the definition, shows it, commits it,
    pushes `main` and publishes the host's branch;
-2. enrolls the host's secrets and registers its deploy keys, as without
-   `--delivery`;
+2. enrolls the host's secrets. A host that does not have deploy keys has none
+   registered: `host new` and `host adopt` make none, and the register steps
+   say `it has no deploy key: it takes its secrets from its deliveries` and
+   `it has no configuration key: it takes its configuration from its
+   deliveries`. A running host that has its keys keeps them, still registered;
 3. then runs `fleetmgr host deliver desk1`, which signs the manifest, the tag
    `delivery/desk1`, and pushes it. At `ghcr.io` it then starts the workflow,
    which pushes the host's first file a few minutes later: you see
@@ -518,8 +521,15 @@ delivery, and that it moves back to the forge. At `ghcr.io` your run signs the
 last manifest and starts the inventory's workflow, which pushes the last
 delivery under it, as for any host. CI never signs or deletes a manifest. The
 host takes it at its next sync (`fleetmgr host sync desk1` hurries it),
-switches, and from then on fetches from the forge with its deploy keys, which
-it still has. Its records stay as they were. There is no switching by hand.
+switches, and from then on fetches from the forge with its deploy keys. Its
+records stay as they were. There is no switching by hand.
+
+This needs the host's deploy keys, and works only for a host that still has
+them. A host that takes deliveries and has none, such as one set up with `host
+new --delivery`, has no way back to the forge yet: removing
+`conf.fleet.delivery` would leave it with nothing to fetch with, and fleetmgr
+has no command yet that makes and registers its keys. Leave such a host on its
+registry.
 
 The manifest `delivery/desk1` stays while that delivery is inside its window,
 so that a host that is off for a while still finds it, and a change you make in

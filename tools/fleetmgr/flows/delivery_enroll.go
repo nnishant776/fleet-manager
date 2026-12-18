@@ -5,8 +5,9 @@ package flows
 // conf.fleet.delivery.{url,id} into the definition they write, and host
 // enroll, whose host the inventory has already, adds it in a file of its own
 // beside the definition, delivery.nix. Each publishes the host's branch as
-// it does without, enrolls the host's secrets, registers its deploy keys as
-// always, and then runs fleetmgr host deliver for it. A registry that takes pushes then
+// it does without, enrolls the host's secrets, registers the deploy keys it
+// has (a host set up for deliveries makes none), and then runs fleetmgr host
+// deliver for it. A registry that takes pushes then
 // has its first file before the host looks there; at ghcr.io the inventory's
 // workflow pushes it a few minutes later. Without --delivery none of this runs:
 // the steps are not even listed.
@@ -37,8 +38,8 @@ const deliveryURLPattern = `^` + delivery.OCIPattern + `$`
 var (
 	deliveryRegistryInput = engine.Input{Name: "delivery", Prompt: "Registry it takes its configuration from", Optional: true, Pattern: deliveryURLPattern,
 		Help: "The oci://<registry>/<repository> of a registry: the host takes its configuration and secrets from it, as one file " +
-			"encrypted to it, instead of from the forge (conf.fleet.delivery.url). Without it, the host fetches from the forge as before; " +
-			"its deploy keys are made and registered either way"}
+			"encrypted to it, instead of from the forge (conf.fleet.delivery.url), and needs no deploy keys: it makes none, and keeps any it has. " +
+			"Without it, the host fetches from the forge as before, with deploy keys made and registered for it"}
 	deliveryIDInput = engine.Input{Name: "delivery-id", Prompt: "Its id at the registry", Optional: true, Pattern: `^[0-9a-f]{32}$`,
 		Help: "With --delivery: the host's id at the registry, 32 hexadecimal digits; by default a new random one"}
 )
@@ -168,8 +169,8 @@ func settleWrittenDelivery(x *engine.Ctx, dir string) error {
 func deliveryModule(host, url, id string) string {
 	return "# " + host + " takes its configuration and secrets from this registry, as one file\n" +
 		"# encrypted to it, instead of from the forge; written by fleetmgr host enroll.\n" +
-		"# Its deploy keys stay registered: without this file it fetches from the\n" +
-		"# forge again.\n" +
+		"# Without this file it fetches from the forge again, which needs its deploy\n" +
+		"# keys: a host that has none gets them made and registered first.\n" +
 		"{ ... }:\n" +
 		"{\n" +
 		"  conf.fleet.delivery = {\n" +
@@ -291,7 +292,7 @@ func writeEnrollDelivery(x *engine.Ctx) error {
 	x.UI.OK(host + " takes its configuration from " + url + ", as id " + id)
 	x.Values["imp_subject"] = "feat(hosts): " + host + " takes its configuration from its registry"
 	x.Values["imp_body"] = "Written by fleetmgr host enroll --delivery: " + host + " fetches its configuration and secrets from " + url +
-		" as one file encrypted to it, instead of from the forge. Its deploy keys stay registered."
+		" as one file encrypted to it, instead of from the forge. Any deploy keys it has stay registered."
 	if _, err := engine.Cmd("git", "-C", "{{.flake}}", "commit", "-q", "-m", "{{.imp_subject}}", "-m", "{{.imp_body}}", "--", rel+"/delivery.nix").
 		OK("committed: {{.imp_subject}}").Run(x); err != nil {
 		return err
@@ -309,7 +310,7 @@ var deliverEnrolledStep = withDelivery(engine.Step{
 	Title: "Deliver {{.host}} through its registry",
 	Why: "fleetmgr host deliver signs {{.host}}'s manifest, the tag delivery/{{.host}}, which names its branch of the inventory and its branch of the secrets, " +
 		"and pushes its file, encrypted to its bundle key alone, to {{.delivery}}: from now on that is where it takes them from. At ghcr.io the inventory's workflow pushes the first file a few minutes later. " +
-		"Its deploy keys stay registered, unused by its sync.",
+		"Any deploy keys it has stay registered, unused by its sync.",
 	Do: engine.Func(deliverEnrolled),
 })
 

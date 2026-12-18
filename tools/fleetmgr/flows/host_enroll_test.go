@@ -55,6 +55,7 @@ func enrollHostWith(identity, enrolled, tamper, bundleKey bool, record string) f
 		case s.Name == "ssh" && strings.Contains(last, "has_tooling"):
 			return engine.Result{Stdout: "login=admin\nsudo=true\nhas_tooling=true\n" +
 				"has_identity=" + map[bool]string{true: "true", false: "false"}[identity] + "\n" +
+				"has_secrets_key=" + map[bool]string{true: "true", false: "false"}[identity] + "\n" +
 				"has_config_key=" + map[bool]string{true: "true", false: "false"}[identity] + "\n" +
 				"has_bundle_key=" + map[bool]string{true: "true", false: "false"}[bundleKey] + "\n" +
 				"has_checkout=true\norigin=https://github.com/nnishant776/fleet-manager.git\nhas_support=true\n"}, nil

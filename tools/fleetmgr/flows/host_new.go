@@ -41,13 +41,13 @@ var HostNew = &engine.Flow{
 		"--from and --enroll-sha256. It enrolls the host in the secrets repository,\n" +
 		"stores support's keys (--support-keys), each account's password (asked twice and hashed here; --no-password\n" +
 		"for an account that logs in by key only) and login keys (--keys name=file), pushes the host's branch, and\n" +
-		"registers the host's deploy key on the secrets repository and its configuration key on the inventory, both\n" +
-		"read-only. Then you press Enter on the installer, which installs.\n" +
+		"for a host that fetches from the forge, registers its deploy key on the secrets repository and its configuration\n" +
+		"key on the inventory, both read-only. Then you press Enter on the installer, which installs.\n" +
 		"\n" +
 		"With --delivery <registry url>, the host takes its configuration and secrets from that registry instead of the forge:\n" +
 		"conf.nix also sets conf.fleet.delivery, with a new random id, the install line also names the registry, the id and\n" +
 		"the SHA-256 of the signers file you trust, and part 2 ends by running fleetmgr host deliver for the host, so that its\n" +
-		"file is at the registry. The deploy keys are made and registered all the same.",
+		"file is at the registry. Such a host has no deploy keys: the installer makes none, and none is registered.",
 	Example: "  fleetmgr host new desk1 --flake inventory --repo secrets\n" +
 		"  fleetmgr host new desk1 --flake inventory --repo secrets --platform x86_64-linux --role developer \\\n" +
 		"      --machine-type desktop --boot uefi --disk /dev/nvme0n1 --network networkmanager \\\n" +
@@ -211,22 +211,8 @@ var newHostPart2 = []engine.Step{
 		When:  aheadOfUpstream,
 		Do:    secrets.PushBranch(),
 	},
-	{
-		Title: "Register {{.host}}'s deploy key, read-only",
-		Why:   "It is how {{.host}} fetches the private secrets repository. Read-only: a host never writes to it.",
-		Do:    engine.Func(registerDeployKey),
-	},
-	{
-		Title: "Register {{.host}}'s configuration key, read-only",
-		Why:   "Its configuration comes over SSH, from a private repository, and this key is how {{.host}} fetches it. Read-only, like the deploy key.",
-		When: func(x *engine.Ctx) (bool, string) {
-			if !sshURL(x.Value("config_url")) {
-				return false, "its configuration repository needs no key: " + x.Value("config_url") + " is not an SSH address"
-			}
-			return true, ""
-		},
-		Do: engine.Func(registerConfigKey),
-	},
+	registerDeployKeyStep,
+	registerConfigKeyStep,
 	deliverEnrolledStep,
 	{
 		Title: "Next",
@@ -524,8 +510,11 @@ func takeNewHostEnrollment(x *engine.Ctx) error {
 		return fmt.Errorf("%s is the enrollment file of '%s', not of %s", from, e.Host, x.Value("host"))
 	case !strings.HasPrefix(e.AgeRecipient, "age1"):
 		return errors.New("malformed age_recipient in the enrollment file")
-	case !strings.HasPrefix(e.DeployKey, "ssh-ed25519 "):
+	case e.DeployKey != "" && !strings.HasPrefix(e.DeployKey, "ssh-ed25519 "):
 		return errors.New("secrets_deploy_pubkey in the enrollment file is not an ssh-ed25519 key")
+	case e.DeployKey == "" && !takesDeliveries(x):
+		return errors.New("the enrollment file lists no deploy key, which a host that fetches from the forge fetches its secrets with: " +
+			"the installer made none, as for a host that takes deliveries; give --delivery, or install it again without")
 	}
 	if err := secrets.CheckBundleRecipient(e.BundleRecipient, e.AgeRecipient); err != nil {
 		return err
@@ -539,7 +528,7 @@ func takeNewHostEnrollment(x *engine.Ctx) error {
 	x.Values["from"], x.Values["recipient"], x.Values["deploy_key"], x.Values["config_key"] = from, e.AgeRecipient, e.DeployKey, e.ConfigKey
 	x.Values["bundle_recipient"] = e.BundleRecipient
 	x.Values["config_url"] = address
-	if sshURL(address) && e.ConfigKey == "" {
+	if sshURL(address) && e.ConfigKey == "" && !takesDeliveries(x) {
 		return errors.New("the enrollment file lists no configuration key, which a host of a private inventory fetches it with: the installer's fleetmgr-secrets-sync predates them")
 	}
 	x.UI.OK("the enrollment file of " + e.Host + ", recipient " + secrets.ShortRecipient(e.AgeRecipient))

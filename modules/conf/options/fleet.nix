@@ -33,7 +33,8 @@ in
           `<conf.secrets.statePath>/config_deploy_key`, which the host makes with
           the rest of its identity, so it needs `conf.secrets.repo.url`. Its
           enrollment file lists the public half; register that read-only on
-          the repository.
+          the repository. A host that takes deliveries (`delivery.url`) does
+          not fetch this address and has no such key.
         '';
       };
       ref = lib.mkOption {
@@ -59,10 +60,12 @@ in
           `conf.secrets.repo.url` with its deploy keys.
 
           Set, the host fetches only from the registry: one file, encrypted to
-          its age identity, holding its branches and a manifest the
+          its bundle key, holding its branches and a manifest the
           maintainer signed for it. It checks the manifest before it takes
-          anything, then syncs as before. The deploy keys stay, so unsetting
-          this moves the host back to the forge. Needs `id`,
+          anything, then syncs as before. It needs no deploy keys: its
+          identity is made without them, and one that has them keeps them.
+          Unsetting this moves the host back to the forge, which needs its
+          deploy keys made and registered first. Needs `id`,
           `conf.secrets.repo.url` (the identity) and `conf.fleet.repo.url`
           (still where the configuration lives, and what the host's records
           name). NixOS only.

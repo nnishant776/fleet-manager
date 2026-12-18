@@ -14,7 +14,7 @@ no arguments offers these as a menu.
 | [`fleetmgr host reboot`](host-reboot.md) | Restart a host's machine over SSH, wait for it, and check it boots, lets support in and opens its secrets |
 | [`fleetmgr host set`](host-set.md) | Set, unset, or add to or remove from a list, one conf.* option of a host: written where its folder defines it, checked, committed, pushed and published |
 | [`fleetmgr host secret`](host-secret.md) | Add or change a host secret: encrypt, commit, push, and declare it in the host's configuration |
-| [`fleetmgr host enroll`](host-enroll.md) | Enroll a running host: identity, enrollment, deploy key, first sync |
+| [`fleetmgr host enroll`](host-enroll.md) | Enroll a running host: identity, enrollment, keys, first sync |
 | [`fleetmgr host rekey`](host-rekey.md) | Give an enrolled host a new, post-quantum age key over SSH, never leaving it a file it cannot open |
 | [`fleetmgr support-key add`](support-key-add.md) | Let one more key open a host's support account, testing it before you rely on it |
 | [`fleetmgr support-key remove`](support-key-remove.md) | Stop a key opening a host's support account, once another key is proven |

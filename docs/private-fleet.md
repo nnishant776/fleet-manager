@@ -97,9 +97,11 @@ A private repository needs a key to read. GitHub allows a deploy key on one
 repository only, and each host's deploy key is on the secrets repository, so
 a host has a second key for its configuration: `config_deploy_key`, next
 to `secrets_deploy_key` for the secrets. The host
-makes it with the rest of its identity, and its enrollment file lists it as
-`config_deploy_pubkey`. A host fetches with it whenever its configuration
-names an SSH address; an `https://` one is fetched with no key:
+makes it with the rest of its identity when it is set up to fetch from the
+forge (`fleetmgr-secrets-sync init --deploy-keys`), and its enrollment file
+lists it as `config_deploy_pubkey`. A host that takes deliveries has no such
+key, since its configuration comes in its file. A host fetches with it
+whenever its configuration names an SSH address; an `https://` one is fetched with no key:
 
 ```nix
 conf.fleet.repo.url = "git@github.com:example-org/inventory.git";
@@ -199,8 +201,8 @@ waits for the installer's enrollment file: copy it to the path it names, and
 type the SHA-256 the installer shows when it asks; or run the command again
 later with `--from <file> --enroll-sha256 '<the hash shown>'`. A file that does
 not match the hash is refused before anything is enrolled. Part two sets up
-the host's secrets, pushes its branch and registers its keys, and the
-installer goes on.
+the host's secrets, pushes its branch and registers its keys, if it has any, and
+the installer goes on.
 Each step looks first and skips what is done, so you can run it again at any
 time. The steps below are what it does for you.
 
@@ -302,7 +304,8 @@ order:
 1. Checks the commit to install, as `fleetmgr install prep` does.
 2. Makes the host's identity with `fleetmgr-secrets-sync` from the checked
    fleet-manager commit.
-3. Enrolls the host and registers both of its keys.
+3. Enrolls the host and registers its deploy keys, which a host set up for
+   deliveries does not have.
 4. Checks the configuration fits the machine as it is.
 5. Checks that the host's secrets branch holds every secret the
    configuration declares, reading the sops files without decrypting them,
@@ -380,9 +383,9 @@ inventory, its branch of the secrets, its users' branches, and a manifest you
 signed for it. It checks all of it before it takes any (see
 [A host that takes deliveries](how-it-works.md#a-host-that-takes-deliveries)
 in *How it works*). It is opt-in, per host, with `conf.fleet.delivery.url`; a
-host without it fetches from the forge as before. Every host keeps its deploy
-keys either way: they are made, listed and registered as always, and a
-delivery host simply does not use them to sync.
+host without it fetches from the forge as before. A host that takes
+deliveries needs no deploy keys and is set up with none; a host that already
+has them keeps them, registered, and does not use them to sync.
 
 **The registry.** It is a public package on GitHub's `ghcr.io`, with
 the address `oci://ghcr.io/example-org/fleet-delivery`, or a registry of
@@ -395,7 +398,8 @@ it with its own `GITHUB_TOKEN`, and the hosts read it without a credential.
 `conf.fleet.delivery` into the `conf.nix` they write, with a new random id
 (`--delivery-id` gives one); `host enroll`, whose host the inventory has
 already, adds `delivery.nix` beside its definition, commits, pushes and
-publishes it. Each then enrolls the host as without, registers its keys, and
+publishes it. Each then enrolls the host as without, registers the keys it has (a host set
+up for deliveries has none), and
 runs `fleetmgr host deliver` for it once its secrets are pushed. At `ghcr.io` that
 starts the workflow, which pushes the host's first file a few minutes later.
 For `host new` the install line names the address too, and the installer takes

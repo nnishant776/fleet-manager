@@ -580,7 +580,7 @@ func CloseWork() engine.Step {
 func ReadEnrollment() engine.Step {
 	return engine.Step{
 		Title: "Read the enrollment file",
-		Why:   "It holds the host's public keys: the age recipient its secrets are encrypted to, the bundle recipient its deliveries are encrypted to, and the deploy keys it fetches with.",
+		Why:   "It holds the host's public keys: the age recipient its secrets are encrypted to, the bundle recipient its deliveries are encrypted to, and, for a host that fetches from the forge, the deploy keys it fetches with.",
 		Do: engine.Func(func(x *engine.Ctx) error {
 			var doc []byte
 			var err error
@@ -611,10 +611,13 @@ func ReadEnrollment() engine.Step {
 			}) >= 0 {
 				return errors.New("malformed age_recipient in the enrollment file")
 			}
-			if !strings.HasPrefix(e.DeployKey, "ssh-ed25519 ") {
+			// Absent from the file of a host without deploy keys, as one that
+			// takes deliveries.
+			if e.DeployKey != "" && !strings.HasPrefix(e.DeployKey, "ssh-ed25519 ") {
 				return errors.New("secrets_deploy_pubkey in the enrollment file is not an ssh-ed25519 key")
 			}
-			// Absent from files written before hosts had a configuration key.
+			// Absent from files written before hosts had a configuration key,
+			// and from a host's without deploy keys.
 			if e.ConfigKey != "" && !strings.HasPrefix(e.ConfigKey, "ssh-ed25519 ") {
 				return errors.New("config_deploy_pubkey in the enrollment file is not an ssh-ed25519 key")
 			}

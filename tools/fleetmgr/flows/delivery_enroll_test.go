@@ -36,7 +36,7 @@ func TestTheDeliveryInstallTestHostIsTheGoldenOne(t *testing.T) {
 	}
 	want := []string{
 		"      # It takes its configuration and secrets from this registry, as one file",
-		"      # encrypted to it, instead of from the forge; its deploy keys stay.",
+		"      # encrypted to it, instead of from the forge, and needs no deploy keys.",
 		"      delivery = {",
 		`        url = "oci://acme.test/example-org/fleet-delivery";`,
 		`        id = "0123456789abcdef0123456789abcdef";`,

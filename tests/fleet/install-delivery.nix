@@ -10,8 +10,9 @@
 #   the install line, which also
 #   names the registry, the id, and the SHA-256 of fleet/allowed_signers;
 # - os-install, given that line, makes desk1's identity in memory and waits
-#   for its file at the registry; host new, part 2, enrolls desk1, registers its
-#   keys and runs fleetmgr host deliver; os-install then takes the file, checks it
+#   for its file at the registry, with no deploy keys; host new, part 2, enrolls
+#   desk1, registers none, and runs fleetmgr host deliver; os-install then takes
+#   the file, checks it
 #   against the line, installs from it, and seeds every record and the
 #   mirrors on the new disk;
 # - desk1 boots, and its first-boot clone takes its delivery as a sync does:
@@ -517,6 +518,8 @@ pkgs.testers.runNixOSTest {
         else:
             installer.succeed("grep -qF 'the registry has no file for desk1 yet' /tmp/os-install.log")
         enrollment = installer.succeed("cat /tmp/desk1.enroll")
+        # desk1 takes deliveries, so its identity has no deploy keys.
+        assert "deploy_pubkey" not in enrollment, enrollment
         # The hash the installer's screen shows, as the maintainer reads it off.
         shown = installer.succeed("grep -o '^sha256: .*' /tmp/os-install.log | head -n 1 | tr -d '\\r'").strip()
         assert shown.startswith("sha256: ") and shown.count(" ") == 16, shown
@@ -524,11 +527,14 @@ pkgs.testers.runNixOSTest {
         shown_hex = shown.replace(" ", "")
         assert shown.replace(" ", "") == hashlib.sha256(enrollment.encode()).hexdigest(), "the screen shows another hash than the file's: " + shown
 
-    with subtest("host new enrolls desk1, and delivers it"):
+    with subtest("host new enrolls desk1, registers no key, and delivers it"):
         copied = base64.b64encode(enrollment.encode()).decode()
         forge.succeed(f"echo {copied} | base64 -d > /home/git/desk1.enroll")
+        registered = forge.succeed("cat /home/git/.ssh/authorized_keys")
         status, out = host_new(f"--from /home/git/desk1.enroll --enroll-sha256 {shown_hex} --support-keys /home/git/support.pub")
         assert status == 0, "part 2 failed"
+        assert forge.succeed("cat /home/git/.ssh/authorized_keys") == registered, "part 2 registered a key for desk1"
+        assert "it has no deploy key: it takes its secrets from its deliveries" in out, "part 2 did not skip the deploy key"
         assert re.search(r"desk1: delivered 1 \d+", out), "part 2 did not deliver desk1"
         etag, seq = stored()
         assert seq == "1", seq
@@ -612,6 +618,8 @@ pkgs.testers.runNixOSTest {
         assert f"etag={file_etag if from_file else etag}\n" in desk1.succeed("cat /var/lib/fleet-sync/delivery/last")
 
     with subtest("its secrets are in place, each account's its own"):
+        # From its deliveries alone: it has no deploy keys.
+        desk1.succeed("test ! -e /var/lib/fleet/secrets_deploy_key -a ! -e /var/lib/fleet/config_deploy_key")
         for user in ["alice", "support"]:
             got = desk1.succeed(f"stat -c '%U %a' /run/secrets/users/{user}/authorized_keys").strip()
             assert got == f"{user} 400", f"{user}'s login keys: {got}"

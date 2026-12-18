@@ -49,7 +49,7 @@ if [ "$(git -C "$(dirname "$f")" rev-parse --is-inside-work-tree 2>/dev/null)" =
 
 3. **Look up host/HOST.** A host's branch is host/\<name>; a host that has none is not enrolled.
 
-4. **Show what host/HOST holds.** The files that go with the branch.
+4. **Show what host/HOST holds.** The files that go with the branch, and whether its enrollment record names deploy keys, which the list at the end then says to delete.
 
    ```
    $ cd REPO && git ls-tree -r --name-only REF
@@ -67,15 +67,7 @@ if [ "$(git -C "$(dirname "$f")" rev-parse --is-inside-work-tree 2>/dev/null)" =
 
 8. **Leave HOST's tag at its registry.** Nothing is sent. Nothing of the fleet can delete the tag: this run holds no registry credential, and the inventory's workflow has the package's Write role, not Admin. Its old, encrypted version stays until you delete it in the package's settings; nothing new is delivered to the host, its manifest being gone.
 
-9. **Still to do.** The branch is gone from your clone only; the host's access ends when its deploy key goes.
-
-   > HOST is retired. Still to do:
-   > 1. Delete the branch on the forge, which takes it away from the host:
-   > git -C REPO push origin --delete host/HOST
-   > 2. Delete the host's deploy key on the forge; that takes effect at once.
-   > 3. Rotate what the host could decrypt, which is only its own files:
-   > its users' passwords and SSH keys on HOST (revoke their public keys
-   > on the forge now) and whatever was in hosts/HOST.yaml.
+9. **Still to do.** The branch is gone from your clone only. A host that fetches from the forge keeps its access until its deploy keys go.
 
 10. **Also to rotate, as it took deliveries.** What the host could decrypt includes the files its registry gave it.
 

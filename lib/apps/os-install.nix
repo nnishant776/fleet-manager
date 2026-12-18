@@ -13,9 +13,10 @@
 # The host and the target disks come from flags or from pickers.
 #
 # A host that fetches secrets also gets its identity here, before the first
-# boot: the age key and deploy key are generated (or carried over) into the
-# state directory on the new disk, and the enrollment file is shown for the
-# maintainer to register.
+# boot: its keys are generated (or carried over) into the state directory on
+# the new disk, and the enrollment file is shown for the maintainer to
+# register. A host that fetches from the forge gets its deploy keys too; a
+# host that takes deliveries gets none.
 #
 # A host that takes its configuration from a registry (conf.fleet.delivery.url)
 # is installed from its file there, given --delivery, --delivery-id and
@@ -267,6 +268,11 @@ pkgs.writeShellApplication {
       if [ -n "$identity" ]; then
         initArgs+=(--from-identity "$identity")
       fi
+      # A private flake is fetched from the forge with the host's own
+      # configuration key; a host that takes deliveries has no deploy keys.
+      if ! $delivery; then
+        initArgs+=(--deploy-keys)
+      fi
       fleetmgr-secrets-sync init "''${initArgs[@]}"
       if [ -z "$identity" ]; then
         echo
@@ -282,7 +288,7 @@ pkgs.writeShellApplication {
         if $delivery; then
           echo "On the maintainer's machine: fleetmgr host new $host --from <that file> --enroll-sha256 <the hash>, with the flags it was set up with,"
           echo "enrolls it and delivers it. Or: fleetmgr secrets host-enroll $host --from <that file> --enroll-sha256 <the hash>, push host/$host,"
-          echo "and fleetmgr host deliver $host. Its deploy key and configuration key are registered read-only as always."
+          echo "and fleetmgr host deliver $host. It has no deploy keys: it takes its configuration and secrets from its file only."
         else
           echo "On the maintainer's machine: fleetmgr secrets host-enroll $host --from <that file> --enroll-sha256 <the hash>,"
           echo "push host/$host, then register its deploy key read-only on the secrets"
@@ -663,6 +669,10 @@ pkgs.writeShellApplication {
       initArgs=(--state "$state" --host "$host")
       if [ -n "$identity" ]; then
         initArgs+=(--from-identity "$identity")
+      fi
+      # A host on the forge fetches its secrets over SSH with its deploy key.
+      if ! $delivery; then
+        initArgs+=(--deploy-keys)
       fi
       fleetmgr-secrets-sync init "''${initArgs[@]}"
 

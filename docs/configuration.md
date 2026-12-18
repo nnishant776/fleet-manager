@@ -276,7 +276,7 @@ default `""`); no module reads them yet.
 |---|---|---|---|
 | `fleet.repo.url` | nullOr str | `null` | Git remote the machine is deployed from. An `https://` address is fetched with no key; an SSH one, for a private remote, with the host's own configuration key, made with its identity and listed in its enrollment file as `config_deploy_pubkey`, so it needs `conf.secrets.repo.url`. See [A private fleet](private-fleet.md) |
 | `fleet.repo.ref` | str | `"main"` | Branch or tag to track |
-| `fleet.delivery.url` | nullOr str | `null` | The OCI registry the host takes its configuration and secrets from, `oci://<registry>/<repository>` (for example `oci://ghcr.io/example-org/fleet-delivery`, one package for every host, with the host's id as the tag). `null` keeps the host on the forge, as before. Set, it fetches only from the registry, and checks the signed manifest of what it fetches before the syncs run; its deploy keys stay. Needs `delivery.id`, `conf.secrets.repo.url` and `repo.url`, which still names where the configuration lives. See [A host that takes deliveries](how-it-works.md#a-host-that-takes-deliveries); NixOS only |
+| `fleet.delivery.url` | nullOr str | `null` | The OCI registry the host takes its configuration and secrets from, `oci://<registry>/<repository>` (for example `oci://ghcr.io/example-org/fleet-delivery`, one package for every host, with the host's id as the tag). `null` keeps the host on the forge, as before. Set, it fetches only from the registry, and checks the signed manifest of what it fetches before the syncs run. Its file is encrypted to the host's bundle key, and it needs no deploy keys; one that has them keeps them. Unsetting `url` moves the host back to the forge, which needs its deploy keys made and registered first. Needs `delivery.id`, `conf.secrets.repo.url` and `repo.url`, which still names where the configuration lives. See [A host that takes deliveries](how-it-works.md#a-host-that-takes-deliveries); NixOS only |
 | `fleet.delivery.id` | nullOr str | `null` | The host's id in the registry, its tag, 32 hexadecimal digits. Required with `delivery.url` |
 | `fleet.delivery.windowDays` | int | `14` | The fleet's manifest window, in days. A host refuses a manifest good for more than twice this after it was signed |
 | `fleet.delivery.blobHosts` | listOf (host, with an optional port) | `[ "pkg-containers.githubusercontent.com" ]` for `ghcr.io`, else `[]` | The hosts the registry may redirect a download to. The host follows one redirect, only to an `https://` address on one of these, and sends no token there. A host that names a port must be listed with it. The installer has no host configuration yet, so it takes the default list for the registry, not this option. See [Delivery through an OCI registry](delivery.md#delivery-through-an-oci-registry) |
@@ -315,8 +315,8 @@ Personal machines are explained under [Personal machines](accounts.md#personal-m
 
 Setting `repo.url` requires `conf.fleet.signing.allowedSignersFile`, which every
 fetched commit is verified against, and `conf.fleet.repo.url`, since the fleet
-sync is what refreshes the secrets. The URL must be an SSH one, because the host
-authenticates with its deploy key; `http://` and `https://` are rejected.
+sync is what refreshes the secrets. The URL must be an SSH one, because a host that fetches from the forge
+authenticates with its deploy key (a host that takes deliveries has none); `http://` and `https://` are rejected.
 These checks apply on NixOS; on macOS `secrets.repo.url` only sets up sops.
 
 How the secrets work is in [Secrets](secrets.md), and what to do in [Secrets runbooks](secrets-runbooks.md).

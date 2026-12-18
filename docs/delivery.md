@@ -43,7 +43,7 @@ In this chapter:
 
 ## Why delivery
 
-A host that syncs from the forge today has two deploy keys: one for the
+A host that syncs from the forge has two deploy keys: one for the
 configuration, one for the secrets. GitHub accepts a key on one repository
 only, which is why there are two. A fleet of N hosts has 2N keys to keep right.
 
@@ -100,12 +100,17 @@ encrypted to its bundle key, which only a host with secrets has, and
 which its records name. Its configuration does not build without them, or if
 the `id` or the `url` is not of the right form.
 
-**The deploy keys stay.** Every host keeps them: `init` makes them, the
-enrollment file lists them, and `host enroll`, `host new` and `host adopt`
-register them, with or without delivery. A delivery host does not use them to
-sync. It has one source and no fallback from one to the other at run time.
-That leaves one thing as it was: root on a delivery host can still fetch the
-whole inventory and the whole secrets repository with those keys.
+**A delivery host needs no deploy keys.** Only a host that fetches from the
+forge over SSH needs them. `fleetmgr-secrets-sync init` makes them only when
+it is given `--deploy-keys`, the enrollment file names only the keys the host
+has, and `host new`, `host enroll` and `host adopt` register only those. A host
+set up for deliveries gets none: `host new --delivery`, `host enroll
+--delivery`, `host adopt --delivery`, `os-install --delivery` and its first boot
+make none. It has one source and no fallback from one to the other at run time,
+so it does not use them to sync even when it has them. A host that already runs
+and has the keys keeps them, still registered, when it is moved to delivery. On
+such a host root can still fetch the whole inventory and the whole secrets
+repository with those keys; on a host that has none, it cannot.
 
 **A host without `url` is untouched.** Its syncs, records, assertions and
 notices are what they were.
@@ -505,7 +510,8 @@ over SSH, and to a file](delivery-internals.md#delivery-over-ssh-and-to-a-file).
 new`, `host enroll` and `host adopt` take `--delivery <oci address>`, and
 `--delivery-id` if you want to choose the id. They write
 `conf.fleet.delivery` into the host's definition with a new random id, enroll
-the host and register its deploy keys as they always do, and then run
+the host and register the deploy keys it has (a host set up for deliveries has
+none, and each register step says so), and then run
 `fleetmgr host deliver` for it. At `ghcr.io` that starts the workflow, which pushes
 the host's first file a few minutes later. Nobody makes an id by hand. Without
 `--delivery` they do what they always did.
@@ -560,12 +566,16 @@ has a manifest and no `url` one last delivery, which carries that commit. At
 `ghcr.io` your run signs the last manifest and starts the inventory's workflow,
 which pushes the last delivery under it, as for any host. CI never signs or
 deletes a manifest. The host takes it at its next sync, switches, and fetches
-from the forge with its deploy keys from then on. The manifest is kept until
+from the forge from then on, with its deploy keys, which it must still have:
+see below. The manifest is kept until
 that delivery has run its window, and then removed. Once the window has passed,
 your run removes the manifest only if the registry holds that last delivery. If
 it never got there, your run signs a new manifest instead, with a fresh window.
 There is no more switching by hand.
 
+A host that takes deliveries and has no deploy keys cannot go back to the
+forge: it would have no key to fetch with, and making and registering its keys
+is not built yet. A host that still has its keys moves back as described.
 **Retiring a host** with `fleetmgr secrets host-retire` also deletes its
 manifest, so that nothing more is delivered to it. Its last file stays on its
 disk, and its bundle key opens it for good, so the list of what to rotate says
@@ -621,8 +631,10 @@ Where each limit shows, and what each later option would change, is in
 
 ## Not built yet
 
-- **Ending the deploy keys** on delivery hosts. Every host keeps them, by
-  choice, and ending them is a later decision.
+- **Removing the deploy keys** from a delivery host that has them. A host that
+  already has them keeps them, still registered.
+- **Moving a host without deploy keys back to the forge.** It would need its
+  keys made and registered first, and no command does that yet.
 - **The later options for growth**, in the order given under Scaling.
 
 <!-- book:bottom -->

@@ -24,7 +24,7 @@ import (
 var HostEnroll = &engine.Flow{
 	Path:  []string{"host", "enroll"},
 	Title: "Enroll a running host in the secrets setup",
-	Short: "Enroll a running host: identity, enrollment, deploy key, first sync",
+	Short: "Enroll a running host: identity, enrollment, keys, first sync",
 	Long: "For a host that already runs, and whose configuration in this repository sets\n" +
 		"conf.secrets.repo.url. fleetmgr records the host's key, once you have compared its\n" +
 		"fingerprint with the host's console, and logs in as its admin account through an agent\n" +
@@ -32,7 +32,8 @@ var HostEnroll = &engine.Flow{
 		"is asked for once and held in memory. fleetmgr switches the host to that configuration if it\n" +
 		"does not run it yet or runs another repository's, creates its identity, copies its\n" +
 		"enrollment file here and checks it, enrolls it in the secrets repository and pushes,\n" +
-		"registers its deploy key read-only, then syncs the host and checks it. Steps that are\n" +
+		"registers its deploy keys read-only if it fetches from the forge, then syncs the host and\n" +
+		"checks it. Steps that are\n" +
 		"done already are skipped, so it can be run again after a failure.\n" +
 		"\n" +
 		"On a host that is enrolled already, it completes the identity: init makes a key the host lacks,\n" +
@@ -49,8 +50,9 @@ var HostEnroll = &engine.Flow{
 		"With --delivery <registry url>, the host is to take its configuration and secrets from that registry instead of the\n" +
 		"forge. First, delivery.nix beside its definition in the inventory sets conf.fleet.delivery, with a new random\n" +
 		"id; it is committed, pushed and published. Once the host is enrolled, fleetmgr host deliver signs its manifest and\n" +
-		"pushes its file (at ghcr.io the inventory's workflow pushes the first one a few minutes later), before the switch or the sync that moves it to the registry. The deploy keys are registered all\n" +
-		"the same. On a host that runs already, this is how it moves to a registry.",
+		"pushes its file (at ghcr.io the inventory's workflow pushes the first one a few minutes later), before the switch or the sync that moves it to the registry. Such a host\n" +
+		"needs no deploy keys: its init makes none, and one that has them keeps them, still registered. On a host that\n" +
+		"runs already, this is how it moves to a registry.",
 	Example: "  fleetmgr host enroll pi1 --key ~/.ssh/admin_key --repo ~/Projects/secrets",
 	Args:    []string{"host"},
 	Inputs: []engine.Input{
@@ -118,11 +120,13 @@ var enrollIdentitySteps = []engine.Step{
 	},
 	{
 		Title: "Create or complete {{.host}}'s identity",
-		Why: "Its age key decrypts its secrets, its deploy key fetches them, its configuration key fetches a private configuration, and its bundle key opens the bundles delivered to it. All are made on the host and never leave it; init makes only what is missing, so a host that lacks one of them, such as the bundle key, gets that one and keeps the rest. " +
+		Why: "Its age key decrypts its secrets and its bundle key opens the bundles delivered to it. A host that fetches from the forge has its deploy keys too: the secrets key fetches its secrets, and its configuration key a private configuration. " +
+			"A host that takes deliveries needs neither, and its init makes none. All are made on the host and never leave it; init makes only what is missing, so a host that lacks one of them, such as the bundle key, gets that one and keeps the rest. " +
 			"A host whose own fleetmgr-secrets-sync is from before bundle keys makes none, and the run stops at the next step. " +
 			"A host without fleetmgr's tools yet runs init from the fleet-manager commit checked above, before its switch, which for a private configuration needs the key.",
 		When: func(x *engine.Ctx) (bool, string) {
-			if x.Value("has_identity") == "true" && x.Value("has_config_key") == "true" && x.Value("has_bundle_key") == "true" {
+			deployKeys := takesDeliveries(x) || x.Value("has_secrets_key") == "true" && x.Value("has_config_key") == "true"
+			if x.Value("has_identity") == "true" && x.Value("has_bundle_key") == "true" && deployKeys {
 				return false, "it has all its keys"
 			}
 			return true, ""
@@ -146,22 +150,46 @@ var enrollIdentitySteps = []engine.Step{
 		When:  aheadOfUpstream,
 		Do:    secrets.PushBranch(),
 	},
-	{
+	registerDeployKeyStep,
+	registerConfigKeyStep,
+}
+
+// registerDeployKeyStep and registerConfigKeyStep register a host's deploy
+// keys, for host enroll, host adopt and host new. A host that takes
+// deliveries has none, and both are skipped; one that has them still, from
+// before it took deliveries, keeps them registered.
+var (
+	registerDeployKeyStep = engine.Step{
 		Title: "Register {{.host}}'s deploy key, read-only",
 		Why:   "It is how {{.host}} fetches the private secrets repository. Read-only: a host never writes to it.",
-		Do:    engine.Func(registerDeployKey),
-	},
-	{
+		When: func(x *engine.Ctx) (bool, string) {
+			if x.Value("deploy_key") == "" && takesDeliveries(x) && !x.Options.DryRun {
+				return false, "it has no deploy key: it takes its secrets from its deliveries"
+			}
+			return true, ""
+		},
+		Do: engine.Func(registerDeployKey),
+	}
+	registerConfigKeyStep = engine.Step{
 		Title: "Register {{.host}}'s configuration key, read-only",
 		Why:   "Its configuration comes over SSH, from a private repository, and this key is how {{.host}} fetches it. Read-only, like the deploy key.",
 		When: func(x *engine.Ctx) (bool, string) {
 			if !sshURL(x.Value("config_url")) {
 				return false, "its configuration repository needs no key: " + x.Value("config_url") + " is not an SSH address"
 			}
+			if x.Value("config_key") == "" && takesDeliveries(x) && !x.Options.DryRun {
+				return false, "it has no configuration key: it takes its configuration from its deliveries"
+			}
 			return true, ""
 		},
 		Do: engine.Func(registerConfigKey),
-	},
+	}
+)
+
+// takesDeliveries says whether this run sets the host up to take deliveries
+// from a registry: --delivery, or the address its definition has already.
+func takesDeliveries(x *engine.Ctx) bool {
+	return x.Value("delivery_url") != "" || x.Value("delivery") != ""
 }
 
 // enrollChecksSteps make sure a switch can work before it is made.
@@ -238,7 +266,7 @@ func unless(fact, reason string) func(*engine.Ctx) (bool, string) {
 // to set the address, the flake or the command that registers its key.
 var enrollFacts = map[string]bool{
 	"login": true, "sudo": true, "has_tooling": true, "has_identity": true,
-	"has_config_key": true, "has_bundle_key": true, "has_checkout": true, "origin": true, "has_support": true,
+	"has_secrets_key": true, "has_config_key": true, "has_bundle_key": true, "has_checkout": true, "origin": true, "has_support": true,
 	"etc_nixos": true, "dirty": true,
 }
 
@@ -252,6 +280,7 @@ echo "login=$(id -un)"
 sudo -n true 2>/dev/null && echo sudo=true || echo sudo=false
 command -v fleetmgr-secrets-sync >/dev/null && echo has_tooling=true || echo has_tooling=false
 sudo -n test -f /var/lib/fleet/age.key && echo has_identity=true || echo has_identity=false
+sudo -n test -f /var/lib/fleet/secrets_deploy_key && echo has_secrets_key=true || echo has_secrets_key=false
 sudo -n test -f /var/lib/fleet/config_deploy_key && echo has_config_key=true || echo has_config_key=false
 sudo -n test -f /var/lib/fleet/bundle.key && echo has_bundle_key=true || echo has_bundle_key=false
 sudo -n test -d /etc/nixos/.git && echo has_checkout=true || echo has_checkout=false
@@ -385,9 +414,16 @@ func writePinnedKeys(x *engine.Ctx) error {
 
 // createIdentity runs fleetmgr-secrets-sync init: the host's own, or, on a host
 // without fleetmgr's tools yet, the one of the fleet-manager commit checked for
-// the switch, with nix run.
+// the switch, with nix run. A host that fetches from the forge gets its deploy
+// keys, with --deploy-keys; a fleetmgr-secrets-sync from before that flag
+// makes them without it, and takes none, so the flag goes only to one whose
+// help names it. A host that takes deliveries gets none.
 func createIdentity(x *engine.Ctx) error {
-	cmd := "sudo -n fleetmgr-secrets-sync init --state /var/lib/fleet --host {{.host}}"
+	x.Values["deploy_keys_arg"] = ""
+	if !takesDeliveries(x) {
+		x.Values["deploy_keys_arg"] = ` $(fleetmgr-secrets-sync --help 2>&1 | grep -q -e --deploy-keys && echo --deploy-keys)`
+	}
+	cmd := "sudo -n fleetmgr-secrets-sync init --state /var/lib/fleet --host {{.host}}{{.deploy_keys_arg}}"
 	if x.Value("has_tooling") != "true" {
 		if x.Value("installer_rev") == "" {
 			// --switch-to named the configuration; the tools come from main's
@@ -398,8 +434,13 @@ func createIdentity(x *engine.Ctx) error {
 			}
 			x.Values["installer_rev"] = rev
 		}
-		x.Values["init_flake"] = engine.Quote(installerAttr(x, "fleetmgr-secrets-sync"))
-		cmd = "sudo -n nix --extra-experimental-features 'nix-command flakes' run {{.init_flake}} -- init --state /var/lib/fleet --host {{.host}}"
+		flake := engine.Quote(installerAttr(x, "fleetmgr-secrets-sync"))
+		x.Values["init_flake"] = flake
+		if !takesDeliveries(x) {
+			x.Values["deploy_keys_arg"] = " $(sudo -n nix --extra-experimental-features 'nix-command flakes' run " + flake +
+				" -- --help 2>&1 | grep -q -e --deploy-keys && echo --deploy-keys)"
+		}
+		cmd = "sudo -n nix --extra-experimental-features 'nix-command flakes' run {{.init_flake}} -- init --state /var/lib/fleet --host {{.host}}{{.deploy_keys_arg}}"
 	}
 	_, err := fleetmgr.OnAdmin(cmd).OK("created under /var/lib/fleet").
 		After(func(x *engine.Ctx) error {
@@ -616,6 +657,12 @@ func copyEnrollment(x *engine.Ctx) error {
 		} else {
 			return noBundleKey(x)
 		}
+	}
+	// A host that fetches from the forge fetches its secrets with its deploy
+	// key; an init that was not given --deploy-keys made none.
+	if e.DeployKey == "" && !takesDeliveries(x) && !x.Options.DryRun {
+		return errors.New("the enrollment file from " + x.Value("host") + " names no deploy key, which a host that fetches from the forge " +
+			"fetches its secrets with: its init made none, so it was not given --deploy-keys. Look at that step's output above, then run this again")
 	}
 	x.Values["recipient"], x.Values["deploy_key"], x.Values["config_key"] = e.AgeRecipient, e.DeployKey, e.ConfigKey
 	x.Values["bundle_recipient"] = e.BundleRecipient

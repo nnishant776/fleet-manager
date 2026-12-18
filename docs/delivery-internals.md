@@ -54,7 +54,7 @@ In this chapter:
 | The maintainer's machine | The signing key, in the agent, so a hardware key works. It signs commits and tags in the namespace `git`. The hosts' age and bundle recipients, which are public, read from each host's `enroll` file. No host's identity | Your `gh` login, which starts the workflow; and `FLEETMGR_REGISTRY_USERNAME` and `FLEETMGR_REGISTRY_PASSWORD`, for a registry of your own | The tools' own clones of the inventory and the secrets repository. In the inventory clone, `refs/fleet/delivery/<host>` holds the manifest each host has on origin. The trusted copy of `fleet/allowed_signers` |
 | The CI job | The secrets repository's read-only deploy key, the secret `SECRETS_DEPLOY_KEY`: a repository secret on GitHub's free plan, where a private repository has no environments, or a secret of the Actions environment `delivery`, which only `main` may use, where environments are available | The job's own `GITHUB_TOKEN`, with `contents: read` and `packages: write`, which reads the inventory, pushes to the package, and dies with the job | The runner, which is gone after the run |
 | The registry | None | The package is public, so it holds no secret for reads. The workflow's token pushes with the Write role, never Admin | The versions in the package. They are ciphertext |
-| A delivery host | Its age identity, `<conf.secrets.statePath>/age.key`, which is `/var/lib/fleet/age.key` by default, and its bundle key, `bundle.key` beside it. Its deploy keys, which it does not use to sync | None | `/var/lib/fleet-sync/delivery/`, and the records of the syncs |
+| A delivery host | Its age identity, `<conf.secrets.statePath>/age.key`, which is `/var/lib/fleet/age.key` by default, and its bundle key, `bundle.key` beside it. Its deploy keys, if it has any, which it does not use to sync | None | `/var/lib/fleet-sync/delivery/`, and the records of the syncs |
 | The installer | The host's new identity, in memory under `/run` until it is written to the new disk | None | The host's file, downloaded or given with `--delivery-file`, in memory under `/run` |
 
 ### The components
@@ -1179,8 +1179,9 @@ only.` The installer says `os-install: --delivery must be
 oci://<registry>/<repository>: <address>`. This release takes no such
 address.
 
-Each then enrolls the host's secrets and registers its deploy keys as it always
-does, and then runs `fleetmgr host deliver <host>`. At `ghcr.io` that starts the
+Each then enrolls the host's secrets, registers the deploy keys it has, which
+for a host set up for deliveries is none, and then runs
+`fleetmgr host deliver <host>`. At `ghcr.io` that starts the
 workflow, which pushes the host's first file a few minutes later. A running
 host that syncs before then records `delivery-missing` once, and the installer
 waits. A run that is begun again takes the
@@ -1350,7 +1351,8 @@ back to the forge`. At `ghcr.io` your run signs the last manifest and starts
 the inventory's workflow, which pushes the last delivery under it, as for any
 host, and the host's line says so. The host takes it at its next sync, switches
 to a configuration without `url`, and from then on fetches from the forge with
-its deploy keys. Its records stay as they were, since `accepted.url` was always
+its deploy keys, which it needs to have: a host with none cannot move back yet.
+Its records stay as they were, since `accepted.url` was always
 `conf.fleet.repo.url`.
 
 The manifest is kept while the last delivery is inside its window, so a host
@@ -1399,7 +1401,7 @@ new is delivered to it.
 | A registry writer: whoever can push to the package, or the registry's own operator | Serve junk, which hosts refuse. Hold updates back, which hosts notice after `not-after` as `stale`. Serve an older file, which the records refuse, and inside the window the floors and `delivery-behind` cover. A file signed before what a host has moves none of its records back. Delete or damage versions, which a new `host deliver` makes again. See the sizes and times of every id | Make a host run anything the maintainer did not sign for it, recently. Decrypt a file, since it holds no host's identity. Sign a manifest |
 | CI: the job, or someone who can run code in it | Push a version for a tag, with `packages: write`. Read the inventory with `GITHUB_TOKEN`, and the whole secrets repository with its deploy key, which holds ciphertext, with key names, recipients and listed users in clear | Delete a version. Make a bundle hosts accept that the maintainer's manifest does not name: the manifest, the signed commits and the floors decide. Sign a manifest |
 | A user with a branch of their own | Reach the hosts that list them, through CI, with each push, by the floor rule | Change a manifest, another user's branch, a host's branch, or the package. The package gives the Write role to the inventory's workflows only, so a workflow in the secrets repository has no write access to it |
-| Root on a delivery host | Everything that root on a host could always do. Read the host's own file, and fetch the whole inventory and secrets repository with the host's deploy keys | Decrypt another host's file, which is encrypted to that host's bundle key |
+| Root on a delivery host | Everything that root on a host could always do. Read the host's own file, and fetch the whole inventory and secrets repository with the host's deploy keys, if it has any | Decrypt another host's file, which is encrypted to that host's bundle key |
 | Whoever takes over stage one, through a flaw in curl, age or git | Read what the host's bundles hold: its configuration, and its secrets as ciphertext. Keep its bundle key | Decrypt the host's secrets: no secrets file is encrypted to the bundle key. Make root take a file that fails stage two's checks |
 | Whoever holds the maintainer's signing key | Everything the maintainer can: sign commits and manifests | This is the root of trust, as it was before delivery |
 
@@ -1447,15 +1449,20 @@ here so that nobody reads more into the checks than they give.
 
 ### What the deploy keys still allow
 
-Every host keeps its deploy keys. `init` makes them, the enrollment file lists
-them, and `host new`, `host enroll` and `host adopt` register them, with
-delivery or without. A delivery host does not use them to sync. But delivery
-changes where the sync reads from, not what the keys can read. So root on a
-delivery host can still fetch the whole inventory, with every host's
-definition, and every other host's branch of the secrets repository, as it
-could on any host. Ending the keys on delivery hosts is not built. It would
-make `init` skip them, the registrations stop, and `host check` report any
-that are left.
+A host needs deploy keys only to fetch from the forge over SSH. `init` makes them
+only with `--deploy-keys`, and only the ones that are missing. The enrollment
+file names only the keys the host has, and `host new`, `host enroll` and `host
+adopt` register only those. A host set up for deliveries gets none: `host new
+--delivery`, `host enroll --delivery`, `host adopt --delivery`, `os-install
+--delivery` and its first boot pass no `--deploy-keys`. A host with none has
+nothing to fetch the whole inventory or the other hosts' branches with.
+
+A host that already has its keys keeps them, also when it moves to delivery, and
+they stay registered. A delivery host does not use them to sync, but delivery
+changes where the sync reads from, not what the keys can read. So root on such a
+host can still fetch the whole inventory, with every host's definition, and
+every other host's branch of the secrets repository, as it could on any host.
+Removing the keys from a host that has them is not built yet.
 
 ## Failure modes and debugging
 

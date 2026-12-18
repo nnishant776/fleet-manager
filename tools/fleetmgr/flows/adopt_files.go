@@ -124,7 +124,7 @@ func fleetAttrs(s fleetSettings) nixedit.Attrs {
 		var d nixedit.Attrs
 		d.Set(s.DeliveryURL, "url").Set(s.DeliveryID, "id")
 		fleet.Note("It takes its configuration and secrets from this registry, as one file\n"+
-			"encrypted to it, instead of from the forge; its deploy keys stay.", d, "delivery")
+			"encrypted to it, instead of from the forge, and needs no deploy keys.", d, "delivery")
 	}
 	var out nixedit.Attrs
 	out.Note("A fleet host: it updates itself from signed commits of this repository,\n"+

@@ -12,8 +12,9 @@ step, is in [Secrets runbooks](secrets-runbooks.md); the options are under
 [`conf.secrets`](configuration.md#confsecrets) in *Configuration reference*.
 
 Secrets never enter fleet-manager, which is public: the ciphertext lives in a
-separate **private** repository, with one read-only deploy key per host, and
-branch protection where the forge offers it (GitHub does not, for a private
+separate **private** repository, with one read-only deploy key for each host
+that fetches from the forge, and branch protection where the forge offers it
+(GitHub does not, for a private
 repository on its free plan). It holds sops ciphertext and nothing else. Each
 host has a branch of its own, `host/<name>`, fetches only that one with its
 deploy key, verifies the commit signature, and decrypts the files at
@@ -142,8 +143,8 @@ push it.
 | User **signing key** (SSH) | `~/.ssh/fleet_user_signing_key`, on the user's machine | sign commits to the user's own branch; a host accepts them because its file lists the key |
 | Host **age key** | `/var/lib/fleet/age.key`, on the host only | decrypt that host's files |
 | Host **bundle key** | `/var/lib/fleet/bundle.key`, on the host only | decrypt the delivery bundles, in stage one; never a recipient of any secrets file |
-| Host **secrets deploy key** (SSH) | `/var/lib/fleet/secrets_deploy_key`, on the host only | *read* the secrets repository (registered read-only) |
-| Host **configuration deploy key** (SSH) | `/var/lib/fleet/config_deploy_key`, on the host only | *read* a private configuration repository (registered read-only there); unused for a public one |
+| Host **secrets deploy key** (SSH) | `/var/lib/fleet/secrets_deploy_key`, on the host only | *read* the secrets repository (registered read-only); only a host that fetches from the forge has one |
+| Host **configuration deploy key** (SSH) | `/var/lib/fleet/config_deploy_key`, on the host only | *read* a private configuration repository (registered read-only there); only a host that fetches it over SSH has one |
 
 Host private keys are generated on the host and never leave it, except through
 an explicit `fleetmgr-identity --export` for a reinstall. The maintainer only sees
@@ -159,6 +160,11 @@ bundle_recipient: age1pq1…
 secrets_deploy_pubkey: ssh-ed25519 AAAA… fleet-secrets@laptop1
 config_deploy_pubkey: ssh-ed25519 AAAA… fleet-config@laptop1
 ```
+
+The two deploy keys are optional, and so are their two lines. The file names
+a deploy key only for a key the host has. A host that takes deliveries (see
+[Delivery](delivery.md)) has none, and its file names only the two age
+recipients.
 
 The enrollment file is not secret, but its **integrity** matters: whoever
 substitutes their own `age_recipient` receives that host's secrets, and whoever
@@ -179,7 +185,8 @@ user can touch their own files and no one else's. A commit on `user/<u>` counts
 when it is signed by the user's key or by a key in `allowed_signers`.
 
 One limit: a deploy key cannot be limited to a branch on GitHub, so root on a
-host could use its key to fetch the other branches. It still cannot decrypt
+host that has one could use it to fetch the other branches. It still cannot
+decrypt
 them, because their files are encrypted to other hosts.
 
 **Post-quantum keys.** Every age key the tools make is post-quantum:
@@ -203,16 +210,20 @@ identity made before is classic.
 
 ## On the host
 
-Each host has an identity of four keys, all root-only files in
-`conf.secrets.statePath`, which is its own volume (`fleetmgr`), so a rebuild
-or a manual reinstall that keeps the volume leaves it alone: an age key
-(`age.key`) that decrypts, a second age key (`bundle.key`) that decrypts only
-the delivery bundles, an SSH secrets deploy key (`secrets_deploy_key`) that
-only fetches ciphertext, and an SSH configuration deploy key
+Each host has an identity of two keys, and of two more if it fetches from the
+forge. All are root-only files in `conf.secrets.statePath`, which is its own
+volume (`fleetmgr`), so a rebuild or a manual reinstall that keeps the volume
+leaves it alone: an age key (`age.key`) that decrypts, a second age key
+(`bundle.key`) that decrypts only the delivery bundles, and, for a host that
+fetches from the forge, an SSH secrets deploy key (`secrets_deploy_key`) that
+only fetches ciphertext and an SSH configuration deploy key
 (`config_deploy_key`) that fetches a private configuration, from an SSH
-`conf.fleet.repo.url`. Their public halves are `age_recipient`,
+`conf.fleet.repo.url`. `fleetmgr-secrets-sync init` makes the deploy keys only
+when it is given `--deploy-keys`, and only the ones that are missing; without
+the flag it makes none and keeps any the host already has. A host that takes
+deliveries needs neither. The public halves are `age_recipient`,
 `bundle_recipient`, `secrets_deploy_pubkey` and `config_deploy_pubkey` in its
-enrollment file.
+enrollment file, the last two for a key the host has.
 
 The bundle key exists so that stage one, which handles what comes from the
 network, never holds `age.key`: a flaw there gives away the bundles and not the
@@ -230,7 +241,10 @@ with `--identity`. No copy exists anywhere else, so a reinstall either carries
 the identity over by hand or re-keys the host.
 
 Each sync fetches the host's branch of the secrets repository into a
-temporary repository, verifies the commit signature, checks that the commit
+temporary repository (with the secrets deploy key when the repository is
+reached over SSH; a repository on the machine, such as the mirror a delivery
+fills, needs no key, and an SSH fetch without the key stops with exit code
+14), verifies the commit signature, checks that the commit
 follows the one it accepted last (kept in `<statePath>/accepted/host`), and
 reads only this host's files, with no checkout. For each user its file
 lists, it fetches the user's branch and checks that its newest commit is
@@ -387,10 +401,13 @@ its SHA-256 in groups of four, as the installer shows it; it needs `sudo`,
 since the state directory is root's. `sudo fleetmgr-identity --export` prints
 the private identity document for a planned reinstall: `version`, `host`, and
 the private keys as `age_key`, `bundle_key`, `secrets_deploy_key` and
-`config_deploy_key`. A host that has no bundle key yet exports none.
+`config_deploy_key`, each only if the host has it. A host that has no bundle key
+yet exports none, and a host that has no deploy keys exports none of them.
 `os-install --identity` restores what the document holds, and makes a key it
-lacks, such as the bundle key, anew; it refuses a `bundle_key` that is not an
-age key. For a local
+lacks, such as the bundle key, anew; the deploy keys only for a host that is
+not installed with `--delivery`, since a host that takes deliveries has none.
+The identity is the document's: a deploy key the state directory has and the
+document lacks is not kept. It refuses a `bundle_key` that is not an age key. For a local
 test without a hosting service, `nix run .#secrets-harness` stands in for the
 secrets repository and the configuration upstream; see
 [`tests/secrets/README.md`](../tests/secrets/README.md).

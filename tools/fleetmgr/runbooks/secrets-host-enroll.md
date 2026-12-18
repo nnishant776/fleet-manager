@@ -50,7 +50,7 @@ if [ "$(git -C "$(dirname "$f")" rev-parse --is-inside-work-tree 2>/dev/null)" =
    $ cd REPO && git config --local --default '' --get core.hooksPath
    ```
 
-3. **Read the enrollment file.** It holds the host's public keys: the age recipient its secrets are encrypted to, the bundle recipient its deliveries are encrypted to, and the deploy keys it fetches with.
+3. **Read the enrollment file.** It holds the host's public keys: the age recipient its secrets are encrypted to, the bundle recipient its deliveries are encrypted to, and, for a host that fetches from the forge, the deploy keys it fetches with.
 
 4. **Check the enrollment file against the installer's hash.** The file may come on a USB stick or as a copy over SSH. The SHA-256 the installer shows on its own screen proves it is the file the host made; if they differ, nothing is changed.
 

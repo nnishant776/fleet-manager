@@ -1058,10 +1058,11 @@ pkgs.testers.runNixOSTest {
           assert url == "${configUrl}", f"origin is {url}"
           assert f"commit={unsigned}" in recorded(), recorded()
 
-      with subtest("14: init reads an older identity, and adds a configuration key to it"):
-          # The document says deploy_key and has no configuration key.
+      with subtest("14: init --deploy-keys reads an older identity, and adds a configuration key to it"):
+          # The document says deploy_key and has no configuration key: a host
+          # on the forge, whose init is given --deploy-keys.
           fleet.succeed(
-              "fleetmgr-secrets-sync init --state /tmp/old --host ${hostName}"
+              "fleetmgr-secrets-sync init --state /tmp/old --host ${hostName} --deploy-keys"
               " --from-identity ${fixtures}/identity-without-config.yaml"
           )
           secrets_pub = fleet.succeed("cat /tmp/old/secrets_deploy_key.pub").strip()
@@ -1073,6 +1074,7 @@ pkgs.testers.runNixOSTest {
           # An identity from before the bundle key gets a new one, in the enrollment file.
           assert fleet.succeed("age-keygen -y /tmp/old/bundle.key").strip().startswith("age1pq1")
           assert "bundle_recipient: " + fleet.succeed("age-keygen -y /tmp/old/bundle.key").strip() in enroll, enroll
+          # A second init, without the flag, keeps the deploy keys and changes nothing.
           before = fleet.succeed("sha256sum /tmp/old/* | sort")
           fleet.succeed("fleetmgr-secrets-sync init --state /tmp/old --host ${hostName}")
           assert fleet.succeed("sha256sum /tmp/old/* | sort") == before, "a second init changed the identity"
@@ -1080,7 +1082,7 @@ pkgs.testers.runNixOSTest {
           real = fleet.succeed("cat /var/lib/fleet/${hostName}.enroll")
           assert "config_deploy_pubkey: " + fleet.succeed("cat /var/lib/fleet/config_deploy_key.pub").strip() in real, real
 
-      with subtest("14b: the bundle key is made by init, post-quantum, and enrolled beside age.key"):
+      with subtest("14b: the bundle key is made by init, post-quantum, and enrolled beside age.key; no deploy keys without the flag"):
           # The fleet host was set up from the fixture identity, which carries one.
           fleet.succeed("test \"$(stat -c %a /var/lib/fleet/bundle.key)\" = 600")
           bundle = fleet.succeed("age-keygen -y /var/lib/fleet/bundle.key").strip()
@@ -1094,6 +1096,11 @@ pkgs.testers.runNixOSTest {
           enroll = fleet.succeed("cat /tmp/fresh/${hostName}.enroll")
           assert fresh.startswith("age1pq1") and fresh != fresh_age, fresh
           assert f"\nage_recipient: {fresh_age}\nbundle_recipient: {fresh}\n" in enroll, enroll
+          # As for a host that takes deliveries: no deploy keys, and the
+          # enrollment file names none.
+          fleet.succeed("test ! -e /tmp/fresh/secrets_deploy_key -a ! -e /tmp/fresh/secrets_deploy_key.pub")
+          fleet.succeed("test ! -e /tmp/fresh/config_deploy_key -a ! -e /tmp/fresh/config_deploy_key.pub")
+          assert "deploy_pubkey" not in enroll, enroll
           fleet.succeed("test \"$(stat -c %a /tmp/fresh/bundle.key)\" = 600")
           before = fleet.succeed("sha256sum /tmp/fresh/* | sort")
           fleet.succeed("fleetmgr-secrets-sync init --state /tmp/fresh --host ${hostName}")
@@ -1103,7 +1110,7 @@ pkgs.testers.runNixOSTest {
           assert fleet.succeed("age-keygen -y /tmp/fresh/bundle.key").strip() != fresh, "--force kept the bundle key"
 
       with subtest("14c: a host enrolled before the bundle key gets one, and only that changes"):
-          fleet.succeed("fleetmgr-secrets-sync init --state /tmp/prior --host ${hostName}")
+          fleet.succeed("fleetmgr-secrets-sync init --state /tmp/prior --host ${hostName} --deploy-keys")
           fleet.succeed(
               "cd /tmp/prior && rm bundle.key && sed -i '/^bundle_recipient:/d' ${hostName}.enroll"
           )
@@ -1119,15 +1126,59 @@ pkgs.testers.runNixOSTest {
           doc = fleet.succeed("fleetmgr-identity --state /tmp/fresh --export")
           fleet.succeed("fleetmgr-identity --state /tmp/fresh --export > /tmp/fresh.yaml")
           assert "\nbundle_key: |\n  " in doc, doc
-          assert doc.index("age_key: |") < doc.index("bundle_key: |") < doc.index("secrets_deploy_key: |"), doc
+          assert doc.index("age_key: |") < doc.index("bundle_key: |"), doc
+          # /tmp/fresh has no deploy keys, so the document has none.
+          assert "deploy_key" not in doc, doc
+          # A host's with deploy keys carries them after the bundle key.
+          keyed = fleet.succeed("fleetmgr-identity --state /tmp/old --export")
+          assert keyed.index("bundle_key: |") < keyed.index("secrets_deploy_key: |") < keyed.index("config_deploy_key: |"), keyed
           fleet.succeed("fleetmgr-secrets-sync init --state /tmp/restored --host ${hostName} --from-identity /tmp/fresh.yaml")
           want = fleet.succeed("age-keygen -y /tmp/fresh/bundle.key").strip()
           assert fleet.succeed("age-keygen -y /tmp/restored/bundle.key").strip() == want
           fleet.succeed("test \"$(stat -c %a /tmp/restored/bundle.key)\" = 600")
-          assert f"bundle_recipient: {want}\n" in fleet.succeed("cat /tmp/restored/${hostName}.enroll")
+          restored = fleet.succeed("cat /tmp/restored/${hostName}.enroll")
+          assert f"bundle_recipient: {want}\n" in restored, restored
+          # Restored without deploy keys, as exported.
+          fleet.succeed("test ! -e /tmp/restored/secrets_deploy_key -a ! -e /tmp/restored/config_deploy_key")
+          assert "deploy_pubkey" not in restored, restored
           # A document without one (as exported before) gets a new one, not the old.
           fleet.succeed("fleetmgr-secrets-sync init --state /tmp/nodoc --host ${hostName} --from-identity ${fixtures}/identity-without-config.yaml")
           assert fleet.succeed("age-keygen -y /tmp/nodoc/bundle.key").strip().startswith("age1pq1")
+
+      with subtest("14e: init --deploy-keys adds both keys to an identity without them, and nothing else changes"):
+          before = fleet.succeed("sha256sum /tmp/restored/age.key /tmp/restored/bundle.key")
+          fleet.succeed("fleetmgr-secrets-sync init --state /tmp/restored --host ${hostName} --deploy-keys")
+          assert fleet.succeed("sha256sum /tmp/restored/age.key /tmp/restored/bundle.key") == before, "--deploy-keys changed age.key or bundle.key"
+          for name in ["secrets_deploy_key", "config_deploy_key"]:
+              fleet.succeed(f"test \"$(stat -c %a /tmp/restored/{name})\" = 600 -a \"$(stat -c %a /tmp/restored/{name}.pub)\" = 644")
+          enroll = fleet.succeed("cat /tmp/restored/${hostName}.enroll")
+          assert "secrets_deploy_pubkey: " + fleet.succeed("cat /tmp/restored/secrets_deploy_key.pub").strip() in enroll, enroll
+          assert "config_deploy_pubkey: " + fleet.succeed("cat /tmp/restored/config_deploy_key.pub").strip() in enroll, enroll
+
+      with subtest("14f: a host without deploy keys syncs from a repository on this machine, rekeys, and is told what fetching the forge needs"):
+          # As a host that takes deliveries: its identity has no deploy keys,
+          # and its sync reads the mirror its delivery step fills, with no key.
+          fleet.succeed(
+              "install -d -m 700 /tmp/nokeys",
+              "cp -a /var/lib/fleet/age.key /var/lib/fleet/bundle.key /tmp/nokeys/",
+              "fleetmgr-secrets-sync init --state /tmp/nokeys --host ${hostName}",
+              "test ! -e /tmp/nokeys/secrets_deploy_key -a ! -e /tmp/nokeys/config_deploy_key",
+              "GIT_SSH_COMMAND='ssh -i /var/lib/fleet/secrets_deploy_key -o IdentitiesOnly=yes -o BatchMode=yes"
+              " -o UserKnownHostsFile=/var/lib/fleet/known_hosts -o StrictHostKeyChecking=accept-new'"
+              " git clone -q --mirror ${secretsUrl} /tmp/mirror.git",
+          )
+          assert "deploy_pubkey" not in fleet.succeed("cat /tmp/nokeys/${hostName}.enroll")
+          local = sync_cmd.replace("--state /var/lib/fleet", "--state /tmp/nokeys")
+          fleet.succeed(local.replace("${secretsUrl}", "file:///tmp/mirror.git"))
+          fleet.succeed("test -L /tmp/nokeys/secrets -a -f /tmp/nokeys/secrets/hosts/${hostName}.yaml")
+          # The forge, over SSH, needs the key, and the message names the flag.
+          out = fleet.fail(local + " 2>&1")
+          assert "run init --deploy-keys" in out, out
+          # rekey starts a move without them, and the new file names none.
+          fleet.succeed("fleetmgr-secrets-sync rekey --state /tmp/nokeys --host ${hostName}")
+          new = fleet.succeed("age-keygen -y /tmp/nokeys/age.key | head -n 1").strip()
+          enroll = fleet.succeed("cat /tmp/nokeys/${hostName}.enroll")
+          assert f"age_recipient: {new}\n" in enroll and "deploy_pubkey" not in enroll, enroll
 
       with subtest("15: a host from before the keys were renamed keeps its deploy key"):
           # Its state as it was: deploy_ed25519, and an enrollment file that says deploy_pubkey.

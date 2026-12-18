@@ -134,9 +134,10 @@ let
           # A host that has a snapshot keeps it (the install fetched it, or the
           # checkout went missing later): the sync takes the next one, once it
           # has checked it against the configuration that will run with it,
-          # which this clone cannot know.
+          # which this clone cannot know. A host on the forge fetches over SSH
+          # with its deploy keys, so its init makes them when missing.
           rc=0
-          ${lib.getExe secretsSync.sync} init ${secretsArgs} || rc=$?
+          ${lib.getExe secretsSync.sync} init ${secretsArgs} --deploy-keys || rc=$?
           if [ "$rc" -eq 0 ] && [ ! -e ${lib.escapeShellArg config.conf.secrets.statePath}/secrets ]; then
             ${lib.getExe secretsSync.sync} sync ${secretsArgs} \
               --repo ${lib.escapeShellArg config.conf.secrets.repo.url} \

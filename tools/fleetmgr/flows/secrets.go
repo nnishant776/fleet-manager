@@ -29,10 +29,18 @@ func knownHost() engine.Input {
 	return h
 }
 
+// deployKeyText shows the host's deploy keys to register. A host that takes
+// deliveries has none, and the step is skipped.
 func deployKeyText(extra string) engine.Step {
 	return engine.Step{
 		Title: "Register {{.host}}'s deploy key",
 		Why:   "The host fetches this repository with it; it must be read-only.",
+		When: func(x *engine.Ctx) (bool, string) {
+			if x.Value("deploy_key") == "" && x.Value("config_key") == "" && !x.Options.DryRun {
+				return false, "its enrollment file names no deploy keys: a host that takes deliveries has none"
+			}
+			return true, ""
+		},
 		Do: engine.Seq(
 			engine.Show("Secrets deploy key of {{.host}}:\n"+
 				"  {{.deploy_key}}\n\n"+
@@ -190,8 +198,11 @@ var SecretsHostRetire = &engine.Flow{
 		secrets.ExistingBranch("host '{{.host}}' is not enrolled", false),
 		{
 			Title: "Show what host/{{.host}} holds",
-			Why:   "The files that go with the branch.",
-			Do:    engine.Cmd("git", "ls-tree", "-r", "--name-only", "{{.ref}}").In("{{.repo}}").ReadOnly(),
+			Why:   "The files that go with the branch, and whether its enrollment record names deploy keys, which the list at the end then says to delete.",
+			Do: engine.Seq(
+				engine.Cmd("git", "ls-tree", "-r", "--name-only", "{{.ref}}").In("{{.repo}}").ReadOnly(),
+				engine.Func(retireDeployKeys),
+			),
 		},
 		retireDeliveryTagStep,
 		{
@@ -219,17 +230,46 @@ var SecretsHostRetire = &engine.Flow{
 		retireDeliveryIDStep,
 		{
 			Title: "Still to do",
-			Why:   "The branch is gone from your clone only; the host's access ends when its deploy key goes.",
-			Do: engine.Show("{{.host}} is retired. Still to do:\n" +
-				"  1. Delete the branch on the forge, which takes it away from the host:\n" +
-				"       git -C {{.repo}} push origin --delete host/{{.host}}\n" +
-				"  2. Delete the host's deploy key on the forge; that takes effect at once.\n" +
-				"  3. Rotate what the host could decrypt, which is only its own files:\n" +
-				"     its users' passwords and SSH keys on {{.host}} (revoke their public keys\n" +
-				"     on the forge now) and whatever was in hosts/{{.host}}.yaml."),
+			Why:   "The branch is gone from your clone only. A host that fetches from the forge keeps its access until its deploy keys go.",
+			Do:    engine.Func(showRetireLeft),
 		},
 		retireDeliveryRotateStep,
 	},
+}
+
+// retireDeployKeys records, as retire_keys, whether the host's enrollment
+// record names deploy keys. A branch without a record, or with one that does
+// not read, is taken to have them.
+func retireDeployKeys(x *engine.Ctx) error {
+	x.Values["retire_keys"] = "true"
+	doc, err := repoGit("show", x.Value("ref")+":enroll").RunQuiet(x)
+	if err != nil {
+		return nil
+	}
+	if e, err := secrets.ParseEnrollment(doc.Stdout); err == nil && e.DeployKey == "" && e.ConfigKey == "" {
+		x.Values["retire_keys"] = "false"
+		x.UI.OK("its enrollment record names no deploy keys: there are none to delete")
+	}
+	return nil
+}
+
+// showRetireLeft lists what is still to do once a host is retired: its
+// deploy keys only when its record names some.
+func showRetireLeft(x *engine.Ctx) error {
+	steps := []string{"Delete the branch on the forge, which takes it away from the host:\n" +
+		"       git -C {{.repo}} push origin --delete host/{{.host}}"}
+	if x.Value("retire_keys") != "false" {
+		steps = append(steps, "Delete the host's deploy keys on the forge; that takes effect at once.")
+	}
+	steps = append(steps, "Rotate what the host could decrypt, which is only its own files:\n"+
+		"     its users' passwords and SSH keys on {{.host}} (revoke their public keys\n"+
+		"     on the forge now) and whatever was in hosts/{{.host}}.yaml.")
+	text := "{{.host}} is retired. Still to do:"
+	for i, s := range steps {
+		text += fmt.Sprintf("\n  %d. %s", i+1, s)
+	}
+	x.Say(text)
+	return nil
 }
 
 func userFile() string { return "users/{{.user}}/{{.host}}.yaml" }

@@ -214,8 +214,9 @@ fleetmgr host enroll laptop1 --flake <configuration checkout>
 ```
 
 does this step's work for a host that already runs (not for one waiting at the
-installer), asking before each change; it also registers the deploy keys,
-pushes, and switches the host, and it checks that the host's branch holds
+installer), asking before each change; it also registers the deploy keys
+(a host set up for deliveries has none, and the step says so), pushes, and
+switches the host, and it checks that the host's branch holds
 what step 4 sets, stopping before the switch if not. It copies the enrollment
 file over SSH and compares its SHA-256 on both ends itself, so it takes no
 `--enroll-sha256`. The pieces of this step, if you run them by hand, in the
@@ -242,7 +243,9 @@ not push. Add the deploy key on the forge as a **read-only** deploy key of
 the secrets repository: Settings → Deploy keys → Add deploy key, title
 `laptop1`, write access **unchecked**. If the host's configuration lives in a
 private repository (an SSH `conf.fleet.repo.url`), add the configuration key
-to that repository the same way.
+to that repository the same way. A host that takes deliveries has no deploy
+keys, and `host-enroll` then prints none: its enrollment file names none, and
+there is nothing to register (see [Delivery](delivery.md)).
 
 ### 4. Give the host its secrets (maintainer)
 
@@ -367,7 +370,8 @@ the TPM as `os-install` printed.
   laptop1 --from laptop1.enroll --enroll-sha256 '<the hash shown>'`, which
   checks the file against the hash and changes nothing when they differ. Then
   `git push origin host/laptop1`; for a host that takes deliveries,
-  `fleetmgr host deliver laptop1`; add the new deploy key on the forge and
+  `fleetmgr host deliver laptop1`; add the new deploy key on the forge, if the
+  host has one, and
   **delete the old one**, then press Enter at the installer.
 
 ## Onboarding a user
@@ -567,13 +571,15 @@ the step changes it.
   branch, keeps the recovery recipient, and replaces `enroll`. It also re-keys
   the files of the users the host lists, on their branches. The new identity
   must be post-quantum. Push the branches, register the new deploy key on the
-  forge and delete the old one. When the deploy keys are the ones the old
-  record names, it says so and there is nothing to register.
+  forge, if the host has one, and delete the old one. When the deploy keys are
+  the ones the old record names, or the host has none, it says so and there
+  is nothing to register.
 - **Retire a host, or it is lost or compromised.** Run
   `fleetmgr secrets host-retire laptop1`. That deletes the branch in your clone
   and lists the rest: delete the branch on the forge
   (`git push origin --delete host/laptop1`), which takes it away from the
-  host; delete the host's deploy keys on the forge, which takes effect at once;
+  host; delete the host's deploy keys on the forge, which takes effect at once
+  (listed only when the host's enrollment record names some);
   and remove the host's folder from the configuration. Then rotate what the host
   could read, which is only its own files: its users' passwords and keys **on
   laptop1**, and whatever was in `hosts/laptop1.yaml`. Their files for other
@@ -699,7 +705,7 @@ On the host, look at `journalctl -u config-auto-update` (the periodic sync) and
 | 11 | The tip of the host's branch isn't signed by an allowed signer | Sign it (in a worktree of the branch: `git commit --amend -S --no-edit`, then push), or add the signer to the configuration's `allowed_signers` |
 | 12 | The configuration needs a file or key that's missing in the secrets | The log lists each `missing:`. Create it on the host's branch and push |
 | 13 | Bad state directory | `/var/lib/fleet` must be owned by root with mode 0700 |
-| 14 | The host identity is missing | The host lost `/var/lib/fleet`. Re-key it (see [Variants](#variants)) |
+| 14 | The host identity is missing | The host lost `/var/lib/fleet`. Re-key it (see [Variants](#variants)). A fetch from the forge with no `secrets_deploy_key` stops here too, saying `run init --deploy-keys`: the host lost its deploy key, or, for a host that takes deliveries, its sync was pointed at the forge |
 | 15 | The host file doesn't decrypt with the host's key | Enrollment isn't finished, or a re-key isn't pushed |
 | 16 | The tip of the branch doesn't follow the commit the host accepted last (a rollback) | Find out why the history moved. To accept it on purpose, remove `/var/lib/fleet/accepted/host` on the host (`accepted/user-<u>` for a user's branch) |
 

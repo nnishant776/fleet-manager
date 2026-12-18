@@ -268,8 +268,9 @@ pkgs.runCommand "fleet-host-new"
     [ -z "$(git -C inv status --porcelain)" ] || { echo "the inventory checkout is not clean"; exit 1; }
     if git -C secrets-origin.git rev-parse -q --verify host/desk1 > /dev/null; then echo "part 2 ran"; exit 1; fi
 
-    # The installer's side: desk1's identity and enrollment file.
-    fleetmgr-secrets-sync init --state idstate --host desk1
+    # The installer's side: desk1's identity and enrollment file. desk1
+    # fetches from the forge, so the installer makes its deploy keys.
+    fleetmgr-secrets-sync init --state idstate --host desk1 --deploy-keys
     [ -f idstate/desk1.enroll ]
     sum="$(sha256sum idstate/desk1.enroll | cut -d' ' -f1)"
 
