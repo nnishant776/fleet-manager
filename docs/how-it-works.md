@@ -877,10 +877,10 @@ the pull request has the `vm-tests` label
 it. A run by hand, `gh workflow run checks --ref <branch>`, runs them all. A
 push to `main` does not run them again: a merge moves `main` to the commit
 its pull request already tested. The runners give KVM; a job without it fails
-at once. Two checks stay on the maintainer's machine:
-`pi-gw-vm-users` runs VMs inside its test VM, which the runners' own VMs
-can't nest, and `rpi-image-firstboot` would build a whole system from the
-Raspberry Pi project's nixpkgs on every run. Locally, `nix flake check` runs them all,
+at once. Every check runs there but one, `pi-gw-vm-users`, which runs nowhere
+for now: its test VM runs VMs of its own, under KVM, and the runners' own VMs
+can't nest KVM a level further. It is to run them under QEMU's emulation
+instead, once they boot that way. Locally, `nix flake check` runs them all,
 or `nix build .#checks.x86_64-linux.<check>` one. The VM tests build their
 hosts from a constant revision, so a commit that changes nothing a test builds
 leaves its result cached. `nix run .#secrets-harness` stands in for the
