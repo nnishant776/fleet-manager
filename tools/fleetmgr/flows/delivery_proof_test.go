@@ -467,6 +467,9 @@ func TestSecretsHostEnrollRecordsTheRemovedKeys(t *testing.T) {
 	for _, c := range []struct{ record, doc, subject string }{
 		{nasHead + bundle + nasDeploy, nasHead + bundle, "host-enroll: nas, its deploy keys removed"},
 		{nasHead + nasDeploy, nasHead + bundle, "host-enroll: nas, its bundle key, and its deploy keys removed"},
+		// Back to the forge (host enroll --forge): keys for a record that names none.
+		{nasHead + bundle, nasHead + bundle + nasDeploy, "host-enroll: nas, its deploy keys added"},
+		{nasHead, nasHead + bundle + nasDeploy, "host-enroll: nas, its bundle key, and its deploy keys added"},
 	} {
 		err, fake, out := runSecretsHostEnrollOn(t, c.record, c.doc)
 		if err != nil {

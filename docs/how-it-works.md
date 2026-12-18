@@ -460,7 +460,8 @@ and inside its window, is a registry a little behind. That is a
 `delivery.url` moves a host back to the forge, once it has taken one last
 delivery that carries that change, if it still has its deploy keys: the sync
 does not use them, and `fleetmgr host enroll` removes them once the host is
-shown to take its deliveries. A host that has none cannot move back yet. At
+shown to take its deliveries. For a host that has none, `fleetmgr host enroll
+<host> --forge` makes and registers them first, and does the whole move. At
 `ghcr.io` your run signs that last manifest and starts the inventory's
 workflow, which pushes the delivery under it. A host without it syncs exactly
 as above.

@@ -59,7 +59,9 @@ var HostDeliver = &engine.Flow{
 		"only when a tip moves, never for time alone; a run that finds it past its window with nothing new\n" +
 		"deletes delivery/<host> on origin, but only once its registry holds the last delivery; if it\n" +
 		"never got there, a new manifest is signed. Later runs skip the host.\n" +
-		"CI pushes the last delivery under that manifest, as for any host, and never signs or deletes one.\n\n" +
+		"CI pushes the last delivery under that manifest, as for any host, and never signs or deletes one.\n" +
+		"A leaving host whose enrollment record names no deploy keys gets no last delivery, as it would have\n" +
+		"nothing to fetch from the forge with: fleetmgr host enroll <host> --forge makes and registers them first, then sends it.\n\n" +
 		"--protocol says how the files go. oci, the default, is all of the above. ssh is the escape hatch\n" +
 		"when the registry fails: no registry is asked, and for each host the file is built as for the\n" +
 		"registry, copied as support into the host's inbox (/var/lib/fleet-sync/delivery/inbox), and\n" +

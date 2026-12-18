@@ -380,8 +380,7 @@ sync.
 keys, which still work once it takes deliveries: root on it could fetch the
 whole inventory and every branch of the secrets repository with them. So the
 last steps of `host enroll --delivery` and `host adopt --delivery` remove them,
-once the host is shown to take its deliveries. Until then they stay, so that
-it can still go back to the forge.
+once the host is shown to take its deliveries. Until then they stay.
 
 The step `Prove desk1 takes its deliveries` reads the host as support. It
 checks that `/etc/nixos` fetches from the host's delivery mirror; that the
@@ -565,33 +564,95 @@ newer to it, and never shortens the window it has.
 
 ## Moving a host back
 
-Remove `conf.fleet.delivery` from the host's definition (for a host that was
-given its address by `host enroll --delivery`, delete its `delivery.nix`), commit
-it signed, push `main`, and publish:
+Run `host enroll` with `--forge`, the last resort:
+
+```bash
+fleetmgr host enroll desk1 --forge --flake inventory --repo secrets
+```
+
+`--forge` and `--delivery` cannot be given together. The run goes in this
+order:
+
+1. It logs in as the host's admin account, as `host enroll` always does. Its
+   "Look at desk1" step says `its definition gives it a registry, <url>:
+   --forge moves it back to the forge`.
+2. It runs `fleetmgr-secrets-sync init --deploy-keys` on the host, which makes
+   the two deploy keys a forge host needs
+   (`/var/lib/fleet/secrets_deploy_key` and `config_deploy_key`). It copies the
+   enrollment file here and checks it.
+3. It updates the record on `host/desk1` of the secrets repository in a commit
+   of its own, `host-enroll: desk1, its deploy keys added` (with a new bundle
+   key at the same time: `host-enroll: desk1, its bundle key, and its deploy
+   keys added`), and pushes it.
+4. It registers both keys read-only, as for any host on the forge: with `gh`,
+   on the web page, or with `--register-with`.
+5. In the step "Take desk1's registry out of the inventory" it removes
+   `conf.fleet.delivery` from the host's folder in the inventory. `delivery.nix`
+   (the file `host enroll --delivery` writes) is deleted when it sets nothing
+   else. In other files, only the bindings that set `conf.fleet.delivery` (or
+   something inside it) go. It shows you what goes, asks, and checks that the
+   host's configuration has no registry left before it commits `feat(hosts):
+   desk1 fetches from the forge again`. The inventory checkout must be clean,
+   level with origin's `main`, and that commit signed by a key you trust.
+   - If nothing in the host's folder sets it in a way fleetmgr changes (for
+     example it is set in a shared module), it stops and names where it may be
+     set. Take it out there by hand, commit, push, and run the command again.
+   - If the configuration still has a registry after the change, the files are
+     put back as they were and the run stops.
+6. It pushes `main`, and publishes `host/desk1` when the inventory uses host
+   branches.
+7. It runs `fleetmgr host deliver desk1`, which sends the host its one last
+   delivery. The host's line in the run says that this is its last delivery,
+   and that it moves back to the forge. At `ghcr.io` your run signs the last
+   manifest and starts the inventory's workflow, which pushes the last delivery
+   under it, as for any host. CI never signs or deletes a manifest.
+8. In the step "Move desk1 to the forge" it waits until the registry has that
+   last delivery. At `ghcr.io` it asks every 30 seconds, for up to 20 minutes,
+   the same wait as the proof. Then it syncs the host, twice at most. The first
+   sync takes the last delivery and switches to the configuration without a
+   registry. The second fetches from the forge with the new keys. It then
+   checks that `/etc/nixos` fetches from `conf.fleet.repo.url`, that the host
+   took the commits of its last delivery, and that its sync has no notice, and
+   says `desk1 fetches from <url>, took the commits of its last delivery, and
+   its sync has no notice`. If that does not hold, the run stops. The keys are
+   registered, and running the same command again checks it.
+9. As every `host enroll` ends, it syncs and checks the host. The steps that
+   remove deploy keys at the end are skipped, with `it fetches from the forge,
+   which needs its deploy keys`.
+
+A run that stops is finished by the next: the steps that are done are skipped.
+For a host that already fetches from the forge, the move steps are skipped,
+with `it fetches from the forge already`.
+
+A host that still has its deploy keys can also move back the old way. Remove
+`conf.fleet.delivery` from the host's definition (for a host that was given its
+address by `host enroll --delivery`, delete its `delivery.nix`), commit it
+signed, push `main`, and publish:
 
 ```bash
 fleetmgr inventory publish desk1 --flake inventory --repo secrets
 ```
 
+The host takes its last delivery at its next sync (`fleetmgr host sync desk1`
+hurries it), switches, and from then on fetches from the forge with its deploy
+keys. With `--forge` a host that has its keys is found with them, and they are
+not made again.
+
+A host without deploy keys, such as one set up with `host new --delivery`, or
+one whose keys `host enroll` removed, cannot move back this way. Its last
+delivery would leave it with nothing to fetch with. So `host deliver` (and
+`inventory publish`, which runs it) gives no last delivery to a leaving host
+whose enrollment record names no deploy keys. It skips the host with `it no
+longer sets conf.fleet.delivery.url, so its last delivery would move it to the
+forge, but its enrollment record names no deploy keys to fetch from there with:
+fleetmgr host enroll desk1 --forge makes and registers them first, then sends
+it`. CI skips such a host too. Unsetting the address by hand and publishing is
+not enough for it: `host enroll --forge` is the way.
+
 A delivery host fetches from the registry only, so the commit that unsets the
 address reaches it only in a delivery. For a host that has a manifest and no
-`url` any more, publish, and `fleetmgr host deliver desk1`, make it one last
-delivery, with the address and the id of its manifest, which the host still has
-until it switches. The host's line in the run says that this is its last
-delivery, and that it moves back to the forge. At `ghcr.io` your run signs the
-last manifest and starts the inventory's workflow, which pushes the last
-delivery under it, as for any host. CI never signs or deletes a manifest. The
-host takes it at its next sync (`fleetmgr host sync desk1` hurries it),
-switches, and from then on fetches from the forge with its deploy keys. Its
-records stay as they were. There is no switching by hand.
-
-This needs the host's deploy keys, and works only for a host that still has
-them. A host that takes deliveries and has none, such as one set up with `host
-new --delivery`, or one whose keys `host enroll` removed, has no way back to
-the forge yet: removing
-`conf.fleet.delivery` would leave it with nothing to fetch with, and fleetmgr
-has no command yet that makes and registers its keys. Leave such a host on its
-registry.
+`url` any more, the last delivery carries the address and the id of its
+manifest, which the host still has until it switches.
 
 The manifest `delivery/desk1` stays while that delivery is inside its window,
 so that a host that is off for a while still finds it, and a change you make in

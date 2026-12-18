@@ -5,7 +5,7 @@ package flows
 // adopt for a host that takes deliveries and still has deploy keys, from the
 // time it fetched from the forge. The keys stay until the host is shown to
 // take its configuration and secrets from its registry: until then it can
-// still go back to the forge with them. Each part of the removal is skipped
+// still fetch from the forge with them. Each part of the removal is skipped
 // when it is done, so a run that stopped is finished by the next one.
 
 import (

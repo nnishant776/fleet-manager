@@ -568,10 +568,14 @@ has a manifest and no `url` one last delivery, which carries that commit. At
 `ghcr.io` your run signs the last manifest and starts the inventory's workflow,
 which pushes the last delivery under it, as for any host. CI never signs or
 deletes a manifest. The host takes it at its next sync, switches, and fetches
-from the forge from then on, with its deploy keys, which it must still have:
-see below. The manifest is kept until
-that delivery has run its window, and then removed. Once the window has passed,
-your run removes the manifest only if the registry holds that last delivery. If
+from the forge from then on, with its deploy keys. `fleetmgr host enroll
+<host> --forge` does the whole move: it makes and registers the keys for a
+host that has none, takes the registry out of the inventory, and sends the
+last delivery. `host deliver` refuses the last delivery of a host whose
+enrollment record names no deploy keys. The steps are under
+[Moving a host back](delivery-runbook.md#moving-a-host-back). The manifest is
+kept until that delivery has run its window, and then removed. Once the window
+has passed, your run removes the manifest only if the registry holds that last delivery. If
 it never got there, your run signs a new manifest instead, with a fresh window.
 There is no more switching by hand.
 
@@ -633,8 +637,6 @@ Where each limit shows, and what each later option would change, is in
 
 ## Not built yet
 
-- **Moving a host without deploy keys back to the forge.** It would need its
-  keys made and registered first, and no command does that yet.
 - **The later options for growth**, in the order given under Scaling.
 
 <!-- book:bottom -->

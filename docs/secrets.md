@@ -372,7 +372,12 @@ bundle key or another one, updates the record alone, in a commit
 `host-enroll: <host>, its bundle key`, and refuses if the deploy keys are not
 the record's. A file that names no deploy keys, where the record names some,
 also updates the record alone, in a commit `host-enroll: <host>, its deploy
-keys removed`: that is the last step of removing a delivery host's keys. `host-rekey` replaces the host's recipient in every file on it,
+keys removed`: that is the last step of removing a delivery host's keys. A file
+that names deploy keys, where the record names none, does the same in a commit
+`host-enroll: <host>, its deploy keys added` (`its bundle key, and its deploy
+keys added` with a new bundle key): that is `fleetmgr host enroll <host>
+--forge`, which moves a delivery host back to the forge.
+`host-rekey` replaces the host's recipient in every file on it,
 `user-remove` deletes a user's file from it once nothing on the host needs the
 file, and `host-retire` deletes it. None of them pushes; push the branch afterwards with
 `git push origin host/laptop1` (`fleetmgr host enroll`, `fleetmgr host secret`, `fleetmgr secrets user-keys`, `user-enroll` and

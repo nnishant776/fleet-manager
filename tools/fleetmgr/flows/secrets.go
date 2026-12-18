@@ -72,7 +72,7 @@ var SecretsHostEnroll = &engine.Flow{
 	Path:    []string{"secrets", "host-enroll"},
 	Title:   "Admit a host's files only (the secrets half of host enroll)",
 	Short:   "Only the secrets repository's half of fleetmgr host enroll: admit a host from an enrollment file you already have",
-	Long:    "Creates the host's branch, host/<host>, with its empty encrypted file, encrypted to the host and\nyour recovery recipient, and the enrollment file as a record; commits, and shows the deploy key to\nregister. First it checks the file against the SHA-256 the installer showed (--enroll-sha256), and\nchanges nothing when they differ. A host that has its branch with this identity already is left as\nit is, except that its record is updated, in a commit of its own, when the file names a bundle key\nand the record names none or another one (the deploy keys must be the record's), or when the file\nnames no deploy keys and the record names some, as for a host whose keys were removed once it took\ndeliveries. Push the branch after.\nA new host's age recipient must be post-quantum (age1pq1…), as fleetmgr-secrets-sync init makes.\nTo enroll a running host, use fleetmgr host enroll, which does this and the steps on the host.",
+	Long:    "Creates the host's branch, host/<host>, with its empty encrypted file, encrypted to the host and\nyour recovery recipient, and the enrollment file as a record; commits, and shows the deploy key to\nregister. First it checks the file against the SHA-256 the installer showed (--enroll-sha256), and\nchanges nothing when they differ. A host that has its branch with this identity already is left as\nit is, except that its record is updated, in a commit of its own, when the file names a bundle key\nand the record names none or another one (the deploy keys must be the record's), or when the file\nnames no deploy keys and the record names some, as for a host whose keys were removed once it took\ndeliveries, or the other way round, as for a host that moves back to the forge. Push the branch after.\nA new host's age recipient must be post-quantum (age1pq1…), as fleetmgr-secrets-sync init makes.\nTo enroll a running host, use fleetmgr host enroll, which does this and the steps on the host.",
 	Example: "  fleetmgr secrets host-enroll laptop1 --from laptop1.enroll --enroll-sha256 'sha256: 1a2b 3c4d 5e6f 7081 92a3 b4c5 d6e7 f801'\n  ssh support@laptop1 sudo cat /var/lib/fleet/laptop1.enroll | fleetmgr secrets host-enroll laptop1 --from - --enroll-sha256 1a2b3c4d5e6f708192a3b4c5d6e7f801",
 	Args:    []string{"host"},
 	Inputs:  secretsInputs(secrets.HostName("Which host?"), secrets.FromInput, secrets.EnrollSumInput),
@@ -91,8 +91,8 @@ var SecretsHostEnroll = &engine.Flow{
 			"The record and the empty file, in one commit signed with your key, if this checkout signs; hosts accept only signed commits. Push the branch afterwards.")),
 		secrets.Updating(retitled(secrets.Commit("host-enroll: {{.host}}, {{.record_change}}", "enroll"),
 			"Commit the updated record",
-			"Only for a host enrolled with this identity whose record names no bundle key, or another, or deploy keys its file no longer names: the record alone, "+
-				"as host-enroll: {{.host}}, its bundle key, or host-enroll: {{.host}}, its deploy keys removed. Push the branch afterwards.")),
+			"Only for a host enrolled with this identity whose record names no bundle key, or another, or deploy keys its file no longer names, or none where its file names some: the record alone, "+
+				"as host-enroll: {{.host}}, its bundle key, host-enroll: {{.host}}, its deploy keys removed, or host-enroll: {{.host}}, its deploy keys added. Push the branch afterwards.")),
 		secrets.Unless(secrets.CloseWork()),
 		secrets.Creating(deployKeyText("")),
 	},

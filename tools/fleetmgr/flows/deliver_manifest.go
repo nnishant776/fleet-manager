@@ -362,6 +362,8 @@ func (r *deliveryRun) readSecrets() {
 			h.repoAddr = addr
 			if err := r.readHostSecrets(h); errors.Is(err, errNoBundleKey) {
 				r.skip(h, fmt.Sprintf(noBundleKeyReason, h.name))
+			} else if errors.Is(err, errLeavingWithoutKeys) {
+				r.skip(h, fmt.Sprintf(leavingWithoutKeysReason, h.name))
 			} else if err != nil {
 				r.fail(h, err)
 			}
@@ -374,6 +376,14 @@ func (r *deliveryRun) readSecrets() {
 const noBundleKeyReason = "its enrollment record names no bundle key: run fleetmgr host enroll %s to add one"
 
 var errNoBundleKey = errors.New("its enrollment record names no bundle key")
+
+// leavingWithoutKeysReason, with the host's name, is why a host moving back to
+// the forge whose enrollment record names no deploy key gets no last
+// delivery; errLeavingWithoutKeys is how readHostSecrets says so.
+const leavingWithoutKeysReason = "it no longer sets conf.fleet.delivery.url, so its last delivery would move it to the forge, " +
+	"but its enrollment record names no deploy keys to fetch from there with: fleetmgr host enroll %[1]s --forge makes and registers them first, then sends it"
+
+var errLeavingWithoutKeys = errors.New("its enrollment record names no deploy keys")
 
 func (r *deliveryRun) readHostSecrets(h *deliveryHost) error {
 	c, err := fleetmgr.CommitOf(r.x, h.repo, "refs/remotes/origin/host/"+h.name)
@@ -429,6 +439,12 @@ func (r *deliveryRun) readHostSecrets(h *deliveryHost) error {
 	}
 	if e.BundleRecipient == "" {
 		return errNoBundleKey
+	}
+	// A host moving back to the forge fetches from there with its deploy
+	// keys: without them its last delivery would leave it with nothing to
+	// fetch with.
+	if h.leaving && e.DeployKey == "" {
+		return errLeavingWithoutKeys
 	}
 	h.recipient = e.BundleRecipient
 	users, err := secrets.ListedUsers(file)

@@ -59,7 +59,13 @@ var HostEnroll = &engine.Flow{
 		"fleetmgr-secrets-sync runs without deploy keys. At ghcr.io this waits up to 20 minutes for the workflow's file, then syncs\n" +
 		"the host once. Then, once you confirm, the keys are deleted on the forge (with gh, or on the web page) and on the host,\n" +
 		"its record is updated and pushed, and the host is delivered again. Until the proof holds, the keys stay, and the run\n" +
-		"stops: run it again later. A host whose definition gives it a registry takes deliveries without --delivery too.",
+		"stops: run it again later. A host whose definition gives it a registry takes deliveries without --delivery too.\n" +
+		"\n" +
+		"With --forge, the last resort, a host that takes deliveries moves back to the forge. Its init makes its deploy keys again,\n" +
+		"its record is updated, \"its deploy keys added\", and pushed, and both keys are registered read-only. Then conf.fleet.delivery\n" +
+		"is taken out of its folder in the inventory (delivery.nix goes when it sets nothing else), committed, pushed and published;\n" +
+		"fleetmgr host deliver sends the host one last delivery, which holds that change; and once the registry has it, the host is\n" +
+		"synced until /etc/nixos fetches from the forge, and checked. --forge and --delivery cannot be given together.",
 	Example: "  fleetmgr host enroll pi1 --key ~/.ssh/admin_key --repo ~/Projects/secrets",
 	Args:    []string{"host"},
 	Inputs: []engine.Input{
@@ -86,7 +92,7 @@ var HostEnroll = &engine.Flow{
 		trialMinutesInput,
 		secrets.RepoInput,
 		secrets.RecoveryInput,
-		deliveryRegistryInput, deliveryIDInput,
+		deliveryRegistryInput, deliveryIDInput, forgeInput,
 		{Name: "switch-to", Prompt: "Configuration to switch the host to, if it needs a switch",
 			Help:     "A flake reference; defaults to the newest commit of " + fleetmgr.Upstream + "'s main, once it is signed by a key in the checkout's fleet/allowed_signers",
 			Optional: true, Default: func(*engine.Ctx) (string, error) { return "", nil }},
@@ -101,7 +107,7 @@ var HostEnroll = &engine.Flow{
 	Needs:   []string{"ssh", "ssh-agent", "ssh-add", "ssh-keygen", "ssh-keyscan", "git", "sops", "age"},
 	Cleanup: fleetmgr.StopAgent,
 	Steps: joinSteps(enrollDeliverySteps, []engine.Step{knowHostKeyStep, enrollAgentStep, adminSudoStep}, enrollIdentitySteps,
-		[]engine.Step{deliverEnrolledStep}, enrollChecksSteps, trialSwitchSteps(needsSwitch), enrollFinishSteps, deployKeysRemovalSteps),
+		[]engine.Step{deliverEnrolledStep}, enrollChecksSteps, trialSwitchSteps(needsSwitch), forgeSteps, enrollFinishSteps, deployKeysRemovalSteps),
 }
 
 var enrollAgentStep = engine.Step{
@@ -196,9 +202,9 @@ var (
 
 // takesDeliveries says whether this run sets the host up to take deliveries
 // from a registry: --delivery, or the address its definition has already
-// (lookAtHost reads it).
+// (lookAtHost reads it), unless --forge moves it back to the forge.
 func takesDeliveries(x *engine.Ctx) bool {
-	return x.Value("delivery_url") != "" || x.Value("delivery") != ""
+	return !toForge(x) && (x.Value("delivery_url") != "" || x.Value("delivery") != "")
 }
 
 // enrollChecksSteps make sure a switch can work before it is made.
@@ -329,12 +335,22 @@ id support >/dev/null 2>&1 && echo has_support=true || echo has_support=false`).
 		x.Values["config_url"] = url
 	}
 	// Without --delivery, the registry its definition gives it, if any: such a
-	// host takes deliveries all the same (takesDeliveries).
+	// host takes deliveries all the same (takesDeliveries). With --forge it is
+	// the registry the host leaves.
 	if x.Value("delivery_url") == "" {
-		if url, err := engine.Silently(x, nil, "nix", "eval", "--raw", x.Value("flake")+"#nixosConfigurations."+x.Value("host")+".config.conf.fleet.delivery.url"); err == nil && url != "" {
+		url, err := engine.Silently(x, nil, "nix", "eval", "--raw", x.Value("flake")+"#nixosConfigurations."+x.Value("host")+".config.conf.fleet.delivery.url")
+		switch {
+		case err != nil || url == "":
+		case toForge(x):
+			x.Values["leaving_url"] = url
+			x.UI.OK("its definition gives it a registry, " + url + ": --forge moves it back to the forge")
+		default:
 			x.Values["delivery_url"] = url
 			x.UI.OK("its definition gives it a registry, " + url + ": it takes its deliveries from there")
 		}
+	}
+	if toForge(x) && x.Value("leaving_url") == "" && x.Value("origin") == deliveryMirror {
+		x.UI.OK("its definition gives it no registry, but it still fetches from its delivery mirror: its last delivery moves it to the forge")
 	}
 	return nil
 }

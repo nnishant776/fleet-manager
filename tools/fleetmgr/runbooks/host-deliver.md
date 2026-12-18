@@ -34,6 +34,8 @@ only when a tip moves, never for time alone; a run that finds it past its window
 deletes delivery/\<host> on origin, but only once its registry holds the last delivery; if it
 never got there, a new manifest is signed. Later runs skip the host.
 CI pushes the last delivery under that manifest, as for any host, and never signs or deletes one.
+A leaving host whose enrollment record names no deploy keys gets no last delivery, as it would have
+nothing to fetch from the forge with: fleetmgr host enroll \<host> --forge makes and registers them first, then sends it.
 
 --protocol says how the files go. oci, the default, is all of the above. ssh is the escape hatch
 when the registry fails: no registry is asked, and for each host the file is built as for the

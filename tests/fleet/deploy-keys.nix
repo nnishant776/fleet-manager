@@ -15,7 +15,12 @@
 #   both keys on the forge (--deregister-with) and on laptop3, updates its
 #   record in a commit of its own, pushes it, and delivers laptop3 again;
 # - laptop3 takes that delivery at its next sync, with no keys; host check
-#   finds it well, with no note of keys; a third run has nothing to remove.
+#   finds it well, with no note of keys; a third run has nothing to remove;
+# - host enroll --forge, the last resort, moves it back: init makes new keys,
+#   the record names them ("its deploy keys added"), both are registered,
+#   delivery.nix goes from the inventory, host deliver sends the last
+#   delivery, and laptop3 is synced until it fetches from the forge; its next
+#   sync then takes the forge's tip with its new keys.
 # The VM cannot evaluate a real configuration, so the inventory is a stand-in
 # flake: its system activates the real one, and, once the host's folder has
 # delivery.nix, the real one's `delivery` specialisation, which takes the
@@ -273,6 +278,12 @@ let
       --key /home/git/admin --register-with /home/git/bin/register --deregister-with /home/git/bin/deregister \
       --delivery ${registryUrl} --delivery-id ${id} --yes
   '';
+  # The last resort: back to the forge, with deploy keys made and registered.
+  forgeEnroll = pkgs.writeShellScript "forge-enroll" ''
+    exec ${asMaintainer} fleetmgr host enroll laptop3 --flake /home/git/inv --repo /home/git/w --recovery "" \
+      --key /home/git/admin --register-with /home/git/bin/register --deregister-with /home/git/bin/deregister \
+      --forge --yes
+  '';
 in
 pkgs.testers.runNixOSTest {
   name = "fleet-deploy-keys";
@@ -528,5 +539,44 @@ pkgs.testers.runNixOSTest {
           status, out = run_enroll()
           assert status == 0, f"fleetmgr host enroll exited {status}"
           assert "it has no deploy keys" in out, "the removal was not skipped"
+
+      with subtest("--forge moves laptop3 back to the forge, with deploy keys made and registered"):
+          status, out = forge.execute("su git -c ${forgeEnroll} 2>&1")
+          print(out)
+          print(laptop3.execute("journalctl -u config-auto-update -n 120 --no-pager -o cat")[1])
+          out = flat(out)
+          assert status == 0, f"fleetmgr host enroll --forge exited {status}"
+          for want in [
+              "its definition gives it a registry, ${registryUrl}: --forge moves it back to the forge",
+              "committed: host-enroll: laptop3, its deploy keys added",
+              "hosts/laptop3/delivery.nix goes: it sets nothing but conf.fleet.delivery",
+              "committed: feat(hosts): laptop3 fetches from the forge again",
+              "its last: it moves back to the forge",
+              "laptop3 fetches from ${inventoryUrl}, took the commits of its last delivery, and its sync has no notice",
+              "it fetches from the forge, which needs its deploy keys",
+          ]:
+              assert want in out, f"output lacks {want!r}"
+          assert origin() == "${inventoryUrl}", origin()
+          assert key_files() == ["config_deploy_key", "config_deploy_key.pub", "secrets_deploy_key", "secrets_deploy_key.pub"], key_files()
+          ak = forge.succeed("cat /home/git/.ssh/authorized_keys")
+          for k in ["secrets_deploy_key", "config_deploy_key"]:
+              pub = laptop3.succeed(f"cut -d' ' -f1,2 /var/lib/fleet/{k}.pub").strip()
+              assert pub in ak, f"{k} is not registered"
+          assert "secrets_deploy_pubkey" in record(), record()
+          forge.succeed(
+              "su git -c 'git -C /var/lib/forge/secrets.git log -1 --format=%s host/laptop3'"
+              " | grep -qx 'host-enroll: laptop3, its deploy keys added'"
+          )
+          for ref in ["main", "host/laptop3"]:
+              forge.fail(f"su git -c 'git -C /var/lib/forge/inventory.git cat-file -e {ref}:hosts/laptop3/delivery.nix'")
+
+      with subtest("laptop3 syncs from the forge alone"):
+          status, log = sync()
+          assert status == 0, f"the sync failed:\n{log}"
+          assert origin() == "${inventoryUrl}", origin()
+          laptop3.fail("test -e /var/lib/fleet-sync/status")
+          tip = forge.succeed("su git -c 'git -C /var/lib/forge/inventory.git rev-parse host/laptop3'").strip()
+          assert laptop3.succeed("cat /var/lib/fleet-sync/accepted").strip() == tip
+          forge.succeed("su git -c 'ssh -o BatchMode=yes support@laptop3 sudo -n true'")
     '';
 }

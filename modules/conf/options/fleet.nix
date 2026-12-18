@@ -67,7 +67,8 @@ in
           forge loses them once `fleetmgr host enroll` has shown that it
           takes its deliveries.
           Unsetting this moves the host back to the forge, which needs its
-          deploy keys made and registered first. Needs `id`,
+          deploy keys made and registered first: `fleetmgr host enroll
+          <host> --forge` does both. Needs `id`,
           `conf.secrets.repo.url` (the identity) and `conf.fleet.repo.url`
           (still where the configuration lives, and what the host's records
           name). NixOS only.

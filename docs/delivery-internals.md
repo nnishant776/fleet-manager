@@ -1351,8 +1351,13 @@ back to the forge`. At `ghcr.io` your run signs the last manifest and starts
 the inventory's workflow, which pushes the last delivery under it, as for any
 host, and the host's line says so. The host takes it at its next sync, switches
 to a configuration without `url`, and from then on fetches from the forge with
-its deploy keys, which it needs to have: a host with none cannot move back yet.
-Its records stay as they were, since `accepted.url` was always
+its deploy keys. `fleetmgr host enroll <host> --forge` makes and registers
+them before the last delivery, for a host that has none, and records them on
+`host/<host>` in a commit of its own, `host-enroll: <host>, its deploy keys
+added`. `host deliver` has a
+guard for the rest: it skips a leaving host whose enrollment record names no
+deploy key, since the host would have nothing to fetch from the forge with, and
+CI skips it too. Its records stay as they were, since `accepted.url` was always
 `conf.fleet.repo.url`.
 
 The manifest is kept while the last delivery is inside its window, so a host
@@ -1367,6 +1372,18 @@ delivery: it runs what it has and shows as `stale`. CI never does any of this,
 since it signs nothing. A host that has a manifest but no `host/<name>` in
 the inventory is skipped, with the command to delete the tag if it was
 retired.
+
+`host enroll --forge` takes `conf.fleet.delivery` out of the host's folder with
+nixedit, which removes each binding of it, or of something inside it. A
+`delivery.nix` that sets nothing else is deleted. A place it cannot follow, such
+as `conf.fleet = common;`, is named when nothing else is found, so that you take
+it out by hand. The evaluation after the change decides: if the host's
+configuration still has a registry, the files are put back as they were.
+
+It checks the move by syncing the host, twice at most: the first sync takes the
+last delivery and switches, the second fetches from the forge. Then three
+checks: `/etc/nixos` fetches from `conf.fleet.repo.url`, the host took the
+commits of its last delivery, and its sync has no notice.
 
 ### Retiring a host
 
@@ -1463,8 +1480,7 @@ changes where the sync reads from, not what the keys can read: root on such a
 host can still fetch the whole inventory, with every host's definition, and
 every other host's branch of the secrets repository. So the last steps of `host
 enroll --delivery` and `host adopt --delivery` remove them, once the proof
-below holds. Until then they stay, so that the host can still go back to the
-forge.
+below holds. Until then they stay.
 
 ### The proof, and the removal
 

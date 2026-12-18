@@ -430,8 +430,14 @@ stops and says so. The run then makes the host's bundle key too. The steps
 are under
 [Moving a host to delivery](delivery-runbook.md#moving-a-host-to-delivery).
 
-**Moving back to the forge.** Remove `conf.fleet.delivery` from the host's
-definition (for `host enroll`'s, its `delivery.nix`) and publish. The host
+**Moving back to the forge.** Run `fleetmgr host enroll <host> --forge`. It
+makes and registers the host's deploy keys if it has none, takes
+`conf.fleet.delivery` out of the host's folder in the inventory, and sends the
+host its last delivery; then it syncs the host until it fetches from the forge.
+The steps are under
+[Moving a host back](delivery-runbook.md#moving-a-host-back). A host that still
+has its keys can also move back by removing `conf.fleet.delivery` from its
+definition (for `host enroll`'s, its `delivery.nix`) and publishing. The host
 fetches only from its registry, so publish makes it one last delivery, with the
 address and id of its manifest and the commit that moves it back; it takes it
 at its next sync and fetches from the forge from then on. At `ghcr.io` your
