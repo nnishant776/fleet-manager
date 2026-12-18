@@ -60,3 +60,13 @@ func TestDocumentedStepsShowTheirCommands(t *testing.T) {
 		t.Errorf("run: %v, ran %v", err, ran)
 	}
 }
+
+// A runbook page shows a command that sends a value first on stdin, with no
+// run to read the value from.
+func TestARunbookShowsACommandWithAFirstStdinValue(t *testing.T) {
+	c := Cmd("ssh", "{{.host}}", "script").StdinFrom("data").StdinSecretFirst("pw", "the sudo password")
+	want := []string{"ssh HOST script   # data on stdin"}
+	if got := commands(c); !reflect.DeepEqual(got, want) {
+		t.Errorf("commands = %q, want %q", got, want)
+	}
+}

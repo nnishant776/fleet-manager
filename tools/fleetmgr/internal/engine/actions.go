@@ -200,13 +200,15 @@ func (c *Command) spec(x *Ctx) (Spec, error) {
 	return s, nil
 }
 
+// shown is the command as a person reads it. A runbook page has no run, so
+// x is nil there, and a value that would come first on stdin is not known.
 func (c *Command) shown(x *Ctx, s Spec) string {
 	line := s.String()
 	if s.Dir != "" && s.Dir != "." {
 		line = "cd " + quote(s.Dir) + " && " + line
 	}
 	var on []string
-	if c.stdinFirst != "" && x.Values[c.stdinFirst] != "" {
+	if c.stdinFirst != "" && x != nil && x.Values[c.stdinFirst] != "" {
 		on = append(on, c.firstNote)
 	}
 	switch {
