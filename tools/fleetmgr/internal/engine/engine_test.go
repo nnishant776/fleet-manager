@@ -280,21 +280,6 @@ func TestWhenSkipsAStepWithItsReason(t *testing.T) {
 	}
 }
 
-func TestQuoteMatchesWhatAShellWouldNeed(t *testing.T) {
-	for in, want := range map[string]string{
-		"plain":                 "plain",
-		"/var/lib/fleet":        "/var/lib/fleet",
-		`["hotspot"]`:           `'["hotspot"]'`,
-		"it's":                  `'it'\''s'`,
-		"":                      "''",
-		"KEY=value with spaces": "'KEY=value with spaces'",
-	} {
-		if got := quote(in); got != want {
-			t.Errorf("quote(%q) = %s, want %s", in, got, want)
-		}
-	}
-}
-
 // detail is what the failed step reported, under the one-line summary.
 func detail(err error) string {
 	var s *StepError

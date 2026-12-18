@@ -1,6 +1,6 @@
 //go:build linux
 
-package engine
+package run
 
 import "syscall"
 
@@ -11,5 +11,5 @@ func childAttrs() *syscall.SysProcAttr {
 	return &syscall.SysProcAttr{Pdeathsig: syscall.SIGTERM, Setpgid: true}
 }
 
-// ChildrenEndWithParent: here a child ends with fleetmgr, however it ends.
+// ChildrenEndWithParent: here a child ends with this program, however it ends.
 const ChildrenEndWithParent = true

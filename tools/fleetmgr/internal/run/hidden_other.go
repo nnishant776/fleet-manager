@@ -1,13 +1,13 @@
 //go:build !linux
 
-package engine
+package run
 
 import (
 	"errors"
 	"os"
 )
 
-// hiddenFiles: files in memory are Linux's (memfd); elsewhere a flow passes
+// hiddenFiles: files in memory are Linux's (memfd); elsewhere a caller passes
 // such values in the environment instead (HiddenEnv without File).
 func hiddenFiles(entries []string) ([]string, []*os.File, error) {
 	if len(entries) > 0 {

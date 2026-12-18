@@ -205,7 +205,7 @@ func (c *Command) spec(x *Ctx) (Spec, error) {
 func (c *Command) shown(x *Ctx, s Spec) string {
 	line := s.String()
 	if s.Dir != "" && s.Dir != "." {
-		line = "cd " + quote(s.Dir) + " && " + line
+		line = "cd " + Quote(s.Dir) + " && " + line
 	}
 	var on []string
 	if c.stdinFirst != "" && x != nil && x.Values[c.stdinFirst] != "" {

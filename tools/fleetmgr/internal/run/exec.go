@@ -1,4 +1,7 @@
-package engine
+// Package run runs commands: a Spec is one command, fully expanded; a Runner
+// runs it. Exec runs commands for real, and Fake records them for tests.
+// It knows nothing of flows, steps or what a command is for.
+package run
 
 import (
 	"bytes"
@@ -39,11 +42,11 @@ type Spec struct {
 func (s Spec) String() string {
 	var b strings.Builder
 	for _, e := range s.Env {
-		b.WriteString(quote(e) + " ")
+		b.WriteString(Quote(e) + " ")
 	}
-	b.WriteString(quote(s.Name))
+	b.WriteString(Quote(s.Name))
 	for _, a := range s.Args {
-		b.WriteString(" " + quote(a))
+		b.WriteString(" " + Quote(a))
 	}
 	return b.String()
 }
@@ -59,23 +62,26 @@ type Runner interface {
 	Run(ctx context.Context, s Spec) (Result, error)
 }
 
-// Exec runs commands for real.
-type Exec struct{}
+// Exec runs commands for real. A command named Self, when Self is set, is
+// this program itself, run as the binary that is running, whether or not it
+// is on the PATH; SelfEnv, when set, is set to 1 in its environment.
+type Exec struct {
+	Self    string
+	SelfEnv string
+}
 
-func (Exec) Run(ctx context.Context, s Spec) (Result, error) {
+func (e Exec) Run(ctx context.Context, s Spec) (Result, error) {
 	name := s.Name
-	// A flow runs another fleetmgr command as "fleetmgr", which is how it is
-	// shown and typed; this binary runs it, whether or not it is on the PATH.
-	self := name == "fleetmgr"
+	self := e.Self != "" && name == e.Self
 	if self {
 		if exe, err := os.Executable(); err == nil {
 			name = exe
 		}
 	}
 	cmd := exec.CommandContext(ctx, name, s.Args...)
-	// An interrupted run asks the command to stop, rather than killing it, and
-	// gives it a moment: a fleet command run from a flow puts back what it
-	// changed, ssh closes its connection.
+	// A cancelled context asks the command to stop, rather than killing it,
+	// and gives it a moment to end cleanly: to put back what it changed, or
+	// to close its connection, as ssh does.
 	cmd.Cancel = func() error { return cmd.Process.Signal(syscall.SIGTERM) }
 	cmd.WaitDelay = 10 * time.Second
 	cmd.Dir = s.Dir
@@ -88,10 +94,8 @@ func (Exec) Run(ctx context.Context, s Spec) (Result, error) {
 	if len(s.Env) > 0 || len(s.Hidden) > 0 || len(fileEnv) > 0 || self {
 		cmd.Env = append(append(append(os.Environ(), s.Env...), s.Hidden...), fileEnv...)
 	}
-	if self {
-		// It is part of the flow that runs it, which alone keeps the answers
-		// of an unfinished run and prints the line that goes on.
-		cmd.Env = append(cmd.Env, SubrunEnv+"=1")
+	if self && e.SelfEnv != "" {
+		cmd.Env = append(cmd.Env, e.SelfEnv+"=1")
 	}
 	var out, errOut bytes.Buffer
 	if s.Interactive {
@@ -119,40 +123,10 @@ func (Exec) Run(ctx context.Context, s Spec) (Result, error) {
 	return res, err
 }
 
-// Fake records commands instead of running them, and answers with Respond.
-type Fake struct {
-	Ran     []Spec
-	Respond func(Spec) (Result, error)
-	Started []*FakeChild // see Start
-}
-
-func (f *Fake) Run(ctx context.Context, s Spec) (Result, error) {
-	// As exec does: a cancelled context starts nothing.
-	if err := ctx.Err(); err != nil {
-		return Result{Code: -1}, err
-	}
-	f.Ran = append(f.Ran, s)
-	if f.Respond == nil {
-		return Result{}, nil
-	}
-	return f.Respond(s)
-}
-
-// Commands lists what the fake ran, one string per command.
-func (f *Fake) Commands() []string {
-	out := make([]string, len(f.Ran))
-	for i, s := range f.Ran {
-		out[i] = s.String()
-	}
-	return out
-}
-
-// Quote is quote, for commands a flow writes for a shell itself, such as one
-// run on a host over ssh.
-func Quote(s string) string { return quote(s) }
-
-// quote leaves plain words alone and single-quotes the rest.
-func quote(s string) string {
+// Quote leaves plain words alone and single-quotes the rest, as a shell
+// would need: for a command line shown to a person, or written for a shell,
+// such as one run on a host over ssh.
+func Quote(s string) string {
 	if s == "" {
 		return "''"
 	}
