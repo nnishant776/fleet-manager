@@ -9,6 +9,7 @@ import (
 
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/book"
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/engine"
+	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/runbook"
 )
 
 // RunbookDir is where the runbooks live, from the top of the checkout.
@@ -93,7 +94,7 @@ func indexCommands() []book.Command {
 	for _, f := range All() {
 		cmds = append(cmds, book.Command{
 			Name:    "fleetmgr " + strings.Join(f.Path, " "),
-			Runbook: "../" + RunbookDir + "/" + engine.RunbookFile(f),
+			Runbook: "../" + RunbookDir + "/" + runbook.File(f),
 		})
 	}
 	return cmds
@@ -124,7 +125,7 @@ func writeDocs(x *engine.Ctx) error {
 	// The runbooks and the pictures are written whole, each set in a
 	// directory of its own.
 	sets := []*written{
-		{dir: out, files: engine.Runbooks(All()), ext: ".md", orphan: "no command writes it"},
+		{dir: out, files: runbook.Pages(All()), ext: ".md", orphan: "no command writes it"},
 		{dir: filepath.Join(guide, screenSub), files: screenFiles(), ext: ".svg", orphan: "no picture is drawn to it"},
 	}
 	for _, s := range sets {

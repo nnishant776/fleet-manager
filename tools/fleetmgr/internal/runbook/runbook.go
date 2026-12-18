@@ -1,19 +1,21 @@
-package engine
+// Package runbook writes every flow as a Markdown page, from its
+// description (engine.Describe), so that the pages say what the commands do
+// and cannot drift from them.
+package runbook
 
 import (
 	"fmt"
 	"strings"
+
+	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/engine"
 )
 
-// The runbooks: every flow as a Markdown page, written from its definition,
-// so that they say what the commands do and cannot drift from them.
+// File is the page a flow is written to, such as host-check.md.
+func File(f *engine.Flow) string { return strings.Join(f.Path, "-") + ".md" }
 
-// RunbookFile is the page a flow is written to, such as host-check.md.
-func RunbookFile(f *Flow) string { return strings.Join(f.Path, "-") + ".md" }
-
-// Runbooks renders a page for every flow and an index, README.md, keyed by
+// Pages renders a page for every flow and an index, README.md, keyed by
 // file name.
-func Runbooks(flows []*Flow) map[string]string {
+func Pages(flows []*engine.Flow) map[string]string {
 	pages := map[string]string{}
 	var index strings.Builder
 	index.WriteString(generated)
@@ -24,8 +26,8 @@ func Runbooks(flows []*Flow) map[string]string {
 		"no arguments offers these as a menu.\n\n")
 	index.WriteString("| Command | What it does |\n|---|---|\n")
 	for _, f := range flows {
-		pages[RunbookFile(f)] = Runbook(f)
-		fmt.Fprintf(&index, "| [`fleetmgr %s`](%s) | %s |\n", strings.Join(f.Path, " "), RunbookFile(f), cell(f.Short))
+		pages[File(f)] = Page(f)
+		fmt.Fprintf(&index, "| [`fleetmgr %s`](%s) | %s |\n", strings.Join(f.Path, " "), File(f), cell(f.Short))
 	}
 	pages["README.md"] = index.String()
 	return pages
@@ -33,9 +35,9 @@ func Runbooks(flows []*Flow) map[string]string {
 
 const generated = "<!-- Written by `fleetmgr docs` from tools/fleetmgr/flows; edit the flows, not this. -->\n\n"
 
-// Runbook renders one flow's page.
-func Runbook(f *Flow) string {
-	d := Describe(f)
+// Page renders one flow's page.
+func Page(f *engine.Flow) string {
+	d := engine.Describe(f)
 	var b strings.Builder
 	b.WriteString(generated)
 	fmt.Fprintf(&b, "# fleetmgr %s\n\n", d.Name)
@@ -77,9 +79,9 @@ func Runbook(f *Flow) string {
 			"if any found a problem.\n\n")
 	}
 	for i, s := range d.Steps {
-		fmt.Fprintf(&b, "%d. **%s.**", i+1, prose(DocText(s.Title)))
+		fmt.Fprintf(&b, "%d. **%s.**", i+1, prose(engine.DocText(s.Title)))
 		if s.Why != "" {
-			b.WriteString(" " + prose(DocText(s.Why)))
+			b.WriteString(" " + prose(engine.DocText(s.Why)))
 		}
 		b.WriteString("\n")
 		if len(s.Commands) > 0 {
@@ -91,7 +93,7 @@ func Runbook(f *Flow) string {
 		}
 		for _, text := range s.Shows {
 			b.WriteString("\n")
-			for _, line := range strings.Split(prose(DocText(text)), "\n") {
+			for _, line := range strings.Split(prose(engine.DocText(text)), "\n") {
 				b.WriteString("   > " + strings.TrimSpace(line) + "\n")
 			}
 		}

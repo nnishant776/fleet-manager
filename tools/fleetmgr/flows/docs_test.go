@@ -8,11 +8,12 @@ import (
 	"testing"
 
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/engine"
+	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/runbook"
 )
 
 // The runbooks in the repository are the ones the flows write.
 func TestRunbooksAreCurrent(t *testing.T) {
-	changed, gone := stale("../runbooks", engine.Runbooks(All()), ".md")
+	changed, gone := stale("../runbooks", runbook.Pages(All()), ".md")
 	if len(changed) > 0 || len(gone) > 0 {
 		t.Errorf("the runbooks are out of date (to write: %v, to remove: %v): run `go run . docs --yes` in tools/fleetmgr and commit them",
 			changed, gone)
@@ -20,7 +21,7 @@ func TestRunbooksAreCurrent(t *testing.T) {
 }
 
 func TestRunbookShowsFlagsStepsAndCommands(t *testing.T) {
-	page := engine.Runbook(SupportKeyRotate)
+	page := runbook.Page(SupportKeyRotate)
 	for _, want := range []string{
 		"# fleetmgr support-key rotate\n",
 		"fleetmgr support-key rotate [HOST] [flags]",
@@ -36,7 +37,7 @@ func TestRunbookShowsFlagsStepsAndCommands(t *testing.T) {
 			t.Errorf("page lacks %q:\n%s", want, page)
 		}
 	}
-	if install := engine.Runbook(Install); !strings.Contains(install, "| `-d`, `--disk` |") ||
+	if install := runbook.Page(Install); !strings.Contains(install, "| `-d`, `--disk` |") ||
 		!strings.Contains(install, "may be given more than once") {
 		t.Errorf("install's flags:\n%s", install)
 	}

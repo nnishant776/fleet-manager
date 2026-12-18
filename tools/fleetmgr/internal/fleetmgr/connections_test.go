@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/engine"
+	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/runbook"
 )
 
 // option is the value of ssh's -o name=value in a command, or "".
@@ -202,7 +203,7 @@ func TestTheConnectionsDirectoryFitsASocketPath(t *testing.T) {
 // while a live run, which runs them, shows them (TestHostLoginsShareOneConnectionPerRun).
 func TestTheRunbookLeavesOutTheSharing(t *testing.T) {
 	f := &engine.Flow{Path: []string{"t"}, Title: "t", Short: "t", Steps: []engine.Step{{Title: "a", Do: OnHost("id -un")}}}
-	page := engine.Runbook(f)
+	page := runbook.Page(f)
 	if strings.Contains(page, "Control") || !strings.Contains(page, "-o ConnectTimeout=10 USER@ADDRESS 'id -un'") {
 		t.Errorf("the runbook says:\n%s", page)
 	}
