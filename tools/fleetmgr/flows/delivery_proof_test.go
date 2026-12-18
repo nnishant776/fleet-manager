@@ -29,7 +29,7 @@ func (h proofHost) Run(ctx context.Context, spec engine.Spec) (engine.Result, er
 	}
 	script := spec.Args[len(spec.Args)-1]
 	switch {
-	case strings.Contains(script, "optional_keys"):
+	case strings.Contains(script, "accepted_host="):
 		return engine.Result{Stdout: h.answer(*h.syncs)}, nil
 	case strings.Contains(script, "systemctl start config-auto-update"):
 		*h.syncs++
@@ -88,7 +88,7 @@ func (p *proofRun) taken(etag string) string {
 		"last.etag=\"" + etag + "\"\nlast.seq=1\nlast.not_after=" + delivery.FormatTime(m.NotAfter) + "\n" +
 		"last.tagger_date=" + delivery.FormatTime(p.tag.Tagger) + "\nlast.format=1\nlast.source=registry\n" +
 		"accepted=" + m.Config + "\naccepted_host=" + m.Secrets + "\nnotice=\n" +
-		"key_file=secrets_deploy_key\nkey_file=config_deploy_key\noptional_keys=true\n"
+		"key_file=secrets_deploy_key\nkey_file=config_deploy_key\n"
 }
 
 // onForge is the host's answer before its first delivery: it runs the
@@ -96,7 +96,7 @@ func (p *proofRun) taken(etag string) string {
 func (p *proofRun) onForge() string {
 	m := p.tag.Manifest
 	return "origin=ssh://git@forge/srv/inventory.git\naccepted=" + m.Config + "\naccepted_host=" + m.Secrets + "\nnotice=\n" +
-		"key_file=secrets_deploy_key\noptional_keys=true\n"
+		"key_file=secrets_deploy_key\n"
 }
 
 // A host that took the delivery is proven at once, with no sync.
@@ -109,7 +109,7 @@ func TestTheProofHoldsForAHostThatTookItsDelivery(t *testing.T) {
 	if x.Value("delivery_proven") != "true" || p.syncs != 0 {
 		t.Errorf("proven %q after %d syncs\n%s", x.Value("delivery_proven"), p.syncs, p.f.out)
 	}
-	if out := flat(p.f.out.String()); !strings.Contains(out, "its fleetmgr-secrets-sync runs without deploy keys") {
+	if out := flat(p.f.out.String()); !strings.Contains(out, "desk1 fetches from its delivery mirror, took the delivery delivery/desk1 names") {
 		t.Errorf("output:\n%s", out)
 	}
 }
@@ -160,20 +160,6 @@ func TestTheProofStopsWithTheKeysKept(t *testing.T) {
 				t.Errorf("syncs %d, output lacks %q:\n%s", p.syncs, c.want, out)
 			}
 		})
-	}
-}
-
-// A host whose own fleetmgr-secrets-sync makes deploy keys anyway keeps
-// them: removing them would have its next init make them again.
-func TestTheProofStopsOnToolsThatMakeKeysAnyway(t *testing.T) {
-	p := newProofRun(t)
-	x := p.ctx(states(strings.Replace(p.taken(p.etag), "optional_keys=true", "optional_keys=false", 1)))
-	err := proveDelivery(x)
-	if err == nil || !strings.Contains(err.Error(), "sync desk1 to a fleet-manager that runs without deploy keys, then run this again") {
-		t.Fatalf("err = %v\n%s", err, p.f.out)
-	}
-	if x.Value("delivery_proven") == "true" {
-		t.Error("proven")
 	}
 }
 

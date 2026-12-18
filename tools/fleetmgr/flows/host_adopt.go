@@ -44,8 +44,8 @@ var HostAdopt = &engine.Flow{
 		"Then it commits, pushes, and publishes the host's branch.\n" +
 		"\n" +
 		"Then the machine is brought under the fleet, as fleetmgr host enroll brings a host: its identity, its\n" +
-		"branch of the secrets repository, its keys registered. It stops, enrolling nothing, when the\n" +
-		"fleetmgr-secrets-sync that makes its identity makes no bundle key. The passwords and login keys of\n" +
+		"branch of the secrets repository, its keys registered. It stops, enrolling nothing, when its\n" +
+		"enrollment file names no bundle key. The passwords and login keys of\n" +
 		"the accounts its configuration takes from the secrets are stored there as the machine has them, so\n" +
 		"that everyone keeps theirs, with support's from --support-keys. After the checks of a switch, and a\n" +
 		"list of the services that would stop, it switches for a trial (--trial-minutes): unless support logs\n" +

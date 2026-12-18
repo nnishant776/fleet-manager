@@ -873,7 +873,7 @@ func TestEnrollLeavesARecordThatNamesTheBundleKey(t *testing.T) {
 }
 
 // withoutBundleKey makes the host's init leave an enrollment file that names
-// no bundle key, as a fleetmgr-secrets-sync from before bundle keys does.
+// no bundle key.
 func withoutBundleKey(respond func(engine.Spec) (engine.Result, error)) func(engine.Spec) (engine.Result, error) {
 	doc := strings.Replace(enrollDoc, "bundle_recipient: age1pq1testbundle\n", "", 1)
 	sum := sha256.Sum256([]byte(doc))
@@ -885,9 +885,12 @@ func withoutBundleKey(respond func(engine.Spec) (engine.Result, error)) func(eng
 	}
 }
 
-func TestEnrollStopsWhenTheHostsOwnInitMakesNoBundleKey(t *testing.T) {
+// noBundleKeyWant is the stop for an enrollment file that names no bundle key.
+const noBundleKeyWant = "the enrollment file from pi names no bundle key: sync pi to the inventory's pin (fleetmgr host sync pi), then run this again"
+
+func TestEnrollStopsWhenTheEnrollmentFileNamesNoBundleKey(t *testing.T) {
 	err, fake, out := runEnroll(t, withoutBundleKey(enrollHost(false, false, false)))
-	want := "pi's own fleetmgr-secrets-sync makes no bundle key: sync pi to a fleet-manager that has bundle keys, then run this again"
+	want := noBundleKeyWant
 	if err == nil || !strings.Contains(err.Error()+out, want) {
 		t.Fatalf("got %v\n%s", err, out)
 	}
@@ -898,9 +901,9 @@ func TestEnrollStopsWhenTheHostsOwnInitMakesNoBundleKey(t *testing.T) {
 	}
 }
 
-func TestEnrollStopsWhenTheCommitsInitMakesNoBundleKey(t *testing.T) {
+func TestEnrollStopsWhenTheFileOfAHostWithoutToolsNamesNoBundleKey(t *testing.T) {
 	err, fake, out := runSwitch(t, noTooling(withoutBundleKey(enrollHost(false, false, false))))
-	want := "the fleet-manager commit " + enrollMain[:12] + ", whose fleetmgr-secrets-sync ran on pi, makes no bundle key: pin a fleet-manager that has bundle keys, then run this again"
+	want := noBundleKeyWant
 	if err == nil || !strings.Contains(err.Error()+out, want) {
 		t.Fatalf("got %v\n%s", err, out)
 	}
@@ -936,10 +939,10 @@ func TestEnrollDryRunNotesAFileWithNoBundleKeyAndGoesOn(t *testing.T) {
 		"host": "pi", "flake": "/no/such/flake", "key": "/keys/home", "repo": t.TempDir(), "recovery": "",
 		"forge": "true", "register-with": "cat >> /forge/authorized_keys", "sync": "false",
 	})
-	if err != nil && strings.Contains(err.Error(), "makes no bundle key") {
+	if err != nil && strings.Contains(err.Error(), "names no bundle key: sync") {
 		t.Fatalf("stopped in a dry run: %v\n%s", err, &out)
 	}
-	if !strings.Contains(out.String(), "the file names no bundle key yet") {
+	if !strings.Contains(out.String(), "dry run: the file names no bundle key, which a real run's init makes") {
 		t.Errorf("no note:\n%s", &out)
 	}
 }

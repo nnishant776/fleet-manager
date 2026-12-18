@@ -19,7 +19,6 @@ const (
 	noKeysReason       = "it has no deploy key: it takes its secrets from its deliveries"
 	noConfigKeyReason  = "it has no configuration key: it takes its configuration from its deliveries"
 	noKeysEnrollDoc    = "version: 1\nhost: pi\ncreated: 2026-10-18T12:14:02Z\nage_recipient: age1pq1testrecipient\nbundle_recipient: age1pq1testbundle\n"
-	deliveryProbe      = "$(fleetmgr-secrets-sync --help 2>&1 | grep -q -e --deploy-keys && echo --deploy-keys)"
 	registryForTesting = "oci://registry.example.org/example-org/fleet"
 )
 
@@ -76,14 +75,14 @@ func enrollFileIs(base func(engine.Spec) (engine.Result, error), doc string) fun
 
 func initRuns(f *engine.Fake) []engine.Spec { return ranMatching(f, "fleetmgr-secrets-sync init") }
 
-func TestEnrollInitProbesForDeployKeysOnAForgeHost(t *testing.T) {
+func TestEnrollInitAsksForDeployKeysOnAForgeHost(t *testing.T) {
 	err, fake, out := runEnrollWith(t, enrollHost(false, false, false), nil)
 	if err != nil {
 		t.Fatalf("%v\n%s", err, out)
 	}
 	runs := initRuns(fake)
-	if len(runs) != 1 || !strings.Contains(runs[0].String(), deliveryProbe) {
-		t.Errorf("init did not carry the probe for --deploy-keys: %v\n%s", runs, out)
+	if len(runs) != 1 || !strings.Contains(runs[0].String(), "--host pi --deploy-keys") || strings.Contains(runs[0].String(), "--help") {
+		t.Errorf("init did not ask for --deploy-keys, alone: %v\n%s", runs, out)
 	}
 }
 

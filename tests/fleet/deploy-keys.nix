@@ -537,7 +537,7 @@ pkgs.testers.runNixOSTest {
           forge.succeed("iptables -D INPUT -s ${nodes.laptop3.networking.primaryIPAddress} -p tcp --dport 443 -j REJECT")
           status, out = run_enroll()
           assert status == 0, f"fleetmgr host enroll exited {status}"
-          for want in ["its fleetmgr-secrets-sync runs without deploy keys",
+          for want in ["laptop3 fetches from its delivery mirror, took the delivery delivery/laptop3 names",
                        "deleted it from the secrets repository", "deleted it from the configuration repository",
                        "deleted the key files on laptop3", "its enrollment file names no deploy keys",
                        "committed: host-enroll: laptop3, its deploy keys removed"]:

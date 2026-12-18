@@ -4,7 +4,6 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
-	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -29,8 +28,6 @@ type hostStub struct {
 	revision string
 	// etag is what the freshness record names; empty for the file's own.
 	etag string
-	// noInbox makes the inbox script exit 3.
-	noInbox bool
 }
 
 func (s *hostStub) Run(ctx context.Context, spec engine.Spec) (engine.Result, error) {
@@ -45,9 +42,6 @@ func (s *hostStub) Run(ctx context.Context, spec engine.Spec) (engine.Result, er
 	case cmd == "id -un; hostname":
 		return engine.Result{Stdout: "support\ndesk1\n"}, nil
 	case strings.Contains(cmd, hostInbox+"/.incoming"):
-		if s.noInbox {
-			return engine.Result{Code: 3}, errors.New("exit status 3")
-		}
 		s.file = []byte(spec.Stdin)
 		return engine.Result{}, nil
 	case strings.HasSuffix(cmd, "systemctl start config-auto-update"):
@@ -168,15 +162,11 @@ func TestDeliverSendsOverSSH(t *testing.T) {
 }
 
 // A host whose record names another file did not take this one, and the run
-// says so; a host with no inbox is told to use its registry first.
+// says so.
 func TestDeliverOverSSHFailsWhenTheHostDoesNotTakeIt(t *testing.T) {
 	f, _, _, err := sshRun(t, func(s *hostStub) { s.etag = strings.Repeat("a", 64) })
 	if err == nil || !strings.Contains(flat(f.out.String()), "did not take the file") {
 		t.Errorf("another etag: %v\n%s", err, f.out)
-	}
-	f, _, _, err = sshRun(t, func(s *hostStub) { s.noInbox = true })
-	if err == nil || !strings.Contains(flat(f.out.String()), "has no inbox") {
-		t.Errorf("no inbox: %v\n%s", err, f.out)
 	}
 }
 

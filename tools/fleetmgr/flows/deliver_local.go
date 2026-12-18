@@ -174,22 +174,15 @@ func (r *deliveryRun) send(h *deliveryHost, body []byte) error {
 	x.UI.OK("support at " + h.name + ": " + detail)
 
 	// Root takes it whole or not at all: a file beside it, moved into place.
-	// A host whose system has no inbox would never read it.
 	limit := h.settings.MaxBytes
 	if limit <= 0 {
 		limit = defaultMaxBytes
 	}
-	script := fmt.Sprintf("sudo -n sh -c 'test -d %[1]s || exit 3; umask 077; "+
+	script := fmt.Sprintf("sudo -n sh -c 'umask 077; "+
 		"head -c %[2]d > %[1]s/.incoming && mv -f %[1]s/.incoming %[1]s/%[3]s.age'", hostInbox, limit+1, h.settings.ID)
 	x.Values["delivery_file"] = string(body)
 	if _, err := fleetmgr.OnHost(script).StdinFrom("delivery_file").StdinNote("its file").
-		Explain(func(res engine.Result) string {
-			if res.Code == 3 {
-				return h.name + " has no inbox: the system it runs is older than delivery over SSH. Deliver it through its registry, " +
-					"or have it sync once from its registry, before using --protocol ssh"
-			}
-			return ""
-		}).OK(fmt.Sprintf("copied its file, %d bytes, into its inbox", len(body))).Run(x); err != nil {
+		OK(fmt.Sprintf("copied its file, %d bytes, into its inbox", len(body))).Run(x); err != nil {
 		return err
 	}
 

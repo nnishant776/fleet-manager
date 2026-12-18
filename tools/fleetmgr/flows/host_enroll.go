@@ -40,9 +40,9 @@ var HostEnroll = &engine.Flow{
 		"\n" +
 		"On a host that is enrolled already, it completes the identity: init makes a key the host lacks,\n" +
 		"such as its bundle key, and when the enrollment file names a bundle key the record on host/<host>\n" +
-		"lacks, or another one, the record is updated in a commit of its own and pushed. That needs a host\n" +
-		"whose fleetmgr-secrets-sync makes bundle keys: when it makes none, the run stops, and enrolls\n" +
-		"nothing. A host that takes deliveries is then delivered again, to the bundle key its record names.\n" +
+		"lacks, or another one, the record is updated in a commit of its own and pushed. An enrollment\n" +
+		"file that names no bundle key stops the run, which then enrolls nothing. A host that takes\n" +
+		"deliveries is then delivered again, to the bundle key its record names.\n" +
 		"\n" +
 		"The switch is a trial. The host fetches its secrets first, so that the new system has\n" +
 		"support's keys. The new system is activated with a timer armed that brings back the one\n" +
@@ -68,9 +68,9 @@ var HostEnroll = &engine.Flow{
 		"\n" +
 		"A host that takes deliveries and still has deploy keys, from the time it fetched from the forge, loses them at the end,\n" +
 		"once it is proven to take its deliveries: /etc/nixos fetches from its delivery mirror, it took the delivery its manifest\n" +
-		"names (and the registry's newest file), its syncs took that delivery's commits, its sync has no notice, and its\n" +
-		"fleetmgr-secrets-sync runs without deploy keys. At ghcr.io this waits up to 20 minutes for the workflow's file, then syncs\n" +
-		"the host once. Then, once you confirm, the keys are deleted on the forge (with gh, or on the web page) and on the host,\n" +
+		"names (and the registry's newest file), its syncs took that delivery's commits, and its sync has no notice. At\n" +
+		"ghcr.io this waits up to 20 minutes for the workflow's file, then syncs the host once. Then, once you confirm, the\n" +
+		"keys are deleted on the forge (with gh, or on the web page) and on the host,\n" +
 		"its record is updated and pushed, and the host is delivered again. Until the proof holds, the keys stay, and the run\n" +
 		"stops: run it again later.\n" +
 		"\n" +
@@ -159,7 +159,6 @@ var enrollIdentitySteps = []engine.Step{
 		Title: "Create or complete {{.host}}'s identity",
 		Why: "Its age key decrypts its secrets and its bundle key opens the bundles delivered to it. A host that fetches from the forge has its deploy keys too: the secrets key fetches its secrets, and its configuration key a private configuration. " +
 			"A host that takes deliveries needs neither, and its init makes none. All are made on the host and never leave it; init makes only what is missing, so a host that lacks one of them, such as the bundle key, gets that one and keeps the rest. " +
-			"A host whose own fleetmgr-secrets-sync is from before bundle keys makes none, and the run stops at the next step. " +
 			"A host without fleetmgr's tools yet runs init from the fleet-manager commit checked above, before its switch, which for a private configuration needs the key.",
 		When: func(x *engine.Ctx) (bool, string) {
 			deployKeys := takesDeliveries(x) || x.Value("has_secrets_key") == "true" && x.Value("has_config_key") == "true"
@@ -172,7 +171,7 @@ var enrollIdentitySteps = []engine.Step{
 	},
 	{
 		Title: "Copy its enrollment file here",
-		Why:   "It holds the public halves only. Copied over SSH to a host whose key is known, so it cannot be swapped on the way; the checksums must match. A file that names no bundle key stops the run: the host's fleetmgr-secrets-sync is from before bundle keys.",
+		Why:   "It holds the public halves only. Copied over SSH to a host whose key is known, so it cannot be swapped on the way; the checksums must match. A file that names no bundle key stops the run.",
 		Do:    engine.Func(copyEnrollment),
 	},
 	{
@@ -471,13 +470,11 @@ func writePinnedKeys(x *engine.Ctx) error {
 // createIdentity runs fleetmgr-secrets-sync init: the host's own, or, on a host
 // without fleetmgr's tools yet, the one of the fleet-manager commit checked for
 // the switch, with nix run. A host that fetches from the forge gets its deploy
-// keys, with --deploy-keys; a fleetmgr-secrets-sync from before that flag
-// makes them without it, and takes none, so the flag goes only to one whose
-// help names it. A host that takes deliveries gets none.
+// keys, with --deploy-keys. A host that takes deliveries gets none.
 func createIdentity(x *engine.Ctx) error {
 	x.Values["deploy_keys_arg"] = ""
 	if !takesDeliveries(x) {
-		x.Values["deploy_keys_arg"] = ` $(fleetmgr-secrets-sync --help 2>&1 | grep -q -e --deploy-keys && echo --deploy-keys)`
+		x.Values["deploy_keys_arg"] = " --deploy-keys"
 	}
 	cmd := "sudo -n fleetmgr-secrets-sync init --state /var/lib/fleet --host {{.host}}{{.deploy_keys_arg}}"
 	if x.Value("has_tooling") != "true" {
@@ -492,10 +489,6 @@ func createIdentity(x *engine.Ctx) error {
 		}
 		flake := engine.Quote(installerAttr(x, "fleetmgr-secrets-sync"))
 		x.Values["init_flake"] = flake
-		if !takesDeliveries(x) {
-			x.Values["deploy_keys_arg"] = " $(sudo -n nix --extra-experimental-features 'nix-command flakes' run " + flake +
-				" -- --help 2>&1 | grep -q -e --deploy-keys && echo --deploy-keys)"
-		}
 		cmd = "sudo -n nix --extra-experimental-features 'nix-command flakes' run {{.init_flake}} -- init --state /var/lib/fleet --host {{.host}}{{.deploy_keys_arg}}"
 	}
 	_, err := fleetmgr.OnAdmin(cmd).OK("created under /var/lib/fleet").
@@ -713,9 +706,9 @@ func copyEnrollmentWith(x *engine.Ctx, on func(string) *engine.Command) error {
 	}
 	if e.BundleRecipient == "" {
 		if x.Options.DryRun {
-			x.UI.Note("the file names no bundle key yet; init would make one if the host's tools have bundle keys")
+			x.UI.Note("dry run: the file names no bundle key, which a real run's init makes")
 		} else {
-			return noBundleKey(x)
+			return noBundleKey(x.Value("host"))
 		}
 	}
 	// A host that fetches from the forge fetches its secrets with its deploy
@@ -737,18 +730,11 @@ func copyEnrollmentWith(x *engine.Ctx, on func(string) *engine.Command) error {
 	return nil
 }
 
-// noBundleKey is the error for an enrollment file that names no bundle key:
-// the fleetmgr-secrets-sync that made it is from before bundle keys.
-func noBundleKey(x *engine.Ctx) error {
-	host := x.Value("host")
-	if x.Value("has_tooling") == "true" {
-		return fmt.Errorf("%s's own fleetmgr-secrets-sync makes no bundle key: sync %s to a fleet-manager that has bundle keys, then run this again", host, host)
-	}
-	rev := x.Value("installer_rev")
-	if len(rev) > 12 {
-		rev = rev[:12]
-	}
-	return fmt.Errorf("the fleet-manager commit %s, whose fleetmgr-secrets-sync ran on %s, makes no bundle key: pin a fleet-manager that has bundle keys, then run this again", rev, host)
+// noBundleKey is the error for an enrollment file that names no bundle key,
+// which stops the run: a host that took deliveries without one could open
+// none of them.
+func noBundleKey(host string) error {
+	return fmt.Errorf("the enrollment file from %s names no bundle key: sync %s to the inventory's pin (fleetmgr host sync %s), then run this again", host, host, host)
 }
 
 // cutLast splits off the last line.

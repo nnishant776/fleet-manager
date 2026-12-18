@@ -54,7 +54,7 @@ var deployKeysRemovalSteps = []engine.Step{
 		Title: "Prove {{.host}} takes its deliveries",
 		Why: "Its deploy keys go only once it is shown to take its configuration and secrets from its registry: /etc/nixos fetches from its delivery mirror; " +
 			"the delivery it took last is the one delivery/{{.host}} names, and, from the registry, the registry's newest file; its syncs took that delivery's commits; " +
-			"its sync has no notice; and its fleetmgr-secrets-sync runs without deploy keys. " +
+			"and its sync has no notice. " +
 			"At ghcr.io the first file comes a few minutes after the manifest, from the inventory's workflow: until the registry has it, this asks every 30 seconds, for up to 20 minutes. " +
 			"Then it syncs the host once and looks again. When something still does not hold, the run stops here, and the keys stay.",
 		When: keysToRemove,
@@ -127,7 +127,6 @@ type hostDelivery struct {
 	acceptedHost string            // /var/lib/fleet/accepted/host
 	notice       string            // the kind of the sync's notice, if any
 	keyFiles     []string          // the deploy keys it has files of
-	optionalKeys bool              // its fleetmgr-secrets-sync makes deploy keys only when asked
 }
 
 // deliveryLookScript prints what the proof reads, one fact a line; the
@@ -140,8 +139,7 @@ echo "accepted_host=$(sudo -n cat /var/lib/fleet/accepted/host 2>/dev/null)"
 echo "notice=$(sudo -n sed -n 's/^kind=//p' /var/lib/fleet-sync/status 2>/dev/null)"
 for k in secrets_deploy_key config_deploy_key; do
   if sudo -n test -e /var/lib/fleet/$k || sudo -n test -e /var/lib/fleet/$k.pub; then echo "key_file=$k"; fi
-done
-fleetmgr-secrets-sync --help 2>&1 | grep -q -e --deploy-keys && echo optional_keys=true || echo optional_keys=false`
+done`
 
 // lookAtDelivery reads the host's side of the proof, as support.
 func lookAtDelivery(x *engine.Ctx) (hostDelivery, error) {
@@ -168,8 +166,6 @@ func lookAtDelivery(x *engine.Ctx) (hostDelivery, error) {
 			s.notice = v
 		case k == "key_file":
 			s.keyFiles = append(s.keyFiles, v)
-		case k == "optional_keys":
-			s.optionalKeys = v == "true"
 		}
 	}
 	return s, nil
@@ -271,15 +267,10 @@ func proveDelivery(x *engine.Ctx) error {
 		return nil
 	}
 	stay := "the deploy keys stay until " + host + " has taken a delivery: run fleetmgr host enroll " + host + " again"
-	s, err := proveTaken(x, stay)
-	if err != nil {
+	if _, err := proveTaken(x, stay); err != nil {
 		return err
 	}
-	if !s.optionalKeys {
-		return fmt.Errorf("%s's fleetmgr-secrets-sync makes deploy keys whether asked to or not: sync %s to a fleet-manager that runs without deploy keys, then run this again", host, host)
-	}
 	x.UI.OK(host + " fetches from its delivery mirror, took the delivery delivery/" + host + " names, and its syncs took its commits, with no notice")
-	x.UI.OK("its fleetmgr-secrets-sync runs without deploy keys")
 	x.Values["delivery_proven"] = "true"
 	return nil
 }

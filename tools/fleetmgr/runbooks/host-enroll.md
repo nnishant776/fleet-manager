@@ -19,9 +19,9 @@ done already are skipped, so it can be run again after a failure.
 
 On a host that is enrolled already, it completes the identity: init makes a key the host lacks,
 such as its bundle key, and when the enrollment file names a bundle key the record on host/\<host>
-lacks, or another one, the record is updated in a commit of its own and pushed. That needs a host
-whose fleetmgr-secrets-sync makes bundle keys: when it makes none, the run stops, and enrolls
-nothing. A host that takes deliveries is then delivered again, to the bundle key its record names.
+lacks, or another one, the record is updated in a commit of its own and pushed. An enrollment
+file that names no bundle key stops the run, which then enrolls nothing. A host that takes
+deliveries is then delivered again, to the bundle key its record names.
 
 The switch is a trial. The host fetches its secrets first, so that the new system has
 support's keys. The new system is activated with a timer armed that brings back the one
@@ -47,9 +47,9 @@ its deliveries from there.
 
 A host that takes deliveries and still has deploy keys, from the time it fetched from the forge, loses them at the end,
 once it is proven to take its deliveries: /etc/nixos fetches from its delivery mirror, it took the delivery its manifest
-names (and the registry's newest file), its syncs took that delivery's commits, its sync has no notice, and its
-fleetmgr-secrets-sync runs without deploy keys. At ghcr.io this waits up to 20 minutes for the workflow's file, then syncs
-the host once. Then, once you confirm, the keys are deleted on the forge (with gh, or on the web page) and on the host,
+names (and the registry's newest file), its syncs took that delivery's commits, and its sync has no notice. At
+ghcr.io this waits up to 20 minutes for the workflow's file, then syncs the host once. Then, once you confirm, the
+keys are deleted on the forge (with gh, or on the web page) and on the host,
 its record is updated and pushed, and the host is delivered again. Until the proof holds, the keys stay, and the run
 stops: run it again later.
 
@@ -115,9 +115,9 @@ A value that is neither given nor has a default is asked for on a terminal.
 
 10. **Choose the commit to switch HOST to.** It does not run a configuration with secrets from this repository yet. Unless --switch-to names one, it gets a commit a key you trust has signed, as its own sync will take no other: for a private configuration the one fleetmgr install prep would install, otherwise the newest commit of main.
 
-11. **Create or complete HOST's identity.** Its age key decrypts its secrets and its bundle key opens the bundles delivered to it. A host that fetches from the forge has its deploy keys too: the secrets key fetches its secrets, and its configuration key a private configuration. A host that takes deliveries needs neither, and its init makes none. All are made on the host and never leave it; init makes only what is missing, so a host that lacks one of them, such as the bundle key, gets that one and keeps the rest. A host whose own fleetmgr-secrets-sync is from before bundle keys makes none, and the run stops at the next step. A host without fleetmgr's tools yet runs init from the fleet-manager commit checked above, before its switch, which for a private configuration needs the key.
+11. **Create or complete HOST's identity.** Its age key decrypts its secrets and its bundle key opens the bundles delivered to it. A host that fetches from the forge has its deploy keys too: the secrets key fetches its secrets, and its configuration key a private configuration. A host that takes deliveries needs neither, and its init makes none. All are made on the host and never leave it; init makes only what is missing, so a host that lacks one of them, such as the bundle key, gets that one and keeps the rest. A host without fleetmgr's tools yet runs init from the fleet-manager commit checked above, before its switch, which for a private configuration needs the key.
 
-12. **Copy its enrollment file here.** It holds the public halves only. Copied over SSH to a host whose key is known, so it cannot be swapped on the way; the checksums must match. A file that names no bundle key stops the run: the host's fleetmgr-secrets-sync is from before bundle keys.
+12. **Copy its enrollment file here.** It holds the public halves only. Copied over SSH to a host whose key is known, so it cannot be swapped on the way; the checksums must match. A file that names no bundle key stops the run.
 
 13. **Enroll HOST in the secrets repository.** fleetmgr secrets host-enroll creates its branch, host/HOST, with its empty file encrypted to it and to your recovery recipient, each step shown. For a host enrolled with this identity whose record lacks its bundle key, or names another, it updates the record alone.
 
@@ -179,7 +179,7 @@ A value that is neither given nor has a default is asked for on a terminal.
    $ fleetmgr host check HOST --address ADDRESS --flake FLAKE
    ```
 
-37. **Prove HOST takes its deliveries.** Its deploy keys go only once it is shown to take its configuration and secrets from its registry: /etc/nixos fetches from its delivery mirror; the delivery it took last is the one delivery/HOST names, and, from the registry, the registry's newest file; its syncs took that delivery's commits; its sync has no notice; and its fleetmgr-secrets-sync runs without deploy keys. At ghcr.io the first file comes a few minutes after the manifest, from the inventory's workflow: until the registry has it, this asks every 30 seconds, for up to 20 minutes. Then it syncs the host once and looks again. When something still does not hold, the run stops here, and the keys stay.
+37. **Prove HOST takes its deliveries.** Its deploy keys go only once it is shown to take its configuration and secrets from its registry: /etc/nixos fetches from its delivery mirror; the delivery it took last is the one delivery/HOST names, and, from the registry, the registry's newest file; its syncs took that delivery's commits; and its sync has no notice. At ghcr.io the first file comes a few minutes after the manifest, from the inventory's workflow: until the registry has it, this asks every 30 seconds, for up to 20 minutes. Then it syncs the host once and looks again. When something still does not hold, the run stops here, and the keys stay.
 
 38. **Remove HOST's deploy keys.** Asked first. Their registrations on the forge go first, as that is what ends their access, matched by the key itself; then the key files on the host; then init makes its enrollment file again, without them, and it is copied here and checked.
 
