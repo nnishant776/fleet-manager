@@ -15,6 +15,7 @@ import (
 	"sync"
 
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/engine"
+	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/run"
 )
 
 // Upstream is the public configuration repository.
@@ -241,7 +242,7 @@ func StartAgent(x *engine.Ctx) error {
 	x.Values["agent"] = filepath.Join(dir, "agent.sock")
 	x.Values["admin_forward"] = "yes"
 	s := engine.Spec{Name: "ssh-agent", Args: []string{"-D", "-a", x.Value("agent"), "-t", "3600"}, Ready: x.Value("agent")}
-	x.UI.Command(s.String())
+	x.UI.Command(run.Display(s, x.Options.DryRun))
 	child, err := x.Start(s)
 	if err != nil {
 		return fmt.Errorf("the one-key agent did not start: %w", err)

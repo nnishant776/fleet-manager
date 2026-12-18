@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+
+	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/run"
 )
 
 // Command is a step that runs one command. Build it with Cmd and the methods
@@ -52,21 +54,6 @@ func (c *Command) LiveOnly(args ...string) *Command {
 		}
 	}
 	panic(fmt.Sprintf("LiveOnly: %q are not among the arguments of %s", args, c.name))
-}
-
-// withoutLiveOnly is args, which line up with the command's own, without
-// those LiveOnly marked.
-func (c *Command) withoutLiveOnly(args []string) []string {
-	if len(c.liveOnly) == 0 {
-		return args
-	}
-	var kept []string
-	for i, a := range args {
-		if !c.liveOnly[i] {
-			kept = append(kept, a)
-		}
-	}
-	return kept
 }
 
 // Prepare runs f before the command is filled in from the values, each time
@@ -197,16 +184,14 @@ func (c *Command) spec(x *Ctx) (Spec, error) {
 	if v := x.Values[c.stdinFirst]; c.stdinFirst != "" && v != "" {
 		s.Stdin = v + "\n" + s.Stdin
 	}
+	s.StdinNote, s.LiveOnly = c.noteFor(x), c.liveOnly
 	return s, nil
 }
 
-// shown is the command as a person reads it. A runbook page has no run, so
-// x is nil there, and a value that would come first on stdin is not known.
-func (c *Command) shown(x *Ctx, s Spec) string {
-	line := s.String()
-	if s.Dir != "" && s.Dir != "." {
-		line = "cd " + Quote(s.Dir) + " && " + line
-	}
+// noteFor is what the line a person reads says goes on stdin. A runbook
+// page has no run, so x is nil there, and a value that would come first on
+// stdin is not known.
+func (c *Command) noteFor(x *Ctx) string {
 	var on []string
 	if c.stdinFirst != "" && x != nil && x.Values[c.stdinFirst] != "" {
 		on = append(on, c.firstNote)
@@ -217,10 +202,7 @@ func (c *Command) shown(x *Ctx, s Spec) string {
 	case c.stdinFrom != "":
 		on = append(on, c.stdinFrom)
 	}
-	if len(on) > 0 {
-		line += "   # " + strings.Join(on, ", then ") + " on stdin"
-	}
-	return line
+	return strings.Join(on, ", then ")
 }
 
 func (c *Command) run(x *Ctx) error {
@@ -240,12 +222,7 @@ func (c *Command) exec(x *Ctx, asQuietCheck bool) (Result, error) {
 	if err != nil {
 		return Result{}, err
 	}
-	if shown := s; x.Options.DryRun {
-		shown.Args = c.withoutLiveOnly(s.Args)
-		x.UI.Command(c.shown(x, shown))
-	} else {
-		x.UI.Command(c.shown(x, s))
-	}
+	x.UI.Command(run.Display(s, x.Options.DryRun))
 	// A dry run still looks, so that it shows what would really happen; it
 	// only leaves out what changes something.
 	if x.Options.DryRun && !c.readOnly {

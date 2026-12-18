@@ -3,6 +3,8 @@ package engine
 import (
 	"regexp"
 	"strings"
+
+	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/run"
 )
 
 // Doc is what a flow is, as data, for whatever shows it: a runbook page,
@@ -116,18 +118,17 @@ func commands(a Action) []string {
 	return nil
 }
 
+// doc is the command as a runbook shows it: as a dry run would, with the
+// values as names.
 func (c *Command) doc() string {
-	s := Spec{Name: DocText(c.name), Dir: DocText(c.dir)}
-	for i, a := range c.args {
-		if c.liveOnly[i] {
-			continue
-		}
+	s := Spec{Name: DocText(c.name), Dir: DocText(c.dir), StdinNote: c.noteFor(nil), LiveOnly: c.liveOnly}
+	for _, a := range c.args {
 		s.Args = append(s.Args, DocText(a))
 	}
 	for _, kv := range c.env {
 		s.Env = append(s.Env, DocText(kv))
 	}
-	return c.shown(nil, s)
+	return run.Display(s, true)
 }
 
 // shows is the fixed text an action shows, on its own or within a sequence.

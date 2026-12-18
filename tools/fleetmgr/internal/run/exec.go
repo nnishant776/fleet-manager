@@ -36,6 +36,13 @@ type Spec struct {
 	// Ready is, for a child (Start), a path whose appearance means it is
 	// ready, such as its socket.
 	Ready string
+
+	// What the line a person reads says (Display), and not what runs:
+	// StdinNote says what goes on stdin, such as "the key, then the plan";
+	// LiveOnly marks, by index, the arguments that matter to a live run
+	// only, such as the socket of a shared SSH connection.
+	StdinNote string
+	LiveOnly  map[int]bool
 }
 
 // String renders the command the way a person would type it.
