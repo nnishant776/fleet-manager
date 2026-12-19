@@ -329,7 +329,7 @@ sequenceDiagram
 ```
 
 1. The maintainer edits the inventory's `main`, signs the commit, merges it
-   locally and pushes. GitHub's merge buttons would drop the signature.
+   locally and pushes. A forge's merge buttons would drop the signature.
 2. The inventory's own CI runs `nix run .#check-purity`, so every host still
    evaluates.
 3. `fleetmgr inventory publish` checks that main's newest commit is signed by a
@@ -463,9 +463,10 @@ and inside its window, is a registry a little behind. That is a
 last delivery that carries that change, if it still has its deploy keys: the sync
 does not use them, and `fleetmgr host enroll` removes them once the host is
 shown to take its deliveries. For a host that has none, `fleetmgr host enroll
-<host> --forge` makes and registers them first, and does the whole move. At
-`ghcr.io` your run signs that last manifest and starts the inventory's
-workflow, which pushes the delivery under it. A host without it syncs exactly
+<host> --forge` makes and registers them first, and does the whole move. When
+your run has no credentials for the registry, as at `ghcr.io`, it signs that
+last manifest and starts the inventory's workflow, which pushes the delivery
+under it. A host without it syncs exactly
 as above.
 
 ## Secrets reach a host
@@ -868,17 +869,19 @@ locally and push.
 A push to `main` then builds static
 `fleetmgr` binaries for Linux and macOS, on x86_64 and aarch64. It publishes them
 as the latest release, `fleetmgr-<commit>`, with `SHA256SUMS` and a signed
-attestation of where each came from (`gh attestation verify`). The installer
+attestation of where each came from (on GitHub, `gh attestation verify`). The installer
 takes these binaries when it has no pinned commit; see
 [A new machine](#a-new-machine).
 
-**The tests.** CI runs the flake checks on GitHub's runners, each check in a
+**The tests.** CI runs the flake checks on the forge's runners (GitHub's, for
+fleet-manager itself), each check in a
 job of its own, side by side. Each push to a pull request runs the quick
 checks: those that evaluate, format and build without starting a machine,
 which include the check of this book. The VM tests run too once
 the pull request has the `vm-tests` label
-(`gh pr edit <number> --add-label vm-tests`), and on each push while it has
-it. A run by hand, `gh workflow run checks --ref <branch>`, runs them all. A
+(on GitHub, `gh pr edit <number> --add-label vm-tests`), and on each push
+while it has it. A run by hand (on GitHub, `gh workflow run checks --ref
+<branch>`) runs them all. A
 push to `main` does not run them again: a merge moves `main` to the commit
 its pull request already tested. The runners give KVM; a job without it fails
 at once. A check the workflow names in `SKIP` runs in no job. Locally,
@@ -985,10 +988,11 @@ held to after that. The install, and `fleetmgr host enroll` on a machine that
 runs no fleet configuration, check GitHub's keys only: another forge's key is
 taken the first time they connect, if it is of a type GitHub's keys have.
 
-**A host checks only the newest commit, and GitHub's merge buttons break it.**
+**A host checks only the newest commit, and a forge's merge buttons break it.**
 The sync verifies the tip of the tracked branch; the maintainer's tools check
-every commit since the one they trusted last. GitHub's rebase, squash and
-merge buttons drop your signature or replace it with GitHub's own, so after
+every commit since the one they trusted last. A forge's rebase, squash and
+merge buttons drop your signature or replace it with the forge's own key
+(GitHub's do both), so after
 such a merge every host stops updating, and everyone at those hosts sees the
 notice below. Merge locally and push instead. A commit that nobody signed,
 such as the weekly flake update's, has to become a signed commit of your own

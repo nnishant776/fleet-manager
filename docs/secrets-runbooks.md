@@ -111,11 +111,11 @@ to the configuration repository.
 **5. Forge settings.** Keep the secrets repository **private**, and give push
 access to the maintainer alone. Where the forge offers branch protection,
 protect `main` and the `host/*` branches: require signed commits, forbid force
-pushes and deletion (except for you, when you retire a host). GitHub has none
-for a private repository on its free plan; the hosts still refuse an unsigned
-commit, or one that does not follow the one they accepted last.
+pushes and deletion (except for you, when you retire a host). Without branch
+protection, the hosts still refuse an unsigned commit, or one that does not
+follow the one they accepted last.
 Hosts fetch over SSH, so the URL they use has the form
-`git@github.com:example-org/secrets.git`.
+`git@forge.example.org:example-org/secrets.git`.
 
 There is nothing to register in a file: no maintainer line, no host list. With
 the cache from step 3 in place, enrolling a host can start.
@@ -245,8 +245,9 @@ encrypted `hosts/laptop1.yaml`, encrypted to the host and your recovery
 recipient, and the enrollment file as `enroll`; commits it, signed; and prints
 the host's secrets deploy key. Your clone stays on `main`. The command does
 not push. Add the deploy key on the forge as a **read-only** deploy key of
-the secrets repository: Settings → Deploy keys → Add deploy key, title
-`laptop1`, write access **unchecked**. If the host's configuration lives in a
+the secrets repository, titled `laptop1`, with write access off. On GitHub:
+Settings → Deploy keys → Add deploy key, with "Allow write access"
+**unchecked**. If the host's configuration lives in a
 private repository (an SSH `conf.fleet.repo.url`), add the configuration key
 to that repository the same way. A host that takes deliveries has no deploy
 keys, and `host-enroll` then prints none: its enrollment file names none, and

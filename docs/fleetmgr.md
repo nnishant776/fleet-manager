@@ -281,8 +281,8 @@ themselves, and `fleetmgr docs --check` fails while they are out of date.
 
 On the NixOS installer, `bootstrap` runs `fleetmgr install` (see [First run](../README.md#first-run) in the README). For that, every push to `main` that changes the tool
 publishes static binaries for Linux and macOS as the latest release, with
-`SHA256SUMS` and an attestation for each; `gh attestation verify <file> --repo
-nnishant776/fleet-manager` checks where a binary came from. `.#fleetmgr-static` builds
+`SHA256SUMS` and an attestation for each; on GitHub, `gh attestation verify
+<file> --repo nnishant776/fleet-manager` checks where a binary came from. `.#fleetmgr-static` builds
 it with Nix instead. With `REV`, as the line from `fleetmgr install prep` gives
 it, `bootstrap` builds `fleetmgr` from that commit rather than taking the latest
 release, which is whatever `main` had when CI last ran.

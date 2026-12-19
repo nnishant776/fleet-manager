@@ -160,8 +160,8 @@ goes in its place.
   `forge.Forge`, from `forgeOf` in `flows/forge.go`, with the token in
   `FLEETMGR_FORGE_TOKEN` and from nowhere else. The registry is reached
   through `delivery.Registry`, with `FLEETMGR_REGISTRY_USERNAME` and
-  `FLEETMGR_REGISTRY_PASSWORD`, or in CI `GITHUB_ACTOR` and `GITHUB_TOKEN`
-  for GitHub's registry.
+  `FLEETMGR_REGISTRY_PASSWORD`, or, in CI, for `ghcr.io` only, `GITHUB_ACTOR`
+  and `GITHUB_TOKEN`.
 - **Hosts.** A host is reached with the logins of `internal/fleetmgr`, or,
   for a login they do not cover, the command lines of `internal/remote`, and
   no command forwards your own agent. A flow never leaves a host without a

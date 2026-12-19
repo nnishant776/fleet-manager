@@ -119,7 +119,7 @@ A value that is neither given nor has a default is asked for on a terminal.
 
 18. **Enroll HOST in the secrets repository.** fleetmgr secrets host-enroll creates its branch, host/HOST, with its empty file encrypted to it and to your recovery recipient, each step shown. For a host enrolled with this identity whose record lacks its bundle key, or names another, it updates the record alone.
 
-19. **Push host/HOST.** HOST fetches its branch from GitHub; it accepts the commit only if it is signed by an allowed key.
+19. **Push host/HOST.** HOST fetches its branch from the forge; it accepts the commit only if it is signed by an allowed key.
 
    ```
    $ cd REPO && git push origin host/HOST
@@ -153,7 +153,7 @@ if [ "$(git -C "$(dirname "$f")" rev-parse --is-inside-work-tree 2>/dev/null)" =
 
 26. **Push the secrets.** HOST fetches them before its switch, and accepts the commits only if a key it trusts signed them. What the steps above left unpushed goes now.
 
-27. **Deliver HOST through its registry.** fleetmgr host deliver signs HOST's manifest, the tag delivery/HOST, which names its branch of the inventory and its branch of the secrets, and pushes its file, encrypted to its bundle key alone, to its registry: from now on that is where it takes them from. At ghcr.io the inventory's workflow pushes the first file a few minutes later. A host moving to another registry gets this delivery at its old one, which it still fetches from. Any deploy keys it has stay registered, unused by its sync, until the end of the run.
+27. **Deliver HOST through its registry.** fleetmgr host deliver signs HOST's manifest, the tag delivery/HOST, which names its branch of the inventory and its branch of the secrets, and pushes its file, encrypted to its bundle key alone, to its registry: from now on that is where it takes them from. When your run has no credentials for the registry, the inventory's workflow pushes the first file a few minutes later. A host moving to another registry gets this delivery at its old one, which it still fetches from. Any deploy keys it has stay registered, unused by its sync, until the end of the run.
 
 28. **Check its configuration fits HOST as it is.** Without a reinstall, the configuration must describe the disks the machine has and boot the way it boots: a root or boot filesystem it does not have, or a UEFI boot loader on a machine without UEFI, would leave it unbootable after the switch.
 
@@ -187,7 +187,7 @@ if [ "$(git -C "$(dirname "$f")" rev-parse --is-inside-work-tree 2>/dev/null)" =
    $ fleetmgr host check HOST --address ADDRESS --flake FLAKE
    ```
 
-40. **Prove HOST takes its deliveries.** Its deploy keys go only once it is shown to take its configuration and secrets from its registry: /etc/nixos fetches from its delivery mirror; the delivery it took last is the one delivery/HOST names, and, from the registry, the registry's newest file; its syncs took that delivery's commits; and its sync has no notice. At ghcr.io the first file comes a few minutes after the manifest, from the inventory's workflow: until the registry has it, this asks every 30 seconds, for up to 20 minutes. Then it syncs the host once and looks again. When something still does not hold, the run stops here, and the keys stay.
+40. **Prove HOST takes its deliveries.** Its deploy keys go only once it is shown to take its configuration and secrets from its registry: /etc/nixos fetches from its delivery mirror; the delivery it took last is the one delivery/HOST names, and, from the registry, the registry's newest file; its syncs took that delivery's commits; and its sync has no notice. Where the inventory's workflow pushes the file, it comes a few minutes after the manifest; until the registry has it, this asks every 30 seconds, for up to 20 minutes. Then it syncs the host once and looks again. When something still does not hold, the run stops here, and the keys stay.
 
 41. **Remove HOST's deploy keys.** Asked first. Their registrations on the forge go first, as that is what ends their access, matched by the key itself; then the key files on the host; then init makes its enrollment file again, without them, and it is copied here and checked.
 

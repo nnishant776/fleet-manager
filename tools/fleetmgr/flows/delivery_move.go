@@ -171,7 +171,7 @@ var moveSteps = []engine.Step{
 	withDelivery(engine.Step{
 		Title: "Move {{.host}} to its new registry",
 		Why: "A host whose registry changed fetches from its old one until it runs the configuration that names the new one, and host deliver sent it that " +
-			"configuration there. This waits for that file (at ghcr.io the inventory's workflow pushes it a few minutes after the manifest, so it asks every 30 seconds, for up to 20 minutes), " +
+			"configuration there. This waits for that file (where the inventory's workflow pushes the file, it comes a few minutes after the manifest; until the registry has it, this asks every 30 seconds, for up to 20 minutes), " +
 			"then syncs the host, twice at most, until it has taken the delivery's commits. A host whose manifest names the registry its definition names is not moving, and nothing is done.",
 		When: func(x *engine.Ctx) (bool, string) {
 			if ok, _ := wantSync(x); !ok {
@@ -183,7 +183,7 @@ var moveSteps = []engine.Step{
 	}),
 	withDelivery(engine.Step{
 		Title: "Deliver {{.host}} at its new registry",
-		Why:   "fleetmgr host deliver --moved signs {{.host}}'s manifest for the registry it now runs with, and its file goes there: at ghcr.io the inventory's workflow pushes it a few minutes later.",
+		Why:   "fleetmgr host deliver --moved signs {{.host}}'s manifest for the registry it now runs with, and its file goes there: when your run has no credentials for the registry, the inventory's workflow pushes it a few minutes later.",
 		When:  movingRegistry,
 		Do:    engine.Func(deliverMoved),
 	}),

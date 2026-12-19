@@ -25,7 +25,7 @@ fleetmgr setup --config ~/Projects/nixos-config --repo ~/Projects/secrets
 | `--repo` | Your clone of the secrets repository, left on main, or the name of a repository (fleetmgr repo list), which means the tool's own clone of it; defaults to FLEETMGR_SECRETS_REPO, then this directory |
 | `--recovery` | Where the passphrase-encrypted age identity lives; ~/.fleet/recovery.age by default |
 | `--signing-key` | The SSH private key that signs commits; created if it does not exist; by default the key the configuration checkout, or else the tools' clones, sign with |
-| `--label` | Free text that git does not compare with anything; your GitHub noreply address, for example |
+| `--label` | Free text that git does not compare with anything; your forge's no-reply address, for example |
 
 Every command also takes `--dry-run` (show every step and command; look, but
 change nothing), `-y`/`--yes` (run changes without asking) and `--verbose`.
@@ -60,7 +60,7 @@ A value that is neither given nor has a default is asked for on a terminal.
 9. **Next.** With that, hosts can be enrolled.
 
    > Push the allowed_signers commit to fleet-manager's main if one was made, merging
-   > locally: GitHub's merge buttons drop the signature. Then, for each host:
+   > locally: the forge's merge buttons drop your signature or put the forge's own in its place. Then, for each host:
    > fleetmgr host enroll \<host>
 
 It needs `git`, `age`, `age-keygen`, `ssh-keygen` on the PATH; `fleetmgr doctor` says where to get them.

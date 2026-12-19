@@ -5,7 +5,7 @@
 <!-- /book:top -->
 
 How to set up delivery from start to end, and to run it afterwards: the
-registry's package, the inventory's GitHub settings and workflow, giving a
+registry's package, the inventory's forge settings and workflow, giving a
 host its registry address, moving it back and retiring it, the weekly renewal,
 and what `host check` shows. The examples use the hosts `desk1` and `laptop3`,
 the registry `ghcr.io`, and the repositories `example-org/inventory` and
@@ -14,11 +14,13 @@ host safe, is in [Delivery: hosts that fetch from a registry](delivery.md), and
 the exact formats, rules and failures are in
 [How delivery works inside](delivery-internals.md).
 
-Everything here runs on a free plan: GitHub Free with a private inventory.
-Where a paid plan or a public repository does it differently, the text says so.
+The steps assume the least a forge offers: a private inventory repository with
+no deployment environments. Where your forge offers environments, or the
+inventory is public, the text says so. The exact steps are shown for GitHub, in
+labelled examples.
 
 Delivery is optional, and a host without it is not touched. Do the parts in
-this order. The package, GitHub and the workflow need no host at all, and
+this order. The package, the forge settings and the workflow need no host at all, and
 nothing changes for a host until you move it in
 [Moving a host to delivery](#moving-a-host-to-delivery).
 
@@ -26,8 +28,8 @@ nothing changes for a host until you move it in
 In this chapter:
 
 - [Before you start](#before-you-start)
-- [The GHCR package](#the-ghcr-package)
-- [GitHub settings for the inventory](#github-settings-for-the-inventory)
+- [The registry package](#the-registry-package)
+- [Forge settings for the inventory](#forge-settings-for-the-inventory)
 - [The workflow](#the-workflow)
 - [Moving a host to delivery](#moving-a-host-to-delivery)
 - [Moving a host to another registry](#moving-a-host-to-another-registry)
@@ -43,14 +45,20 @@ In this chapter:
 
 ## Before you start
 
-- **A registry:** a public package on `ghcr.io`, set up in
-  [The GHCR package](#the-ghcr-package), or a registry of your own.
-- **A forge token, for a registry like `ghcr.io`.** Your run starts the
-  inventory's workflow through GitHub's API, with the token in
-  `FLEETMGR_FORGE_TOKEN`, which needs the right to run the inventory's
-  workflows: `export FLEETMGR_FORGE_TOKEN=$(gh auth token)` gives it `gh`'s
-  login. Without it, the hosts at such a registry are skipped, and the run
-  names the workflow's page, where you start it by hand.
+- **A registry** that hosts can read without a credential (anonymous reads
+  over `https://`), and a way for CI to push to it.
+  [The registry package](#the-registry-package) sets one up, with `ghcr.io` as
+  the worked example.
+- **A forge token, for a registry that only the inventory's workflow can push
+  to** (`ghcr.io` is one). Your run starts the inventory's workflow through the
+  forge's API, with a token that may run the inventory's workflows in
+  `FLEETMGR_FORGE_TOKEN`. fleetmgr starts the workflow for an inventory whose
+  origin is on github.com, where `export FLEETMGR_FORGE_TOKEN=$(gh auth token)`
+  takes the token of `gh`'s login. Without the token, the hosts at such a
+  registry are skipped, and the run names the workflow's page, where you start
+  it by hand. For an inventory with its origin elsewhere, set
+  `FLEETMGR_REGISTRY_USERNAME` and `FLEETMGR_REGISTRY_PASSWORD` to push from
+  your run.
 - **An inventory with host branches.** A host's file holds its own branch,
   `host/<name>`, so `hostBranches = true` in `lib.mkFleet`, as in
   [A private fleet](private-fleet.md). The runner of the workflow below
@@ -72,76 +80,96 @@ In this chapter:
   needs `conf.secrets.repo.url` and `conf.fleet.repo.url`, which a private
   fleet host has.
 
-## The GHCR package
+## The registry package
 
-The hosts read a public package on `ghcr.io`, and the inventory's workflow
-writes to it. Set it up in this order. The order matters, because a public
-package cannot be made private again.
+The hosts read a package at the registry without a credential, and the
+inventory's workflow writes to it. Set it up in this order. The order matters:
+a registry that lets anyone read the package makes its versions public, so plan
+for that before the first push. Some registries cannot make a public package
+private again; `ghcr.io` cannot. The steps for `ghcr.io` follow the list.
 
 1. **Choose the owner and the name.** An organization that holds both the
    private inventory and the package is simplest. Give the package a neutral
    name, such as `example-org/fleet-delivery`, with no word from your
    private repositories in it.
-2. **The first push, by hand, with a short-lived token.** A package is made
-   by its first push. GHCR takes only classic personal access tokens, so
-   create one that can push packages and do nothing else, with the shortest
-   expiry, and **delete it the same hour**. Push any small file as the first version, tagged `init`, with
-   [`oras`](https://oras.land) or `docker`, for example:
-
-   ```bash
-   oras login ghcr.io
-   oras push ghcr.io/example-org/fleet-delivery:init README.txt
-   oras logout ghcr.io
-   ```
-
-   The login keeps the token in a file, so log out at once. The version `init`
-   stays, and is public once the package is, until you delete it in the
-   package's settings. Do not set `org.opencontainers.image.source` or any
-   label that names a repository: that would link the package page to the
-   private inventory. Instead of this step you can run `fleetmgr host deliver` for a
-   host with `FLEETMGR_REGISTRY_USERNAME` and `FLEETMGR_REGISTRY_PASSWORD` set
-   to your user name and the token, which makes the package with a real
-   delivery.
-3. **Let the inventory's workflows push to it.** On the package's page,
-   Package settings, Manage Actions access, add the inventory repository, so
-   that its workflows can push versions. Do not skip this step. GitHub warns that a package first
-   pushed from the command line, and never connected to a repository, is one
-   that a workflow's token cannot push to.
+2. **The first push, by hand, with a short-lived credential.** A package is
+   made by its first push. Use a credential that can push packages and do
+   nothing else, valid for as short a time as the registry allows, and
+   **delete it the same hour**. Push any small file as the first version,
+   tagged `init`, with [`oras`](https://oras.land) or `docker`. The version
+   `init` stays, and is readable by anyone once the package is, until you
+   delete it in the package's settings. Do not set
+   `org.opencontainers.image.source` or any label that names a repository: a
+   registry that links a package to the repository a label names would show the
+   private inventory on the package's page (`ghcr.io` does). Instead of this
+   step you can run `fleetmgr host deliver` for a host with
+   `FLEETMGR_REGISTRY_USERNAME` and `FLEETMGR_REGISTRY_PASSWORD` set to your
+   user name and the credential, which makes the package with a real delivery.
+3. **Let the inventory's workflow push to it.** The workflow pushes with the
+   job's own credential, so the registry must accept that credential for this
+   package. Do this before the first workflow run, and do not skip it.
 4. **Check the package page logged out.** Open it in a private window. It
    must show no link to the private inventory, no repository name and no
-   README that names one. Expect it to show the owner, the times a version was
-   published, and the download counts.
-5. **Only then make it public**, in Package settings, Danger Zone. This is
-   irreversible, and a version with more than 5,000 downloads can be deleted
-   only by GitHub's support. An organization may not allow public packages,
-   and the step then fails: ask an owner of the organization. Do not point a
-   host at the package before this step: until it is public, the host cannot
-   read it, and is `unreachable` with no notice.
-6. **Delete the personal access token,** if the hour is not up.
+   README that names one. A registry's page typically shows the owner, the
+   times a version was published, and the download counts.
+5. **Only then make it public,** readable without a credential, where the
+   registry has such a setting. Check first whether that can be undone, and who
+   can delete versions afterwards. Do not point a host at the package before
+   this step: until the registry serves it without a credential, the host
+   cannot read it, and is `unreachable` with no notice.
+6. **Delete the credential you made in step 2,** if the hour is not up.
+
+**On ghcr.io:**
+
+- Step 2: `ghcr.io` takes only classic personal access tokens, so create one
+  that can push packages and do nothing else, with the shortest expiry. For
+  example:
+
+  ```bash
+  oras login ghcr.io
+  oras push ghcr.io/example-org/fleet-delivery:init README.txt
+  oras logout ghcr.io
+  ```
+
+  The login keeps the token in a file, so log out at once.
+- Step 3: on the package's page, Package settings, Manage Actions access, add
+  the inventory repository, so that its workflows can push versions. A package
+  first pushed from the command line is not connected to any repository, and a
+  workflow's token cannot push to it until you add one.
+- Step 5: Package settings, Danger Zone. This cannot be undone, and a version
+  with more than 5,000 downloads can be deleted only by GitHub's support. An
+  organization may forbid public packages, and the step then fails: ask an
+  owner of the organization.
+- Step 6: delete the personal access token.
 
 The secrets repository's read-only deploy key for CI is set up under
-[GitHub settings for the inventory](#github-settings-for-the-inventory). The
-workflow needs no other secret, and a host needs no registry credential at
-all.
+[Forge settings for the inventory](#forge-settings-for-the-inventory). At
+`ghcr.io` the job pushes with its own credential, so the workflow needs no other
+secret for the registry, and a host needs no registry credential at all. For
+any other registry, see **A registry other than ghcr.io** below.
 
 Then point a host at it, with `conf.fleet.delivery.url =
 "oci://ghcr.io/example-org/fleet-delivery"`, as in
-[Moving a host to delivery](#moving-a-host-to-delivery). The default
-`conf.fleet.delivery.blobHosts` for `ghcr.io` already lists the host ghcr.io
-redirects downloads to.
+[Moving a host to delivery](#moving-a-host-to-delivery). Where a registry
+redirects downloads to another host, `conf.fleet.delivery.blobHosts` must list
+that host. The default knows the redirect host of `ghcr.io`, so for `ghcr.io`
+you set nothing.
 
 **Old versions.** Every renewal and change adds a version, and retiring a host
-leaves its last one in the package. They are public, and only their host's
-key opens them. `fleetmgr registry prune` deletes those no host takes, as in
-[Pruning the registry](#pruning-the-registry).
+leaves its last one in the package. They are readable by anyone, and only their
+host's key opens them. `fleetmgr registry prune` deletes those no host takes,
+as in [Pruning the registry](#pruning-the-registry).
 
-**A registry of your own.** Set `FLEETMGR_REGISTRY_USERNAME` and
+**A registry other than ghcr.io.** Set `FLEETMGR_REGISTRY_USERNAME` and
 `FLEETMGR_REGISTRY_PASSWORD` where `fleetmgr host deliver` runs, and `host deliver`
 uploads to it directly. The credentials are read from the environment only, and
 go to every registry the run pushes to, `ghcr.io` included. Set them only for
 a run whose hosts are all at that registry. The run says
 `<registry>: pushing with the credentials in FLEETMGR_REGISTRY_USERNAME and
-FLEETMGR_REGISTRY_PASSWORD`. Such a registry needs, in this order:
+FLEETMGR_REGISTRY_PASSWORD`. In CI (`--ci`), fleetmgr pushes to `ghcr.io` with
+the job's `GITHUB_ACTOR` and `GITHUB_TOKEN`, and to any other registry with
+`FLEETMGR_REGISTRY_USERNAME` and `FLEETMGR_REGISTRY_PASSWORD`. Such a registry
+needs, in this order:
 
 - **Anonymous reads.** A host sends no credential. A registry that asks for a
   password is `unreachable` to it.
@@ -151,9 +179,10 @@ FLEETMGR_REGISTRY_PASSWORD`. Such a registry needs, in this order:
 - **A TLS certificate the hosts trust.** A host uses `https://` only.
 - **Blob hosts.** One that redirects downloads to another host needs
   `conf.fleet.delivery.blobHosts` set to that host. The installer has no host
-  configuration, so it takes only the default list for the registry, which
-  is empty for a registry of your own: such a registry that redirects cannot
-  install a host until its blob host is in `lib/delivery-oci.nix`.
+  configuration, so it takes only the default list for the registry. The
+  default is known for `ghcr.io` only and is empty for any other registry: such
+  a registry that redirects cannot install a host until its blob host is in
+  `lib/delivery-oci.nix`.
 - **A way for CI to push, or no CI for its hosts.** The example workflow
   passes no credentials for it, so `host deliver --ci` fails such a host with `no
   credentials to push to <registry>: …`, and the scheduled job fails with exit
@@ -162,18 +191,28 @@ FLEETMGR_REGISTRY_PASSWORD`. Such a registry needs, in this order:
   its runner can reach it. Otherwise leave such hosts out of CI, and run
   `fleetmgr host deliver` yourself after each push of a user's branch.
 
-## GitHub settings for the inventory
+## Forge settings for the inventory
 
-**GitHub Free, with a private inventory.** A private repository on the free
-plan has no Actions environments, so the job runs in none. The deploy key is a
-repository secret, which any workflow on any branch of the inventory can read.
-That is a smaller guard than an environment's, but it is enough here: only you
-can push to the inventory, the key is read-only and opens a repository of
-ciphertext, and of your repositories only the inventory's workflows can push
-to the package.
+The workflow needs three things of the forge: a read-only deploy key on the
+secrets repository, that key stored as the inventory's CI secret
+`SECRETS_DEPLOY_KEY`, and CI time for its schedule. Where the forge offers
+deployment environments, the key can be kept in one. The exact steps are shown
+for GitHub, under **On GitHub**.
 
-**The deploy key of the secrets repository,** a new key for CI alone, read-only.
-GitHub takes a key on one repository only, so it is not one of any host's:
+**Without deployment environments.** Where the inventory's forge offers no
+environments for a private repository (on GitHub, the free plan offers none),
+the job runs in none. The deploy key is then a repository secret, which any
+workflow on any branch of the inventory can read. That is a smaller guard than
+an environment's, but it is enough here: only you can push to the inventory,
+the key is read-only and opens a repository of ciphertext, and only the
+inventory's workflows can push to the package.
+
+**The deploy key of the secrets repository,** a new key for CI alone,
+read-only, and not one of any host's. Make the key, register its public half read-only as
+a deploy key on the secrets repository, store its private half as the
+inventory's CI secret `SECRETS_DEPLOY_KEY`, and delete both files.
+
+On GitHub:
 
 ```bash
 ssh-keygen -t ed25519 -N "" -C "inventory CI, delivery" -f deliver_key
@@ -184,27 +223,28 @@ shred -u deliver_key deliver_key.pub
 
 `deploy-key add` makes a read-only key unless it is given `--allow-write`.
 
-**Actions minutes.** The free plan gives a private repository 2,000 minutes a
-month. The workflow runs every 3 hours, 8 times a day and about 240 times a
-month, and each run, with Nix set up, `fleetmgr` fetched and the uploads made,
-takes a few minutes: at 3 minutes, about 720 of the 2,000. Each
-`fleetmgr host deliver` that leaves a push to the workflow starts one more run, a
-few minutes each, and so does each weekly renewal. Every 15 minutes would be
-about 2,900 runs, past the allowance on its own. Hosts sync once a day, so 3
-hours of delay loses nothing. For a change that cannot wait, run
-`fleetmgr host deliver` yourself, then `fleetmgr host sync desk1`, as in
-[Moving a host to delivery](#moving-a-host-to-delivery). GitHub's billing page
-shows the minutes used.
+**CI minutes.** A forge may meter CI time. The workflow runs every 3 hours, 8
+times a day and about 240 times a month, and each run, with Nix set up,
+`fleetmgr` fetched and the uploads made, takes a few minutes. Each
+`fleetmgr host deliver` that leaves a push to the workflow starts one more run,
+a few minutes each, and so does each weekly renewal. Every 15 minutes would be
+about 2,900 runs. Hosts sync once a day, so 3 hours of delay loses nothing. For a
+change that cannot wait, run `fleetmgr host deliver` yourself, then
+`fleetmgr host sync desk1`, as in
+[Moving a host to delivery](#moving-a-host-to-delivery). Check your forge's
+allowance and its usage page. On GitHub Free, a private repository has 2,000
+minutes a month, so 240 runs at 3 minutes use about 720 of them, and every 15
+minutes would pass the allowance on its own. GitHub's billing page shows the
+minutes used.
 
-**A paid plan, or a public repository: the environment `delivery`.** Where
-environments are available, the deploy key can be kept in one that only `main`
-may use, so that no other workflow reads it. Environments, with their secrets
-and branch rules, are for private repositories on GitHub Pro, Team and
-Enterprise plans; a free plan has them for public repositories only. In the
-inventory's repository: Settings, Environments, New environment, named
-`delivery`. Under Deployment branches and tags, choose Selected branches and
-tags, then Add deployment branch or tag rule, type Branch, name `main`. The same
-by `gh`:
+**Where deployment environments are available: the environment `delivery`.**
+The deploy key can be kept in an environment that only `main` may use, so that
+no other workflow reads it. On GitHub, environments, with their secrets and
+branch rules, are available for public repositories, and for private ones on
+the Pro, Team and Enterprise plans. There, in the inventory's repository:
+Settings, Environments, New environment, named `delivery`. Under Deployment
+branches and tags, choose Selected branches and tags, then Add deployment
+branch or tag rule, type Branch, name `main`. The same by `gh`:
 
 ```bash
 echo '{"deployment_branch_policy":{"protected_branches":false,"custom_branch_policies":true}}' |
@@ -217,32 +257,38 @@ Then set the key in the environment instead of the repository, with
 `gh secret set SECRETS_DEPLOY_KEY --env delivery --repo example-org/inventory < deliver_key`,
 which only the workflow's job in that environment, on `main`, reads. Add
 `environment: delivery` to the workflow's job, as its comments say. The
-schedule can be shorter there too, where the minutes are no limit.
+schedule can be shorter there too, where CI time is not metered.
 
 ## The workflow
 
-Copy [`examples/deliver.yml`](examples/deliver.yml) to
-`.github/workflows/deliver.yml` in the inventory, change `SECRETS_REPO` to
-your secrets repository, and commit and push it to `main` as any signed
-commit. What it does:
+Copy [`examples/deliver.yml`](examples/deliver.yml), as `deliver.yml`, into the
+inventory's CI workflow directory (on GitHub, `.github/workflows/deliver.yml`),
+change `SECRETS_REPO` to your secrets repository, and commit and push it to
+`main` as any signed commit. What it does:
 
-- Its triggers are `schedule`, every 3 hours, and `workflow_dispatch`.
-  Nothing else may start it. A scheduled run can be late when GitHub is busy.
+- Its triggers are `schedule`, every 3 hours, and `workflow_dispatch`, the
+  manual trigger. Nothing else may start it. A scheduled run can be late when
+  the forge's runners are busy.
 - It has `permissions: contents: read` at the top and, on the one job,
   `packages: write`, which lets the job's own `GITHUB_TOKEN` push to the
-  package. The step that runs `fleetmgr host deliver` gets `GITHUB_TOKEN` in its
-  environment, and Actions sets `GITHUB_ACTOR`. The checkout also keeps that
-  token in `.git/config` for `git fetch origin`, so every later step can read
-  it, and it can push to the package: that is one reason every action is
-  pinned to a commit. The job runs on a GitHub-hosted runner, in no
-  environment. For a paid plan or a public repository, its comments tell how
-  to run the job in the environment `delivery`. Its only actions are GitHub's
-  `actions/checkout` and
-  `cachix/install-nix-action`, pinned by commit as fleet-manager's own are.
+  package. In CI, fleetmgr pushes to `ghcr.io` with that `GITHUB_TOKEN` and the
+  job's `GITHUB_ACTOR`, and to any other registry with
+  `FLEETMGR_REGISTRY_USERNAME` and `FLEETMGR_REGISTRY_PASSWORD`, which the
+  example workflow does not pass (see **A registry other than ghcr.io** in
+  [The registry package](#the-registry-package)). The step that runs
+  `fleetmgr host deliver` gets `GITHUB_TOKEN` in its environment, and Actions
+  sets `GITHUB_ACTOR`. The checkout also keeps that token in `.git/config` for
+  `git fetch origin`, so every later step can read it, and it can push to the
+  package: that is one reason every action is pinned to a commit. The job runs
+  on a hosted runner, in no environment. Where the forge offers environments,
+  its comments tell how to run the job in the environment `delivery`. Its only
+  actions are `actions/checkout` and `cachix/install-nix-action`, pinned by
+  commit as fleet-manager's own are.
 - It sets up ssh for the deploy key with `IdentitiesOnly=yes`,
-  `BatchMode=yes` and GitHub's published host keys, those of
-  `lib/forge-host-keys.nix`. Update them there and here if GitHub changes
-  them.
+  `BatchMode=yes` and the forge's published ssh host keys. For GitHub, those
+  are the keys of `lib/forge-host-keys.nix`; for another forge, they are the
+  keys set as `forge.sshHostKeys` in `lib.mkFleet`. Update them if the forge
+  changes them.
 - It runs `nix run .#fleetmgr -- host deliver --all --ci --flake . --repo <the
   secrets clone>`: the fleetmgr of your inventory's own pin, so CI runs the
   code the hosts run. It signs nothing and asks nothing.
@@ -256,8 +302,13 @@ commit. What it does:
 
 You do not wait for the schedule: `fleetmgr host deliver`
 signs the manifests and pushes their tags. If the registry asks for
-credentials it does not have, as `ghcr.io` does, it starts the workflow,
-`deliver.yml`, itself through GitHub's API, and the workflow does the upload. So the
+credentials your run does not have (`ghcr.io` does), it starts the workflow,
+`deliver.yml`, itself through the forge's API, and the workflow does the upload.
+fleetmgr starts the workflow for an inventory whose origin is on github.com.
+For an inventory elsewhere it skips such hosts, with `the inventory's origin,
+<origin>, is not a repository on github.com, where the workflow runs; set
+FLEETMGR_REGISTRY_USERNAME and FLEETMGR_REGISTRY_PASSWORD to push from here`.
+So the
 workflow runs every 3 hours, and when your `fleetmgr host deliver` starts it. It
 pushes each delivery host's bundle that changed: after a user's push, or under
 a manifest you just signed, first versions included. This needs the token, as under
@@ -267,16 +318,18 @@ origin, so push first. For each such host the run prints
 and exits 0: the push is not done yet.
 The workflow's page,
 `https://github.com/example-org/inventory/actions/workflows/deliver.yml`,
-shows whether it was. Without the token, or when GitHub refuses the call, the
+shows whether it was. Without the token, or when the forge refuses the call, the
 host is skipped, the run exits with status 2, and it says why and names that
-page, where **Run workflow** on `main` starts it by hand. At an open registry, or with
+page, where the button that runs a workflow by hand (on GitHub, **Run
+workflow**) on `main` starts it. At an open registry, or with
 `FLEETMGR_REGISTRY_USERNAME` and `FLEETMGR_REGISTRY_PASSWORD` set, `host deliver`
 uploads itself.
 
-Run it once by hand: Actions, deliver, Run workflow, on `main`. With no
-delivery host yet it says so and succeeds. If the registry refuses it, check
-that the inventory is under the package's Manage Actions access
-([The GHCR package](#the-ghcr-package)).
+Run the workflow once by hand from the forge's CI page, on `main`; on GitHub:
+Actions, deliver, Run workflow. With no delivery host yet it says so and
+succeeds. If the registry refuses it, check that the workflow's credential may
+push to the package ([The registry package](#the-registry-package); at
+`ghcr.io`, the package's Manage Actions access).
 
 ## Moving a host to delivery
 
@@ -410,10 +463,11 @@ Each command in the table:
    from its deliveries`. A running host that has its keys keeps them
    registered until the end of the run, below;
 3. then runs `fleetmgr host deliver desk1`, which signs the manifest, the tag
-   `delivery/desk1`, and pushes it. At `ghcr.io` it then starts the workflow,
-   which pushes the host's first file a few minutes later: you see
+   `delivery/desk1`, and pushes it. When your run has no credentials for the
+   registry (`ghcr.io` is one), it then starts the workflow, which pushes the
+   host's first file a few minutes later: you see
    `desk1: left to the inventory's workflow, started on example-org/inventory`.
-   With a registry of your own and its credentials set, `host deliver` pushes the
+   With the registry's credentials set, `host deliver` pushes the
    file itself, and you see `desk1: delivered 1 66317`: version 1, and its
    size in bytes. Every file is at least 64 KiB, padded.
 
@@ -455,9 +509,9 @@ registry, the registry's newest file; that its syncs took that delivery's
 commits; and that its sync has no notice. [The proof, and the removal](delivery-internals.md#the-proof-and-the-removal)
 says what each check reads.
 
-At `ghcr.io` the file comes a few minutes after the manifest, from the
-inventory's workflow. Until the registry has it, the step asks every 30
-seconds, for up to 20 minutes, with a line each time, such as `after 30
+Where the inventory's workflow pushes the file, it comes a few minutes after
+the manifest. Until the registry has it, the step asks every 30 seconds, for
+up to 20 minutes, with a line each time, such as `after 30
 seconds: no version yet`. Once the file is there, it syncs the host once and
 looks again. Whatever still does not hold is listed, and the run stops:
 `the deploy keys stay until desk1 has taken a delivery: run fleetmgr host
@@ -532,8 +586,9 @@ The run:
    `desk1's registry changed, from <old> to <new>`, and that
    `fleetmgr host enroll desk1 finishes the move`.
 4. In the step "Move desk1 to its new registry" it waits for that file at the
-   old registry. At `ghcr.io` the inventory's workflow pushes it a few minutes
-   after the manifest, so the run asks every 30 seconds, for up to 20 minutes.
+   old registry. Where the inventory's workflow pushes the file, it comes a few
+   minutes after the manifest, so the run asks every 30 seconds, for up to 20
+   minutes.
    Then it syncs desk1, twice at most, until desk1 has taken that delivery's
    commits. desk1 now runs the configuration with the new registry, which has
    no file for it yet: its sync shows `delivery-missing`, which this step
@@ -635,9 +690,10 @@ at their next sync.
 
 A user timer on your machine is one way to run it. It needs the signing key
 to be in an agent that the timer can reach, so it does not suit a key that
-asks for a touch or a passphrase; set a calendar reminder instead. At
-`ghcr.io` the run also needs the token in `FLEETMGR_FORGE_TOKEN`, which the
-timer must set; without it, each host is skipped, with exit status 2.
+asks for a touch or a passphrase; set a calendar reminder instead. When your
+run has no credentials for the registry (`ghcr.io` is one), it also needs the
+forge token in `FLEETMGR_FORGE_TOKEN`, which the timer must set; without it,
+each host is skipped, with exit status 2.
 
 ```ini
 # ~/.config/systemd/user/fleetmgr-renew.service
@@ -669,8 +725,8 @@ systemctl --user enable --now fleetmgr-renew.timer
 Each renewal and each change adds a version to the package, and the version
 before it is left untagged. A retired host's last version stays too. No host
 takes any of these, and they stay public until they are deleted. To delete
-them, with your forge token (for GitHub, `export
-FLEETMGR_FORGE_TOKEN=$(gh auth token)`), look first, then run it:
+them, put a forge token that may list and delete the package's versions in
+`FLEETMGR_FORGE_TOKEN`, look first, then run it:
 
 ```bash
 fleetmgr registry prune --flake inventory --dry-run
@@ -714,8 +770,9 @@ It stops, and deletes nothing, when:
   `git cat-file tag delivery/<host>` in a clone of the inventory;
 - the forge that runs a registry is not one the tools know:
   `<registry>: no forge the tools know runs this registry, so its versions
-  cannot be listed`. The tools know GitHub's registry, and the registry of a
-  Gitea or Forgejo that the inventory's `lib.mkFleet` names as its `forge`;
+  cannot be listed`. The tools know `ghcr.io`, through GitHub's API, and the
+  registry of a Gitea or Forgejo that the inventory's `lib.mkFleet` names as
+  its `forge`, on that forge's host;
 - the forge cannot be asked: no token in `FLEETMGR_FORGE_TOKEN`, or the list
   is refused (`listing the versions at <registry>: …`, with the forge's
   answer).
@@ -820,12 +877,13 @@ order:
    branches.
 7. It runs `fleetmgr host deliver desk1`, which sends the host its one last
    delivery. The host's line in the run says that this is its last delivery,
-   and that it moves back to the forge. At `ghcr.io` your run signs the last
-   manifest and starts the inventory's workflow, which pushes the last delivery
-   under it, as for any host. CI never signs or deletes a manifest.
+   and that it moves back to the forge. When your run has no credentials for
+   the registry (`ghcr.io` is one), it signs the last manifest and starts the
+   inventory's workflow, which pushes the last delivery under it, as for any
+   host. CI never signs or deletes a manifest.
 8. In the step "Move desk1 to the forge" it waits until the registry has that
-   last delivery. At `ghcr.io` it asks every 30 seconds, for up to 20 minutes,
-   the same wait as the proof. Then it syncs the host, twice at most. The first
+   last delivery. Where the inventory's workflow pushes the file, it asks every
+   30 seconds, for up to 20 minutes, the same wait as the proof. Then it syncs the host, twice at most. The first
    sync takes the last delivery and switches to the configuration without a
    registry. The second fetches from the forge with the new keys. It then
    checks that `/etc/nixos` fetches from `conf.fleet.repo.url`, that the host
@@ -952,7 +1010,8 @@ gets when a sync stops, with what to do:
 | `delivery-refused` | Its newest file failed the host's checks, and the notice says which | `journalctl -u config-auto-update -u fleetmgr-delivery-fetch` on the host, then deliver again |
 
 A registry that cannot be reached shows nothing: the host tries again at its
-next sync. A package that is not public, or a registry that asks for a
+next sync. A package the registry does not serve without a credential (at
+`ghcr.io`, a package that is not public), or a registry that asks for a
 password, is `unreachable` to a host too, and records no notice. Only the
 journal of `fleetmgr-delivery-fetch` on the host says so, with "is it
 public?". `fleetmgr host check` reads the registry anonymously, as a host does,
@@ -990,10 +1049,14 @@ To give the host a bundle key, sync it to the inventory's pin, then enroll it:
 
 ## When something is wrong
 
-- **CI fails to push to the registry (401, 403 or 404).** Usually the job
-  lacks `packages: write`, or the inventory is not under the package's Manage
-  Actions access, as a package pushed by hand is not until you add it. Add it
-  there, or fix the workflow's `permissions:`.
+- **CI fails to push to the registry (401, 403 or 404).** The job's credential
+  is not allowed to push to the package. Check that the workflow passes a
+  credential the registry accepts for this package (the job's own token, or
+  `FLEETMGR_REGISTRY_USERNAME` and `FLEETMGR_REGISTRY_PASSWORD`), and that the
+  registry lets it write to the
+  package. At `ghcr.io`, the job needs `packages: write`, and the inventory must
+  be under the package's Manage Actions access, which a package pushed by hand
+  is not until you add it: add it there, or fix the workflow's `permissions:`.
 - **A host says `delivery-refused`: "the registry's manifest for this machine
   is not that of a delivery", or "the file does not hold a bundle padded as a
   delivery's is".** The tag holds something `fleetmgr host deliver` did not push, or
@@ -1004,8 +1067,9 @@ To give the host a bundle key, sync it to the inventory's pin, then enroll it:
   not in `conf.fleet.delivery.blobHosts`. `journalctl -u
   fleetmgr-delivery-fetch` on the host names it.
 - **A host is `unreachable` for a registry, with no notice.** Is the package
-  public? The journal of `fleetmgr-delivery-fetch` says "is it public?" when
-  the registry lets no one read it without a credential.
+  readable without a credential (at `ghcr.io`, public)? The journal of
+  `fleetmgr-delivery-fetch` says "is it public?" when the registry lets no one
+  read it without a credential.
 - **CI skips a host,** and exits 2. If the manifest names older commits than
   the branches, run `fleetmgr host deliver`. If the host's enrollment record names
   no bundle key, see

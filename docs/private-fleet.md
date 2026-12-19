@@ -79,21 +79,19 @@ forge = {
   forge.example.org` prints them, but check them against what the forge's
   administrator publishes: a machine in the middle would answer it too. With
   no `sshHostKeys`, a host takes the key the forge shows the first time and
-  holds to it after that. A GitHub forge has GitHub's published keys, which
-  fleet-manager carries, and takes no `sshHostKeys`.
+  holds to it after that. A forge of `kind` `github` has GitHub's published
+  keys, which fleet-manager carries, and takes no `sshHostKeys`.
 - **What fleetmgr asks it.** fleetmgr registers and deletes deploy keys, and
   opens the pull request of a change to fleet-manager's signers file, on the
-  forge; on GitHub it also starts the inventory's deliver workflow. It asks
-  the forge's HTTP API: GitHub's, at `https://api.github.com`, for a
+  forge; for an inventory whose origin is on `github.com` it also starts the
+  inventory's deliver workflow. It asks the forge's HTTP API: GitHub's, at `https://api.github.com`, for a
   repository on `github.com`, and the declared Gitea's or Forgejo's, under
   `<url>/api/v1`, for a repository on its host. Both take the token in
   `FLEETMGR_FORGE_TOKEN`, which you set; fleetmgr reads it from nowhere else.
-  - On GitHub, `export FLEETMGR_FORGE_TOKEN=$(gh auth token)` gives it the
-    login of `gh`, whose `repo` scope covers every call. A fine-grained token
-    needs, on the repositories, Administration, Actions and Pull requests
-    with write access, and Metadata with read access.
-  - On a Gitea or a Forgejo, the token is one of an account that administers
-    the repositories, with the scope `write:repository`.
+  The token must be one that can register and delete deploy keys, start
+  workflows and open pull requests on the repositories. On GitHub, for
+  example, `export FLEETMGR_FORGE_TOKEN=$(gh auth token)` gives it the login
+  of `gh`.
 
   The token is sent to the API's `https://` address only, never to an
   address the forge redirects to, and never shown. A call that changes
@@ -108,8 +106,8 @@ forge = {
 - **The limits.** The install, and `fleetmgr host enroll` on a machine that
   runs no fleet configuration, check GitHub's keys only: another forge's key
   is taken the first time they connect, if it is of a type GitHub's keys
-  have. The delivery workflow that pushes the hosts' files from CI runs on
-  GitHub only.
+  have. fleetmgr starts the delivery workflow that pushes the hosts' files
+  from CI only for an inventory whose origin is on `github.com`.
 
 The inventory then looks like this:
 
@@ -145,9 +143,9 @@ nix flake lock --override-input fleet-manager \
   "git+https://github.com/nnishant776/fleet-manager?rev=$(git -C <fleet-manager checkout> rev-parse origin/main)"
 ```
 
-The input is `git+https://`, not `github:`. With git, the files Nix gets are
-the ones the commit's hash names. A `github:` input is a tarball that GitHub
-makes, and nothing checks it against the commit.
+The input is `git+https://`, not a tarball input such as `github:`. With git,
+the files Nix gets are the ones the commit's hash names. A tarball input is
+one the forge makes, and nothing checks it against the commit.
 
 Give the tools a clone of the inventory of their own, with `fleetmgr repo add`
 ([The tools' own clones](signing-and-trust.md#the-tools-own-clones) in *Signing commits and trusting them*). The
@@ -156,9 +154,9 @@ a path to a checkout works as well.
 
 ## The configuration key
 
-A private repository needs a key to read. GitHub allows a deploy key on one
-repository only, and each host's deploy key is on the secrets repository, so
-a host has a second key for its configuration: `config_deploy_key`, next
+A private repository needs a key to read. Each host's secrets deploy key is
+registered on the secrets repository, so a host has a second key for its
+configuration: `config_deploy_key`, next
 to `secrets_deploy_key` for the secrets. The host
 makes it with the rest of its identity when it is set up to fetch from the
 forge (`fleetmgr-secrets-sync init --deploy-keys`), and its enrollment file
@@ -202,8 +200,8 @@ commit to every branch whose files changed, and pushes them once you approve.
 A host that needs a file outside its folder fails that check; list the file in
 `shared`. Each branch has a history of its own, so a host still refuses older
 commits. One limit remains: root on a host can still use
-its configuration key to fetch the other branches, since GitHub's deploy keys
-cannot be limited to a branch.
+its configuration key to fetch the other branches, since a deploy key gives
+read access to the whole repository, not to one branch.
 
 To sync a host right away, instead of at its next sync, run
 `fleetmgr host sync <host>`: it starts the host's sync, waits, and shows what the
@@ -463,11 +461,16 @@ none. A running host that has them from the forge loses them when it is moved
 to delivery, once `fleetmgr host enroll` has shown that it takes its
 deliveries.
 
-**The registry.** It is a public package on GitHub's `ghcr.io`, with
-the address `oci://ghcr.io/example-org/fleet-delivery`, or a registry of
-yours. Nothing runs on a machine of yours. The inventory's workflow pushes to
-it with its own `GITHUB_TOKEN`, and the hosts read it without a credential.
-[The GHCR package](delivery-runbook.md#the-ghcr-package) says how to set it up.
+**The registry.** It is an OCI registry that anyone may read, so the hosts
+need no credential, with an address such as
+`oci://registry.example.org/example-org/fleet-delivery`. Nothing runs on a
+machine of yours. The inventory's workflow pushes to it with the credential
+its forge gives the job. On GitHub, for example, the registry is a public
+package at `ghcr.io`, with the address
+`oci://ghcr.io/example-org/fleet-delivery`, and the credential is the
+workflow's `GITHUB_TOKEN`.
+[The registry package](delivery-runbook.md#the-registry-package) says how to
+set it up.
 
 **A new host, or one you bring in.** `fleetmgr host new`, `host adopt` (for a
 machine the inventory does not have) and `host enroll` set the host up for
@@ -480,8 +483,9 @@ when only the id is. `host new` and `host adopt` write
 the inventory has already, adds `delivery.nix` beside its definition, commits,
 pushes and publishes it. Each then enrolls the host as without, registers the
 keys it has (a host set up for deliveries has none), and
-runs `fleetmgr host deliver` for it once its secrets are pushed. At `ghcr.io` that
-starts the workflow, which pushes the host's first file a few minutes later.
+runs `fleetmgr host deliver` for it once its secrets are pushed. When your run has
+no credentials for the registry, as at `ghcr.io`, that starts the workflow,
+which pushes the host's first file a few minutes later.
 For `host new` the install line names the registry the host evaluates to, and
 the installer takes the host's file from it; see [From a
 registry](installing.md#from-a-registry) in *Installing a machine*.
@@ -538,9 +542,10 @@ has its keys can also move back by removing `conf.fleet.delivery` from its
 definition (for `host enroll`'s, its `delivery.nix`) and publishing. The host
 fetches only from its registry, so publish makes it one last delivery, with the
 address and id of its manifest and the commit that moves it back; it takes it
-at its next sync and fetches from the forge from then on. At `ghcr.io` your
-run signs the last manifest and starts the inventory's workflow, which pushes
-the last delivery under it, as for any host. CI never signs or deletes a
+at its next sync and fetches from the forge from then on. When your run has no
+credentials for the registry, as at `ghcr.io`, it signs the last manifest and
+starts the inventory's workflow, which pushes the last delivery under it, as
+for any host. CI never signs or deletes a
 manifest. The manifest stays while that last delivery is inside its window,
 and a later `host deliver` or `publish` then removes `delivery/<host>`, but only if
 the registry holds that last delivery; if it never got there, your run signs a

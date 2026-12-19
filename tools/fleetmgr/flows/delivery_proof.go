@@ -58,7 +58,7 @@ var deployKeysRemovalSteps = []engine.Step{
 		Why: "Its deploy keys go only once it is shown to take its configuration and secrets from its registry: /etc/nixos fetches from its delivery mirror; " +
 			"the delivery it took last is the one delivery/{{.host}} names, and, from the registry, the registry's newest file; its syncs took that delivery's commits; " +
 			"and its sync has no notice. " +
-			"At ghcr.io the first file comes a few minutes after the manifest, from the inventory's workflow: until the registry has it, this asks every 30 seconds, for up to 20 minutes. " +
+			"Where the inventory's workflow pushes the file, it comes a few minutes after the manifest; until the registry has it, this asks every 30 seconds, for up to 20 minutes. " +
 			"Then it syncs the host once and looks again. When something still does not hold, the run stops here, and the keys stay.",
 		When: keysToRemove,
 		Do:   engine.Func(proveDelivery),
@@ -343,7 +343,7 @@ func syncHostOnce(x *engine.Ctx) error {
 // later one, every proofPoll, for up to proofWait, a line each time.
 func waitForFile(x *engine.Ctx, tag *delivery.Tag) (*delivery.OCIVersion, error) {
 	m := tag.Manifest
-	x.UI.Note(fmt.Sprintf("The registry has no file for %s under the manifest signed %s yet; at ghcr.io the inventory's workflow pushes it a few minutes after the manifest. "+
+	x.UI.Note(fmt.Sprintf("The registry has no file for %s under the manifest signed %s yet; where the inventory's workflow pushes the file, it comes a few minutes after the manifest. "+
 		"Asking every %s, for up to %s.", m.Host, delivery.FormatTime(tag.Tagger), spell(proofPoll), spell(proofWait)))
 	for waited := time.Duration(0); waited < proofWait; {
 		if err := proofSleep(x, proofPoll); err != nil {

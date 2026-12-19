@@ -9,9 +9,9 @@ package flows
 // branch as it does without, enrolls the host's secrets (a host set up for
 // deliveries makes no deploy keys), and then runs fleetmgr host deliver for
 // it. A registry that takes pushes then has its first file before the host
-// looks there; at ghcr.io the inventory's workflow pushes it a few minutes
-// later. With --forge, the last resort, none of this runs: the steps are not
-// even listed.
+// looks there; when the run has no credentials for the registry, the
+// inventory's workflow pushes it a few minutes later. With --forge, the last
+// resort, none of this runs: the steps are not even listed.
 
 import (
 	"crypto/rand"
@@ -353,7 +353,7 @@ func writeEnrollDelivery(x *engine.Ctx) error {
 var deliverEnrolledStep = withDelivery(engine.Step{
 	Title: "Deliver {{.host}} through its registry",
 	Why: "fleetmgr host deliver signs {{.host}}'s manifest, the tag delivery/{{.host}}, which names its branch of the inventory and its branch of the secrets, " +
-		"and pushes its file, encrypted to its bundle key alone, to its registry: from now on that is where it takes them from. At ghcr.io the inventory's workflow pushes the first file a few minutes later. " +
+		"and pushes its file, encrypted to its bundle key alone, to its registry: from now on that is where it takes them from. When your run has no credentials for the registry, the inventory's workflow pushes the first file a few minutes later. " +
 		"A host moving to another registry gets this delivery at its old one, which it still fetches from. " +
 		"Any deploy keys it has stay registered, unused by its sync, until the end of the run.",
 	When: func(x *engine.Ctx) (bool, string) {

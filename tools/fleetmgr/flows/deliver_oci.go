@@ -8,7 +8,7 @@ package flows
 // FLEETMGR_REGISTRY_USERNAME and FLEETMGR_REGISTRY_PASSWORD set (a LAN
 // registry); a run without credentials to a registry that asks for none.
 // When the registry asks for credentials the maintainer's run does not
-// have, as GitHub's does, it starts the inventory's workflow through GitHub's
+// have, it starts the inventory's workflow through the forge's
 // API, which pushes; the manifests are signed and pushed as always first.
 // Credentials come from the environment only, never from Docker's
 // configuration or a helper, and are never shown.
@@ -183,10 +183,11 @@ func (self *deliveryRun) pushOCI(h *deliveryHost, body []byte) error {
 // registry this run could not push to.
 var deliverWorkflowStep = engine.Step{
 	Title: "Start the inventory's deliver workflow",
-	Why: "For hosts whose oci:// registry asked for credentials this run does not have, as GitHub's does: the inventory's workflow, " + deliverWorkflow +
-		", runs fleetmgr host deliver --ci on main with its own GITHUB_TOKEN, and pushes their bundles under the manifests just pushed. " +
-		"It is started through GitHub's API, on the inventory's origin, with the token in FLEETMGR_FORGE_TOKEN " +
-		"(export FLEETMGR_FORGE_TOKEN=$(gh auth token)). With FLEETMGR_REGISTRY_USERNAME and FLEETMGR_REGISTRY_PASSWORD set, " +
+	Why: "For hosts whose oci:// registry asked for credentials this run does not have: the inventory's workflow, " + deliverWorkflow +
+		", runs fleetmgr host deliver --ci on main with the job's own credentials, and pushes their bundles under the manifests just pushed. " +
+		"It is started through the forge's API, with the token in FLEETMGR_FORGE_TOKEN (on GitHub, export FLEETMGR_FORGE_TOKEN=$(gh auth token)), " +
+		"for an inventory whose origin is on github.com; for an inventory elsewhere, these hosts are skipped. " +
+		"With FLEETMGR_REGISTRY_USERNAME and FLEETMGR_REGISTRY_PASSWORD set, " +
 		"host deliver pushes itself, and this is not needed.",
 	When: func(x *engine.Ctx) (bool, string) {
 		for _, h := range runOf(x).live() {

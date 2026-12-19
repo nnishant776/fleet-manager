@@ -39,8 +39,8 @@ In this chapter:
 | Part | Where it runs | What it is |
 |---|---|---|
 | The maintainer's `fleetmgr` | The maintainer's machine | Signs manifests, builds bundles, encrypts them to hosts and uploads them, or has CI do it. `fleetmgr host deliver` does it. `inventory publish`, `host new`, `host enroll`, `host adopt` and the `secrets` commands that push a host's branch run it |
-| The inventory's CI job | A GitHub-hosted runner, for the inventory repository | `.github/workflows/deliver.yml` on `main`. Every 3 hours, and when your `host deliver` starts it, it runs `fleetmgr host deliver --all --ci`, which uploads what users pushed and the first and changed files, with the job's `GITHUB_TOKEN`. It signs nothing |
-| The registry | An OCI registry, `ghcr.io` for the public fleet | Keeps one package for every host, with each host's id as a tag. It serves anyone. At `ghcr.io` only CI pushes to it; a registry of your own can take pushes from the maintainer's run too. It is trusted with history and availability only |
+| The inventory's CI job | A CI runner of the inventory's forge, a GitHub-hosted one in the example workflow, for the inventory repository | `.github/workflows/deliver.yml` on `main`. Every 3 hours, and when your `host deliver` starts it, it runs `fleetmgr host deliver --all --ci`, which uploads what users pushed and the first and changed files, with the credential the CI system gives the job (at `ghcr.io`, the job's `GITHUB_TOKEN`). It signs nothing |
+| The registry | An OCI registry | Keeps one package for every host, with each host's id as a tag. It serves anyone. CI pushes to it with the job's own credential; the maintainer's run pushes to it too when the registry is open or the run has its user name and password. It is trusted with history and availability only |
 | The host's sync | Each delivery host | `config-auto-update.service`, daily at 04:00 by default. On a delivery host its first step is the delivery step |
 | Stage one | The host | `fleetmgr-delivery-fetch.service`. Downloads the host's file and decrypts it, as a user that exists only while it runs |
 | Stage two | The host | `fleetmgr-delivery-step`, as root. Checks the bundle and its manifest, and fills the two mirrors |
@@ -51,16 +51,16 @@ In this chapter:
 
 | Part | Keys | Tokens | State |
 |---|---|---|---|
-| The maintainer's machine | The signing key, in the agent, so a hardware key works. It signs commits and tags in the namespace `git`. The hosts' age and bundle recipients, which are public, read from each host's `enroll` file. No host's identity | The token in `FLEETMGR_FORGE_TOKEN`, which starts the workflow through GitHub's API; and `FLEETMGR_REGISTRY_USERNAME` and `FLEETMGR_REGISTRY_PASSWORD`, for a registry of your own | The tools' own clones of the inventory and the secrets repository. In the inventory clone, `refs/fleet/delivery/<host>` holds the manifest each host has on origin. The trusted copy of `fleet/allowed_signers` |
-| The CI job | The secrets repository's read-only deploy key, the secret `SECRETS_DEPLOY_KEY`: a repository secret on GitHub's free plan, where a private repository has no environments, or a secret of the Actions environment `delivery`, which only `main` may use, where environments are available | The job's own `GITHUB_TOKEN`, with `contents: read` and `packages: write`, which reads the inventory, pushes to the package, and dies with the job | The runner, which is gone after the run |
-| The registry | None | The package is public, so it holds no secret for reads. The workflow's token pushes to it | The versions in the package. They are ciphertext |
+| The maintainer's machine | The signing key, in the agent, so a hardware key works. It signs commits and tags in the namespace `git`. The hosts' age and bundle recipients, which are public, read from each host's `enroll` file. No host's identity | The token in `FLEETMGR_FORGE_TOKEN`, which starts the CI job through the forge's API, for an inventory on github.com; and `FLEETMGR_REGISTRY_USERNAME` and `FLEETMGR_REGISTRY_PASSWORD`, for a registry of your own | The tools' own clones of the inventory and the secrets repository. In the inventory clone, `refs/fleet/delivery/<host>` holds the manifest each host has on origin. The trusted copy of `fleet/allowed_signers` |
+| The CI job | The secrets repository's read-only deploy key, the secret `SECRETS_DEPLOY_KEY`, kept in a protected CI environment named `delivery` that only `main` may use, or, where the CI system has no environments, a repository secret (GitHub's free plan has none for a private repository) | The CI system's per-job token, which reads the inventory, pushes to the package, and dies with the job. At `ghcr.io` it is the job's `GITHUB_TOKEN`, with `contents: read` and `packages: write` | The runner, which is gone after the run |
+| The registry | None | The package is public, so it holds no secret for reads. The CI job's token pushes to it | The versions in the package. They are ciphertext |
 | A delivery host | Its age identity, `<conf.secrets.statePath>/age.key`, which is `/var/lib/fleet/age.key` by default, and its bundle key, `bundle.key` beside it. Its deploy keys, if it has any, which it does not use to sync | None | `/var/lib/fleet-sync/delivery/`, and the records of the syncs |
 | The installer | The host's new identity, in memory under `/run` until it is written to the new disk | None | The host's file, downloaded or given with `--delivery-file`, in memory under `/run` |
 
 ### The components
 
 ```
- THE MAINTAINER'S MACHINE              GITHUB
+ THE MAINTAINER'S MACHINE              THE FORGE
  +-------------------------+           +--------------------------------+
  | fleetmgr                |  git push | inventory                      |
  |  signing key, in agent  +---------->|  main, host/<name>             |
@@ -70,11 +70,11 @@ In this chapter:
               |                        | secrets repository             |
               |                        |  host/<name>, user/<name>      |
               |                        +---------------+----------------+
-              |                        | the CI job, on a GitHub runner |
+              |                        | the CI job, on a CI runner     |
               |                        |  every 3 hours                 |
               |                        +---------------+----------------+
               | push the package                       | push the package
-              | (own registry only)                    | with GITHUB_TOKEN
+              | (with a user name and password)        | with the job's token
               v                                        v
         +--------------------------------------------------------+
         | THE REGISTRY    ghcr.io/example-org/fleet-delivery     |
@@ -744,14 +744,14 @@ registry: see [The move to another registry](#the-move-to-another-registry).
 (`oras.land/oras-go/v2`), over a transport of fleetmgr's own. In CI it runs as
 `host deliver --ci` in the inventory's workflow.
 
-- **Credentials** come from the environment alone, never from Docker's files
-  or a credential helper. In CI, for `ghcr.io`, they are `GITHUB_ACTOR` and
-  `GITHUB_TOKEN`, which the workflow passes. Otherwise they are
-  `FLEETMGR_REGISTRY_USERNAME` and `FLEETMGR_REGISTRY_PASSWORD`, and a run
+- **Credentials** come from the environment alone, never from a container
+  tool's credential files or a credential helper. In CI, for `ghcr.io`, they
+  are `GITHUB_ACTOR` and `GITHUB_TOKEN`, which the workflow passes. For any
+  other registry they are `FLEETMGR_REGISTRY_USERNAME` and `FLEETMGR_REGISTRY_PASSWORD`, and a run
   that has only one of the two stops with `only one of
   FLEETMGR_REGISTRY_USERNAME and FLEETMGR_REGISTRY_PASSWORD is set: set both,
   or neither`. These two go to every registry outside CI's `ghcr.io` case, so a
-  run with hosts at two registries sends them to both, `ghcr.io` included. The
+  run with hosts at two registries sends them to both. The
   run says `<registry>: pushing with the credentials in <the variables>`, and
   never shows them. The client answers the registry's challenge: `Bearer`, with
   a token from the realm (and the credentials, when there are some), or
@@ -800,10 +800,12 @@ registry: see [The move to another registry](#the-move-to-another-registry).
   next `host deliver` finds the blob with its `HEAD` and does not upload it again.
   The hosts do not try again this way: a host tries again at its next sync,
   and the installer on Enter or every 30 seconds.
-- **Without credentials,** the maintainer's `host deliver` signs the manifests,
-  pushes the tags to the inventory's origin, and starts the workflow, and says
-  so. It never needs a registry token. With `FLEETMGR_REGISTRY_*` set it
-  uploads itself. That is for a registry of your own.
+- **Without credentials,** when the registry asks for credentials the run does
+  not have, the maintainer's `host deliver` signs the manifests, pushes the tags
+  to the inventory's origin, and starts the inventory's CI job, and says so. It
+  never needs a registry token. With `FLEETMGR_REGISTRY_*` set it uploads
+  itself, and that is how an inventory whose origin is not on `github.com`
+  pushes from the maintainer's run.
   Starting the workflow is a call to GitHub's API,
   `POST /repos/<owner>/<name>/actions/workflows/deliver.yml/dispatches` with
   the ref `main`, with the token in `FLEETMGR_FORGE_TOKEN`, on the inventory's
@@ -821,7 +823,8 @@ registry: see [The move to another registry](#the-move-to-another-registry).
   packages: write, for ghcr.io; for another registry, set
   FLEETMGR_REGISTRY_USERNAME and FLEETMGR_REGISTRY_PASSWORD`, with the cause
   in brackets after it, and the job exits 1.
-- **A retag.** The job's token can create and retag versions. A retag to an
+- **A retag.** The credential that pushes can create and retag versions in the
+  package. A retag to an
   older version is caught by the host's records (`delivery-behind`, then
   `rollback`).
 - **`host check`** reads the current manifest anonymously and shows its
@@ -1264,8 +1267,9 @@ oci://<registry>/<repository>: <address>`. A delivery takes only an
 
 Each then enrolls the host's secrets, registers the deploy keys it has (none
 for a host set up for deliveries; with `--forge` it has them), and, unless
-given `--forge`, runs `fleetmgr host deliver <host>`. At `ghcr.io` that starts
-the workflow, which pushes the host's first file a few minutes later. A
+given `--forge`, runs `fleetmgr host deliver <host>`. When your run has no credentials for the
+registry, as at `ghcr.io`, the inventory's workflow pushes the host's first
+file a few minutes later. A
 running host that syncs before then records `delivery-missing` once, and the
 installer waits. A run that is begun again takes the address and the id from
 the folder it wrote, and asks for what the folder says:
@@ -1493,8 +1497,9 @@ it, `fleetmgr host deliver` (with `--all`, or naming the host) and `inventory
 publish` make it **one last delivery**. It uses the address and the id of the
 manifest, which the host still has until it switches, a window worked out from
 the manifest, and the tips of now. The report line ends `its last: it moves
-back to the forge`. At `ghcr.io` your run signs the last manifest and starts
-the inventory's workflow, which pushes the last delivery under it, as for any
+back to the forge`. When your run has no credentials for the registry, as at
+`ghcr.io`, it signs the last manifest and starts the inventory's workflow,
+which pushes the last delivery under it, as for any
 host, and the host's line says so. The host takes it at its next sync, switches
 to a configuration without `url`, and from then on fetches from the forge with
 its deploy keys. `fleetmgr host enroll <host> --forge` makes and registers
@@ -1565,7 +1570,7 @@ window.
 |---|---|---|
 | Anyone on the Internet | Download the newest file of an id they know, which is ciphertext for one host, and list the tags of a public package, which are the ids | Read a file, or write |
 | A registry writer: whoever can push to the package or delete from it, or the registry's own operator | Serve junk, which hosts refuse. Hold updates back, which hosts notice after `not-after` as `stale`. Serve an older file, which the records refuse, and inside the window the floors and `delivery-behind` cover. A file signed before what a host has moves none of its records back. Delete or damage versions, which a new `host deliver` makes again. See the sizes and times of every id | Make a host run anything the maintainer did not sign for it, recently. Decrypt a file, since it holds no host's identity. Sign a manifest |
-| CI: the job, or someone who can run code in it | Push a version for a tag, with `packages: write`. Read the inventory with `GITHUB_TOKEN`, and the whole secrets repository with its deploy key, which holds ciphertext, with key names, recipients and listed users in clear | Make a bundle hosts accept that the maintainer's manifest does not name: the manifest, the signed commits and the floors decide. Sign a manifest |
+| CI: the job, or someone who can run code in it | Push a version for a tag, with the job's push credential. Read the inventory with the job's own token, and the whole secrets repository with its deploy key, which holds ciphertext, with key names, recipients and listed users in clear | Make a bundle hosts accept that the maintainer's manifest does not name: the manifest, the signed commits and the floors decide. Sign a manifest |
 | A user with a branch of their own | Reach the hosts that list them, through CI, with each push, by the floor rule | Change a manifest, another user's branch, a host's branch, or the package: only the inventory's workflows can push to it, not the secrets repository's |
 | Root on a delivery host | Everything that root on a host can do. Read the host's own file, and fetch the whole inventory and secrets repository with the host's deploy keys, if it has any | Decrypt another host's file, which is encrypted to that host's bundle key |
 | Whoever takes over stage one, through a flaw in curl, age or git | Read what the host's bundles hold: its configuration, and its secrets as ciphertext. Keep its bundle key | Decrypt the host's secrets: no secrets file is encrypted to the bundle key. Make root take a file that fails stage two's checks |
@@ -1744,7 +1749,7 @@ The reason after `skipped:` says which of these it is:
 | `origin's delivery/<h> changed since this run fetched it: run this again` | Someone signed a manifest meanwhile |
 | `asking <registry>: …`, `pushing to <registry>: …` | The registry's answer, as under "What a refusal at the registry means". The registry's own errors read `<METHOD> <url>: the registry answered <status> <text>: <detail>` |
 | `its registry holds version <n>, under a manifest signed at <time>, newer than this one's <time>; hosts would refuse this one` | A registry holds a version under a newer manifest than this one. The next `host deliver` signs a new one |
-| `its bundle is the inventory's workflow's to push, and it was not started: <why>; start it on https://github.com/<owner>/<name>/actions/workflows/deliver.yml` | GitHub refused the call to start the workflow, with its answer as `<why>`. Start it there with **Run workflow** on `main`, or fix what the answer names |
+| `its bundle is the inventory's workflow's to push, and it was not started: <why>; start it on https://github.com/<owner>/<name>/actions/workflows/deliver.yml` | The forge refused the call to start the workflow, with its answer as `<why>`. Start it there by hand on `main` (GitHub's button is **Run workflow**), or fix what the answer names |
 | `asking <registry>: the tag <id> at <address> holds something that is not a fleetmgr delivery: …` | The tag holds something `host deliver` did not push |
 | `its bundle is the inventory's workflow's to push, and it was not started: no token in FLEETMGR_FORGE_TOKEN (for GitHub: export FLEETMGR_FORGE_TOKEN=$(gh auth token)); or start it on https://github.com/<owner>/<name>/actions/workflows/deliver.yml` | The same skip, when `FLEETMGR_FORGE_TOKEN` is not set. Set it and run again, or start the workflow on its page |
 | `its bundle is the inventory's workflow's to push, and it was not started: the inventory's origin, <origin>, is not a repository on github.com, where the workflow runs; set FLEETMGR_REGISTRY_USERNAME and FLEETMGR_REGISTRY_PASSWORD to push from here` | The same skip, when the origin is not on `github.com` |
@@ -1767,10 +1772,11 @@ refs/fleet/delivery/<host>` verifies it.
 ### What a refusal at the registry means
 
 A refusal comes from the registry, and `fleetmgr host deliver` prints its status in
-the line `pushing to <registry>: …`. At `ghcr.io`, a 401 or a 403 on an
-upload mostly means the workflow lacks `packages: write`, or the inventory is
-not under the package's Manage Actions access. [The GHCR
-package](delivery-runbook.md#the-ghcr-package) says how it is set. A 429 is the
+the line `pushing to <registry>: …`. A 401 or a 403 on an upload means the
+credential lacks the right to write the package. At `ghcr.io`, for example,
+that is `packages: write` on the workflow, or the inventory missing from the
+package's Manage Actions access. [The registry
+package](delivery-runbook.md#the-registry-package) says how it is set. A 429 is the
 registry's own rate limit: run it again later.
 
 ### What a host's notice means
