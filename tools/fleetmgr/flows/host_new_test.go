@@ -311,3 +311,23 @@ func TestTakeNewHostEnrollmentBundleKey(t *testing.T) {
 		}
 	}
 }
+
+// A new host's file is checked as strictly as the enrollment reader checks it:
+// its age recipient has the form of one, and its keys are ssh-ed25519 keys,
+// the configuration key too.
+func TestTakeNewHostEnrollmentKeysChecked(t *testing.T) {
+	doc := enrollmentDoc("desk1", enrollConfig)
+	for name, c := range map[string]struct{ from, to, want string }{
+		"recipient":  {"age_recipient: age1deskrecipient", "age_recipient: age1Bad Recipient!", "malformed age_recipient"},
+		"config key": {"config_deploy_pubkey: " + enrollConfig, "config_deploy_pubkey: ssh-rsa AAAAB3", "config_deploy_pubkey in the enrollment file is not an ssh-ed25519 key"},
+		"deploy key": {"secrets_deploy_pubkey: " + enrollKey, "secrets_deploy_pubkey: ssh-rsa AAAAB3", "secrets_deploy_pubkey in the enrollment file is not an ssh-ed25519 key"},
+	} {
+		bad := strings.Replace(doc, c.from, c.to, 1)
+		x, file := enrollmentCtx(t, bad, "git@github.com:example-org/inventory.git")
+		x.Values["from"] = file
+		x.Values["enroll-sha256"] = sumOf(bad)
+		if err := takeNewHostEnrollment(x); err == nil || !strings.Contains(err.Error(), c.want) {
+			t.Errorf("%s: got %v, want %q", name, err, c.want)
+		}
+	}
+}

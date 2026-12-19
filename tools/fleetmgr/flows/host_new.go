@@ -524,19 +524,17 @@ func takeNewHostEnrollment(x *engine.Ctx) error {
 	if err := e.CheckVersion(); err != nil {
 		return err
 	}
-	switch {
-	case e.Host != x.Value("host"):
+	if e.Host != x.Value("host") {
 		return fmt.Errorf("%s is the enrollment file of '%s', not of %s", from, e.Host, x.Value("host"))
-	case !strings.HasPrefix(e.AgeRecipient, "age1"):
-		return errors.New("malformed age_recipient in the enrollment file")
-	case e.DeployKey != "" && !strings.HasPrefix(e.DeployKey, "ssh-ed25519 "):
-		return errors.New("secrets_deploy_pubkey in the enrollment file is not an ssh-ed25519 key")
-	case e.DeployKey == "" && !takesDeliveries(x):
+	}
+	for _, check := range []func() error{e.CheckRecipient, e.CheckKeys, e.CheckBundleRecipient} {
+		if err := check(); err != nil {
+			return err
+		}
+	}
+	if e.DeployKey == "" && !takesDeliveries(x) {
 		return errors.New("the enrollment file lists no deploy key, which a host that fetches from the forge fetches its secrets with: " +
 			"the installer made none, as for a host that takes deliveries; run this again without --forge, or install it again from the line this run printed")
-	}
-	if err := e.CheckBundleRecipient(); err != nil {
-		return err
 	}
 	address := x.Value("imp_address")
 	if address == "" {
