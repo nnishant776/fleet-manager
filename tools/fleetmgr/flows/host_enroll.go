@@ -56,9 +56,10 @@ var HostEnroll = &engine.Flow{
 		"gives it a registry already keeps it. Otherwise delivery.nix, beside its definition in the inventory, sets\n" +
 		"conf.fleet.delivery, with a new random id, and the registry only when it is not the fleet's; it is committed,\n" +
 		"pushed and published. With neither registry the run stops before it changes anything. Once the host is enrolled,\n" +
-		"fleetmgr host deliver signs its manifest and pushes its file (at ghcr.io the inventory's workflow pushes the first\n" +
-		"one a few minutes later), before the switch or the sync that moves it to the registry. Such a host needs no\n" +
-		"deploy keys: its init makes none. On a host that runs already, this is how it moves to a registry.\n" +
+		"fleetmgr host deliver signs its manifest and pushes its file (when your run has no credentials for the registry,\n" +
+		"the inventory's workflow pushes the first one a few minutes later), before the switch or the sync that moves it to\n" +
+		"the registry. Such a host needs no deploy keys: its init makes none. On a host that runs already, this is how it\n" +
+		"moves to a registry.\n" +
 		"\n" +
 		"A host that has a registry moves to another one with --delivery <its url>: the url is changed where its files set\n" +
 		"it, or added beside its id, committed, pushed and published; it keeps its id. A change of deliveryUrl moves every\n" +
@@ -70,9 +71,9 @@ var HostEnroll = &engine.Flow{
 		"\n" +
 		"A host that takes deliveries and still has deploy keys, from the time it fetched from the forge, loses them at the end,\n" +
 		"once it is proven to take its deliveries: /etc/nixos fetches from its delivery mirror, it took the delivery its manifest\n" +
-		"names (and the registry's newest file), its syncs took that delivery's commits, and its sync has no notice. At\n" +
-		"ghcr.io this waits up to 20 minutes for the workflow's file, then syncs the host once. Then, once you confirm, the\n" +
-		"keys are deleted on the forge (through its API, or on the web page) and on the host,\n" +
+		"names (and the registry's newest file), its syncs took that delivery's commits, and its sync has no notice. Where\n" +
+		"the inventory's workflow pushes the file, this waits up to 20 minutes for it, then syncs the host once. Then, once\n" +
+		"you confirm, the keys are deleted on the forge (through its API, or on the web page) and on the host,\n" +
 		"its record is updated and pushed, and the host is delivered again. Until the proof holds, the keys stay, and the run\n" +
 		"stops: run it again later.\n" +
 		"\n" +
@@ -184,7 +185,7 @@ var enrollIdentitySteps = []engine.Step{
 	},
 	{
 		Title: "Push host/{{.host}}",
-		Why:   "{{.host}} fetches its branch from GitHub; it accepts the commit only if it is signed by an allowed key.",
+		Why:   "{{.host}} fetches its branch from the forge; it accepts the commit only if it is signed by an allowed key.",
 		When:  aheadOfUpstream,
 		Do:    secrets.PushBranch(),
 	},

@@ -559,7 +559,7 @@ func (self *signingKeys) proposeFleetManagerSigners(x *engine.Ctx, adding bool) 
 	if _, err := engine.Cmd("git", "-C", wt, "push", "origin", "HEAD:refs/heads/"+branch).OK("pushed " + branch).Run(x); err != nil {
 		return err
 	}
-	return openPullRequest(x, fm, branch, subject, body+"\n\nMerge it on your own machine (git merge --ff-only, then push), which keeps the signature; GitHub's merge buttons drop it.")
+	return openPullRequest(x, fm, branch, subject, body+"\n\nMerge it on your own machine (git merge --ff-only, then push), which keeps the signature; the forge's merge buttons drop it or put the forge's own in its place.")
 }
 
 // openPullRequest opens a pull request from branch to main of the

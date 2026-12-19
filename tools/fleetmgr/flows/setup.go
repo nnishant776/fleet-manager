@@ -55,7 +55,7 @@ var Setup = &engine.Flow{
 				home, err := os.UserHomeDir()
 				return filepath.Join(home, ".ssh", "fleet_manager_config_signing_key"), err
 			}},
-		{Name: "label", Prompt: "Label for your key in allowed_signers", Help: "Free text that git does not compare with anything; your GitHub noreply address, for example",
+		{Name: "label", Prompt: "Label for your key in allowed_signers", Help: "Free text that git does not compare with anything; your forge's no-reply address, for example",
 			Default: func(x *engine.Ctx) (string, error) {
 				if v, err := engine.Silently(x, nil, "git", "-C", x.Value("config"), "config", "user.email"); err == nil && v != "" {
 					return v, nil
@@ -144,7 +144,7 @@ var Setup = &engine.Flow{
 			Title: "Next",
 			Why:   "With that, hosts can be enrolled.",
 			Do: engine.Show("Push the allowed_signers commit to fleet-manager's main if one was made, merging\n" +
-				"locally: GitHub's merge buttons drop the signature. Then, for each host:\n" +
+				"locally: the forge's merge buttons drop your signature or put the forge's own in its place. Then, for each host:\n" +
 				"  fleetmgr host enroll <host>"),
 		},
 	},

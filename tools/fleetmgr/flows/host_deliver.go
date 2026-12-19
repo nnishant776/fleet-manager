@@ -49,13 +49,16 @@ var HostDeliver = &engine.Flow{
 		"--renew signs every manifest anew, reading every tip; run it weekly. --ci is the\n" +
 		"inventory's CI job: it never signs a manifest, skips a host whose manifest does not name\n" +
 		"the tips (the maintainer's next host deliver does), and asks nothing.\n\n" +
-		"CI pushes with GITHUB_ACTOR and GITHUB_TOKEN to ghcr.io, or with\n" +
-		"FLEETMGR_REGISTRY_USERNAME and FLEETMGR_REGISTRY_PASSWORD elsewhere. Your host deliver signs\n" +
+		"In CI, fleetmgr pushes to ghcr.io with the job's GITHUB_ACTOR and GITHUB_TOKEN, and to any\n" +
+		"other registry with FLEETMGR_REGISTRY_USERNAME and FLEETMGR_REGISTRY_PASSWORD. Your host deliver signs\n" +
 		"and pushes the manifests as always, then pushes the bundles itself, with FLEETMGR_REGISTRY_*\n" +
-		"when set; when the registry asks for credentials it does not have, as GitHub's does, it\n" +
-		"starts the inventory's workflow, deliver.yml, through GitHub's API with the token in\n" +
-		"FLEETMGR_FORGE_TOKEN (export FLEETMGR_FORGE_TOKEN=$(gh auth token)), and the workflow\n" +
-		"pushes them with its own token, and says so: you need no registry token.\n\n" +
+		"when set; when the registry asks for credentials it does not have, it starts the\n" +
+		"inventory's workflow, deliver.yml, through the forge's API with the token in\n" +
+		"FLEETMGR_FORGE_TOKEN, and the workflow pushes them with its job's own credentials, and\n" +
+		"says so: you need no registry credentials. fleetmgr starts the workflow for an inventory\n" +
+		"whose origin is on github.com (export FLEETMGR_FORGE_TOKEN=$(gh auth token)); for an\n" +
+		"inventory elsewhere it skips such hosts, and you set FLEETMGR_REGISTRY_USERNAME and\n" +
+		"FLEETMGR_REGISTRY_PASSWORD to push from your run.\n\n" +
 		"A host whose definition no longer sets conf.fleet.delivery.url, but which has a manifest, is\n" +
 		"moving back to the forge: the commit that unsets it reaches it only in a delivery. Your host deliver\n" +
 		"(--all, or the host named) makes it a last one, with the registry and the id of its manifest, which it\n" +
@@ -96,7 +99,7 @@ var HostDeliver = &engine.Flow{
 		{Name: "all", Prompt: "Deliver every host that has a registry?", Help: "Every host whose conf.fleet.delivery.url is set", Bool: true},
 		{Name: "renew", Prompt: "Sign every manifest anew?", Help: "Sign each manifest anew, with every tip read now, though nothing moved; run it weekly", Bool: true},
 		{Name: "ci", Prompt: "Run as the inventory's CI job?",
-			Help: "Push with the job's GITHUB_TOKEN (for a registry on ghcr.io), never sign a manifest, skip a host whose manifest is behind, and ask nothing", Bool: true},
+			Help: "Push with the job's own credentials (GITHUB_ACTOR and GITHUB_TOKEN for ghcr.io, FLEETMGR_REGISTRY_USERNAME and FLEETMGR_REGISTRY_PASSWORD for another registry), never sign a manifest, skip a host whose manifest is behind, and ask nothing", Bool: true},
 		{Name: "protocol", Prompt: "How should the files go?", OneOf: []string{"oci", "ssh", "file"},
 			Help:    "oci: push to the hosts' registries; ssh: copy each into its host's inbox as support, and sync it; file: write each to --out",
 			Default: func(*engine.Ctx) (string, error) { return "oci", nil }},

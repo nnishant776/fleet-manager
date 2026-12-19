@@ -112,14 +112,14 @@ var forgeSteps = []engine.Step{
 	withForge(engine.Step{
 		Title: "Send {{.host}} its last delivery",
 		Why: "Its registry is the only place it fetches from, so the change reaches it in a delivery: fleetmgr host deliver signs a last manifest, " +
-			"with the registry and id it has, for the commits that name the forge, and sends its file. At ghcr.io the inventory's workflow pushes it a few minutes later.",
+			"with the registry and id it has, for the commits that name the forge, and sends its file. When your run has no credentials for the registry, the inventory's workflow pushes it a few minutes later.",
 		When: movesToForge,
 		Do:   engine.Func(deliverEnrolled),
 	}),
 	withForge(engine.Step{
 		Title: "Move {{.host}} to the forge",
 		Why: "Once the registry has the last delivery, the host is synced: that sync takes it and switches to the configuration without a registry, " +
-			"and the next fetches from the forge, with its keys. At ghcr.io this asks the registry every 30 seconds, for up to 20 minutes. " +
+			"and the next fetches from the forge, with its keys. Where the inventory's workflow pushes the file, it comes a few minutes after the manifest; until the registry has it, this asks every 30 seconds, for up to 20 minutes. " +
 			"Then it checks that /etc/nixos fetches from the forge, that the host took the commits of its last delivery, and that its sync has no notice.",
 		When: movesToForge,
 		Do:   engine.Func(syncToForge),

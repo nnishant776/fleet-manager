@@ -19,13 +19,16 @@ unchanged or left to the workflow, 2 when any was skipped, and 1 on an error.
 inventory's CI job: it never signs a manifest, skips a host whose manifest does not name
 the tips (the maintainer's next host deliver does), and asks nothing.
 
-CI pushes with GITHUB_ACTOR and GITHUB_TOKEN to ghcr.io, or with
-FLEETMGR_REGISTRY_USERNAME and FLEETMGR_REGISTRY_PASSWORD elsewhere. Your host deliver signs
+In CI, fleetmgr pushes to ghcr.io with the job's GITHUB_ACTOR and GITHUB_TOKEN, and to any
+other registry with FLEETMGR_REGISTRY_USERNAME and FLEETMGR_REGISTRY_PASSWORD. Your host deliver signs
 and pushes the manifests as always, then pushes the bundles itself, with FLEETMGR_REGISTRY_*
-when set; when the registry asks for credentials it does not have, as GitHub's does, it
-starts the inventory's workflow, deliver.yml, through GitHub's API with the token in
-FLEETMGR_FORGE_TOKEN (export FLEETMGR_FORGE_TOKEN=$(gh auth token)), and the workflow
-pushes them with its own token, and says so: you need no registry token.
+when set; when the registry asks for credentials it does not have, it starts the
+inventory's workflow, deliver.yml, through the forge's API with the token in
+FLEETMGR_FORGE_TOKEN, and the workflow pushes them with its job's own credentials, and
+says so: you need no registry credentials. fleetmgr starts the workflow for an inventory
+whose origin is on github.com (export FLEETMGR_FORGE_TOKEN=$(gh auth token)); for an
+inventory elsewhere it skips such hosts, and you set FLEETMGR_REGISTRY_USERNAME and
+FLEETMGR_REGISTRY_PASSWORD to push from your run.
 
 A host whose definition no longer sets conf.fleet.delivery.url, but which has a manifest, is
 moving back to the forge: the commit that unsets it reaches it only in a delivery. Your host deliver
@@ -74,7 +77,7 @@ fleetmgr host deliver laptop3 --protocol file --out /media/stick
 | `--host` | A host to deliver; may be given more than once |
 | `--all` | Every host whose conf.fleet.delivery.url is set |
 | `--renew` | Sign each manifest anew, with every tip read now, though nothing moved; run it weekly |
-| `--ci` | Push with the job's GITHUB_TOKEN (for a registry on ghcr.io), never sign a manifest, skip a host whose manifest is behind, and ask nothing |
+| `--ci` | Push with the job's own credentials (GITHUB_ACTOR and GITHUB_TOKEN for ghcr.io, FLEETMGR_REGISTRY_USERNAME and FLEETMGR_REGISTRY_PASSWORD for another registry), never sign a manifest, skip a host whose manifest is behind, and ask nothing |
 | `--protocol` | oci: push to the hosts' registries; ssh: copy each into its host's inbox as support, and sync it; file: write each to --out |
 | `--out` | With --protocol file, and only with it: the directory each host's file, \<id>.age, is written to |
 | `--moved` | For a host whose registry changed: it runs the configuration with the new one, so its manifest is signed for it and its file goes there. fleetmgr host enroll gives it once it has seen the host switch; without it such a host gets its deliveries from its old registry, which carry the change. Only with hosts named, not --all or --ci |
@@ -106,7 +109,7 @@ A value that is neither given nor has a default is asked for on a terminal.
 
 10. **Build and encrypt each host's file, and send it to the host over SSH.** As for the registry, built and encrypted to the host's bundle key alone. As support, with no agent forwarded: the file goes into the host's inbox, /var/lib/fleet-sync/delivery/inbox, which only root can write to, and the host's sync is started. It reads the file with no network, checks it as it checks a download, and removes it. The run then reads the host's freshness record, to see that it took this file, and what it runs.
 
-11. **Start the inventory's deliver workflow.** For hosts whose oci:// registry asked for credentials this run does not have, as GitHub's does: the inventory's workflow, deliver.yml, runs fleetmgr host deliver --ci on main with its own GITHUB_TOKEN, and pushes their bundles under the manifests just pushed. It is started through GitHub's API, on the inventory's origin, with the token in FLEETMGR_FORGE_TOKEN (export FLEETMGR_FORGE_TOKEN=$(gh auth token)). With FLEETMGR_REGISTRY_USERNAME and FLEETMGR_REGISTRY_PASSWORD set, host deliver pushes itself, and this is not needed.
+11. **Start the inventory's deliver workflow.** For hosts whose oci:// registry asked for credentials this run does not have: the inventory's workflow, deliver.yml, runs fleetmgr host deliver --ci on main with the job's own credentials, and pushes their bundles under the manifests just pushed. It is started through the forge's API, with the token in FLEETMGR_FORGE_TOKEN (on GitHub, export FLEETMGR_FORGE_TOKEN=$(gh auth token)), for an inventory whose origin is on github.com; for an inventory elsewhere, these hosts are skipped. With FLEETMGR_REGISTRY_USERNAME and FLEETMGR_REGISTRY_PASSWORD set, host deliver pushes itself, and this is not needed.
 
 12. **Report.** One line per host: delivered \<seq> \<size>, unchanged, left to the inventory's workflow, started on \<owner>/\<name>, delivered over SSH \<size>, written \<path> \<size>, or skipped: \<reason>.
 
