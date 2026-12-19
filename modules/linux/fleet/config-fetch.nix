@@ -3,10 +3,10 @@
 #   https://…              a public repository: no key
 #   git@host:… or ssh://…  a private one: the host's own configuration key,
 #                          made with its identity (lib/secrets-sync.nix); the
-#                          forge's host key is GitHub's published one
-#                          (lib/forge-host-keys.nix), or for another forge the
-#                          one first seen, in the known_hosts the secrets
-#                          fetch uses too
+#                          forge's host key is one of
+#                          conf.fleet.forge.sshHostKeys (lib/forge-host-keys.nix),
+#                          or with none pinned the one first seen, in the
+#                          known_hosts the secrets fetch uses too
 # `ssh` says which; `line` is the shell line exporting GIT_SSH_COMMAND, or
 # nothing.
 { config, lib }:
@@ -14,7 +14,7 @@ let
   url = config.conf.fleet.repo.url;
   state = config.conf.secrets.statePath;
   ssh = url != null && (lib.hasPrefix "ssh://" url || builtins.match "[^/:]+@[^/:]+:.*" url != null);
-  pins = import ../../../lib/forge-host-keys.nix;
+  pins = import ../../../lib/forge-host-keys.nix { text = config.conf.fleet.forge.sshHostKeys; };
 in
 {
   inherit ssh;

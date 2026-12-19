@@ -11,6 +11,7 @@ let
   scripts = import ../../../lib/secrets-sync.nix {
     inherit pkgs;
     nix = config.nix.package;
+    pins = import ../../../lib/forge-host-keys.nix { text = config.conf.fleet.forge.sshHostKeys; };
   };
 in
 {

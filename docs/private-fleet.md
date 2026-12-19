@@ -57,6 +57,50 @@ and no registry at all, neither its own nor this one, does not evaluate. See
 registry](#hosts-that-take-their-configuration-from-a-registry) below, and the
 [delivery runbook](delivery-runbook.md) for setting a registry up.
 
+`forge` names the forge the inventory and the secrets repository are on. It
+is optional, and GitHub by default. A Gitea or a Forgejo is declared with its
+address and, best, its SSH host keys, as a known_hosts file has them:
+
+```nix
+forge = {
+  kind = "gitea";                       # a Gitea or a Forgejo
+  url = "https://forge.example.org";    # its web address, https:// only
+  sshHostKeys = ''
+    forge.example.org ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAA…
+  '';
+};
+```
+
+- **The host keys.** Every host checks each fetch over SSH, of its
+  configuration and of its secrets, against `sshHostKeys`, which it gets as
+  `conf.fleet.forge.sshHostKeys`, and offers ssh only the key types listed.
+  Each line is a host (`[forge.example.org]:2222` for another port), a key
+  type and a key; lines that start with `#` are left out. `ssh-keyscan
+  forge.example.org` prints them, but check them against what the forge's
+  administrator publishes: a machine in the middle would answer it too. With
+  no `sshHostKeys`, a host takes the key the forge shows the first time and
+  holds to it after that. A GitHub forge has GitHub's published keys, which
+  fleet-manager carries, and takes no `sshHostKeys`.
+- **What fleetmgr asks it.** fleetmgr registers and deletes deploy keys, and
+  opens the pull request of a change to fleet-manager's signers file, on the
+  forge. It asks GitHub with `gh`. It asks a repository on the host of the
+  declared Gitea or Forgejo through the forge's API, with the token in
+  `FLEETMGR_FORGE_TOKEN`: one of an account that administers the
+  repositories, with the scope `write:repository`. The token is sent to the
+  declared `https://` address only, never to an address the forge redirects
+  to, and never shown. With no token, fleetmgr shows what to do by hand
+  instead, as it does for any forge it cannot ask.
+- **What it refuses.** A `kind` other than `github` or `gitea`, a gitea with
+  no `url` or with one that is not `https://host[/path]`, a github `url`
+  other than `https://github.com`, `sshHostKeys` on a github, any other
+  attribute, and a key line that is not host, type and key (or has a marker
+  such as `@revoked`). The inventory then fails to evaluate, with the reason.
+- **The limits.** The install, and `fleetmgr host enroll` on a machine that
+  runs no fleet configuration, check GitHub's keys only: another forge's key
+  is taken the first time they connect, if it is of a type GitHub's keys
+  have. The delivery workflow that pushes the hosts' files from CI runs on
+  GitHub only.
+
 The inventory then looks like this:
 
 ```
@@ -117,7 +161,9 @@ conf.fleet.repo.url = "git@github.com:example-org/inventory.git";
 ```
 
 The key has to be a read-only deploy key of the private repository.
-`fleetmgr host enroll <host> --flake <checkout>` registers it with `gh`.
+`fleetmgr host enroll <host> --flake <checkout>` registers it on the forge,
+with `gh` on GitHub or through the API of a declared Gitea or Forgejo (see
+`forge` above).
 
 ## Each host gets only its own files
 

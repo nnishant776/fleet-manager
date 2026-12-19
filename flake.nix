@@ -135,6 +135,11 @@
           pkgs = nixpkgs.legacyPackages.x86_64-linux;
           inherit mkFleet;
         };
+        # lib.mkFleet's forge: the keys every host pins, and what is refused.
+        lib-fleet-forge = import ./tests/lib/fleet-forge.nix {
+          pkgs = nixpkgs.legacyPackages.x86_64-linux;
+          inherit mkFleet;
+        };
         # Builds fleetmgr, which runs its unit tests.
         fleetmgr = self.packages.x86_64-linux.fleetmgr;
         # The runbooks and the book in docs/ are what fleetmgr docs writes, and every link leads somewhere.
@@ -434,7 +439,7 @@
       lib = {
         inherit mkFleet;
         # GitHub's pinned SSH host keys (lib/forge-host-keys.nix), as text.
-        forgeHostKeys = { inherit (import ./lib/forge-host-keys.nix) text algorithms; };
+        forgeHostKeys = { inherit (import ./lib/forge-host-keys.nix { }) text algorithms; };
         # The system.stateVersion a host gets when its folder sets none (lib/state-version.nix).
         defaultStateVersion = import ./lib/state-version.nix;
       };

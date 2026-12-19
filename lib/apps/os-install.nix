@@ -36,7 +36,7 @@ let
   secretsSync = import ../secrets-sync.nix { inherit pkgs; };
   delivery = (import ../delivery.nix { inherit pkgs; }).tool;
   oci = import ../delivery-oci.nix;
-  pins = import ../forge-host-keys.nix;
+  pins = import ../forge-host-keys.nix { };
   cloneFlake = import ../clone-flake.nix { inherit pkgs; };
 in
 pkgs.writeShellApplication {

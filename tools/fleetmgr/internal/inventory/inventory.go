@@ -5,6 +5,7 @@ package inventory
 import (
 	"encoding/json"
 	"fmt"
+	"net/url"
 	"path"
 	"strings"
 )
@@ -18,6 +19,33 @@ type Layout struct {
 	// DeliveryURL is the fleet's registry, lib.mkFleet's deliveryUrl: a host
 	// with conf.fleet.delivery.id and no url of its own takes it.
 	DeliveryURL *string `json:"deliveryUrl"`
+	// Forge is the forge the fleet declares, lib.mkFleet's forge; nil in a
+	// layout that has none.
+	Forge *Forge `json:"forge"`
+}
+
+// The kinds of forge lib.mkFleet takes.
+const (
+	KindGitHub = "github"
+	KindGitea  = "gitea" // a Gitea or a Forgejo
+)
+
+// Forge is lib.mkFleet's forge: its kind, its https:// address, and the SSH
+// host keys the hosts pin, as a known_hosts file has them (nil pins none).
+type Forge struct {
+	Kind        string  `json:"kind"`
+	URL         string  `json:"url"`
+	SSHHostKeys *string `json:"sshHostKeys"`
+}
+
+// Host is the forge's host name in lower case, as forge.Split gives a
+// repository's, or "" when its address has none.
+func (self Forge) Host() string {
+	u, err := url.Parse(self.URL)
+	if err != nil {
+		return ""
+	}
+	return strings.ToLower(u.Hostname())
 }
 
 // LayoutArgs are the arguments to nix that print the layout of the flake as

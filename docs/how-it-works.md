@@ -620,8 +620,10 @@ from outside:
    commit if the host lacks the tool, copies the enrollment file back and
    compares its SHA-256.
 4. It enrolls the host in the secrets, pushes, and registers the deploy keys it has
-   read-only with `gh`, then checks that they are read-only. A host set up for
-   deliveries has none, and the step says so.
+   read-only on the forge, then checks that they are read-only: with `gh` on
+   GitHub, through the API of a Gitea or a Forgejo the inventory declares, or
+   on the forge's web page. A host set up for deliveries has none, and the
+   step says so.
 5. It checks that the configuration fits the machine as it is, and that the
    host's branch holds every secret the configuration declares.
 6. It warns that `/etc/nixos` will be replaced, and asks.
@@ -970,10 +972,17 @@ by itself unless `support` can log in to the new system.
 checkout it does not own.** `conf.fleet.signing.allowedSignersFile` is required
 alongside `repo.url`; `http://` fails evaluation; and the sync exits before
 building if `localPath` is not root-owned or is group- or world-writable. An
-SSH remote is checked against GitHub's published host keys, which the library
-carries (`lib/forge-host-keys.nix`), for the configuration, the secrets and
-the install alike; a key that does not match stops the fetch. Another forge's
-key is taken the first time a host connects, and held to after that.
+SSH remote is checked against the forge's host keys,
+`conf.fleet.forge.sshHostKeys`, for the configuration and the secrets; a key
+that does not match stops the fetch, and ssh is offered only the key types
+listed, so one in the middle cannot offer another. They are GitHub's
+published keys, which the library carries (`lib/forge-host-keys.nix`),
+unless the inventory declares another forge in `lib.mkFleet` (see [Setting
+one up](private-fleet.md#setting-one-up) in *A private fleet*). A forge
+declared with no keys has its key taken the first time a host connects, and
+held to after that. The install, and `fleetmgr host enroll` on a machine that
+runs no fleet configuration, check GitHub's keys only: another forge's key is
+taken the first time they connect, if it is of a type GitHub's keys have.
 
 **A host checks only the newest commit, and GitHub's merge buttons break it.**
 The sync verifies the tip of the tracked branch; the maintainer's tools check

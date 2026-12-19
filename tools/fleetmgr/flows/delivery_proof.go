@@ -28,7 +28,7 @@ import (
 // deregisterWithInput is --deregister-with, the counterpart of
 // --register-with, for host enroll and host adopt.
 var deregisterWithInput = engine.Input{Name: "deregister-with", Prompt: "Command that deletes a deploy key on the forge", Optional: true,
-	Help:    "Run with each public key on stdin, instead of gh or the web page, when a host that takes deliveries loses its deploy keys; for scripts",
+	Help:    "Run with each public key on stdin, instead of gh, the forge's API or the web page, when a host that takes deliveries loses its deploy keys; for scripts",
 	Default: func(*engine.Ctx) (string, error) { return "", nil }}
 
 // How long the proof waits for the registry's file, and how often it asks;

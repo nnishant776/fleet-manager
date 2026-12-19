@@ -65,3 +65,25 @@ func TestLockedInput(t *testing.T) {
 		t.Error("a lock that is not JSON was read")
 	}
 }
+
+func TestParseLayoutForge(t *testing.T) {
+	l, err := ParseLayout(`{"hostBranches":true,"hosts":"config/hosts","users":null,"shared":[],` +
+		`"forge":{"kind":"gitea","url":"https://Forge.example.org:3000/sub","sshHostKeys":"forge.example.org ssh-ed25519 AAAA\n"}}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if l.Forge == nil || l.Forge.Kind != KindGitea || l.Forge.URL != "https://Forge.example.org:3000/sub" ||
+		l.Forge.SSHHostKeys == nil || *l.Forge.SSHHostKeys != "forge.example.org ssh-ed25519 AAAA\n" {
+		t.Fatalf("forge = %+v", l.Forge)
+	}
+	if h := l.Forge.Host(); h != "forge.example.org" {
+		t.Fatalf("host = %q", h)
+	}
+	l, err = ParseLayout(`{"hostBranches":false,"hosts":"hosts","users":null,"shared":[]}`)
+	if err != nil || l.Forge != nil {
+		t.Fatalf("a layout with no forge: %+v, %v", l.Forge, err)
+	}
+	if h := (Forge{URL: "::"}).Host(); h != "" {
+		t.Fatalf("host of a bad address = %q", h)
+	}
+}

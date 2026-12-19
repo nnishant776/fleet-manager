@@ -43,6 +43,19 @@
   # host enroll and host adopt give a host an id, and so this registry, by
   # default.
   deliveryUrl ? null,
+  # The forge the fleet's repositories are on:
+  #   kind         "github", the default, or "gitea", for a Gitea or a
+  #                Forgejo;
+  #   url          its address, https://…; GitHub's is https://github.com;
+  #   sshHostKeys  a gitea's SSH host keys, as a known_hosts file has them,
+  #                which every host's fetch over SSH is checked against
+  #                (conf.fleet.forge.sshHostKeys); null, the default, learns
+  #                them on first use. A github forge has GitHub's published
+  #                ones, which fleet-manager carries.
+  # fleetmgr asks GitHub with gh, and a gitea through its API with the token in
+  # FLEETMGR_FORGE_TOKEN, to register and delete deploy keys and to open pull
+  # requests.
+  forge ? { },
 }:
 let
   lib = inputs.nixpkgs.lib;
@@ -63,8 +76,59 @@ let
     inputs = fleetInputs;
     usersDir = users;
     extraModules =
-      lib.optional hostBranches hostBranch ++ lib.optional (deliveryUrl != null) fleetDelivery;
+      lib.optional hostBranches hostBranch
+      ++ lib.optional (deliveryUrl != null) fleetDelivery
+      ++ lib.optional (forge != { }) fleetForge;
   };
+
+  # The forge as declared, with its defaults, checked.
+  forgeDeclared =
+    let
+      kind = forge.kind or "github";
+      unknown = builtins.attrNames (
+        removeAttrs forge [
+          "kind"
+          "url"
+          "sshHostKeys"
+        ]
+      );
+      https = u: builtins.match "https://[^/@?#]+(/[^?#]*)?" u != null;
+    in
+    if unknown != [ ] then
+      throw "lib.mkFleet: forge has ${lib.concatStringsSep ", " unknown}; it takes kind, url and sshHostKeys"
+    else if kind == "github" then
+      if (forge.url or "https://github.com") != "https://github.com" then
+        throw "lib.mkFleet: a github forge is https://github.com, not ${forge.url}"
+      else if forge ? sshHostKeys then
+        throw "lib.mkFleet: a github forge's keys are GitHub's published ones, which fleet-manager carries; it takes no sshHostKeys"
+      else
+        {
+          inherit kind;
+          url = "https://github.com";
+          sshHostKeys = (import ./forge-host-keys.nix { }).github;
+        }
+    else if kind == "gitea" then
+      if !(forge ? url) then
+        throw "lib.mkFleet: a gitea forge needs its url, https://…"
+      else if !(https forge.url) then
+        throw "lib.mkFleet: forge.url is ${forge.url}, not https://host[/path]"
+      else
+        let
+          sshHostKeys = forge.sshHostKeys or null;
+        in
+        # The keys are checked here, so that a fleetLayout that evaluates has
+        # keys the hosts can pin.
+        builtins.seq (import ./forge-host-keys.nix { text = sshHostKeys; }).options {
+          inherit kind sshHostKeys;
+          url = lib.removeSuffix "/" forge.url;
+        }
+    else
+      throw "lib.mkFleet: forge.kind is github or gitea, not ${kind}";
+  fleetForge =
+    { lib, ... }:
+    {
+      conf.fleet.forge.sshHostKeys = lib.mkDefault forgeDeclared.sshHostKeys;
+    };
 
   # A path of the flake as fleetmgr inventory publish names it, relative to it.
   relative =
@@ -134,9 +198,11 @@ in
     apps
     ;
 
-  # What fleetmgr inventory publish needs to cut each host's branch.
+  # What fleetmgr inventory publish needs to cut each host's branch, and
+  # the forge the flows ask.
   fleetLayout = {
     inherit hostBranches shared deliveryUrl;
+    forge = forgeDeclared;
     hosts = relative hosts;
     users = if users == null then null else relative users;
   };

@@ -113,7 +113,7 @@ var HostEnroll = &engine.Flow{
 			Help:     "A flake reference; defaults to the newest commit of " + fleetmgr.Upstream + "'s main, once it is signed by a key in the checkout's fleet/allowed_signers",
 			Optional: true, Default: func(*engine.Ctx) (string, error) { return "", nil }},
 		{Name: "register-with", Prompt: "Command that registers the deploy key",
-			Help:     "Run with the public key on stdin, instead of gh or the web page; for scripts",
+			Help:     "Run with the public key on stdin, instead of gh, the forge's API or the web page; for scripts",
 			Optional: true, Default: func(*engine.Ctx) (string, error) { return "", nil }},
 		deregisterWithInput,
 		{Name: "sync", Prompt: "Sync the host at the end and check it?",

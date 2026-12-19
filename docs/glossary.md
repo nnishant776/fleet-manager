@@ -128,8 +128,10 @@ In this chapter: [A](#a) · [B](#b) · [C](#c) · [D](#d) · [E](#e) · [F](#f) 
 - **floor**: In a manifest, the commit of a user's branch that the maintainer saw
   when signing. A host takes that user's branch at the floor or after it. See
   [The manifest](delivery.md#the-manifest).
-- **forge**: The service the repositories live on, GitHub here. See
-  [The pieces](how-it-works.md#the-pieces).
+- **forge**: The service the repositories live on: GitHub, or a Gitea or a
+  Forgejo the inventory declares in `lib.mkFleet`. See
+  [The pieces](how-it-works.md#the-pieces) and [Setting one
+  up](private-fleet.md#setting-one-up).
 - **freshness record**: What a delivery host keeps of the last delivery whose
   commits it took: the end and the time of signing of its manifest, and the ETag
   and version of its file. It is the file `last`. See

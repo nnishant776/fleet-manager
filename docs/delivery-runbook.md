@@ -741,8 +741,8 @@ order:
    of its own, `host-enroll: desk1, its deploy keys added` (with a new bundle
    key at the same time: `host-enroll: desk1, its bundle key, and its deploy
    keys added`), and pushes it.
-4. It registers both keys read-only, as for any host on the forge: with `gh`,
-   on the web page, or with `--register-with`.
+4. It registers both keys read-only, as for any host on the forge: with `gh`
+   or the declared forge's API, on the web page, or with `--register-with`.
 5. In the step "Take desk1's registry out of the inventory" it removes
    `conf.fleet.delivery` from the host's folder in the inventory. `delivery.nix`
    (the file `host enroll` writes) is deleted when it sets nothing else. In

@@ -118,6 +118,24 @@ in
       };
     };
 
+    forge.sshHostKeys = lib.mkOption {
+      type = lib.types.nullOr lib.types.lines;
+      default = (import ../../../lib/forge-host-keys.nix { }).github;
+      defaultText = lib.literalMD "GitHub's published keys, from `lib/forge-host-keys.nix`";
+      example = "forge.example.org ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAA…";
+      description = ''
+        The forge's SSH host keys, as a known_hosts file has them: host, key
+        type, key, one per line. Every fetch over SSH from the forge, of the
+        configuration and of the secrets, is checked against them, and the
+        host offers ssh only the key types listed, so one in the middle
+        cannot offer another. `null` pins none: the key the forge shows the
+        first time is taken, and held to after that.
+
+        The fleet's `forge.sshHostKeys` in `lib.mkFleet` sets this for every
+        host.
+      '';
+    };
+
     localPath = lib.mkOption {
       type = lib.types.str;
       default = "/etc/nixos";

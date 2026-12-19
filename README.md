@@ -29,7 +29,7 @@ explains the pieces, and the [guide](docs/README.md) has the rest.
 │   ├── mkHost.nix                   # host factory (NixOS / nix-darwin)
 │   ├── secrets-sync.nix             # fleetmgr-secrets-sync and fleetmgr-identity, used by the sync and os-install
 │   ├── clone-flake.nix              # fleetmgr-clone-flake: clones a private flake for an install, at an exact commit
-│   ├── forge-host-keys.nix          # GitHub's SSH host keys, which every fetch over SSH is checked against
+│   ├── forge-host-keys.nix          # the forge's SSH host keys (GitHub's by default), which every fetch over SSH is checked against
 │   ├── buildUser.nix                # assembles a user's Home Manager modules
 │   ├── mkUser.nix                   # standalone Home Manager builder
 │   └── flakeLib.nix                 # helpers shared by this flake's modules

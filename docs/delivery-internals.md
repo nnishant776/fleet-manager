@@ -1644,10 +1644,10 @@ host's next sync's, and `host check` shows it.
 
 The removal then lists the keys by fingerprint, asks, and goes in an order in
 which a run that stops can be repeated: each key's registration on the forge
-first (`gh repo deploy-key delete`, found by the key itself, or the forge's
-page), since that ends the key's access; then the key files on the host; then
-`init` without `--deploy-keys`, whose enrollment file names no deploy keys,
-copied and checked on both ends; then the record, `host-enroll: <host>, its
+first (`gh repo deploy-key delete` or the declared forge's API, found by
+the key itself, or the forge's page), since that ends the key's access; then
+the key files on the host; then `init` without `--deploy-keys`, whose
+enrollment file names no deploy keys, copied and checked on both ends; then the record, `host-enroll: <host>, its
 deploy keys removed`, pushed; and last `host deliver`, since the host's
 secrets branch moved. A run that stopped after `init` finds the record out of
 step with the enrollment file, and updates it in its enrollment steps, as for a

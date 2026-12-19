@@ -1,13 +1,13 @@
 # The host side of the fleet's secrets: the sync
 # script and the identity viewer. Built here, not in a module, so that the
-# fleet modules and os-install install exactly the same scripts.
+# fleet modules and os-install install the same scripts. pins is the forge's
+# host keys (lib/forge-host-keys.nix): a host passes its own,
+# conf.fleet.forge.sshHostKeys; os-install, GitHub's.
 {
   pkgs,
   nix ? pkgs.nix,
+  pins ? import ./forge-host-keys.nix { },
 }:
-let
-  pins = import ./forge-host-keys.nix;
-in
 {
   sync = pkgs.writeShellApplication {
     name = "fleetmgr-secrets-sync";

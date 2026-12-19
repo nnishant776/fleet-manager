@@ -72,7 +72,7 @@ fleetmgr host new desk1 --flake inventory --repo secrets --platform x86_64-linux
 | `--support-keys` | The SSH public keys, one per line, that log in to the support account; needed unless host/\<host> of the secrets repository holds them already |
 | `--no-password` | An account that logs in by key only, and gets no password; given once per account; may be given more than once |
 | `--keys` | An account's login keys, as name=file: the SSH public keys, one per line; given once per account; may be given more than once |
-| `--register-with` | Run with each public key on stdin, instead of gh or the web page; for scripts |
+| `--register-with` | Run with each public key on stdin, instead of gh, the forge's API or the web page; for scripts |
 
 Every command also takes `--dry-run` (show every step and command; look, but
 change nothing), `-y`/`--yes` (run changes without asking) and `--verbose`.
