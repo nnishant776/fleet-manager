@@ -3,7 +3,6 @@ package flows
 import (
 	"crypto/sha256"
 	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"regexp"
@@ -102,14 +101,14 @@ var HostRekey = &engine.Flow{
 			Title:    "Look at {{.host}}'s key",
 			Why:      "fleetmgr-secrets-sync rekey --status says, changing nothing, whether a move is under way and which of the host's files open with which key. A run that stopped is carried on from where it stopped.",
 			Required: true,
-			Do:       engine.Func(lookAtHostKey),
+			Do:       engine.Func(engine.Method((*hostRekey).lookAtHostKey)),
 		},
 		{
 			Title:    "Check {{.host}} first",
 			Why:      "Nothing changes on a host that is not well: the checks of fleetmgr host check must pass, and every file of the host must open with the key it has today.",
 			Required: true,
 			Do: engine.Seq(hostConfigStep.Do, hostSecretsStep.Do, hostHealthStep.Do, engine.Func(func(x *engine.Ctx) error {
-				return filesOpen(x, false)
+				return engine.State[hostRekey](x).filesOpen(x, false)
 			})),
 		},
 		{
@@ -118,9 +117,9 @@ var HostRekey = &engine.Flow{
 				"It makes a bundle key if the host has none. It rewrites the enrollment file for the new key and prints the file's SHA-256. Run again, it reuses the key it made.",
 			When: func(x *engine.Ctx) (bool, string) {
 				switch {
-				case x.Value("rekey_done") == "true":
+				case engine.State[hostRekey](x).done:
 					return false, "the move is done"
-				case x.Value("rekey_move") == "dropped":
+				case engine.State[hostRekey](x).status.Move == "dropped":
 					return false, "the old key is out of age.key already; only its copy is left to remove"
 				}
 				return true, ""
@@ -134,10 +133,11 @@ var HostRekey = &engine.Flow{
 				}).
 				After(func(x *engine.Ctx) error {
 					x.Kept("rekey", "{{.host}} holds its new key beside the old one, and every file it has still opens; fleetmgr host rekey {{.host}} carries on from here")
-					if err := readRekeyStatus(x); err != nil {
+					self := engine.State[hostRekey](x)
+					if err := self.readStatus(x); err != nil {
 						return err
 					}
-					st := loadRekeyStatus(x)
+					st := self.status
 					if st.Move != "pending" {
 						return fmt.Errorf("after rekey, %s says the move is %s, not pending", x.Value("host"), st.Move)
 					}
@@ -161,7 +161,7 @@ var HostRekey = &engine.Flow{
 			Why: "As fleetmgr secrets host-rekey does: in the host's own file and its users' files the old recipient is replaced by the new one, and the recovery recipient stays; the files of users the host lists are re-encrypted on their own branches. " +
 				"The enrollment record is replaced, and the commit is signed. The deploy keys have not changed, so there is none to register.",
 			When: func(x *engine.Ctx) (bool, string) {
-				if x.Value("rekey_done") == "true" {
+				if engine.State[hostRekey](x).done {
 					return false, "the move is done"
 				}
 				if x.Value("host_recipient") != x.Value("old_recipient") {
@@ -175,10 +175,10 @@ var HostRekey = &engine.Flow{
 			Title: "Push the branches",
 			Why:   "The branches of the users whose files were re-encrypted go first, then host/{{.host}}: the host fetches its branch on its next sync, which checks the commits are signed by an allowed key.",
 			When:  rekeyUnpushed,
-			Do:    engine.Func(pushRekeyBranches),
+			Do:    engine.Func(engine.Method((*hostRekey).pushRekeyBranches)),
 		},
 		deliverPushedStep(func(x *engine.Ctx) ([]string, string) {
-			if x.Value("pushed_host") != "true" {
+			if !engine.State[hostRekey](x).pushedHost {
 				return nil, "host/" + x.Value("host") + " was not pushed in this run"
 			}
 			return []string{x.Value("host")}, ""
@@ -187,7 +187,7 @@ var HostRekey = &engine.Flow{
 			Title: "Sync {{.host}}",
 			Why:   "As fleetmgr host sync does: the host fetches the re-encrypted files, which it opens with either key, and activates with them.",
 			When: func(x *engine.Ctx) (bool, string) {
-				if x.Value("rekey_done") == "true" {
+				if engine.State[hostRekey](x).done {
 					return false, "the move is done"
 				}
 				return true, ""
@@ -199,10 +199,11 @@ var HostRekey = &engine.Flow{
 			Why:      "A new support login must work, and sudo; the checks of fleetmgr host check must pass; and on the host, every file must open with the new key alone. Until all of that holds, the old key stays.",
 			Required: true,
 			Do: engine.Seq(engine.Checks(rekeyLoginProbe), hostConfigStep.Do, hostSecretsStep.Do, hostHealthStep.Do, engine.Func(func(x *engine.Ctx) error {
-				if err := readRekeyStatus(x); err != nil {
+				self := engine.State[hostRekey](x)
+				if err := self.readStatus(x); err != nil {
 					return err
 				}
-				return filesOpen(x, true)
+				return self.filesOpen(x, true)
 			})),
 		},
 		{
@@ -211,39 +212,48 @@ var HostRekey = &engine.Flow{
 				"So the old key stays until the sync has recorded that the host started with the re-encrypted files, and keeps no snapshot that only the old key opens. " +
 				"The sync drops the older snapshots at its next run after that, which this starts when it is needed.",
 			When: func(x *engine.Ctx) (bool, string) {
-				if m := x.Value("rekey_move"); m != "pending" && m != "dropped" {
+				if m := engine.State[hostRekey](x).status.Move; m != "pending" && m != "dropped" {
 					return false, "the host holds one key, the new one"
 				}
 				return true, ""
 			},
-			Do: engine.Func(awaitNewSnapshot),
+			Do: engine.Func(engine.Method((*hostRekey).awaitNewSnapshot)),
 		},
 		{
 			Title: "Drop the old key on {{.host}}",
 			Why:   "fleetmgr-secrets-sync rekey --finish checks again, by itself, that every file of every snapshot the host keeps, the one in use and those the sync could go back to, opens with the new key alone, and only then removes the old key, from age.key and age.key.old.",
 			When: func(x *engine.Ctx) (bool, string) {
-				if m := x.Value("rekey_move"); m != "pending" && m != "dropped" {
+				if m := engine.State[hostRekey](x).status.Move; m != "pending" && m != "dropped" {
 					return false, "the host holds one key, the new one"
 				}
 				return true, ""
 			},
 			Do: fleetmgr.OnHost(rekeyOnHost(" --finish")).Explain(rekeyTrouble).After(func(x *engine.Ctx) error {
 				x.Kept("rekey", "")
-				return readRekeyStatus(x)
+				return engine.State[hostRekey](x).readStatus(x)
 			}).OK("the old key is gone from {{.host}}"),
 		},
 		{
 			Title:    "Test a new login once more",
 			Why:      "With the old key gone: support must still log in, sudo must work, and every file must still open.",
 			Required: true,
-			Do:       engine.Seq(engine.Checks(rekeyLoginProbe), engine.Func(checkOneNewKey)),
+			Do:       engine.Seq(engine.Checks(rekeyLoginProbe), engine.Func(engine.Method((*hostRekey).checkOneNewKey))),
 		},
 		{
 			Title: "Report",
 			Why:   "What the host's files on the secrets repository are encrypted to now.",
-			Do:    engine.Func(reportRekey),
+			Do:    engine.Func(engine.Method((*hostRekey).reportRekey)),
 		},
 	},
+}
+
+// hostRekey is what one run of the move learns and does: the host's status as
+// it last read it, whether the move was done already, and whether the host's
+// branch was pushed in this run.
+type hostRekey struct {
+	status     rekeyStatus
+	done       bool
+	pushedHost bool
 }
 
 var sha256Hex = regexp.MustCompile(`^[0-9a-f]{64}$`)
@@ -311,10 +321,9 @@ func parseRekeyStatus(out string) (rekeyStatus, error) {
 	return st, nil
 }
 
-// readRekeyStatus asks the host for its status and keeps it, as JSON in the
-// value rekey_status and its move as rekey_move.
-func readRekeyStatus(x *engine.Ctx) error {
-	if x.Options.DryRun && x.Value("rekey_status") != "" {
+// readStatus asks the host for its status and keeps it as status.
+func (self *hostRekey) readStatus(x *engine.Ctx) error {
+	if x.Options.DryRun && self.status.Move != "" {
 		return nil
 	}
 	res, err := fleetmgr.OnHost(rekeyOnHost(" --status")).Explain(rekeyTrouble).RunQuiet(x)
@@ -325,25 +334,18 @@ func readRekeyStatus(x *engine.Ctx) error {
 	if err != nil {
 		return err
 	}
-	raw, _ := json.Marshal(st)
-	x.Values["rekey_status"], x.Values["rekey_move"] = string(raw), st.Move
+	self.status = st
 	return nil
-}
-
-func loadRekeyStatus(x *engine.Ctx) rekeyStatus {
-	var st rekeyStatus
-	_ = json.Unmarshal([]byte(x.Value("rekey_status")), &st)
-	return st
 }
 
 // lookAtHostKey reads the host's status and decides where this run starts:
 // with a move to make, one to carry on, or none at all. It keeps the
 // recipients as new_recipient and old_recipient, as far as they are known.
-func lookAtHostKey(x *engine.Ctx) error {
-	if err := readRekeyStatus(x); err != nil {
+func (self *hostRekey) lookAtHostKey(x *engine.Ctx) error {
+	if err := self.readStatus(x); err != nil {
 		return err
 	}
-	st := loadRekeyStatus(x)
+	st := self.status
 	host, branch := x.Value("host"), x.Value("branch")
 	onBranch := x.Value("host_recipient")
 	short := agekey.Short
@@ -356,7 +358,7 @@ func lookAtHostKey(x *engine.Ctx) error {
 				"use fleetmgr secrets host-rekey %s with its enrollment file and the SHA-256 the installer shows for it", describe, host, short(st.Recipient), host, host)
 		}
 		if st.Key == "post-quantum" {
-			x.Values["rekey_done"], x.Values["new_recipient"] = "true", st.Recipient
+			self.done, x.Values["new_recipient"] = true, st.Recipient
 			x.UI.OK(fmt.Sprintf("%s's key, %s, is post-quantum already, and its files are encrypted to it: there is nothing to move; the checks still run", host, short(st.Recipient)))
 			return nil
 		}
@@ -388,10 +390,10 @@ func lookAtHostKey(x *engine.Ctx) error {
 // the new key alone does not open. The sync drops those at its next run after
 // that, so it is run once more when one is left; whatever is left after that
 // stops the move, with the old key kept.
-func awaitNewSnapshot(x *engine.Ctx) error {
+func (self *hostRekey) awaitNewSnapshot(x *engine.Ctx) error {
 	host := x.Value("host")
 	for round := 0; ; round++ {
-		if err := readRekeyStatus(x); err != nil {
+		if err := self.readStatus(x); err != nil {
 			return err
 		}
 		res, err := fleetmgr.OnHost("cat " + rekeyAppliedFile + " 2>/dev/null || true").RunQuiet(x)
@@ -402,7 +404,7 @@ func awaitNewSnapshot(x *engine.Ctx) error {
 			x.UI.Skip("dry run: the snapshots are not looked at")
 			return nil
 		}
-		st := loadRekeyStatus(x)
+		st := self.status
 		applied := strings.TrimPrefix(strings.TrimSpace(res.Stdout), "snapshots/")
 		started := st.Snapshot != "" && st.Snapshot != "none" && applied == st.Snapshot
 		var old []string
@@ -449,14 +451,14 @@ func shortSnapshot(name string) string {
 
 // checkOneNewKey checks, from a status read afresh, that the host holds one
 // key, the new post-quantum one, which opens every file.
-func checkOneNewKey(x *engine.Ctx) error {
-	if err := readRekeyStatus(x); err != nil {
+func (self *hostRekey) checkOneNewKey(x *engine.Ctx) error {
+	if err := self.readStatus(x); err != nil {
 		return err
 	}
 	if x.Options.DryRun {
 		return nil
 	}
-	st, host := loadRekeyStatus(x), x.Value("host")
+	st, host := self.status, x.Value("host")
 	switch nr := x.Value("new_recipient"); {
 	case st.Move != "none":
 		return fmt.Errorf("%s still holds its old key (the move is %s)", host, st.Move)
@@ -466,14 +468,14 @@ func checkOneNewKey(x *engine.Ctx) error {
 		return fmt.Errorf("%s's key is %s, not the new one, %s", host, agekey.Short(st.Recipient), agekey.Short(nr))
 	}
 	x.UI.OK(fmt.Sprintf("%s holds one key, its new post-quantum one, %s", host, agekey.Short(st.Recipient)))
-	return filesOpen(x, true)
+	return self.filesOpen(x, true)
 }
 
 // filesOpen checks, from the status kept, that the snapshot holds the host's
 // file and that every file opens: with every key the host has, or, with
 // first, with the first key alone.
-func filesOpen(x *engine.Ctx, first bool) error {
-	st := loadRekeyStatus(x)
+func (self *hostRekey) filesOpen(x *engine.Ctx, first bool) error {
+	st := self.status
 	if x.Options.DryRun && st.Snapshot == "" {
 		return nil
 	}
@@ -638,13 +640,13 @@ func rekeyUnpushed(x *engine.Ctx) (bool, string) {
 	return true, ""
 }
 
-func pushRekeyBranches(x *engine.Ctx) error {
+func (self *hostRekey) pushRekeyBranches(x *engine.Ctx) error {
 	for _, b := range rekeyUnpushedBranches(x) {
 		if b == "host/"+x.Value("host") {
 			if _, err := secrets.PushBranch().Run(x); err != nil {
 				return err
 			}
-			x.Values["pushed_host"] = "true"
+			self.pushedHost = true
 			continue
 		}
 		if _, err := repoGit("push", "origin", b).After(func(x *engine.Ctx) error {
@@ -660,12 +662,12 @@ func pushRekeyBranches(x *engine.Ctx) error {
 // reportRekey reads every file of the host on the secrets repository, on its
 // branch and on the branches of the users it lists, and says what each is
 // encrypted to: the host's new key, and never its old one.
-func reportRekey(x *engine.Ctx) error {
+func (self *hostRekey) reportRekey(x *engine.Ctx) error {
 	host := x.Value("host")
 	ref := secrets.BranchRef(x, host)
 	newKey, oldKey := x.Value("new_recipient"), x.Value("old_recipient")
 	if newKey == "" {
-		newKey = loadRekeyStatus(x).Recipient
+		newKey = self.status.Recipient
 	}
 	type file struct{ ref, path string }
 	var files []file
