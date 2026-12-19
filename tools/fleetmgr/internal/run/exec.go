@@ -36,6 +36,14 @@ type Spec struct {
 	// Ready is, for a child (Start), a path whose appearance means it is
 	// ready, such as its socket.
 	Ready string
+	// Changes says that the command changes something: a Gate shows it and
+	// does not run it in a dry run, and has it approved first in a live one.
+	// A command that only reads, as most do, runs at once.
+	Changes bool
+	// Silent: a Gate does not show the command's line. It is for facts the
+	// code decides on, such as whether a step runs at all, not for the
+	// work itself, which is always shown.
+	Silent bool
 
 	// What the line a person reads says (Display), and not what runs:
 	// StdinNote says what goes on stdin, such as "the key, then the plan";

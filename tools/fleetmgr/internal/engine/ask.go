@@ -1,6 +1,10 @@
 package engine
 
-import "errors"
+import (
+	"errors"
+
+	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/run"
+)
 
 // A Question is what a step asks a person, as a value: what it asks, the
 // answer it takes, and what happens when no one can answer it. Ask and Agree
@@ -112,3 +116,27 @@ func (self *Ctx) AgreeToAll() { self.agreed = true }
 // AgreesToAll is whether the run takes every change without asking: under
 // --yes, or once it agreed to all (AgreeToAll, ApproveAll).
 func (self *Ctx) AgreesToAll() bool { return self.Options.Yes || self.agreed }
+
+// Gate is the run's gate over its runner (run.Gate), for code that runs
+// commands outside a step, such as a library: a dry run shows a change and
+// runs nothing, and a live run asks "Run it?" about it first, unless the run
+// agrees to all. Putting back what the run changed asks nothing: it is what
+// the person agreed to, undone.
+func (self *Ctx) Gate() run.Gate {
+	g := run.Gate{
+		Runner: self.Runner,
+		DryRun: self.Options.DryRun,
+		Approve: func(run.Spec) error {
+			if self.undoing {
+				return nil
+			}
+			_, err := self.Approve("Run it?")
+			return err
+		},
+	}
+	// A context made for a test may have no UI; its commands are silent.
+	if self.UI != nil {
+		g.Show = self.UI.Command
+	}
+	return g
+}

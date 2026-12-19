@@ -2,9 +2,11 @@ package engine
 
 import (
 	"bytes"
+	"errors"
 	"strings"
 	"testing"
 
+	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/run"
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/ui"
 )
 
@@ -95,5 +97,28 @@ func TestAgreeToAll(t *testing.T) {
 	x.UI = ui.NewScripted(&bytes.Buffer{}, strings.NewReader(""))
 	if x.CanAsk(Question{SkipWithYes: true}) {
 		t.Error("a question --yes skips was asked")
+	}
+}
+
+// The run's gate keeps a step's rules for code that runs commands outside a
+// step: a dry run shows a change and runs nothing, a read runs unasked, and
+// a change refused does not run.
+func TestTheGateKeepsAStepsRulesOutsideOne(t *testing.T) {
+	push := Spec{Name: "git", Args: []string{"push"}, Changes: true}
+	x, fake, out := newCtx(Options{DryRun: true}, nil)
+	if _, err := x.Gate().Run(x.Context, push); !errors.Is(err, run.ErrNotRun) || len(fake.Ran) != 0 {
+		t.Fatalf("dry run: ran %q, %v; want nothing run, and ErrNotRun", fake.Commands(), err)
+	}
+	if !strings.Contains(out.String(), "git push") {
+		t.Errorf("the dry run did not show the change:\n%s", out)
+	}
+
+	x, fake, _ = newCtx(Options{}, nil)
+	x.UI = ui.NewScripted(&bytes.Buffer{}, strings.NewReader("n\n"))
+	if _, err := x.Gate().Run(x.Context, Spec{Name: "git", Args: []string{"status"}}); err != nil || len(fake.Ran) != 1 {
+		t.Fatalf("a read: ran %q, %v; want it run unasked", fake.Commands(), err)
+	}
+	if _, err := x.Gate().Run(x.Context, push); !errors.Is(err, ErrStopped) || len(fake.Ran) != 1 {
+		t.Errorf("a change refused: ran %q, %v; want it stopped", fake.Commands(), err)
 	}
 }

@@ -153,7 +153,7 @@ func (self *Command) StdinSecretFirst(name, note string) *Command {
 
 // spec expands the command against the values.
 func (self *Command) spec(x *Ctx) (Spec, error) {
-	s := Spec{Interactive: self.interactive, Prompts: self.prompts}
+	s := Spec{Interactive: self.interactive, Prompts: self.prompts, Changes: !self.readOnly}
 	var err error
 	if s.Name, err = x.Expand(self.name); err != nil {
 		return s, err
@@ -225,24 +225,19 @@ func (self *Command) exec(x *Ctx, asQuietCheck bool) (Result, error) {
 	if err != nil {
 		return Result{}, err
 	}
-	x.UI.Command(run.Display(s, x.Options.DryRun))
-	// A dry run still looks, so that it shows what would really happen; it
-	// only leaves out what changes something.
-	if x.Options.DryRun && !self.readOnly {
+	// The gate shows the line, and has a change approved, or in a dry run
+	// keeps it from running; a dry run still looks, so that it shows what
+	// would really happen.
+	if err := x.Gate().Admit(s); errors.Is(err, run.ErrNotRun) {
 		if self.capture != "" {
 			x.Values[self.capture] = "<" + self.capture + ">"
 		}
 		if !asQuietCheck {
-			x.UI.Skip("dry run: not run")
+			x.UI.Skip(err.Error())
 		}
 		return Result{}, nil
-	}
-	// Putting back what this run changed asks nothing: it is what the person
-	// agreed to, undone.
-	if !self.readOnly && !x.undoing {
-		if _, err := x.Approve("Run it?"); err != nil {
-			return Result{}, err
-		}
+	} else if err != nil {
+		return Result{}, err
 	}
 	if self.before != nil {
 		if err := self.before(x); err != nil {
@@ -462,7 +457,8 @@ func WaitFor(x *Ctx, question string) error { return wait(question).run(x) }
 // own work, which is always shown. It returns the trimmed output.
 func Silently(x *Ctx, env []string, name string, args ...string) (string, error) {
 	hidden, files := x.hiddenFor(name)
-	res, err := x.Runner.Run(x.Context, Spec{Name: name, Args: args, Env: env, Hidden: hidden, HiddenFiles: files})
+	s := Spec{Name: name, Args: args, Env: env, Hidden: hidden, HiddenFiles: files, Silent: true}
+	res, err := x.Gate().Run(x.Context, s)
 	return strings.TrimSpace(res.Stdout), err
 }
 
