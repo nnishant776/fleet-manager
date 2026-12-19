@@ -115,9 +115,6 @@ func checkPublishSource(x *engine.Ctx) error {
 		engine.Cmd("nix", "eval", "--json", "{{.flake}}#nixosConfigurations",
 			"--apply", "cs: builtins.mapAttrs (_: c: builtins.attrNames c.config.conf.users.accounts) cs").
 			ReadOnly().Quiet().Capture("nixos_accounts").OK("read the hosts' accounts"),
-		engine.Cmd("nix", "eval", "--json", "{{.flake}}#darwinConfigurations",
-			"--apply", "cs: builtins.mapAttrs (_: c: builtins.attrNames c.config.conf.users.accounts) cs").
-			ReadOnly().Quiet().Capture("darwin_accounts").OK("read the Macs' accounts"),
 		// The branches as the remote has them, to build on.
 		fleetmgr.GitRead("{{.flake}}", "fetch", "-q", "origin", "+refs/heads/host/*:refs/remotes/origin/host/*").OK("fetched the hosts' branches"),
 	}
@@ -125,6 +122,17 @@ func checkPublishSource(x *engine.Ctx) error {
 		if _, err := c.Run(x); err != nil {
 			return err
 		}
+	}
+	// An inventory without Macs has no darwinConfigurations: that is no
+	// Macs, while any other failure is one.
+	if res, err := engine.Cmd("nix", "eval", "--json", "{{.flake}}#darwinConfigurations",
+		"--apply", "cs: builtins.mapAttrs (_: c: builtins.attrNames c.config.conf.users.accounts) cs").
+		ReadOnly().Quiet().Capture("darwin_accounts").OK("read the Macs' accounts").Run(x); err != nil {
+		if !strings.Contains(res.Stderr, "does not provide attribute") {
+			return err
+		}
+		x.UI.Skip("the inventory has no Macs: it has no darwinConfigurations")
+		x.Values["darwin_accounts"] = "{}"
 	}
 	// Signed is not enough: an old main, served again, is signed too.
 	if err := fleetmgr.CheckTrusted(x, flake, x.Value("origin"), "main", x.Value("main_rev")); err != nil {
@@ -161,10 +169,18 @@ func hostAccounts(x *engine.Ctx) (map[string][]string, map[string]string, error)
 // sliceTree builds the tree of host's branch from commit rev with a scratch
 // index, leaving the checkout as it is, and returns it.
 func sliceTree(x *engine.Ctx, rev, host string, l inventory.Layout, accounts []string) (string, error) {
-	paths := []string{"flake.nix", "flake.lock", "fleet", path.Join(l.Hosts, host)}
+	hosts, err := l.HostsDir()
+	if err != nil {
+		return "", err
+	}
+	paths := []string{"flake.nix", "flake.lock", "fleet", path.Join(hosts, host)}
 	if l.Users != nil {
+		users, err := inventory.CleanDir("users", *l.Users)
+		if err != nil {
+			return "", err
+		}
 		for _, u := range accounts {
-			p := path.Join(*l.Users, u)
+			p := path.Join(users, u)
 			if _, err := engine.Silently(x, nil, "git", "-C", x.Value("flake"), "cat-file", "-e", rev+":"+p); err == nil {
 				paths = append(paths, p)
 			}

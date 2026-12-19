@@ -1,6 +1,9 @@
 package flows
 
 import (
+	"errors"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -28,6 +31,12 @@ func lockPinning(rev string) string {
 // new.
 func publishRun(t *testing.T, hosts, mainLock, parentLock, sigs string) (error, *engine.Fake, string) {
 	t.Helper()
+	return publishRunLayout(t, `{"hostBranches":true,"hosts":"config/hosts","users":null,"shared":[]}`, hosts, mainLock, parentLock, sigs)
+}
+
+// publishRunLayout is publishRun for an inventory whose fleetLayout is layout.
+func publishRunLayout(t *testing.T, layout, hosts, mainLock, parentLock, sigs string) (error, *engine.Fake, string) {
+	t.Helper()
 	trustCopies(t, invAddress, fleetmgr.UpstreamURL)
 	if err := trust.WriteTrusted(fleetmgr.UpstreamURL, "main", pubOld); err != nil {
 		t.Fatal(err)
@@ -53,7 +62,7 @@ func publishRun(t *testing.T, hosts, mainLock, parentLock, sigs string) (error, 
 	})
 	x.Values["flake"], x.Values["main_rev"], x.Values["origin"], x.Values["signers"] = t.TempDir(), pubMain, invAddress, "/signers"
 	x.Values["host"], x.Values["no-check"] = hosts, "true"
-	x.Values["layout"] = `{"hostBranches":true,"hosts":"config/hosts","users":null,"shared":[]}`
+	x.Values["layout"] = layout
 	x.Values["nixos_accounts"] = `{"alpha":["alice"],"beta":["bob"]}`
 	x.Values["darwin_accounts"] = `{}`
 	err := cutHostBranches(x)
@@ -135,5 +144,82 @@ func TestPublishChecksNothingWithoutAFleetManagerInput(t *testing.T) {
 		if strings.Contains(c, "%G?") {
 			t.Errorf("looked at fleet-manager: %s", c)
 		}
+	}
+}
+
+// A folder of the layout is cleaned before it is a path of the branch.
+func TestPublishCleansTheLayoutsFolders(t *testing.T) {
+	layout := `{"hostBranches":true,"hosts":"./config//hosts/","users":"./config/users/","shared":[]}`
+	err, fake, out := publishRunLayout(t, layout, "alpha", lockPinning(pubNew), lockPinning(pubNew), "")
+	if err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	var listed bool
+	for _, c := range fake.Commands() {
+		if strings.Contains(c, "ls-tree") {
+			listed = true
+			if !strings.Contains(c, " config/hosts/alpha") || strings.Contains(c, "./") || strings.Contains(c, "//") {
+				t.Errorf("the folder is not clean: %s", c)
+			}
+		}
+		if strings.Contains(c, "cat-file -e") && !strings.Contains(c, ":config/users/alice") {
+			t.Errorf("the users folder is not clean: %s", c)
+		}
+	}
+	if !listed {
+		t.Error("listed no files")
+	}
+}
+
+func TestPublishRefusesAFolderOutsideTheInventory(t *testing.T) {
+	layout := `{"hostBranches":true,"hosts":"../hosts","users":null,"shared":[]}`
+	err, fake, _ := publishRunLayout(t, layout, "alpha", lockPinning(pubNew), lockPinning(pubNew), "")
+	if err == nil || !strings.Contains(err.Error(), "not a folder inside it") {
+		t.Fatalf("err = %v", err)
+	}
+	if committed(fake) {
+		t.Error("made a commit")
+	}
+}
+
+// checkPublishSource in a dry run, with the read of the Macs' accounts
+// answered by macs.
+func publishSourceWithMacs(t *testing.T, macs engine.Result, macsErr error) (*engine.Ctx, error) {
+	t.Helper()
+	trustCopies(t, invAddress)
+	x, _, _ := newFakeCtx(func(s engine.Spec) (engine.Result, error) {
+		args := strings.Join(s.Args, " ")
+		switch {
+		case s.Name == "nix" && strings.Contains(args, "#darwinConfigurations"):
+			return macs, macsErr
+		case strings.HasSuffix(args, "remote get-url origin"):
+			return engine.Result{Stdout: invAddress + "\n"}, nil
+		case strings.HasSuffix(args, "rev-parse HEAD"), strings.HasSuffix(args, "rev-parse --verify -q "+pubMain+"^{commit}"):
+			return engine.Result{Stdout: pubMain + "\n"}, nil
+		case strings.Contains(args, "branch -r --contains HEAD"):
+			return engine.Result{Stdout: "  origin/main\n"}, nil
+		}
+		return engine.Result{}, nil
+	})
+	flake := t.TempDir()
+	if err := os.Mkdir(filepath.Join(flake, ".git"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	x.Values["flake"] = flake
+	x.Options.DryRun = true
+	return x, checkPublishSource(x)
+}
+
+// An inventory without Macs has no darwinConfigurations: no Macs, not a failure.
+func TestPublishReadsNoMacsFromAnInventoryWithoutThem(t *testing.T) {
+	x, err := publishSourceWithMacs(t, engine.Result{Stderr: "error: flake does not provide attribute 'darwinConfigurations'"}, errors.New("exited with code 1"))
+	if err != nil || x.Value("darwin_accounts") != "{}" {
+		t.Fatalf("err = %v, accounts = %q", err, x.Value("darwin_accounts"))
+	}
+}
+
+func TestPublishFailsOnARealErrorInTheMacs(t *testing.T) {
+	if _, err := publishSourceWithMacs(t, engine.Result{Stderr: "error: undefined variable 'foo'"}, errors.New("exited with code 1")); err == nil {
+		t.Fatal("went on past an evaluation error")
 	}
 }
