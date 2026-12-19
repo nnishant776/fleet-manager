@@ -49,6 +49,7 @@ var SupportKeyRotate = &engine.Flow{
 	},
 	Needs: []string{"ssh", "ssh-keygen", "ssh-add"},
 	Steps: joinSteps(
+		[]engine.Step{cloneSync, signersCheck},
 		[]engine.Step{checkInventoryStep, supportLetsYouIn("old-key", ""), pinCheckStep("kind"), makeKeyStep("new-key", "kind"), addKeyStep("new-key")},
 		pushInventorySteps("support_added", ", with the new key"),
 		[]engine.Step{

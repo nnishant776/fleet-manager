@@ -134,6 +134,8 @@ var SigningKeyAdd = &engine.Flow{
 	},
 	Needs: []string{"git", "nix", "ssh-keygen", "ssh-add"},
 	Steps: []engine.Step{
+		cloneSync,
+		signersCheck,
 		checkSignersInventoryStep,
 		checkFleetManagerStep,
 		pinCheckStep("kind"),
@@ -613,6 +615,8 @@ var SigningKeyUse = &engine.Flow{
 	},
 	Needs: []string{"git", "nix", "ssh", "ssh-keygen", "ssh-add"},
 	Steps: []engine.Step{
+		cloneSync,
+		signersCheck,
 		{
 			Title:    "Check the key signs",
 			Why:      "A test signature, checked with the key: a key on a security key asks for a touch, and must be in your agent once its handle file is gone.",
@@ -966,6 +970,8 @@ var SigningKeyRemove = &engine.Flow{
 	},
 	Needs: []string{"git", "nix"},
 	Steps: []engine.Step{
+		cloneSync,
+		signersCheck,
 		checkSignersInventoryStep,
 		checkFleetManagerStep,
 		{

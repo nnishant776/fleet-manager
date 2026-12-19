@@ -29,6 +29,8 @@ var HostSync = &engine.Flow{
 	Inputs:  fleetmgr.HostInputs(),
 	Needs:   []string{"ssh", "git", "nix"},
 	Steps: []engine.Step{
+		cloneSync,
+		signersCheck,
 		hostReachStep,
 		{
 			Title: "See what it runs and what is published",

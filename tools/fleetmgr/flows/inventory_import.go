@@ -68,6 +68,8 @@ var InventoryImport = &engine.Flow{
 		}
 	},
 	Steps: []engine.Step{
+		cloneSync,
+		signersCheck,
 		{
 			Title: "Check the inventory",
 			Why: "The host is committed on top of the inventory's main, so the checkout must be clean, level with origin's main, and that commit signed by a key you trust. " +

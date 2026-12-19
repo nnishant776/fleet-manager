@@ -66,6 +66,7 @@ var SecretsUserKeys = &engine.Flow{
 	Inputs: append([]engine.Input{secrets.RepoInput, secrets.RecoveryInput, secrets.UserName(), knownHost()}, append(keyInputs(), inventoryInput)...),
 	Needs:  []string{"git", "sops", "age", "ssh-keygen"},
 	Steps: []engine.Step{
+		cloneSync,
 		{
 			Title: "Check the keys",
 			Why:   "A line that is not a public key would be stored as it is and lock out whoever relies on it; each non-empty line must be one for ssh-keygen.",

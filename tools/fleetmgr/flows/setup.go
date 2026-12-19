@@ -65,6 +65,7 @@ var Setup = &engine.Flow{
 	},
 	Needs: []string{"git", "age", "age-keygen", "ssh-keygen"},
 	Steps: []engine.Step{
+		cloneSync,
 		{
 			Title: "Create your recovery identity",
 			Why: "It can decrypt every secret, so it is written straight into a passphrase-encrypted file and never touches the disk in clear. " +

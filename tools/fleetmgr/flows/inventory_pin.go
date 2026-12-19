@@ -55,6 +55,8 @@ var InventoryPin = &engine.Flow{
 	},
 	Needs: []string{"git", "nix"},
 	Steps: append([]engine.Step{
+		cloneSync,
+		signersCheck,
 		{
 			Title: "Check the inventory",
 			Why: "The pin is committed on top of its main, so the checkout must be clean, level with origin's main, and that commit signed by a key you trust. " +
@@ -124,10 +126,11 @@ func pinSyncInput() engine.Input {
 // publishAfterPin is the steps of fleetmgr inventory publish, as the last
 // steps of pin --publish: publish's own, with their checks, and left out of
 // the run unless it publishes. They are read from the flow, so that a step
-// publish gains is taken too.
+// publish gains is taken too. Its first two, cloneSync and signersCheck, are
+// left out: pin has its own at its start.
 func publishAfterPin() []engine.Step {
 	var steps []engine.Step
-	for _, s := range InventoryPublish.Steps {
+	for _, s := range InventoryPublish.Steps[2:] {
 		steps = append(steps, whenPublishing(s))
 	}
 	return steps

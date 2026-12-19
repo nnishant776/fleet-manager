@@ -51,7 +51,7 @@ var InstallPrep = &engine.Flow{
 			Pattern: secrets.NamePattern, Choices: fleetmgr.Hosts},
 	},
 	Needs: []string{"git", "nix"},
-	Steps: installPrepSteps(false),
+	Steps: joinSteps([]engine.Step{cloneSync, signersCheck}, installPrepSteps(false)),
 }
 
 // installPrepSteps are install prep's steps, which host new runs too; there

@@ -122,7 +122,7 @@ var HostEnroll = &engine.Flow{
 	},
 	Needs:   []string{"ssh", "ssh-agent", "ssh-add", "ssh-keygen", "ssh-keyscan", "git", "sops", "age"},
 	Cleanup: fleetmgr.StopAgent,
-	Steps: joinSteps(enrollDeliverySteps, []engine.Step{knowHostKeyStep, adminKeyStep, adminSudoStep}, enrollIdentitySteps,
+	Steps: joinSteps([]engine.Step{cloneSync, signersCheck}, enrollDeliverySteps, []engine.Step{knowHostKeyStep, adminKeyStep, adminSudoStep}, enrollIdentitySteps,
 		[]engine.Step{deliverEnrolledStep}, enrollChecksSteps, trialSwitchSteps(needsSwitch), forgeSteps, moveSteps, enrollFinishSteps, deployKeysRemovalSteps),
 }
 

@@ -31,22 +31,10 @@ var Menu = []engine.Section{
 	{Name: "Your own account", Flows: []*engine.Flow{UserInit, UserPassword, UserKeys, UserSecretSet, UserSecretUnset}},
 }
 
-// Every command that takes a checkout or a repository starts by bringing the
-// tool's clone up to date when it was given a name (cloneSync, repo.go), and
-// every command that reads a checkout then compares its keys with the ones
-// you trust (signersCheck, trust.go); fleetmgr trust signers is that comparison
-// itself.
-func init() {
-	for _, f := range All() {
-		if f != TrustSigners && hasInput(f, "flake") {
-			f.Steps = append([]engine.Step{signersCheck}, f.Steps...)
-		}
-		if hasInput(f, "flake") || hasInput(f, "repo") {
-			f.Steps = append([]engine.Step{cloneSync}, f.Steps...)
-		}
-	}
-}
-
+// hasInput says whether a flow takes an input of that name. Every flow that
+// takes a checkout or a repository lists cloneSync (repo.go) first, and every
+// one that reads a checkout then signersCheck (trust.go); first_steps_test.go
+// holds every flow to it.
 func hasInput(f *engine.Flow, name string) bool {
 	for _, in := range f.Inputs {
 		if in.Name == name {

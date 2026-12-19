@@ -60,6 +60,7 @@ var SupportKeyAdd = &engine.Flow{
 	},
 	Needs: []string{"ssh", "ssh-keygen", "ssh-add"},
 	Steps: joinSteps(
+		[]engine.Step{cloneSync, signersCheck},
 		[]engine.Step{checkInventoryStep, supportLetsYouIn("login-key", ""), pinCheckStep("kind"), makeKeyStep("key", "kind"), addKeyStep("key")},
 		pushInventorySteps("support_added", ", with the new key"),
 		[]engine.Step{
@@ -97,6 +98,7 @@ var SupportKeyRemove = &engine.Flow{
 	},
 	Needs: []string{"ssh"},
 	Steps: joinSteps(
+		[]engine.Step{cloneSync, signersCheck},
 		[]engine.Step{checkInventoryStep, supportLetsYouIn("login-key", "key"), removeKeyStep("key")},
 		pushInventorySteps("support_removed", ", without the key"),
 		[]engine.Step{

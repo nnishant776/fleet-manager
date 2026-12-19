@@ -44,6 +44,8 @@ var SecretsUserRemove = &engine.Flow{
 	},
 	Needs: []string{"git", "nix", "ssh"},
 	Steps: []engine.Step{
+		cloneSync,
+		signersCheck,
 		secrets.Open(true),
 		secrets.ExistingBranch("host '{{.host}}' is not enrolled: it has no branch to remove a file from", true),
 		{

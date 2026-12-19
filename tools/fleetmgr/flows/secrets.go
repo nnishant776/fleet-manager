@@ -79,6 +79,7 @@ var SecretsHostEnroll = &engine.Flow{
 	Inputs:  secretsInputs(secrets.HostName("Which host?"), secrets.FromInput, secrets.EnrollSumInput),
 	Needs:   []string{"git", "sops", "age"},
 	Steps: []engine.Step{
+		cloneSync,
 		secrets.Open(true),
 		secrets.ReadEnrollment(),
 		secrets.CheckEnrollmentSumStep(),
@@ -110,6 +111,7 @@ var SecretsHostRekey = &engine.Flow{
 	Inputs:  secretsInputs(knownHost(), secrets.FromInput, secrets.EnrollSumInput),
 	Needs:   []string{"git", "sops", "age"},
 	Steps: []engine.Step{
+		cloneSync,
 		secrets.Open(true),
 		secrets.ReadEnrollment(),
 		secrets.CheckEnrollmentSumStep(),
@@ -196,6 +198,7 @@ var SecretsHostRetire = &engine.Flow{
 	Inputs:  []engine.Input{secrets.RepoInput, knownHost(), inventoryInput},
 	Needs:   []string{"git"},
 	Steps: []engine.Step{
+		cloneSync,
 		secrets.Open(false),
 		secrets.ExistingBranch("host '{{.host}}' is not enrolled", false),
 		{
@@ -297,6 +300,7 @@ var SecretsUserPassword = &engine.Flow{
 			Skip: func(x *engine.Ctx) bool { return x.Value("hash") != "" }}},
 	Needs: []string{"git", "sops", "age", "mkpasswd"},
 	Steps: []engine.Step{
+		cloneSync,
 		secrets.Open(true),
 		secrets.ExistingBranch("host '{{.host}}' is not enrolled; use host-enroll first", true),
 		secrets.Unlock(),
@@ -340,6 +344,7 @@ var SecretsUserKey = &engine.Flow{
 	Inputs:  []engine.Input{secrets.RepoInput, secrets.RecoveryInput, secrets.UserName(), knownHost()},
 	Needs:   []string{"git", "sops", "age", "ssh-keygen"},
 	Steps: []engine.Step{
+		cloneSync,
 		secrets.Open(true),
 		secrets.ExistingBranch("host '{{.host}}' is not enrolled; use host-enroll first", true),
 		secrets.Unlock(),

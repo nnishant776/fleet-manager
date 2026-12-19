@@ -84,6 +84,7 @@ var SecretsUserEnroll = &engine.Flow{
 	},
 	Needs: []string{"git", "sops", "age", "ssh-keygen"},
 	Steps: []engine.Step{
+		cloneSync,
 		secrets.Open(true),
 		{
 			Title: "Read the enrollment file",
@@ -476,6 +477,7 @@ var SecretsUserRetire = &engine.Flow{
 	Inputs:  []engine.Input{secrets.RepoInput, secrets.RecoveryInput, secrets.UserName(), inventoryInput},
 	Needs:   []string{"git", "sops", "age"},
 	Steps: []engine.Step{
+		cloneSync,
 		secrets.Open(false),
 		secrets.Unlock(),
 		{

@@ -107,7 +107,7 @@ var HostNew = &engine.Flow{
 			Help: "Run with each public key on stdin, instead of gh, the forge's API or the web page; for scripts"},
 	},
 	Needs: []string{"git", "nix", "sops", "age", "ssh-keygen", "mkpasswd"},
-	Steps: joinSteps(newHostPart1, installPrepSteps(true), newHostPart2),
+	Steps: joinSteps([]engine.Step{cloneSync, signersCheck}, newHostPart1, installPrepSteps(true), newHostPart2),
 }
 
 // newAccountPattern is an account as --account gives it.

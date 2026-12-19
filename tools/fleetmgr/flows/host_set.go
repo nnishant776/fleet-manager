@@ -45,6 +45,8 @@ var HostSet = &engine.Flow{
 	},
 	Needs: []string{"git", "nix", "nixfmt"},
 	Steps: []engine.Step{
+		cloneSync,
+		signersCheck,
 		{
 			Title: "Check the inventory",
 			Why: "The change is committed on top of the inventory's main, so the checkout must be clean, level with origin's main, and that commit signed by a key you trust. " +

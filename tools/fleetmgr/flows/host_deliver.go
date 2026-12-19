@@ -106,6 +106,8 @@ var HostDeliver = &engine.Flow{
 	Needs:   []string{"git", "nix", "age", "ssh-keygen"},
 	Cleanup: func(x *engine.Ctx) { forgetDeliveryRun(x) },
 	Steps: []engine.Step{
+		cloneSync,
+		signersCheck,
 		{
 			Title: "Read which hosts deliver through a registry",
 			Why:   "From each host's conf.fleet.delivery: its registry, its id and its manifest's window. A host named that has no registry is skipped.",

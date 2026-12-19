@@ -96,7 +96,7 @@ var HostAdopt = &engine.Flow{
 	),
 	Needs:   []string{"git", "nix", "tar", "ssh", "ssh-agent", "ssh-add", "ssh-keyscan", "sops", "age", "ssh-keygen"},
 	Cleanup: fleetmgr.StopAgent,
-	Steps: joinSteps(forCase("owner", ownerAdoptSteps),
+	Steps: joinSteps([]engine.Step{cloneSync, signersCheck}, forCase("owner", ownerAdoptSteps),
 		forCase("machine", joinSteps(machineSteps, machineSwitchSteps, deployKeysRemovalSteps, []engine.Step{machineNextStep}))),
 }
 

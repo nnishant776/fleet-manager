@@ -34,6 +34,7 @@ var TrustSigners = &engine.Flow{
 	Inputs: []engine.Input{fleetmgr.FlakeInput},
 	Needs:  []string{"git"},
 	Steps: []engine.Step{
+		cloneSync,
 		{
 			Title: "Read the keys the checkout lists",
 			Why:   "Its fleet/allowed_signers, and which repository it is: the copy is kept per repository, named after its address.",

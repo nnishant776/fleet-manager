@@ -55,6 +55,8 @@ var InventoryPublish = &engine.Flow{
 	},
 	Needs: []string{"git", "nix", "tar"},
 	Steps: []engine.Step{
+		cloneSync,
+		signersCheck,
 		{
 			Title: "Check main's newest commit",
 			Why:   "Every branch is cut from it, so it must be signed by a key you trust and pushed, and the checkout clean.",

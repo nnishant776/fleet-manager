@@ -93,6 +93,8 @@ var HostRekey = &engine.Flow{
 	Inputs:  append(fleetmgr.HostInputs(), secrets.RepoInput, secrets.RecoveryInput, inventoryInput),
 	Needs:   []string{"ssh", "git", "sops", "age"},
 	Steps: []engine.Step{
+		cloneSync,
+		signersCheck,
 		hostReachStep,
 		secrets.Open(true),
 		secrets.ExistingBranch("host '{{.host}}' is not enrolled in the secrets repository: it has no key to move", true),

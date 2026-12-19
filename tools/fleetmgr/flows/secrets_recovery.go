@@ -52,6 +52,7 @@ var SecretsRecoveryRotate = &engine.Flow{
 	},
 	Needs: []string{"git", "sops", "age", "age-keygen", "env"},
 	Steps: []engine.Step{
+		cloneSync,
 		secrets.Open(true),
 		{
 			Title: "See where the move stands",
@@ -146,6 +147,7 @@ var SecretsRecoveryFinish = &engine.Flow{
 	Inputs:  []engine.Input{secrets.RepoInput, recoveryIdentityInput},
 	Needs:   []string{"git", "sops", "age", "age-keygen", "env"},
 	Steps: []engine.Step{
+		cloneSync,
 		secrets.Open(true),
 		{
 			Title: "Check a move is in progress",

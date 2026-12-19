@@ -37,6 +37,8 @@ var HostReboot = &engine.Flow{
 	Inputs:  append(fleetmgr.HostInputs(), rebootWaitInput, afterBootInput),
 	Needs:   []string{"ssh"},
 	Steps: []engine.Step{
+		cloneSync,
+		signersCheck,
 		{
 			Title:    "Make sure {{.host}} is not this machine",
 			Why:      "fleetmgr never reboots the machine it runs on: the run, and your way back in, would go down with it. The name, and the address ssh would connect to, are compared with this machine's.",

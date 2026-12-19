@@ -74,7 +74,7 @@ func userEditFlow(f engine.Flow, e userEdit) *engine.Flow {
 	f.Inputs = append(append([]engine.Input{secrets.RepoInput, ownUserName()}, e.inputs...),
 		hostsInput, allHostsInput, identityInput, signingKeyInput, enrollInput, ownFlakeInput(), signersInput)
 	f.Needs = append([]string{"git", "sops", "age", "ssh-keygen"}, f.Needs...)
-	steps := slices.Clone(e.pre)
+	steps := append([]engine.Step{cloneSync, signersCheck}, e.pre...)
 	steps = append(steps,
 		engine.Step{
 			Title: "Open the secrets repository",

@@ -60,6 +60,8 @@ var Install = &engine.Flow{
 	},
 	Needs: []string{"nix"},
 	Steps: []engine.Step{
+		cloneSync,
+		signersCheck,
 		{
 			Title: "Check this is the NixOS installer",
 			Why:   "An install erases disks. Anywhere but on a machine booted from the installer, a typo would start one on the machine you are on.",

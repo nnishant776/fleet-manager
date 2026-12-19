@@ -94,6 +94,7 @@ var HostSecret = &engine.Flow{
 	},
 	Needs: []string{"git", "sops", "age"},
 	Steps: []engine.Step{
+		cloneSync,
 		secrets.Open(true),
 		secrets.ExistingBranch("host '{{.host}}' is not enrolled; enroll it first (fleetmgr host enroll, or fleetmgr secrets host-enroll)", true),
 		{
