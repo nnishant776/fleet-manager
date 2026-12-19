@@ -114,7 +114,7 @@ var InventoryImport = &engine.Flow{
 			Title: "Publish its branch",
 			Why:   "The host fetches its own branch, host/{{.host}}, not main. Only that branch is cut, checked to build from its own files alone, signed and pushed.",
 			When: func(x *engine.Ctx) (bool, string) {
-				if x.Value("imp_host_branches") != "true" {
+				if !engine.State[invLayout](x).HostBranches {
 					return false, fetchesMain
 				}
 				return true, ""
@@ -133,7 +133,7 @@ var accountName = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9._-]*$`)
 
 // importReloc is where the host's parts go, from the values the steps keep.
 func importReloc(x *engine.Ctx) relocation {
-	r := relocation{Host: x.Value("host"), HostsDir: x.Value("imp_hosts_dir"), UsersDir: x.Value("imp_users_dir"), Users: map[string]bool{}}
+	r := relocation{Host: x.Value("host"), HostsDir: engine.State[invLayout](x).hosts, UsersDir: x.Value("imp_users_dir"), Users: map[string]bool{}}
 	for _, u := range strings.Fields(x.Value("imp_users")) {
 		r.Users[u] = true
 	}
@@ -144,19 +144,11 @@ func checkImportTarget(x *engine.Ctx) error {
 	if err := checkInventoryCheckout(x); err != nil {
 		return err
 	}
-	if _, err := engine.Cmd("nix", inventory.LayoutArgs("{{.flake}}")...).ReadOnly().Quiet().
-		Capture("imp_layout").OK("read the inventory's layout").Run(x); err != nil {
-		return err
-	}
-	l, err := inventory.ParseLayout(x.Value("imp_layout"))
+	l, err := readInventoryLayout(x)
 	if err != nil {
 		return err
 	}
-	hosts, err := l.HostsDir()
-	if err != nil {
-		return err
-	}
-	x.Values["imp_hosts_dir"] = hosts
+	hosts := l.hosts
 	x.Values["imp_users_dir"] = ""
 	if l.Users != nil {
 		users, err := inventory.CleanDir("users", *l.Users)
@@ -165,7 +157,6 @@ func checkImportTarget(x *engine.Ctx) error {
 		}
 		x.Values["imp_users_dir"] = users
 	}
-	x.Values["imp_host_branches"] = fmt.Sprint(l.HostBranches)
 	host := x.Value("host")
 	if fileExists(filepath.Join(x.Value("flake"), filepath.FromSlash(hosts), host)) {
 		return fmt.Errorf("%s is in the inventory already (%s/%s)", host, hosts, host)
@@ -701,7 +692,7 @@ func checkImported(x *engine.Ctx) error {
 	}
 	x.UI.OK(host + " fetches " + address)
 
-	if x.Value("imp_host_branches") == "true" {
+	if engine.State[invLayout](x).HostBranches {
 		ref, err := evalString("conf.fleet.repo.ref")
 		if err != nil {
 			return err
@@ -752,7 +743,7 @@ func commitImport(x *engine.Ctx) error {
 	host := x.Value("host")
 	paths := strings.Fields(x.Value("imp_paths"))
 	if len(paths) == 0 {
-		paths = []string{path.Join(x.Value("imp_hosts_dir"), host)}
+		paths = []string{path.Join(engine.State[invLayout](x).hosts, host)}
 	}
 	x.Values["imp_subject"] = "feat(hosts): " + host + " moves here from fleet-manager"
 	x.Values["imp_body"] = fmt.Sprintf("Copied from fleet-manager at %s: it now fetches %s, and its signers file is this repository's.",

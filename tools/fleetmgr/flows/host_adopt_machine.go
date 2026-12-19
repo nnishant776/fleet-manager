@@ -18,7 +18,6 @@ import (
 
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/engine"
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/fleetmgr"
-	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/inventory"
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/nixedit"
 )
 
@@ -128,7 +127,7 @@ var machineSteps = []engine.Step{
 		Title: "Publish its branch",
 		Why:   "The host fetches its own branch, host/{{.host}}, not main. Only that branch is cut, checked to build from its own files alone, signed and pushed.",
 		When: func(x *engine.Ctx) (bool, string) {
-			if x.Value("imp_host_branches") != "true" {
+			if !engine.State[invLayout](x).HostBranches {
 				return false, fetchesMain
 			}
 			return true, ""
@@ -172,25 +171,12 @@ func checkAdoptTarget(x *engine.Ctx) error {
 	if err := checkInventoryCheckout(x); err != nil {
 		return err
 	}
-	res, err := engine.Cmd("nix", inventory.LayoutArgs("{{.flake}}")...).ReadOnly().Quiet().OK("read the inventory's layout").Run(x)
+	l, err := readInventoryLayout(x)
 	if err != nil {
 		return err
-	}
-	l, err := inventory.ParseLayout(res.Stdout)
-	if err != nil {
-		return err
-	}
-	hosts, err := l.HostsDir()
-	if err != nil {
-		return err
-	}
-	x.Values["imp_hosts_dir"], x.Values["imp_host_branches"] = hosts, fmt.Sprint(l.HostBranches)
-	x.Values["fleet_delivery_url"] = ""
-	if l.DeliveryURL != nil {
-		x.Values["fleet_delivery_url"] = *l.DeliveryURL
 	}
 	host := x.Value("host")
-	rel := path.Join(hosts, host)
+	rel := path.Join(l.hosts, host)
 	x.Values["imp_paths"], x.Values["imp_kind"] = rel, "nixos"
 	x.Values["adopt_in_inventory"], x.Values["adopt_written"] = "false", "false"
 	tracked, _ := engine.Silently(x, nil, "git", "-C", x.Value("flake"), "ls-files", "--", rel)
@@ -626,7 +612,7 @@ func writeAdoptFolder(x *engine.Ctx) error {
 	if err != nil {
 		return err
 	}
-	s := fleetSettings{RepoURL: address, SecretsURL: secretsURL, SignersPath: signersFrom(x.Value("imp_hosts_dir")),
+	s := fleetSettings{RepoURL: address, SecretsURL: secretsURL, SignersPath: signersFrom(engine.State[invLayout](x).hosts),
 		DeliveryURL: url, DeliveryID: id, DeliveryInherited: x.Value("delivery_inherited") == "true"}
 	files, err := adoptFiles(adoptMachine, s, x.Value("adopt_start") == "copy")
 	if err != nil {

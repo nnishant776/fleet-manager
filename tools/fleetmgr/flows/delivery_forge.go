@@ -24,7 +24,6 @@ import (
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/delivery"
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/engine"
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/fleetmgr"
-	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/inventory"
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/nixedit"
 )
 
@@ -103,7 +102,7 @@ var forgeSteps = []engine.Step{
 			switch {
 			case x.Value("forge_written") != "true":
 				return false, "nothing was written"
-			case x.Value("imp_host_branches") != "true":
+			case !engine.State[invLayout](x).HostBranches:
 				return false, fetchesMain
 			}
 			return true, ""
@@ -133,21 +132,13 @@ func removeEnrollDelivery(x *engine.Ctx) error {
 	if err := checkInventoryCheckout(x); err != nil {
 		return err
 	}
-	res, err := engine.Cmd("nix", inventory.LayoutArgs("{{.flake}}")...).ReadOnly().Quiet().OK("read the inventory's layout").Run(x)
+	l, err := readInventoryLayout(x)
 	if err != nil {
 		return err
 	}
-	l, err := inventory.ParseLayout(res.Stdout)
-	if err != nil && !x.Options.DryRun {
-		return err
-	}
-	hosts, err := l.HostsDir()
-	if err != nil && !x.Options.DryRun {
-		return err
-	}
 	host, flake := x.Value("host"), x.Value("flake")
-	rel := path.Join(hosts, host)
-	x.Values["imp_paths"], x.Values["imp_host_branches"] = rel, fmt.Sprint(l.HostBranches)
+	rel := path.Join(l.hosts, host)
+	x.Values["imp_paths"] = rel
 	files, err := hostFolderFiles(filepath.Join(flake, filepath.FromSlash(rel)))
 	if err != nil {
 		return err

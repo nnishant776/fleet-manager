@@ -109,7 +109,7 @@ func writeRegistryMove(x *engine.Ctx, rel string, s deliverySettings, to string)
 	if err != nil {
 		return err
 	}
-	ch, err := registryMoveEdits(files, to, x.Value("fleet_delivery_url"))
+	ch, err := registryMoveEdits(files, to, engine.State[invLayout](x).fleetDelivery)
 	if err != nil {
 		return fmt.Errorf("%s: %w: change it to %s by hand, commit and push it, and run fleetmgr host enroll %s again", rel, err, to, host)
 	}

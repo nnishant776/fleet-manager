@@ -187,7 +187,7 @@ func TestDeliveryChosenDefaultsToTheFleetsRegistry(t *testing.T) {
 		"--delivery, none there": {"oci://registry.example.org/fleet", "", "oci://registry.example.org/fleet", false},
 	} {
 		x, _, _ := newFakeCtx(nil)
-		x.Values["delivery"], x.Values["fleet_delivery_url"] = c.delivery, c.fleet
+		x.Values["delivery"], engine.State[invLayout](x).fleetDelivery = c.delivery, c.fleet
 		url, id, err := deliveryChosen(x)
 		if err != nil || url != c.url || id == "" || x.Value("delivery_inherited") != fmt.Sprint(c.inherited) {
 			t.Errorf("%s: %q %q %v, inherited %s", name, url, id, err, x.Value("delivery_inherited"))
@@ -250,7 +250,7 @@ func TestSettleWrittenDelivery(t *testing.T) {
 		"no folder, the fleet's":             {missing, "", "", fleetDeliveryURL, false, "no such folder"},
 	} {
 		x, _, _ := newFakeCtx(nil)
-		x.Values["delivery"], x.Values["delivery-id"], x.Values["fleet_delivery_url"] = c.delivery, c.id, c.fleet
+		x.Values["delivery"], x.Values["delivery-id"], engine.State[invLayout](x).fleetDelivery = c.delivery, c.id, c.fleet
 		x.Values["forge"] = fmt.Sprint(c.forge)
 		err := settleWrittenDelivery(x, c.file)
 		url := c.delivery

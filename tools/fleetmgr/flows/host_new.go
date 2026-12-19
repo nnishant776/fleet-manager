@@ -165,7 +165,7 @@ var newHostPart1 = []engine.Step{
 		Title: "Publish its branch",
 		Why:   "The host fetches its own branch, host/{{.host}}, not main. Only that branch is cut, checked to build from its own files alone, signed and pushed.",
 		When: func(x *engine.Ctx) (bool, string) {
-			if x.Value("imp_host_branches") != "true" {
+			if !engine.State[invLayout](x).HostBranches {
 				return false, fetchesMain
 			}
 			return true, ""
@@ -395,7 +395,7 @@ func writeNewHostFolder(x *engine.Ctx) error {
 		Backend: x.Value("network"), Timezone: x.Value("timezone"), Locale: x.Value("locale"),
 		StateVersion: release, Role: x.Value("role"), MachineType: x.Value("machine-type"), Accounts: accounts,
 	}
-	s := fleetSettings{RepoURL: address, SecretsURL: secretsURL, SignersPath: signersFrom(x.Value("imp_hosts_dir")),
+	s := fleetSettings{RepoURL: address, SecretsURL: secretsURL, SignersPath: signersFrom(engine.State[invLayout](x).hosts),
 		DeliveryURL: x.Value("delivery_url"), DeliveryID: x.Value("delivery_id"), DeliveryInherited: x.Value("delivery_inherited") == "true"}
 	rel := x.Value("imp_paths")
 	files := newHostFiles(f, newHostDisk{Device: x.Value("disk"), Encrypt: x.Value("encrypt") == "true"}, s)

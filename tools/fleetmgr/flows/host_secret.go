@@ -223,12 +223,12 @@ func findSecretHost(x *engine.Ctx) error {
 	if arg != inv {
 		x.Values["flake_name"] = arg
 	}
-	hosts, branches, err := inventoryLayout(x)
+	l, err := readInventoryLayout(x)
 	if err != nil {
 		return err
 	}
-	rel := path.Join(hosts, x.Value("host"))
-	x.Values["imp_paths"], x.Values["imp_hosts_dir"], x.Values["imp_host_branches"] = rel, hosts, fmt.Sprint(branches)
+	rel := path.Join(l.hosts, x.Value("host"))
+	x.Values["imp_paths"] = rel
 	if tracked, _ := engine.Silently(x, nil, "git", "-C", inv, "ls-files", "--", rel); tracked == "" {
 		return fmt.Errorf("%s is not in the inventory at %s (%s): give the inventory it is in with --inventory", x.Value("host"), inv, rel)
 	}

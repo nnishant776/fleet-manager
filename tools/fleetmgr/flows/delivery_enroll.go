@@ -28,7 +28,6 @@ import (
 
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/delivery"
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/engine"
-	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/inventory"
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/nixedit"
 )
 
@@ -65,7 +64,7 @@ var errNoRegistry = errors.New("the inventory's lib.mkFleet sets no deliveryUrl,
 
 // deliveryChosen settles the registry and the id this run gives the host, as
 // delivery_url and delivery_id: none with --forge; else the registry
-// --delivery names, or the fleet's (fleet_delivery_url, lib.mkFleet's
+// --delivery names, or the fleet's (invLayout.fleetDelivery, lib.mkFleet's
 // deliveryUrl), which the host's files then leave out (delivery_inherited);
 // and --delivery-id or a new random id, made once. Without a registry to
 // give, it stops the run.
@@ -73,7 +72,7 @@ func deliveryChosen(x *engine.Ctx) (url, id string, err error) {
 	if toForge(x) {
 		return "", "", nil
 	}
-	fleet := x.Value("fleet_delivery_url")
+	fleet := engine.State[invLayout](x).fleetDelivery
 	if url = x.Value("delivery"); url == "" {
 		url = fleet
 	}
@@ -169,7 +168,7 @@ func settleWrittenDelivery(x *engine.Ctx, dir string) error {
 	if files == nil && !toForge(x) {
 		return fmt.Errorf("%s: no such folder", dir)
 	}
-	fleet := x.Value("fleet_delivery_url")
+	fleet := engine.State[invLayout](x).fleetDelivery
 	url, id, has := writtenDelivery(files, fleet)
 	want := x.Value("delivery")
 	if want == "" {
@@ -255,7 +254,7 @@ var enrollDeliverySteps = []engine.Step{
 			switch {
 			case x.Value("delivery_written") != "true":
 				return false, "nothing was written"
-			case x.Value("imp_host_branches") != "true":
+			case !engine.State[invLayout](x).HostBranches:
 				return false, fetchesMain
 			}
 			return true, ""
@@ -268,25 +267,13 @@ var enrollDeliverySteps = []engine.Step{
 // its definition gives it one already: then the inventory is only read, and
 // need not be clean.
 func writeEnrollDelivery(x *engine.Ctx) error {
-	res, err := engine.Cmd("nix", inventory.LayoutArgs("{{.flake}}")...).ReadOnly().Quiet().OK("read the inventory's layout").Run(x)
+	l, err := readInventoryLayout(x)
 	if err != nil {
 		return err
 	}
-	l, err := inventory.ParseLayout(res.Stdout)
-	if err != nil && !x.Options.DryRun {
-		return err
-	}
-	hosts, err := l.HostsDir()
-	if err != nil && !x.Options.DryRun {
-		return err
-	}
 	host, flake := x.Value("host"), x.Value("flake")
-	rel := path.Join(hosts, host)
-	x.Values["imp_paths"], x.Values["imp_host_branches"] = rel, fmt.Sprint(l.HostBranches)
-	x.Values["fleet_delivery_url"] = ""
-	if l.DeliveryURL != nil {
-		x.Values["fleet_delivery_url"] = *l.DeliveryURL
-	}
+	rel := path.Join(l.hosts, host)
+	x.Values["imp_paths"] = rel
 	settings, err := readDeliverySettings(x, flake)
 	if err != nil && !x.Options.DryRun {
 		return err

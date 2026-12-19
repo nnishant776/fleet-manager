@@ -210,11 +210,9 @@ var checkSignersInventoryStep = engine.Step{
 		if !fileExists(filepath.Join(x.Value("flake"), "fleet", "allowed_signers")) {
 			return errors.New(x.Value("flake") + " has no fleet/allowed_signers")
 		}
-		_, branches, err := inventoryLayout(x)
-		if err != nil {
+		if _, err := readInventoryLayout(x); err != nil {
 			return err
 		}
-		x.Values["imp_host_branches"] = fmt.Sprint(branches)
 		return engine.State[signingKeys](x).readSigningKey(x)
 	}),
 }
@@ -453,7 +451,7 @@ var publishSignersStep = engine.Step{
 	Title: "Publish every host's branch",
 	Why:   "Each host fetches its own branch, host/<name>, which holds fleet/. Branches whose files did not change get no commit.",
 	When: func(x *engine.Ctx) (bool, string) {
-		if x.Value("imp_host_branches") != "true" {
+		if !engine.State[invLayout](x).HostBranches {
 			return false, fetchesMain
 		}
 		return true, ""

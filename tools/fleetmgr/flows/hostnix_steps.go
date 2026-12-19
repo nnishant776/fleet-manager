@@ -31,12 +31,11 @@ func checkHostInInventory(x *engine.Ctx) error {
 	if err := checkInventoryCheckout(x); err != nil {
 		return err
 	}
-	hosts, branches, err := inventoryLayout(x)
+	l, err := readInventoryLayout(x)
 	if err != nil {
 		return err
 	}
-	x.Values["imp_hosts_dir"], x.Values["imp_host_branches"] = hosts, fmt.Sprint(branches)
-	rel := path.Join(hosts, x.Value("host"))
+	rel := path.Join(l.hosts, x.Value("host"))
 	x.Values["imp_paths"] = rel
 	if tracked, _ := engine.Silently(x, nil, "git", "-C", x.Value("flake"), "ls-files", "--", rel); tracked == "" {
 		return fmt.Errorf("%s is not in the inventory (%s)", x.Value("host"), rel)
@@ -45,19 +44,35 @@ func checkHostInInventory(x *engine.Ctx) error {
 	return nil
 }
 
-// inventoryLayout is where the inventory keeps its hosts, and whether they
-// fetch branches of their own.
-func inventoryLayout(x *engine.Ctx) (hosts string, branches bool, err error) {
+// invLayout is the layout of the inventory the run writes to, as it read
+// it: where the hosts are, whether they fetch branches of their own, and the
+// fleet's registry. The steps that check an inventory read it, with
+// readInventoryLayout, and the steps after them, of any flow, use it.
+type invLayout struct {
+	inventory.Layout
+	hosts         string // Layout.HostsDir
+	fleetDelivery string // Layout.DeliveryURL, or "" without one
+}
+
+// readInventoryLayout reads the layout of the inventory in {{.flake}} into
+// the run's invLayout.
+func readInventoryLayout(x *engine.Ctx) (*invLayout, error) {
 	res, err := engine.Cmd("nix", inventory.LayoutArgs("{{.flake}}")...).ReadOnly().Quiet().OK("read the inventory's layout").Run(x)
 	if err != nil {
-		return "", false, err
+		return nil, err
 	}
-	l, err := inventory.ParseLayout(res.Stdout)
-	if err != nil {
-		return "", false, err
+	l := engine.State[invLayout](x)
+	if l.Layout, err = inventory.ParseLayout(res.Stdout); err != nil {
+		return nil, err
 	}
-	hosts, err = l.HostsDir()
-	return hosts, l.HostBranches, err
+	if l.hosts, err = l.HostsDir(); err != nil {
+		return nil, err
+	}
+	l.fleetDelivery = ""
+	if l.DeliveryURL != nil {
+		l.fleetDelivery = *l.DeliveryURL
+	}
+	return l, nil
 }
 
 // changeText makes one change given as text: the option's name, as Nix
@@ -204,7 +219,7 @@ func pushInventorySteps(committed, what string) []engine.Step {
 				if ok, why := changed(x); !ok {
 					return ok, why
 				}
-				if x.Value("imp_host_branches") != "true" {
+				if !engine.State[invLayout](x).HostBranches {
 					return false, fetchesMain
 				}
 				return true, ""
