@@ -20,6 +20,16 @@ import (
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/trust"
 )
 
+// inventoryImport is what a run of inventory import finds, step by step: each
+// step is a method, and what one finds for the steps after it is a field.
+type inventoryImport struct {
+	usersDir string   // where the inventory keeps users, "" if its layout has no users folder
+	dir      string   // the fleet-manager checkout the host is read from
+	fmID     string   // fleet-manager's repository id
+	tmp      string   // the scratch folder: src is the host as read, new its copy, adjusted
+	users    []string // the accounts the host declares that have a folder in users/
+}
+
 // InventoryImport moves a host that fleet-manager defines into a private
 // inventory: it copies the host's folder, and the folders of the users it
 // declares, adjusted to their new place, checks the host there, and commits,
@@ -64,7 +74,7 @@ var InventoryImport = &engine.Flow{
 	},
 	Needs: []string{"git", "nix", "tar"},
 	Cleanup: func(x *engine.Ctx) {
-		if d := x.Value("imp_tmp"); d != "" {
+		if d := engine.State[inventoryImport](x).tmp; d != "" {
 			_ = os.RemoveAll(d)
 		}
 	},
@@ -75,24 +85,24 @@ var InventoryImport = &engine.Flow{
 			Title: "Check the inventory",
 			Why: "The host is committed on top of the inventory's main, so the checkout must be clean, level with origin's main, and that commit signed by a key you trust. " +
 				"Its layout says where hosts and users go, and the host must not be in it yet.",
-			Do: engine.Func(checkImportTarget),
+			Do: engine.Func(engine.Method((*inventoryImport).checkImportTarget)),
 		},
 		{
 			Title: "Read the host from fleet-manager",
 			Why: "The host's files come from a commit of fleet-manager that a key you trust signed, not from a working tree. " +
 				"The accounts the host declares are read from that commit too, and the folders of those in users/ come along.",
-			Do: engine.Func(readImportSource),
+			Do: engine.Func(engine.Method((*inventoryImport).readImportSource)),
 		},
 		{
 			Title: "See what the host reads outside its folder",
 			Why:   "The inventory has only what is copied. A file that reads something outside the host's folder, other than the signers file and the users that come along, would not find it there, so the move stops and names it.",
-			Do:    engine.Func(seeImportReads),
+			Do:    engine.Func(engine.Method((*inventoryImport).seeImportReads)),
 		},
 		{
 			Title: "Copy it, adjusted",
 			Why: "Writes the host's folder and the users' folders into the inventory, with the signers path, the address and nothing else changed. " +
 				"Each change is shown first. If the run stops before the commit, what was written is taken out again.",
-			Do: engine.Func(copyIntoInventory),
+			Do: engine.Func(engine.Method((*inventoryImport).copyIntoInventory)),
 		},
 		{
 			Title: "Check it in the inventory",
@@ -124,23 +134,23 @@ var InventoryImport = &engine.Flow{
 		{
 			Title: "Next",
 			Why:   "The inventory has the host now, but the machine still runs from fleet-manager. These finish the move.",
-			Do:    engine.Func(showImportNext),
+			Do:    engine.Func(engine.Method((*inventoryImport).showImportNext)),
 		},
 	},
 }
 
 var accountName = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9._-]*$`)
 
-// importReloc is where the host's parts go, from the values the steps keep.
-func importReloc(x *engine.Ctx) relocation {
-	r := relocation{Host: x.Value("host"), HostsDir: engine.State[invLayout](x).hosts, UsersDir: x.Value("imp_users_dir"), Users: map[string]bool{}}
-	for _, u := range strings.Fields(x.Value("imp_users")) {
+// importReloc is where the host's parts go, from what the steps found.
+func (self *inventoryImport) importReloc(x *engine.Ctx) relocation {
+	r := relocation{Host: x.Value("host"), HostsDir: engine.State[invLayout](x).hosts, UsersDir: self.usersDir, Users: map[string]bool{}}
+	for _, u := range self.users {
 		r.Users[u] = true
 	}
 	return r
 }
 
-func checkImportTarget(x *engine.Ctx) error {
+func (self *inventoryImport) checkImportTarget(x *engine.Ctx) error {
 	if err := checkInventoryCheckout(x); err != nil {
 		return err
 	}
@@ -149,13 +159,13 @@ func checkImportTarget(x *engine.Ctx) error {
 		return err
 	}
 	hosts := l.hosts
-	x.Values["imp_users_dir"] = ""
+	self.usersDir = ""
 	if l.Users != nil {
 		users, err := inventory.CleanDir("users", *l.Users)
 		if err != nil {
 			return err
 		}
-		x.Values["imp_users_dir"] = users
+		self.usersDir = users
 	}
 	host := x.Value("host")
 	if fileExists(filepath.Join(x.Value("flake"), filepath.FromSlash(hosts), host)) {
@@ -181,7 +191,7 @@ func fleetManagerClone(x *engine.Ctx) (name, clone string, err error) {
 	return name, clone, nil
 }
 
-func readImportSource(x *engine.Ctx) error {
+func (self *inventoryImport) readImportSource(x *engine.Ctx) error {
 	host := x.Value("host")
 	var dir, commit string
 	var err error
@@ -244,7 +254,8 @@ func readImportSource(x *engine.Ctx) error {
 	if err != nil {
 		return err
 	}
-	x.Values["imp_dir"], x.Values["imp_commit"], x.Values["imp_fm_id"] = dir, commit, id
+	self.dir, self.fmID = dir, id
+	x.Values["imp_commit"] = commit
 	x.UI.OK("reading " + gitrepo.Short(commit) + " of " + origin)
 
 	listed := func(args ...string) (string, error) {
@@ -264,7 +275,7 @@ func readImportSource(x *engine.Ctx) error {
 	if err != nil {
 		return err
 	}
-	x.Values["imp_tmp"] = tmp
+	self.tmp = tmp
 	src := filepath.Join(tmp, "src")
 	if err := os.MkdirAll(src, 0o755); err != nil {
 		return err
@@ -301,7 +312,7 @@ func readImportSource(x *engine.Ctx) error {
 			users = append(users, u)
 		}
 	}
-	if len(users) > 0 && x.Value("imp_users_dir") == "" {
+	if len(users) > 0 && self.usersDir == "" {
 		return fmt.Errorf("%s declares accounts with folders in users/ (%s), and the inventory's layout has no users folder", host, strings.Join(users, ", "))
 	}
 	for _, u := range users {
@@ -309,7 +320,7 @@ func readImportSource(x *engine.Ctx) error {
 			return err
 		}
 	}
-	x.Values["imp_users"] = strings.Join(users, "\n")
+	self.users = users
 	if len(users) == 0 {
 		x.UI.OK(host + " declares " + fmt.Sprint(len(accounts)) + " account(s), none with a folder in users/")
 	} else {
@@ -457,8 +468,8 @@ func buildImport(src string, r relocation, fmID, address string) (files []import
 	return files, outside, nil
 }
 
-func seeImportReads(x *engine.Ctx) error {
-	files, outside, err := buildImport(filepath.Join(x.Value("imp_tmp"), "src"), importReloc(x), x.Value("imp_fm_id"), "")
+func (self *inventoryImport) seeImportReads(x *engine.Ctx) error {
+	files, outside, err := buildImport(filepath.Join(self.tmp, "src"), self.importReloc(x), self.fmID, "")
 	if err != nil {
 		return err
 	}
@@ -566,7 +577,7 @@ func sameFiles(dest string, files []importedFile, prefix string) bool {
 	return same && n == len(want)
 }
 
-func copyIntoInventory(x *engine.Ctx) error {
+func (self *inventoryImport) copyIntoInventory(x *engine.Ctx) error {
 	// --address, or what inventoryAddressOf finds.
 	address := x.Value("address")
 	if address == "" {
@@ -576,9 +587,9 @@ func copyIntoInventory(x *engine.Ctx) error {
 		}
 	}
 	x.Values["imp_address"] = address
-	r := importReloc(x)
-	src, flake := filepath.Join(x.Value("imp_tmp"), "src"), x.Value("flake")
-	files, _, err := buildImport(src, r, x.Value("imp_fm_id"), address)
+	r := self.importReloc(x)
+	src, flake := filepath.Join(self.tmp, "src"), x.Value("flake")
+	files, _, err := buildImport(src, r, self.fmID, address)
 	if err != nil {
 		return err
 	}
@@ -590,8 +601,7 @@ func copyIntoInventory(x *engine.Ctx) error {
 			write = append(write, f)
 		}
 	}
-	users := strings.Fields(x.Value("imp_users"))
-	slices.Sort(users)
+	users := slices.Sorted(slices.Values(self.users))
 	for _, u := range users {
 		prefix := path.Join(r.UsersDir, u)
 		var mine []importedFile
@@ -614,7 +624,7 @@ func copyIntoInventory(x *engine.Ctx) error {
 	x.Values["imp_paths"] = strings.Join(paths, "\n")
 
 	// What changes, shown from a copy beside the originals.
-	scratch := filepath.Join(x.Value("imp_tmp"), "new")
+	scratch := filepath.Join(self.tmp, "new")
 	if err := writeImported(scratch, write); err != nil {
 		return err
 	}
@@ -625,7 +635,7 @@ func copyIntoInventory(x *engine.Ctx) error {
 			continue
 		}
 		changed++
-		diff, _ := engine.Silently(x, nil, "git", "-C", x.Value("imp_tmp"), "diff", "--no-index", "--no-color", "--",
+		diff, _ := engine.Silently(x, nil, "git", "-C", self.tmp, "diff", "--no-index", "--no-color", "--",
 			"src/"+f.Old, "new/"+f.New)
 		x.UI.Text(diff)
 	}
@@ -781,7 +791,7 @@ func publishImport(x *engine.Ctx) error {
 	return publishHosts(x, x.Value("host"))
 }
 
-func showImportNext(x *engine.Ctx) error {
+func (self *inventoryImport) showImportNext(x *engine.Ctx) error {
 	host := x.Value("host")
 	flake := x.Value("flake_given")
 	secrets := "<your secrets checkout>"
@@ -791,12 +801,11 @@ func showImportNext(x *engine.Ctx) error {
 		}
 	}
 	rm := "hosts/" + host
-	users := strings.Fields(x.Value("imp_users"))
-	slices.Sort(users)
+	users := slices.Sorted(slices.Values(self.users))
 	for _, u := range users {
 		rm += " users/" + u
 	}
-	args := []string{"-C", x.Value("imp_dir"), "grep", "-l", "-w", host, x.Value("imp_commit"), "--", ":(exclude)hosts/" + host}
+	args := []string{"-C", self.dir, "grep", "-l", "-w", host, x.Value("imp_commit"), "--", ":(exclude)hosts/" + host}
 	for _, u := range users {
 		args = append(args, ":(exclude)users/"+u)
 	}
