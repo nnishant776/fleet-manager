@@ -14,6 +14,7 @@ import (
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/engine"
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/fleetmgr"
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/gitrepo"
+	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/inventory"
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/secrets"
 )
 
@@ -135,9 +136,9 @@ func checkConfigCommit(x *engine.Ctx) error {
 	x.Values["main_rev"] = x.Value("inv")
 	// With lib.mkFleet's hostBranches, the host installs from its own branch,
 	// which fleetmgr inventory publish cut from this commit.
-	var l layout
-	if out, err := engine.Silently(x, nil, "nix", "eval", "--json", x.Value("flake")+"#fleetLayout"); err == nil {
-		_ = json.Unmarshal([]byte(out), &l)
+	var l inventory.Layout
+	if out, err := engine.Silently(x, nil, "nix", inventory.LayoutArgs(x.Value("flake"))...); err == nil {
+		l, _ = inventory.ParseLayout(out)
 	}
 	hostBranch := l.HostBranches && x.Value("config_ref") == "host/"+x.Value("host")
 	// Signed is not enough: an old commit, served again, is signed too. The
@@ -169,7 +170,7 @@ func checkConfigCommit(x *engine.Ctx) error {
 // checkHostBranch takes the commit to install from the host's own branch:
 // signed by a key you trust, and cut from the checkout's newest commit, the
 // one checked above, so that what is installed is what main says.
-func checkHostBranch(x *engine.Ctx, l layout) error {
+func checkHostBranch(x *engine.Ctx, l inventory.Layout) error {
 	steps := []*engine.Command{
 		fleetmgr.GitRead("{{.flake}}", "fetch", "-q", "origin", "+refs/heads/{{.config_ref}}:refs/remotes/origin/{{.config_ref}}").
 			Explain(func(engine.Result) string {

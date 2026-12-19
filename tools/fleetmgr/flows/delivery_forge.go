@@ -11,7 +11,6 @@ package flows
 // fetches from; and the host is synced until it fetches from the forge.
 
 import (
-	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -23,6 +22,7 @@ import (
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/delivery"
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/engine"
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/fleetmgr"
+	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/inventory"
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/nixedit"
 )
 
@@ -102,7 +102,7 @@ var forgeSteps = []engine.Step{
 			case x.Value("forge_written") != "true" && !x.Options.DryRun:
 				return false, "nothing was written"
 			case x.Value("imp_host_branches") != "true" && !x.Options.DryRun:
-				return false, "the inventory does not set hostBranches: its hosts fetch main"
+				return false, fetchesMain
 			}
 			return true, ""
 		},
@@ -131,15 +131,15 @@ func removeEnrollDelivery(x *engine.Ctx) error {
 	if err := checkInventoryCheckout(x); err != nil {
 		return err
 	}
-	res, err := engine.Cmd("nix", "eval", "--json", "{{.flake}}#fleetLayout").ReadOnly().Quiet().OK("read the inventory's layout").Run(x)
+	res, err := engine.Cmd("nix", inventory.LayoutArgs("{{.flake}}")...).ReadOnly().Quiet().OK("read the inventory's layout").Run(x)
 	if err != nil {
 		return err
 	}
-	var l layout
-	if err := json.Unmarshal([]byte(res.Stdout), &l); err != nil && !x.Options.DryRun {
-		return fmt.Errorf("fleetLayout: %w", err)
+	l, err := inventory.ParseLayout(res.Stdout)
+	if err != nil && !x.Options.DryRun {
+		return err
 	}
-	hosts, err := cleanLayoutDir("hosts", l.Hosts)
+	hosts, err := l.HostsDir()
 	if err != nil && !x.Options.DryRun {
 		return err
 	}
@@ -217,7 +217,7 @@ func removeEnrollDelivery(x *engine.Ctx) error {
 		return err
 	}
 	x.Kept("delivery removal", "")
-	x.Kept("push import", "the commit “{{.imp_subject}}” in {{.flake}}, not pushed yet (git -C {{.flake}} push origin HEAD:refs/heads/main)")
+	x.Kept("push import", notPushed("{{.imp_subject}}"))
 	x.Values["forge_written"] = "true"
 	return nil
 }

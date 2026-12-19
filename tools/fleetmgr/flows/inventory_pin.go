@@ -13,6 +13,7 @@ import (
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/engine"
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/fleetmgr"
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/gitrepo"
+	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/inventory"
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/trust"
 )
 
@@ -163,26 +164,28 @@ func pinnedFleetManager(flake string) (rev, url string, err error) {
 	if err != nil {
 		return "", "", err
 	}
-	var lock struct {
-		Nodes map[string]struct {
-			Locked struct {
-				Type string `json:"type"`
-				URL  string `json:"url"`
-				Rev  string `json:"rev"`
-			} `json:"locked"`
-		} `json:"nodes"`
+	rev, url, found, err := fleetManagerPin(data, flake+"/flake.lock")
+	if err == nil && !found {
+		err = errors.New("the inventory has no fleet-manager input")
 	}
-	if err := json.Unmarshal(data, &lock); err != nil {
-		return "", "", fmt.Errorf("%s/flake.lock: %w", flake, err)
+	return rev, url, err
+}
+
+// fleetManagerPin reads the commit and the address that the text of a
+// flake.lock pins fleet-manager at; where names the lock in errors. found is
+// false when there is no such input.
+func fleetManagerPin(lock []byte, where string) (rev, url string, found bool, err error) {
+	n, found, err := inventory.LockedInput(lock, "fleet-manager")
+	if err != nil {
+		return "", "", false, fmt.Errorf("%s: %w", where, err)
 	}
-	n, ok := lock.Nodes["fleet-manager"]
-	if !ok {
-		return "", "", errors.New("the inventory has no fleet-manager input")
+	if !found {
+		return "", "", false, nil
 	}
-	if n.Locked.Type != "git" || n.Locked.URL == "" || n.Locked.Rev == "" {
-		return "", "", fmt.Errorf("the inventory pins fleet-manager as a %q input, not a git one with a commit: pin it by hand", n.Locked.Type)
+	if n.Type != "git" || n.URL == "" || n.Rev == "" {
+		return "", "", true, fmt.Errorf("the inventory pins fleet-manager as a %q input, not a git one with a commit: pin it by hand", n.Type)
 	}
-	return n.Locked.Rev, n.Locked.URL, nil
+	return n.Rev, n.URL, true, nil
 }
 
 // checkInventoryCheckout checks the inventory checkout that a commit is made
@@ -525,19 +528,13 @@ func commitPin(x *engine.Ctx) error {
 	}
 	// The change is part of a commit now; a stop leaves the commit, unpushed.
 	x.Done("flake.lock")
-	x.Kept("push pin", "the commit “{{.pin_subject}}” in {{.flake}}, not pushed yet (git -C {{.flake}} push origin HEAD:refs/heads/main)")
+	x.Kept("push pin", notPushed("{{.pin_subject}}"))
 	return nil
 }
 
 func pushPin(x *engine.Ctx) error {
-	commit := ""
-	if !x.Options.DryRun {
-		var err error
-		if commit, err = fleetmgr.CommitOf(x, x.Value("flake"), "HEAD"); err != nil {
-			return err
-		}
-	}
-	if _, err := engine.Cmd("git", "-C", "{{.flake}}", "push", "origin", "HEAD:refs/heads/main").OK("pushed").Run(x); err != nil {
+	commit, err := pushInventoryMain(x)
+	if err != nil {
 		return err
 	}
 	if x.Options.DryRun {

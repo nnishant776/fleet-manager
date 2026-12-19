@@ -6,12 +6,12 @@ package flows
 // for one at a time.
 
 import (
-	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
 
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/engine"
+	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/inventory"
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/nixedit"
 )
 
@@ -47,15 +47,15 @@ func checkHostInInventory(x *engine.Ctx) error {
 // inventoryLayout is where the inventory keeps its hosts, and whether they
 // fetch branches of their own.
 func inventoryLayout(x *engine.Ctx) (hosts string, branches bool, err error) {
-	res, err := engine.Cmd("nix", "eval", "--json", "{{.flake}}#fleetLayout").ReadOnly().Quiet().OK("read the inventory's layout").Run(x)
+	res, err := engine.Cmd("nix", inventory.LayoutArgs("{{.flake}}")...).ReadOnly().Quiet().OK("read the inventory's layout").Run(x)
 	if err != nil {
 		return "", false, err
 	}
-	var l layout
-	if err := json.Unmarshal([]byte(res.Stdout), &l); err != nil {
-		return "", false, fmt.Errorf("fleetLayout: %w", err)
+	l, err := inventory.ParseLayout(res.Stdout)
+	if err != nil {
+		return "", false, err
 	}
-	hosts, err = cleanLayoutDir("hosts", l.Hosts)
+	hosts, err = l.HostsDir()
 	return hosts, l.HostBranches, err
 }
 
@@ -204,7 +204,7 @@ func pushInventorySteps(committed, what string) []engine.Step {
 					return ok, why
 				}
 				if x.Value("imp_host_branches") != "true" {
-					return false, "the inventory does not set hostBranches: its hosts fetch main"
+					return false, fetchesMain
 				}
 				return true, ""
 			},

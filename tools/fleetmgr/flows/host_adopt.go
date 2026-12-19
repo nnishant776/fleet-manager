@@ -446,7 +446,7 @@ func declareOwner(x *engine.Ctx) error {
 	}
 	if h.Changed() && !x.Options.DryRun {
 		x.Values["owner_committed"] = "true"
-		x.Kept("push import", "the commit “"+subject+"” in {{.flake}}, not pushed yet (git -C {{.flake}} push origin HEAD:refs/heads/main)")
+		x.Kept("push import", notPushed(subject))
 	}
 	return nil
 }

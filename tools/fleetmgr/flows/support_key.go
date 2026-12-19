@@ -124,7 +124,7 @@ func changeSupportKeys(x *engine.Ctx, adding bool) error {
 	}
 	if !x.Options.DryRun {
 		x.Values[flag] = "true"
-		x.Kept("push import", "the commit “"+subject+"” in {{.flake}}, not pushed yet (git -C {{.flake}} push origin HEAD:refs/heads/main)")
+		x.Kept("push import", notPushed(subject))
 	}
 	return nil
 }

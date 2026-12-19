@@ -12,6 +12,7 @@ import (
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/engine"
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/fleetmgr"
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/gitrepo"
+	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/inventory"
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/trust"
 )
 
@@ -74,17 +75,6 @@ var InventoryPublish = &engine.Flow{
 	},
 }
 
-// layout is lib.mkFleet's fleetLayout output.
-type layout struct {
-	HostBranches bool     `json:"hostBranches"`
-	Hosts        string   `json:"hosts"`
-	Users        *string  `json:"users"`
-	Shared       []string `json:"shared"`
-	// DeliveryURL is the fleet's registry, lib.mkFleet's deliveryUrl: a host
-	// with conf.fleet.delivery.id and no url of its own takes it.
-	DeliveryURL *string `json:"deliveryUrl"`
-}
-
 func checkPublishSource(x *engine.Ctx) error {
 	flake := x.Value("flake")
 	if _, err := os.Stat(filepath.Join(flake, ".git")); err != nil {
@@ -116,7 +106,7 @@ func checkPublishSource(x *engine.Ctx) error {
 			}
 			return nil
 		}).OK("pushed"),
-		engine.Cmd("nix", "eval", "--json", "{{.flake}}#fleetLayout").ReadOnly().Quiet().Capture("layout").OK("read the inventory's layout"),
+		engine.Cmd("nix", inventory.LayoutArgs("{{.flake}}")...).ReadOnly().Quiet().Capture("layout").OK("read the inventory's layout"),
 		// Every host's accounts, whose folders its branch gets.
 		engine.Cmd("nix", "eval", "--json", "{{.flake}}#nixosConfigurations",
 			"--apply", "cs: builtins.mapAttrs (_: c: builtins.attrNames c.config.conf.users.accounts) cs").
@@ -139,9 +129,9 @@ func checkPublishSource(x *engine.Ctx) error {
 	if x.Options.DryRun {
 		return nil
 	}
-	var l layout
-	if err := json.Unmarshal([]byte(x.Value("layout")), &l); err != nil {
-		return fmt.Errorf("fleetLayout: %w", err)
+	l, err := inventory.ParseLayout(x.Value("layout"))
+	if err != nil {
+		return err
 	}
 	if !l.HostBranches {
 		return errors.New("the inventory's lib.mkFleet does not set hostBranches = true, so its hosts fetch main, not branches of their own")
@@ -166,7 +156,7 @@ func hostAccounts(x *engine.Ctx) (map[string][]string, map[string]string, error)
 
 // sliceTree builds the tree of host's branch from commit rev with a scratch
 // index, leaving the checkout as it is, and returns it.
-func sliceTree(x *engine.Ctx, rev, host string, l layout, accounts []string) (string, error) {
+func sliceTree(x *engine.Ctx, rev, host string, l inventory.Layout, accounts []string) (string, error) {
 	paths := []string{"flake.nix", "flake.lock", "fleet", l.Hosts + "/" + host}
 	if l.Users != nil {
 		for _, u := range accounts {
@@ -213,8 +203,8 @@ func cutHostBranches(x *engine.Ctx) error {
 		x.UI.Skip("dry run: nothing read to cut branches from")
 		return nil
 	}
-	var l layout
-	if err := json.Unmarshal([]byte(x.Value("layout")), &l); err != nil {
+	l, err := inventory.ParseLayout(x.Value("layout"))
+	if err != nil {
 		return err
 	}
 	accounts, kind, err := hostAccounts(x)
@@ -302,7 +292,7 @@ func checkBranchPins(x *engine.Ctx, hosts []string) error {
 
 // cutHostBranch makes host's next branch commit, or returns "" when its
 // files did not change.
-func cutHostBranch(x *engine.Ctx, host, kind string, l layout, accounts []string) (string, error) {
+func cutHostBranch(x *engine.Ctx, host, kind string, l inventory.Layout, accounts []string) (string, error) {
 	tree, err := sliceTree(x, x.Value("main_rev"), host, l, accounts)
 	if err != nil {
 		return "", err

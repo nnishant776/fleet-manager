@@ -227,20 +227,8 @@ func fleetManagerInLock(lock string) (rev string, found bool, err error) {
 	if strings.TrimSpace(lock) == "" {
 		return "", false, nil
 	}
-	dir, err := os.MkdirTemp("", "fleetmgr-lock-*")
-	if err != nil {
-		return "", false, err
-	}
-	defer os.RemoveAll(dir)
-	if err := os.WriteFile(dir+"/flake.lock", []byte(lock), 0o600); err != nil {
-		return "", false, err
-	}
-	rev, url, err := pinnedFleetManager(dir)
-	switch {
-	case err == nil:
-	case strings.Contains(err.Error(), "has no fleet-manager input"):
-		return "", false, nil
-	default:
+	rev, url, found, err := fleetManagerPin([]byte(lock), "flake.lock")
+	if err != nil || !found {
 		return "", false, err
 	}
 	have, err1 := trust.RepoID(url)

@@ -16,7 +16,6 @@ package flows
 import (
 	"crypto/rand"
 	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -26,6 +25,7 @@ import (
 
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/delivery"
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/engine"
+	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/inventory"
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/nixedit"
 )
 
@@ -253,7 +253,7 @@ var enrollDeliverySteps = []engine.Step{
 			case x.Value("delivery_written") != "true":
 				return false, "nothing was written"
 			case x.Value("imp_host_branches") != "true":
-				return false, "the inventory does not set hostBranches: its hosts fetch main"
+				return false, fetchesMain
 			}
 			return true, ""
 		},
@@ -265,15 +265,15 @@ var enrollDeliverySteps = []engine.Step{
 // its definition gives it one already: then the inventory is only read, and
 // need not be clean.
 func writeEnrollDelivery(x *engine.Ctx) error {
-	res, err := engine.Cmd("nix", "eval", "--json", "{{.flake}}#fleetLayout").ReadOnly().Quiet().OK("read the inventory's layout").Run(x)
+	res, err := engine.Cmd("nix", inventory.LayoutArgs("{{.flake}}")...).ReadOnly().Quiet().OK("read the inventory's layout").Run(x)
 	if err != nil {
 		return err
 	}
-	var l layout
-	if err := json.Unmarshal([]byte(res.Stdout), &l); err != nil && !x.Options.DryRun {
-		return fmt.Errorf("fleetLayout: %w", err)
+	l, err := inventory.ParseLayout(res.Stdout)
+	if err != nil && !x.Options.DryRun {
+		return err
 	}
-	hosts, err := cleanLayoutDir("hosts", l.Hosts)
+	hosts, err := l.HostsDir()
 	if err != nil && !x.Options.DryRun {
 		return err
 	}
@@ -352,7 +352,7 @@ func writeEnrollDelivery(x *engine.Ctx) error {
 		return err
 	}
 	x.Kept("delivery file", "")
-	x.Kept("push import", "the commit “{{.imp_subject}}” in {{.flake}}, not pushed yet (git -C {{.flake}} push origin HEAD:refs/heads/main)")
+	x.Kept("push import", notPushed("{{.imp_subject}}"))
 	x.Values["delivery_written"] = "true"
 	return nil
 }

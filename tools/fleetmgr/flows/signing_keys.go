@@ -343,7 +343,7 @@ func changeInventorySigners(x *engine.Ctx, adding bool) error {
 	}
 	x.Settled()
 	x.Values["signers_committed"] = "true"
-	x.Kept("push signers", "the commit “"+subject+"” in {{.flake}}, not pushed yet (git -C {{.flake}} push origin HEAD:refs/heads/main)")
+	x.Kept("push signers", notPushed(subject))
 	return nil
 }
 
@@ -398,14 +398,8 @@ func pushSignersStep(what string) engine.Step {
 		Why:   "Puts the commit on origin's main. A push that is not a fast-forward is refused: then someone else pushed first. What you push is the commit you trust on main from then on.",
 		When:  signersCommitted,
 		Do: engine.Func(func(x *engine.Ctx) error {
-			commit := ""
-			if !x.Options.DryRun {
-				var err error
-				if commit, err = fleetmgr.CommitOf(x, x.Value("flake"), "HEAD"); err != nil {
-					return err
-				}
-			}
-			if _, err := engine.Cmd("git", "-C", "{{.flake}}", "push", "origin", "HEAD:refs/heads/main").OK("pushed").Run(x); err != nil {
+			commit, err := pushInventoryMain(x)
+			if err != nil {
 				return err
 			}
 			if x.Options.DryRun {
@@ -447,7 +441,7 @@ var publishSignersStep = engine.Step{
 	Why:   "Each host fetches its own branch, host/<name>, which holds fleet/. Branches whose files did not change get no commit.",
 	When: func(x *engine.Ctx) (bool, string) {
 		if x.Value("imp_host_branches") != "true" {
-			return false, "the inventory does not set hostBranches: its hosts fetch main"
+			return false, fetchesMain
 		}
 		return true, ""
 	},

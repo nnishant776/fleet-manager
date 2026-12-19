@@ -156,7 +156,7 @@ func writeRegistryMove(x *engine.Ctx, rel string, s deliverySettings, to string)
 		return err
 	}
 	x.Kept("registry move", "")
-	x.Kept("push import", "the commit “{{.imp_subject}}” in {{.flake}}, not pushed yet (git -C {{.flake}} push origin HEAD:refs/heads/main)")
+	x.Kept("push import", notPushed("{{.imp_subject}}"))
 	x.Values["delivery_written"] = "true"
 	x.Values["delivery_url"], x.Values["delivery_id"] = to, s.ID
 	return nil

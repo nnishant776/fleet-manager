@@ -164,7 +164,7 @@ var newHostPart1 = []engine.Step{
 		Why:   "The host fetches its own branch, host/{{.host}}, not main. Only that branch is cut, checked to build from its own files alone, signed and pushed.",
 		When: func(x *engine.Ctx) (bool, string) {
 			if x.Value("imp_host_branches") != "true" {
-				return false, "the inventory does not set hostBranches: its hosts fetch main"
+				return false, fetchesMain
 			}
 			return true, ""
 		},
@@ -479,7 +479,7 @@ func commitNewHost(x *engine.Ctx) error {
 		return nil
 	}
 	x.Kept("new folder", "")
-	x.Kept("push import", "the commit “{{.imp_subject}}” in {{.flake}}, not pushed yet (git -C {{.flake}} push origin HEAD:refs/heads/main)")
+	x.Kept("push import", notPushed("{{.imp_subject}}"))
 	return nil
 }
 

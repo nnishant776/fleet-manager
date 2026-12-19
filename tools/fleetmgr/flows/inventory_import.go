@@ -15,6 +15,7 @@ import (
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/engine"
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/fleetmgr"
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/gitrepo"
+	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/inventory"
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/trust"
 )
 
@@ -111,7 +112,7 @@ var InventoryImport = &engine.Flow{
 			Why:   "The host fetches its own branch, host/{{.host}}, not main. Only that branch is cut, checked to build from its own files alone, signed and pushed.",
 			When: func(x *engine.Ctx) (bool, string) {
 				if x.Value("imp_host_branches") != "true" {
-					return false, "the inventory does not set hostBranches: its hosts fetch main"
+					return false, fetchesMain
 				}
 				return true, ""
 			},
@@ -136,34 +137,26 @@ func importReloc(x *engine.Ctx) relocation {
 	return r
 }
 
-func cleanLayoutDir(name, p string) (string, error) {
-	c := path.Clean(p)
-	if p == "" || c == "." || path.IsAbs(c) || c == ".." || strings.HasPrefix(c, "../") {
-		return "", fmt.Errorf("the inventory's layout gives %s as %q, which is not a folder inside it", name, p)
-	}
-	return c, nil
-}
-
 func checkImportTarget(x *engine.Ctx) error {
 	if err := checkInventoryCheckout(x); err != nil {
 		return err
 	}
-	if _, err := engine.Cmd("nix", "eval", "--json", "{{.flake}}#fleetLayout").ReadOnly().Quiet().
+	if _, err := engine.Cmd("nix", inventory.LayoutArgs("{{.flake}}")...).ReadOnly().Quiet().
 		Capture("imp_layout").OK("read the inventory's layout").Run(x); err != nil {
 		return err
 	}
-	var l layout
-	if err := json.Unmarshal([]byte(x.Value("imp_layout")), &l); err != nil {
-		return fmt.Errorf("fleetLayout: %w", err)
+	l, err := inventory.ParseLayout(x.Value("imp_layout"))
+	if err != nil {
+		return err
 	}
-	hosts, err := cleanLayoutDir("hosts", l.Hosts)
+	hosts, err := l.HostsDir()
 	if err != nil {
 		return err
 	}
 	x.Values["imp_hosts_dir"] = hosts
 	x.Values["imp_users_dir"] = ""
 	if l.Users != nil {
-		users, err := cleanLayoutDir("users", *l.Users)
+		users, err := inventory.CleanDir("users", *l.Users)
 		if err != nil {
 			return err
 		}
@@ -778,19 +771,13 @@ func commitImport(x *engine.Ctx) error {
 		return nil
 	}
 	x.Done("import files")
-	x.Kept("push import", "the commit “{{.imp_subject}}” in {{.flake}}, not pushed yet (git -C {{.flake}} push origin HEAD:refs/heads/main)")
+	x.Kept("push import", notPushed("{{.imp_subject}}"))
 	return nil
 }
 
 func pushImport(x *engine.Ctx) error {
-	commit := ""
-	if !x.Options.DryRun {
-		var err error
-		if commit, err = fleetmgr.CommitOf(x, x.Value("flake"), "HEAD"); err != nil {
-			return err
-		}
-	}
-	if _, err := engine.Cmd("git", "-C", "{{.flake}}", "push", "origin", "HEAD:refs/heads/main").OK("pushed").Run(x); err != nil {
+	commit, err := pushInventoryMain(x)
+	if err != nil {
 		return err
 	}
 	if x.Options.DryRun {

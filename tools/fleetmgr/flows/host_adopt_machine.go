@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/inventory"
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/nixedit"
 	"io"
 	"os"
@@ -163,7 +164,7 @@ var machineSteps = []engine.Step{
 		Why:   "The host fetches its own branch, host/{{.host}}, not main. Only that branch is cut, checked to build from its own files alone, signed and pushed.",
 		When: func(x *engine.Ctx) (bool, string) {
 			if x.Value("imp_host_branches") != "true" {
-				return false, "the inventory does not set hostBranches: its hosts fetch main"
+				return false, fetchesMain
 			}
 			return true, ""
 		},
@@ -206,15 +207,15 @@ func checkAdoptTarget(x *engine.Ctx) error {
 	if err := checkInventoryCheckout(x); err != nil {
 		return err
 	}
-	res, err := engine.Cmd("nix", "eval", "--json", "{{.flake}}#fleetLayout").ReadOnly().Quiet().OK("read the inventory's layout").Run(x)
+	res, err := engine.Cmd("nix", inventory.LayoutArgs("{{.flake}}")...).ReadOnly().Quiet().OK("read the inventory's layout").Run(x)
 	if err != nil {
 		return err
 	}
-	var l layout
-	if err := json.Unmarshal([]byte(res.Stdout), &l); err != nil {
-		return fmt.Errorf("fleetLayout: %w", err)
+	l, err := inventory.ParseLayout(res.Stdout)
+	if err != nil {
+		return err
 	}
-	hosts, err := cleanLayoutDir("hosts", l.Hosts)
+	hosts, err := l.HostsDir()
 	if err != nil {
 		return err
 	}
@@ -793,7 +794,7 @@ func commitAdopted(x *engine.Ctx) error {
 		return nil
 	}
 	x.Kept("adopt folder", "")
-	x.Kept("push import", "the commit “{{.imp_subject}}” in {{.flake}}, not pushed yet (git -C {{.flake}} push origin HEAD:refs/heads/main)")
+	x.Kept("push import", notPushed("{{.imp_subject}}"))
 	return nil
 }
 
