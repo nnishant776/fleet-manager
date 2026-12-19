@@ -57,7 +57,7 @@ func TestForgeOfPicksTheDeclaredForge(t *testing.T) {
 
 func TestForgeOfGitHubReadsNoLayout(t *testing.T) {
 	x, fake, _ := forgeCtx(giteaLayout, false)
-	if f, ok := forgeOf(x, forge.Repo{Host: forge.GitHub, Owner: "example-org", Name: "inventory"}).(forge.API); !ok || f.Gitea || f.Base != forge.GitHubAPI {
+	if f, ok := forgeOf(x, forge.Repo{Host: forge.GitHub, Owner: "example-org", Name: "inventory"}).(forge.API); !ok || f.Gitea || f.Base != githubAPI {
 		t.Fatal("a repository on github.com is not GitHub's")
 	}
 	if len(fake.Ran) != 0 {
