@@ -53,7 +53,7 @@ In this chapter:
 |---|---|---|---|
 | The maintainer's machine | The signing key, in the agent, so a hardware key works. It signs commits and tags in the namespace `git`. The hosts' age and bundle recipients, which are public, read from each host's `enroll` file. No host's identity | The token in `FLEETMGR_FORGE_TOKEN`, which starts the workflow through GitHub's API; and `FLEETMGR_REGISTRY_USERNAME` and `FLEETMGR_REGISTRY_PASSWORD`, for a registry of your own | The tools' own clones of the inventory and the secrets repository. In the inventory clone, `refs/fleet/delivery/<host>` holds the manifest each host has on origin. The trusted copy of `fleet/allowed_signers` |
 | The CI job | The secrets repository's read-only deploy key, the secret `SECRETS_DEPLOY_KEY`: a repository secret on GitHub's free plan, where a private repository has no environments, or a secret of the Actions environment `delivery`, which only `main` may use, where environments are available | The job's own `GITHUB_TOKEN`, with `contents: read` and `packages: write`, which reads the inventory, pushes to the package, and dies with the job | The runner, which is gone after the run |
-| The registry | None | The package is public, so it holds no secret for reads. The workflow's token pushes with the Write role, never Admin | The versions in the package. They are ciphertext |
+| The registry | None | The package is public, so it holds no secret for reads. The workflow's token pushes to it | The versions in the package. They are ciphertext |
 | A delivery host | Its age identity, `<conf.secrets.statePath>/age.key`, which is `/var/lib/fleet/age.key` by default, and its bundle key, `bundle.key` beside it. Its deploy keys, if it has any, which it does not use to sync | None | `/var/lib/fleet-sync/delivery/`, and the records of the syncs |
 | The installer | The host's new identity, in memory under `/run` until it is written to the new disk | None | The host's file, downloaded or given with `--delivery-file`, in memory under `/run` |
 
@@ -821,10 +821,9 @@ registry: see [The move to another registry](#the-move-to-another-registry).
   packages: write, for ghcr.io; for another registry, set
   FLEETMGR_REGISTRY_USERNAME and FLEETMGR_REGISTRY_PASSWORD`, with the cause
   in brackets after it, and the job exits 1.
-- **A job's token cannot delete.** The workflow has the Write role on the
-  package, so it can create and retag a version, never remove one. A retag
-  to an older version is caught by the host's records
-  (`delivery-behind`, then `rollback`).
+- **A retag.** The job's token can create and retag versions. A retag to an
+  older version is caught by the host's records (`delivery-behind`, then
+  `rollback`).
 - **`host check`** reads the current manifest anonymously and shows its
   digest, size, version and manifest time, with the warning over 8 MiB.
 
@@ -1552,11 +1551,11 @@ order:
 
 A host with no manifest took no deliveries, and none of this is done.
 
-Nothing of the fleet can delete the host's tag in the registry: your run holds
-no registry credential, and the workflow has Write on the package, not Admin,
-by design. The step only says so. The host's last encrypted version stays in
-the package until you delete it by hand in the package's settings, and nothing
-new is delivered to it.
+Retiring sends the registry nothing, and the step only says so: the host's
+last encrypted version stays in the package, and nothing new is delivered to
+it. Once no manifest on origin and no host names its id, `fleetmgr registry
+prune` deletes that version when it is older than twice the longest manifest
+window.
 
 ## Trust and threats
 
@@ -1565,9 +1564,9 @@ new is delivered to it.
 | Party | Can | Cannot |
 |---|---|---|
 | Anyone on the Internet | Download the newest file of an id they know, which is ciphertext for one host, and list the tags of a public package, which are the ids | Read a file, or write |
-| A registry writer: whoever can push to the package, or the registry's own operator | Serve junk, which hosts refuse. Hold updates back, which hosts notice after `not-after` as `stale`. Serve an older file, which the records refuse, and inside the window the floors and `delivery-behind` cover. A file signed before what a host has moves none of its records back. Delete or damage versions, which a new `host deliver` makes again. See the sizes and times of every id | Make a host run anything the maintainer did not sign for it, recently. Decrypt a file, since it holds no host's identity. Sign a manifest |
-| CI: the job, or someone who can run code in it | Push a version for a tag, with `packages: write`. Read the inventory with `GITHUB_TOKEN`, and the whole secrets repository with its deploy key, which holds ciphertext, with key names, recipients and listed users in clear | Delete a version. Make a bundle hosts accept that the maintainer's manifest does not name: the manifest, the signed commits and the floors decide. Sign a manifest |
-| A user with a branch of their own | Reach the hosts that list them, through CI, with each push, by the floor rule | Change a manifest, another user's branch, a host's branch, or the package. The package gives the Write role to the inventory's workflows only, so a workflow in the secrets repository has no write access to it |
+| A registry writer: whoever can push to the package or delete from it, or the registry's own operator | Serve junk, which hosts refuse. Hold updates back, which hosts notice after `not-after` as `stale`. Serve an older file, which the records refuse, and inside the window the floors and `delivery-behind` cover. A file signed before what a host has moves none of its records back. Delete or damage versions, which a new `host deliver` makes again. See the sizes and times of every id | Make a host run anything the maintainer did not sign for it, recently. Decrypt a file, since it holds no host's identity. Sign a manifest |
+| CI: the job, or someone who can run code in it | Push a version for a tag, with `packages: write`. Read the inventory with `GITHUB_TOKEN`, and the whole secrets repository with its deploy key, which holds ciphertext, with key names, recipients and listed users in clear | Make a bundle hosts accept that the maintainer's manifest does not name: the manifest, the signed commits and the floors decide. Sign a manifest |
+| A user with a branch of their own | Reach the hosts that list them, through CI, with each push, by the floor rule | Change a manifest, another user's branch, a host's branch, or the package: only the inventory's workflows can push to it, not the secrets repository's |
 | Root on a delivery host | Everything that root on a host can do. Read the host's own file, and fetch the whole inventory and secrets repository with the host's deploy keys, if it has any | Decrypt another host's file, which is encrypted to that host's bundle key |
 | Whoever takes over stage one, through a flaw in curl, age or git | Read what the host's bundles hold: its configuration, and its secrets as ciphertext. Keep its bundle key | Decrypt the host's secrets: no secrets file is encrypted to the bundle key. Make root take a file that fails stage two's checks |
 | Whoever holds the maintainer's signing key | Everything the maintainer can: sign commits and manifests | This is the root of trust |
@@ -1769,8 +1768,8 @@ refs/fleet/delivery/<host>` verifies it.
 
 A refusal comes from the registry, and `fleetmgr host deliver` prints its status in
 the line `pushing to <registry>: …`. At `ghcr.io`, a 401 or a 403 on an
-upload mostly means the workflow lacks `packages: write`, or the package does
-not give the inventory's repository the Write role. [The GHCR
+upload mostly means the workflow lacks `packages: write`, or the inventory is
+not under the package's Manage Actions access. [The GHCR
 package](delivery-runbook.md#the-ghcr-package) says how it is set. A 429 is the
 registry's own rate limit: run it again later.
 

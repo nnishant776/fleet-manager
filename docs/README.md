@@ -195,6 +195,7 @@ written from the command itself.
   - [Moving a host to delivery](delivery-runbook.md#moving-a-host-to-delivery)
   - [Moving a host to another registry](delivery-runbook.md#moving-a-host-to-another-registry)
   - [Delivering and renewing](delivery-runbook.md#delivering-and-renewing)
+  - [Pruning the registry](delivery-runbook.md#pruning-the-registry)
   - [When the registry is down](delivery-runbook.md#when-the-registry-is-down)
   - [Moving a host back](delivery-runbook.md#moving-a-host-back)
   - [Retiring a host](delivery-runbook.md#retiring-a-host)

@@ -20,7 +20,7 @@ import (
 var RegistryPrune = &engine.Flow{
 	Path:  []string{"registry", "prune"},
 	Title: "Delete the registry's versions that no host takes",
-	Short: "Delete the versions at the delivery hosts' registries that no host takes any more",
+	Short: "Delete the versions at the delivery hosts' registries that no host takes",
 	Long: "Each push of a host's file moves its tag, the host's id, to a new version, and the version\n" +
 		"before it is left untagged. A host fetches by its tag alone, so it never takes an untagged\n" +
 		"version; and no host takes the version of an id that no host uses, such as a retired host's.\n" +

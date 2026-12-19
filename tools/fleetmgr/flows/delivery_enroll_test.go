@@ -354,7 +354,7 @@ func TestRetireRemovesTheManifestAndLeavesTheRegistryTag(t *testing.T) {
 	if got := o.reg.Log()[n:]; len(got) != 0 {
 		t.Errorf("the retire sent %v", got)
 	}
-	if !strings.Contains(flat(f.out.String()), "stays until you delete it in the package's settings") {
+	if !strings.Contains(flat(f.out.String()), "fleetmgr registry prune deletes the version when it is older than twice the longest manifest window") {
 		t.Errorf("the registry's tag is not said to stay:\n%s", f.out)
 	}
 	if !strings.Contains(f.out.String(), "Its last file from "+o.reg.Address()+" stays on its disk") {

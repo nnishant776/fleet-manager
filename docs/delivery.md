@@ -320,15 +320,15 @@ Docker's files. The two variables are sent to every registry the run pushes
 to. Set them only for a run whose hosts are all at that registry. With them
 set, your run pushes to `ghcr.io` too.
 
-**What it cannot do.** The workflow has the Write role on the package, never
-Admin, so it can create and update a version but cannot delete one. Nothing
-else of the fleet deletes one either: the step that retires a host sends the
-registry nothing. Retiring a host stops anything new going to it, and its last
-encrypted version stays in the package until you delete it by hand in the
-package's settings. Every version stays in the package in the same way: one
-more for each host at each change and each weekly renewal. An old version is
-still encrypted to its host's key of the time. Delete old versions by hand in
-the package's settings if you want fewer.
+**Old versions.** Every version stays in the package until it is deleted: one
+more for each host at each change and each weekly renewal. Retiring a host
+stops anything new going to it, and sends the registry nothing, so its last
+encrypted version stays too. An old version is still encrypted to its host's
+key of the time. `fleetmgr registry prune` deletes the versions no host
+takes: the untagged ones a day old or more, and those of ids no host uses, once
+they are older than twice the longest manifest window. It deletes them
+through the forge that runs the registry, with `FLEETMGR_FORGE_TOKEN`, and
+asks once first.
 
 **What is public.** Anyone can download every encrypted file, and you should
 assume anyone can list a public package's tags, which are the hosts'
@@ -358,8 +358,8 @@ GitHub's free plan, with a private inventory, which has no environments, the
 key is a repository secret. Where environments are available it is kept in
 one, `delivery`, which only `main` may use. Users have no access to the
 inventory, so they never see any of it. CI signs nothing and cannot make a
-manifest. With the Write role it can add a version to the package, and it
-cannot delete one.
+manifest: it adds versions to the package, and a host takes one only under a
+manifest you signed.
 
 ## What the registry is trusted with
 
@@ -589,8 +589,8 @@ with a fresh window.
 **Retiring a host** with `fleetmgr secrets host-retire` also deletes its
 manifest, so that nothing more is delivered to it. Its last file stays on its
 disk, and its bundle key opens it for good, so the list of what to rotate says
-so. The version stays in the registry too: the workflow has the Write role and
-cannot delete a tag, so delete it by hand in the package's settings.
+so. Its version stays in the registry until `fleetmgr registry prune` deletes
+it, once it is older than twice the longest manifest window.
 
 How each of these works, step by step, is in
 [Install and first boot](delivery-internals.md#install-and-first-boot). How to do

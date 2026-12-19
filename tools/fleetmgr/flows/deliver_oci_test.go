@@ -501,7 +501,7 @@ func TestRetireOnARegistry(t *testing.T) {
 	if err := forgetRegistryTag(x); err != nil {
 		t.Fatalf("%v\n%s", err, f.out)
 	}
-	if got := o.reg.Log()[n:]; len(got) != 0 || !strings.Contains(flat(f.out.String()), "stays until you delete it in the package's settings") {
+	if got := o.reg.Log()[n:]; len(got) != 0 || !strings.Contains(flat(f.out.String()), "fleetmgr registry prune deletes the version when it is older than twice the longest manifest window") {
 		t.Errorf("retire sent %v:\n%s", got, f.out)
 	}
 	if _, err := exec.Command("git", "-C", f.inv, "rev-parse", "-q", "--verify", "refs/fleet/delivery/desk1").Output(); err == nil {

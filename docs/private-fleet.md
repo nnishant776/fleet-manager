@@ -551,8 +551,8 @@ that window does not take it: it shows as stale in `fleetmgr host check`.
 inventory known (`--inventory`, or the tool's clone of it), first deletes the
 host's manifest, `delivery/<host>`, on origin, so that nothing more is
 delivered to it; then deletes its branch, as for any host; then says that its
-tag stays in the registry, since the workflow has the Write role and cannot
-delete: delete it by hand in the package's settings. Its last file stays on
+tag stays in the registry, where `fleetmgr registry prune` deletes it once it
+is older than twice the longest manifest window. Its last file stays on
 its disk, and its bundle key opens it for good: the list of what to rotate
 says so.
 
