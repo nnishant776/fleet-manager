@@ -149,9 +149,12 @@ pkgs.testers.runNixOSTest {
             "ip -4 -o addr show wlan1 | awk '{print $4}' | cut -d/ -f1"
         ).strip()
         machine.succeed("install -m 600 ${sshKey}/id_ed25519 /tmp/key")
-        machine.succeed(
-            "ssh -i /tmp/key -o BatchMode=yes -o StrictHostKeyChecking=no"
-            f" nixos@{ip} true"
+        # Each try is bounded, so a connection that hangs is tried again
+        # instead of holding the test until its global timeout.
+        machine.wait_until_succeeds(
+            "timeout 30 ssh -i /tmp/key -o BatchMode=yes -o StrictHostKeyChecking=no"
+            f" -o ConnectTimeout=10 nixos@{ip} true",
+            timeout=300,
         )
   '';
 }
