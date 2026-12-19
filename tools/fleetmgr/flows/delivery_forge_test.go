@@ -230,3 +230,23 @@ func TestALeavingHostWithoutDeployKeysGetsNoLastDelivery(t *testing.T) {
 		t.Errorf("%d versions, no last delivery:\n%s", n, f.out)
 	}
 }
+
+// In a dry run nothing is written, so the push and the publish are skipped.
+func TestForgeDryRunSkipsPushAndPublish(t *testing.T) {
+	x, _, _ := newFakeCtx(nil)
+	x.Options.DryRun = true
+	x.Values["forge"] = "true"
+	n := 0
+	for _, s := range forgeSteps {
+		if s.Title != "Push it" && s.Title != "Publish its branch" {
+			continue
+		}
+		n++
+		if run, why := s.When(x); run || why != "nothing was written" {
+			t.Errorf("%q: run %v, %q", s.Title, run, why)
+		}
+	}
+	if n != 2 {
+		t.Fatalf("found %d of the push and publish steps", n)
+	}
+}

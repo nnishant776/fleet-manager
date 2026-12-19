@@ -89,7 +89,7 @@ var forgeSteps = []engine.Step{
 		Title: "Push it",
 		Why:   "Puts the commit on origin's main, once it checks that a key you trust signed it, as hosts check. A push that is not a fast-forward is refused: then someone else pushed first.",
 		When: func(x *engine.Ctx) (bool, string) {
-			if x.Value("forge_written") != "true" && !x.Options.DryRun {
+			if x.Value("forge_written") != "true" {
 				return false, "nothing was written"
 			}
 			return adoptAhead(x)
@@ -101,9 +101,9 @@ var forgeSteps = []engine.Step{
 		Why:   "{{.host}} takes its own branch, host/{{.host}}, and its last delivery is cut from it.",
 		When: func(x *engine.Ctx) (bool, string) {
 			switch {
-			case x.Value("forge_written") != "true" && !x.Options.DryRun:
+			case x.Value("forge_written") != "true":
 				return false, "nothing was written"
-			case x.Value("imp_host_branches") != "true" && !x.Options.DryRun:
+			case x.Value("imp_host_branches") != "true":
 				return false, fetchesMain
 			}
 			return true, ""
