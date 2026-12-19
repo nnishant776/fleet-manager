@@ -1,6 +1,7 @@
 package book
 
 import (
+	"maps"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -63,12 +64,7 @@ func Links(files map[string]string) []Problem {
 		anchors[path] = a
 		return a
 	}
-	paths := make([]string, 0, len(files))
-	for p := range files {
-		paths = append(paths, p)
-	}
-	slices.Sort(paths)
-	for _, path := range paths {
+	for _, path := range slices.Sorted(maps.Keys(files)) {
 		if !strings.HasSuffix(path, ".md") {
 			continue
 		}

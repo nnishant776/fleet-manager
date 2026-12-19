@@ -333,7 +333,7 @@ func TestSecretOutputAndHiddenEnvAreNeverShown(t *testing.T) {
 		return Result{Stdout: "ok"}, nil
 	})
 	f := &Flow{Title: "t", Steps: []Step{
-		{Title: "unlock", Do: Cmd("age", "-d", "recovery.age").ReadOnly().Prompts().CaptureEnv("SOPS_AGE_KEY", "sops")},
+		{Title: "unlock", Do: Cmd("age", "-d", "recovery.age").ReadOnly().Prompts().CaptureHidden(func(out string) HiddenEnv { return HiddenEnv{Entry: "SOPS_AGE_KEY=" + out, To: []string{"sops"}} })},
 		{Title: "use", Do: Cmd("sops", "updatekeys", "f.yaml")},
 		{Title: "commit", Do: Cmd("git", "commit", "-m", "x")},
 		{Title: "look", Do: Func(func(x *Ctx) error { _, err := Silently(x, nil, "git", "status"); return err })},

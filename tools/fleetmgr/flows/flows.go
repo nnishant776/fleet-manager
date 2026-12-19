@@ -31,19 +31,6 @@ var Menu = []engine.Section{
 	{Name: "Your own account", Flows: []*engine.Flow{UserInit, UserPassword, UserKeys, UserSecretSet, UserSecretUnset}},
 }
 
-// hasInput says whether a flow takes an input of that name. Every flow that
-// takes a checkout or a repository lists cloneSync (repo.go) first, and every
-// one that reads a checkout then signersCheck (trust.go); first_steps_test.go
-// holds every flow to it.
-func hasInput(f *engine.Flow, name string) bool {
-	for _, in := range f.Inputs {
-		if in.Name == name {
-			return true
-		}
-	}
-	return false
-}
-
 // All is every flow: the menu's, in its order, then those only typed.
 func All() []*engine.Flow {
 	var all []*engine.Flow

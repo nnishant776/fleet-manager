@@ -121,13 +121,3 @@ func checkInstallDelivery(x *engine.Ctx, newHost bool) error {
 	x.UI.OK("delivery/" + host + " names " + gitrepo.Short(inv) + ", good until " + delivery.FormatTime(m.NotAfter))
 	return nil
 }
-
-// deliveryLine is what the install line adds for a host with a registry, or
-// nothing.
-func deliveryLine(x *engine.Ctx) string {
-	if x.Value("delivery_url") == "" || x.Value("signers_sha256") == "" {
-		return ""
-	}
-	return " --delivery " + engine.Quote(x.Value("delivery_url")) + " --delivery-id " + x.Value("delivery_id") +
-		" --signers-sha256 " + x.Value("signers_sha256")
-}

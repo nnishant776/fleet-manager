@@ -3,6 +3,8 @@ package flows
 import (
 	"archive/tar"
 	"bytes"
+	"maps"
+	"slices"
 	"strings"
 	"testing"
 
@@ -129,7 +131,7 @@ func TestReadingAMachineTakesWhatItsFolderIsWrittenFrom(t *testing.T) {
 		t.Errorf("the hashes kept are %q and %q", x.Value("adopt_hash_alice"), x.Value("adopt_hash_bob"))
 	}
 	if _, ok := f.Previous["configuration.nix"]; !ok || len(f.Previous) != 2 {
-		t.Errorf("previous/ would hold %v", sortedPaths(f.Previous))
+		t.Errorf("previous/ would hold %v", slices.Sorted(maps.Keys(f.Previous)))
 	}
 }
 

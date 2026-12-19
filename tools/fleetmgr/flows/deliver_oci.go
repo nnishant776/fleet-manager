@@ -86,12 +86,6 @@ func (self *deliveryRun) registryOf(addr string) (*delivery.Registry, error) {
 	return c, nil
 }
 
-// noCredentials is why CI cannot push to a registry.
-func noCredentials(registry string) error {
-	return fmt.Errorf("no credentials to push to %s: the inventory's workflow passes GITHUB_TOKEN, with packages: write, for %s; "+
-		"for another registry, set FLEETMGR_REGISTRY_USERNAME and FLEETMGR_REGISTRY_PASSWORD", registry, githubRegistry)
-}
-
 // checkRegistry reads each host's tag at the registry: the same content id
 // is unchanged; a version under a newer manifest than this one is left
 // alone, and the host skipped (the registry's 409); anything else is to push.
@@ -137,7 +131,9 @@ func (self *deliveryRun) checkRegistry(addr string, hosts []*deliveryHost) error
 // workflow, which pushes with its own token.
 func (self *deliveryRun) needsCredentials(h *deliveryHost, c *delivery.Registry, err error) {
 	if self.ci {
-		self.fail(h, fmt.Errorf("%w (%v)", noCredentials(c.Address.Registry), err))
+		// Why CI cannot push to a registry.
+		self.fail(h, fmt.Errorf("no credentials to push to %s: the inventory's workflow passes GITHUB_TOKEN, with packages: write, for %s; "+
+			"for another registry, set FLEETMGR_REGISTRY_USERNAME and FLEETMGR_REGISTRY_PASSWORD (%v)", c.Address.Registry, githubRegistry, err))
 		return
 	}
 	h.upload, h.viaWorkflow = false, true

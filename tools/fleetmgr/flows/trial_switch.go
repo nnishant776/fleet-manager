@@ -4,6 +4,7 @@ import (
 	_ "embed"
 	"fmt"
 	"math"
+	"path"
 	"regexp"
 	"strconv"
 	"strings"
@@ -172,7 +173,7 @@ func fetchSecretsFirst(x *engine.Ctx) error {
 	x.Values["first_state"] = engine.Quote(strings.TrimSpace(state))
 	x.Values["first_sync"] = tool + " sync --state " + engine.Quote(strings.TrimSpace(state)) + " --host {{.host}} --repo " +
 		engine.Quote(strings.TrimSpace(url)) + " --ref " + engine.Quote(strings.TrimSpace(ref)) +
-		" --signers " + engine.Quote(strings.TrimSpace(state)+"/allowed_signers.first")
+		" --signers " + engine.Quote(path.Join(strings.TrimSpace(state), "allowed_signers.first"))
 	sync, err := x.Expand(x.Value("first_sync"))
 	if err != nil {
 		return err
@@ -307,13 +308,4 @@ func makeBootDefault(x *engine.Ctx) error {
 		x.Values["switched"] = "true"
 	}
 	return err
-}
-
-// joinSteps makes one list of a flow's steps from its parts.
-func joinSteps(parts ...[]engine.Step) []engine.Step {
-	var all []engine.Step
-	for _, p := range parts {
-		all = append(all, p...)
-	}
-	return all
 }

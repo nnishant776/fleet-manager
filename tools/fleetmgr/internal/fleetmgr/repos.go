@@ -13,10 +13,11 @@ package fleetmgr
 import (
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"regexp"
-	"sort"
+	"slices"
 	"strings"
 
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/appdirs"
@@ -108,13 +109,8 @@ func SetName(name, id string) error {
 	if err != nil {
 		return err
 	}
-	var keys []string
-	for n := range names {
-		keys = append(keys, n)
-	}
-	sort.Strings(keys)
 	var b strings.Builder
-	for _, n := range keys {
+	for _, n := range slices.Sorted(maps.Keys(names)) {
 		b.WriteString(n + " " + names[n] + "\n")
 	}
 	if err := os.MkdirAll(filepath.Dir(p), 0o700); err != nil {
@@ -185,7 +181,7 @@ func Configurations() ([]string, error) {
 			out = append(out, name)
 		}
 	}
-	sort.Strings(out)
+	slices.Sort(out)
 	return out, nil
 }
 

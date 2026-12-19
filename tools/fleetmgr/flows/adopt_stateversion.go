@@ -2,8 +2,8 @@ package flows
 
 import (
 	"fmt"
+	"path"
 	"regexp"
-	"strconv"
 	"strings"
 
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/engine"
@@ -67,7 +67,7 @@ func fleetManagerHostAt(x *engine.Ctx, f *machineFacts) error {
 		x.UI.Skip("fleet-manager's " + f.OrgRevision[:12] + ", which it runs, is not signed by a key you trust: nothing is read from it")
 		return nil
 	}
-	if git("cat-file", "-e", f.OrgRevision+":hosts/"+f.Hostname+"/default.nix") != nil {
+	if git("cat-file", "-e", f.OrgRevision+":"+path.Join("hosts", f.Hostname, "default.nix")) != nil {
 		x.UI.Skip("it runs fleet-manager's " + f.OrgRevision[:12] + ", which has no host " + f.Hostname)
 		return nil
 	}
@@ -216,13 +216,4 @@ func settleStateVersion(x *engine.Ctx, f *machineFacts, kind string) error {
 		f.StateVersionFrom += "; " + gen
 	}
 	return nil
-}
-
-// atoiOr is a number from the machine, or 0.
-func atoiOr(s string) int {
-	n, err := strconv.Atoi(strings.TrimSpace(s))
-	if err != nil || n < 0 {
-		return 0
-	}
-	return n
 }

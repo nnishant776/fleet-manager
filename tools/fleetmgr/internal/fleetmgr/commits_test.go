@@ -34,8 +34,8 @@ func TestUnverifiedCommitsASignedRangeHasNone(t *testing.T) {
 	if err != nil || len(bad) != 0 || total != 2 {
 		t.Errorf("bad %v, total %d, err %v", bad, total, err)
 	}
-	if n, err := CountCommits(f.x, f.work, base, tip); err != nil || n != 2 {
-		t.Errorf("CountCommits = %d, %v", n, err)
+	if _, n, err := RangeSignatures(f.x, f.work, "", base, tip); err != nil || n != 2 {
+		t.Errorf("count without signers = %d, %v", n, err)
 	}
 }
 

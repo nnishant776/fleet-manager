@@ -4,9 +4,10 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"path"
 	"path/filepath"
 	"regexp"
-	"sort"
+	"slices"
 	"strings"
 
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/engine"
@@ -38,7 +39,7 @@ var machineSwitchInputs = []engine.Input{
 }
 
 // machineSwitchSteps are that half's steps, with host enroll's own.
-var machineSwitchSteps = joinSteps(
+var machineSwitchSteps = slices.Concat(
 	enrollIdentitySteps,
 	[]engine.Step{
 		secrets.Open(true),
@@ -108,7 +109,7 @@ func storeAccountSecrets(x *engine.Ctx) error {
 			names = append(names, n)
 		}
 	}
-	sort.Strings(names)
+	slices.Sort(names)
 	for _, name := range names {
 		a := accounts[name]
 		if !namePattern.MatchString(name) {
@@ -191,7 +192,7 @@ func supportKeysNeeded(x *engine.Ctx) (bool, string) {
 	}
 	if ref := secrets.BranchRef(x, x.Value("host")); ref != "" {
 		if _, err := engine.Silently(x, nil, "git", "-C", x.Value("repo"), "cat-file", "-e",
-			ref+":users/"+x.Value("user")+"/"+x.Value("host")+".yaml"); err == nil {
+			ref+":"+path.Join("users", x.Value("user"), x.Value("host")+".yaml")); err == nil {
 			return false, "host/" + x.Value("host") + " holds them already, and --support-keys gives none"
 		}
 	}

@@ -3,6 +3,7 @@ package flows
 import (
 	"fmt"
 	"os"
+	"path"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -94,7 +95,7 @@ func indexCommands() []book.Command {
 	for _, f := range All() {
 		cmds = append(cmds, book.Command{
 			Name:    "fleetmgr " + strings.Join(f.Path, " "),
-			Runbook: "../" + RunbookDir + "/" + runbook.File(f),
+			Runbook: path.Join("..", RunbookDir, runbook.File(f)),
 		})
 	}
 	return cmds

@@ -4,11 +4,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"regexp"
 	"slices"
-	"sort"
 	"strings"
 
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/engine"
@@ -380,11 +380,8 @@ func checkHostsListKey(x *engine.Ctx, t, blob string, want bool) error {
 	if err := json.Unmarshal([]byte(res.Stdout), &files); err != nil {
 		return fmt.Errorf("the hosts' signers files: %w", err)
 	}
-	var hosts, wrong []string
-	for h := range files {
-		hosts = append(hosts, h)
-	}
-	sort.Strings(hosts)
+	hosts := slices.Sorted(maps.Keys(files))
+	var wrong []string
 	checked := 0
 	for _, h := range hosts {
 		if files[h] == nil {
@@ -763,7 +760,7 @@ func (self *signingKeys) checkHostsRunKey(x *engine.Ctx) error {
 	if err != nil {
 		return err
 	}
-	sort.Strings(hosts)
+	slices.Sort(hosts)
 	skip := map[string]bool{}
 	for _, h := range strings.Fields(x.Value("skip-host")) {
 		skip[h] = true
@@ -852,7 +849,7 @@ func signingTargets(x *engine.Ctx) []string {
 	if id, err := trust.RepoID(fleetManagerURL); err == nil {
 		ids = append(ids, id)
 	}
-	sort.Strings(ids)
+	slices.Sort(ids)
 	for _, id := range ids {
 		if clone, err := fleetmgr.ClonePathOfID(id); err == nil {
 			addDir(clone)
@@ -932,7 +929,7 @@ func signingKeyInUse(x *engine.Ctx) string {
 			ids = append(ids, id)
 		}
 	}
-	sort.Strings(ids)
+	slices.Sort(ids)
 	if id, err := trust.RepoID(fleetmgr.UpstreamURL); err == nil {
 		ids = append([]string{id}, ids...)
 	}

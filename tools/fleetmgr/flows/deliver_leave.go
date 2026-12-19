@@ -45,7 +45,9 @@ func (self *deliveryRun) findLeaving() {
 		if !h.noRegistry || h.done() {
 			continue
 		}
-		if !self.hasManifest(h.name) {
+		// Whether origin has delivery/<name>, as the fetch left it.
+		out, err := engine.Silently(self.x, nil, "git", "-C", self.flake, "rev-parse", "-q", "--verify", "refs/fleet/delivery/"+h.name)
+		if err != nil || out == "" {
 			if self.publishing {
 				h.outcome = "none"
 			} else {
@@ -67,12 +69,6 @@ func (self *deliveryRun) findLeaving() {
 		self.hosts = append(self.hosts, h)
 		self.leave(h)
 	}
-}
-
-// hasManifest says whether origin has delivery/<name>, as the fetch left it.
-func (self *deliveryRun) hasManifest(name string) bool {
-	out, err := engine.Silently(self.x, nil, "git", "-C", self.flake, "rev-parse", "-q", "--verify", "refs/fleet/delivery/"+name)
-	return err == nil && out != ""
 }
 
 // leave makes h a host moving back to the forge, with the registry, the id and

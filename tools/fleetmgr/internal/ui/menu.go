@@ -301,22 +301,12 @@ func (self *menuModel) setSel(n *MenuNode) {
 	self.sel = n
 }
 
-// index is where n is among the rows, or -1.
-func index(rows []*MenuNode, n *MenuNode) int {
-	for i, r := range rows {
-		if r == n {
-			return i
-		}
-	}
-	return -1
-}
-
 func (self *menuModel) move(delta int) {
 	rows := self.rows()
 	if len(rows) == 0 {
 		return
 	}
-	i := index(rows, self.sel)
+	i := slices.Index(rows, self.sel)
 	if i < 0 {
 		self.setSel(rows[0])
 		return
@@ -380,7 +370,7 @@ func (self *menuModel) settle() {
 		return
 	}
 	rows := self.rows()
-	if index(rows, self.sel) < 0 {
+	if slices.Index(rows, self.sel) < 0 {
 		if len(rows) > 0 {
 			self.setSel(rows[0])
 		} else {
@@ -592,7 +582,7 @@ func (self *menuModel) forget(n *MenuNode) {
 		return
 	}
 	self.note = said
-	i := index(self.rows(), n)
+	i := slices.Index(self.rows(), n)
 	var walk func([]*MenuNode) []*MenuNode
 	walk = func(nodes []*MenuNode) []*MenuNode {
 		nodes = without(nodes, n)
@@ -613,7 +603,7 @@ func (self *menuModel) forget(n *MenuNode) {
 // without is nodes less n. When n begins a section, the row after it begins
 // it instead, unless that row begins one of its own.
 func without(nodes []*MenuNode, n *MenuNode) []*MenuNode {
-	i := index(nodes, n)
+	i := slices.Index(nodes, n)
 	if i < 0 {
 		return nodes
 	}

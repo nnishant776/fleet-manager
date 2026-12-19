@@ -2,6 +2,7 @@ package flows
 
 import (
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 	"testing"
@@ -56,7 +57,7 @@ func TestAFlakeWithoutTheHostKeepsNothingAndSaysSo(t *testing.T) {
 		t.Fatal(err)
 	}
 	if len(f.Previous) != 0 {
-		t.Errorf("kept %v", sortedPaths(f.Previous))
+		t.Errorf("kept %v", slices.Sorted(maps.Keys(f.Previous)))
 	}
 	for _, s := range fake.Commands() {
 		if strings.Contains(s, "tar ") {
@@ -147,7 +148,7 @@ func TestAFileThatLooksLikeASecretIsNotKept(t *testing.T) {
 		t.Fatal(err)
 	}
 	if _, ok := f.Previous["wifi.key"]; ok || len(f.Previous) != 1 {
-		t.Errorf("kept %v", sortedPaths(f.Previous))
+		t.Errorf("kept %v", slices.Sorted(maps.Keys(f.Previous)))
 	}
 	if f.PreviousNote != "" {
 		t.Errorf("a note for a plain configuration: %q", f.PreviousNote)
@@ -189,7 +190,7 @@ func TestAFleetManagerCheckoutKeepsTheHostsFolderAndItsChanges(t *testing.T) {
 	if err := readPrevious(x, f, "flake"); err != nil {
 		t.Fatal(err)
 	}
-	if got := sortedPaths(f.Previous); !slices.Equal(got, []string{"hosts/generic/default.nix", "hosts/generic/hardware.nix", "notes.txt"}) {
+	if got := slices.Sorted(maps.Keys(f.Previous)); !slices.Equal(got, []string{"hosts/generic/default.nix", "hosts/generic/hardware.nix", "notes.txt"}) {
 		t.Errorf("kept %v", got)
 	}
 	for _, want := range []string{"https://github.com/example-org/fleet-manager", head, "nixosConfigurations.generic"} {

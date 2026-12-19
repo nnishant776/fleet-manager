@@ -3,9 +3,10 @@ package flows
 import (
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"regexp"
-	"sort"
+	"slices"
 	"strings"
 
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/engine"
@@ -118,10 +119,7 @@ func repoSync(x *engine.Ctx) error {
 	}
 	named := len(asked)
 	if len(asked) == 0 {
-		for n := range names {
-			asked = append(asked, n)
-		}
-		sort.Strings(asked)
+		asked = slices.Sorted(maps.Keys(names))
 	}
 	rewrite := x.Value("accept-rewrite")
 	if rewrite != "" && named != 1 {
@@ -311,11 +309,14 @@ func (self *syncRepo) review(x *engine.Ctx, rewrite string) {
 			branches = append(branches, b) // gone from origin
 		}
 	}
-	sort.Slice(branches, func(i, j int) bool {
-		if (branches[i] == "main") != (branches[j] == "main") {
-			return branches[i] == "main"
+	slices.SortFunc(branches, func(a, b string) int {
+		if (a == "main") != (b == "main") {
+			if a == "main" {
+				return -1
+			}
+			return 1
 		}
-		return branches[i] < branches[j]
+		return strings.Compare(a, b)
 	})
 	var same []string
 	for _, b := range branches {

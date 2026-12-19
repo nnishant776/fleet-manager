@@ -99,7 +99,9 @@ func (self *hostNix) query(x *engine.Ctx, paths ...[]string) ([]optionInfo, erro
 	}
 	for i := range out {
 		for j, f := range out[i].Files {
-			out[i].Files[j] = relativeToSource(src, f)
+			// A definition's file relative to the checkout, or the file as it is when
+			// it is not under the checkout's store path.
+			out[i].Files[j], _ = strings.CutPrefix(f, src+"/")
 		}
 	}
 	return out, nil
@@ -122,15 +124,6 @@ func (self *hostNix) sourcePath(x *engine.Ctx) (string, error) {
 }
 
 var storePathRe = regexp.MustCompile(`^/nix/store/[a-z0-9]{32}-[^/]+`)
-
-// relativeToSource is a definition's file relative to the checkout, or the
-// file as it is when it is not under the checkout's store path.
-func relativeToSource(src, file string) string {
-	if strings.HasPrefix(file, src+"/") {
-		return strings.TrimPrefix(file, src+"/")
-	}
-	return file
-}
 
 // options lists the host's conf.* options that fleetmgr host set can write,
 // with their types, for the menu's list.

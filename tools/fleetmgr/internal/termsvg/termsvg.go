@@ -4,9 +4,11 @@
 package termsvg
 
 import (
+	"cmp"
 	"fmt"
+	"maps"
 	"math"
-	"sort"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -326,11 +328,8 @@ func Pairs(frame string, p Palette) []Pair {
 	for _, pr := range seen {
 		out = append(out, *pr)
 	}
-	sort.Slice(out, func(i, j int) bool {
-		if out[i].FG != out[j].FG {
-			return out[i].FG < out[j].FG
-		}
-		return out[i].BG < out[j].BG
+	slices.SortFunc(out, func(a, b Pair) int {
+		return cmp.Or(strings.Compare(a.FG, b.FG), strings.Compare(a.BG, b.BG))
 	})
 	return out
 }
@@ -428,17 +427,11 @@ func joinSegs(segs []seg) []string {
 			vs = append(vs, s)
 		}
 	}
-	sort.Slice(hs, func(i, j int) bool {
-		if hs[i].y0 != hs[j].y0 {
-			return hs[i].y0 < hs[j].y0
-		}
-		return hs[i].x0 < hs[j].x0
+	slices.SortFunc(hs, func(a, b seg) int {
+		return cmp.Or(cmp.Compare(a.y0, b.y0), cmp.Compare(a.x0, b.x0))
 	})
-	sort.Slice(vs, func(i, j int) bool {
-		if vs[i].x0 != vs[j].x0 {
-			return vs[i].x0 < vs[j].x0
-		}
-		return vs[i].y0 < vs[j].y0
+	slices.SortFunc(vs, func(a, b seg) int {
+		return cmp.Or(cmp.Compare(a.x0, b.x0), cmp.Compare(a.y0, b.y0))
 	})
 	var out []string
 	pt := func(px, py float64) string { return num(px) + " " + num(py) }
@@ -513,12 +506,7 @@ func Render(frame, title string, p Palette) string {
 			}
 		}
 	}
-	colours := make([]string, 0, len(segs))
-	for k := range segs {
-		colours = append(colours, k)
-	}
-	sort.Strings(colours)
-	for _, k := range colours {
+	for _, k := range slices.Sorted(maps.Keys(segs)) {
 		d := append(joinSegs(segs[k]), others[k]...)
 		line(`<path d="%s" stroke="%s" stroke-width="1.2" fill="none"/>`, strings.Join(d, " "), k)
 	}

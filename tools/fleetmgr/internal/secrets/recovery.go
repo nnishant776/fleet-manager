@@ -209,8 +209,9 @@ func OpensWith(x *engine.Ctx, ref, path, identity string) error {
 	}
 	key := SopsKey(identity)
 	var args []string
+	keyVar, _, _ := strings.Cut(key.Entry, "=")
 	for _, v := range []string{sopsKeyEnv, sopsKeyFileEnv, sopsKeyCmdEnv} {
-		if v != sopsKeyVar(key) {
+		if v != keyVar {
 			args = append(args, "-u", v)
 		}
 	}
@@ -237,7 +238,10 @@ func OpensWith(x *engine.Ctx, ref, path, identity string) error {
 func UseIdentityForSops(x *engine.Ctx, identity string) {
 	kept := x.Hidden[:0]
 	for _, h := range x.Hidden {
-		if !isSopsKey(h) {
+		// An identity for sops is SopsKey's, or one from before it.
+		isSopsKey := slices.Contains(h.To, "sops") &&
+			(strings.HasPrefix(h.Entry, sopsKeyEnv+"=") || strings.HasPrefix(h.Entry, sopsKeyFileEnv+"="))
+		if !isSopsKey {
 			kept = append(kept, h)
 		}
 	}

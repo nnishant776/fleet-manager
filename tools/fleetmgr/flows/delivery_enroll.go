@@ -18,9 +18,12 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
+	"path"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/delivery"
@@ -116,7 +119,7 @@ func writtenDelivery(files map[string][]byte, fleet string) (url, id string, ok 
 		}
 		return ""
 	}
-	for _, name := range keysSorted(files) {
+	for _, name := range slices.Sorted(maps.Keys(files)) {
 		f, err := nixedit.Parse(files[name])
 		if err != nil {
 			continue
@@ -278,7 +281,7 @@ func writeEnrollDelivery(x *engine.Ctx) error {
 		return err
 	}
 	host, flake := x.Value("host"), x.Value("flake")
-	rel := hosts + "/" + host
+	rel := path.Join(hosts, host)
 	x.Values["imp_paths"], x.Values["imp_host_branches"] = rel, fmt.Sprint(l.HostBranches)
 	x.Values["fleet_delivery_url"] = ""
 	if l.DeliveryURL != nil {
@@ -306,7 +309,7 @@ func writeEnrollDelivery(x *engine.Ctx) error {
 	if err := checkInventoryCheckout(x); err != nil {
 		return err
 	}
-	if tracked, _ := engine.Silently(x, nil, "git", "-C", flake, "ls-files", "--", rel+"/default.nix"); tracked == "" && !x.Options.DryRun {
+	if tracked, _ := engine.Silently(x, nil, "git", "-C", flake, "ls-files", "--", path.Join(rel, "default.nix")); tracked == "" && !x.Options.DryRun {
 		return fmt.Errorf("%s has no %s/default.nix: host enroll gives a registry to a host the inventory has", flake, rel)
 	}
 	inherited := x.Value("delivery_inherited") == "true"
@@ -328,12 +331,12 @@ func writeEnrollDelivery(x *engine.Ctx) error {
 	}
 	x.Kept("delivery file", rel+"/delivery.nix in {{.flake}}, not committed: look at it, and run this again to go on from it, or remove it")
 	// A git flake sees only what is tracked.
-	if _, err := engine.Cmd("git", "-C", "{{.flake}}", "add", "--", rel+"/delivery.nix").Quiet().OK("added it").Run(x); err != nil {
+	if _, err := engine.Cmd("git", "-C", "{{.flake}}", "add", "--", path.Join(rel, "delivery.nix")).Quiet().OK("added it").Run(x); err != nil {
 		return err
 	}
 	after, err := readDeliverySettings(x, flake)
 	if s := after[host]; err != nil || s.URL != url || s.ID != id {
-		_, _ = engine.Cmd("git", "-C", "{{.flake}}", "reset", "-q", "--", rel+"/delivery.nix").Quiet().ReadOnly().Run(x)
+		_, _ = engine.Cmd("git", "-C", "{{.flake}}", "reset", "-q", "--", path.Join(rel, "delivery.nix")).Quiet().ReadOnly().Run(x)
 		if err == nil {
 			err = errors.New("its configuration does not take the registry from it")
 		}
@@ -347,7 +350,7 @@ func writeEnrollDelivery(x *engine.Ctx) error {
 	}
 	x.Values["imp_body"] = "Written by fleetmgr host enroll: " + host + " fetches its configuration and secrets from " + from +
 		" as one file encrypted to it, instead of from the forge. Any deploy keys it has stay until it has taken a delivery."
-	if _, err := engine.Cmd("git", "-C", "{{.flake}}", "commit", "-q", "-m", "{{.imp_subject}}", "-m", "{{.imp_body}}", "--", rel+"/delivery.nix").
+	if _, err := engine.Cmd("git", "-C", "{{.flake}}", "commit", "-q", "-m", "{{.imp_subject}}", "-m", "{{.imp_body}}", "--", path.Join(rel, "delivery.nix")).
 		OK("committed: {{.imp_subject}}").Run(x); err != nil {
 		return err
 	}

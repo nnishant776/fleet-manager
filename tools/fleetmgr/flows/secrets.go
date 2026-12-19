@@ -20,10 +20,6 @@ import (
 // from origin.
 func enrolledHosts(x *engine.Ctx) ([]string, error) { return secrets.EnrolledHosts(x) }
 
-func secretsInputs(host engine.Input, extra ...engine.Input) []engine.Input {
-	return append([]engine.Input{secrets.RepoInput, secrets.RecoveryInput, host}, extra...)
-}
-
 func knownHost() engine.Input {
 	h := secrets.HostName("Which host?")
 	h.Choices = enrolledHosts
@@ -76,7 +72,7 @@ var SecretsHostEnroll = &engine.Flow{
 	Long:    "Creates the host's branch, host/<host>, with its empty encrypted file, encrypted to the host and\nyour recovery recipient, and the enrollment file as a record; commits, and shows the deploy key to\nregister. First it checks the file against the SHA-256 the installer showed (--enroll-sha256), and\nchanges nothing when they differ. A host that has its branch with this identity already is left as\nit is, except that its record is updated, in a commit of its own, when the file names a bundle key\nand the record names none or another one (the deploy keys must be the record's), or when the file\nnames no deploy keys and the record names some, as for a host whose keys were removed once it took\ndeliveries, or the other way round, as for a host that moves back to the forge. Push the branch after.\nA new host's age recipient must be post-quantum (age1pq1…), as fleetmgr-secrets-sync init makes.\nTo enroll a running host, use fleetmgr host enroll, which does this and the steps on the host.",
 	Example: "  fleetmgr secrets host-enroll laptop1 --from laptop1.enroll --enroll-sha256 'sha256: 1a2b 3c4d 5e6f 7081 92a3 b4c5 d6e7 f801'\n  ssh support@laptop1 sudo cat /var/lib/fleet/laptop1.enroll | fleetmgr secrets host-enroll laptop1 --from - --enroll-sha256 1a2b3c4d5e6f708192a3b4c5d6e7f801",
 	Args:    []string{"host"},
-	Inputs:  secretsInputs(secrets.HostName("Which host?"), secrets.FromInput, secrets.EnrollSumInput),
+	Inputs:  []engine.Input{secrets.RepoInput, secrets.RecoveryInput, secrets.HostName("Which host?"), secrets.FromInput, secrets.EnrollSumInput},
 	Needs:   []string{"git", "sops", "age"},
 	Steps: []engine.Step{
 		cloneSync,
@@ -108,7 +104,7 @@ var SecretsHostRekey = &engine.Flow{
 	Long:    "For a host reinstalled with a new identity: first checks the file against the SHA-256 the installer\nshowed (--enroll-sha256), and changes nothing when they differ. Then replaces its old recipient by\nthe new one in every file of its branch, host/<host>, replaces its enrollment record, commits, and\nshows the new deploy key, unless the deploy keys are the ones the old record names. Push the branch\nafter. The new identity must be post-quantum (age1pq1…). To move a running host to a new key, use\nfleetmgr host rekey, which does this and the steps on the host.",
 	Example: "  fleetmgr secrets host-rekey laptop1 --from laptop1.enroll --enroll-sha256 'sha256: 1a2b 3c4d 5e6f 7081 92a3 b4c5 d6e7 f801'",
 	Args:    []string{"host"},
-	Inputs:  secretsInputs(knownHost(), secrets.FromInput, secrets.EnrollSumInput),
+	Inputs:  []engine.Input{secrets.RepoInput, secrets.RecoveryInput, knownHost(), secrets.FromInput, secrets.EnrollSumInput},
 	Needs:   []string{"git", "sops", "age"},
 	Steps: []engine.Step{
 		cloneSync,

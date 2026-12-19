@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path"
 	"path/filepath"
 	"strings"
 
@@ -217,19 +218,19 @@ func unlessRemoving(s engine.Step) engine.Step {
 // checkout clean and level, which is checked now, before anything is
 // written.
 func findSecretHost(x *engine.Ctx) error {
-	path, arg := deliveryInventory(x)
-	x.Values["flake"] = path
-	if arg != path {
+	inv, arg := deliveryInventory(x)
+	x.Values["flake"] = inv
+	if arg != inv {
 		x.Values["flake_name"] = arg
 	}
 	hosts, branches, err := inventoryLayout(x)
 	if err != nil {
 		return err
 	}
-	rel := hosts + "/" + x.Value("host")
+	rel := path.Join(hosts, x.Value("host"))
 	x.Values["imp_paths"], x.Values["imp_hosts_dir"], x.Values["imp_host_branches"] = rel, hosts, fmt.Sprint(branches)
-	if tracked, _ := engine.Silently(x, nil, "git", "-C", path, "ls-files", "--", rel); tracked == "" {
-		return fmt.Errorf("%s is not in the inventory at %s (%s): give the inventory it is in with --inventory", x.Value("host"), path, rel)
+	if tracked, _ := engine.Silently(x, nil, "git", "-C", inv, "ls-files", "--", rel); tracked == "" {
+		return fmt.Errorf("%s is not in the inventory at %s (%s): give the inventory it is in with --inventory", x.Value("host"), inv, rel)
 	}
 	x.Values["secret_host_found"] = "true"
 	h, err := openHostNix(x, x.Value("host"), rel)

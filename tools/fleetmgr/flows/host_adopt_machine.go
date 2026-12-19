@@ -6,20 +6,20 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/inventory"
-	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/nixedit"
 	"io"
+	"maps"
 	"os"
 	"path"
 	"path/filepath"
 	"regexp"
 	"slices"
-	"sort"
 	"strconv"
 	"strings"
 
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/engine"
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/fleetmgr"
+	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/inventory"
+	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/nixedit"
 )
 
 // fleetmgr host adopt takes in a machine the inventory does not have, which
@@ -190,7 +190,7 @@ func checkAdoptTarget(x *engine.Ctx) error {
 		x.Values["fleet_delivery_url"] = *l.DeliveryURL
 	}
 	host := x.Value("host")
-	rel := hosts + "/" + host
+	rel := path.Join(hosts, host)
 	x.Values["imp_paths"], x.Values["imp_kind"] = rel, "nixos"
 	x.Values["adopt_in_inventory"], x.Values["adopt_written"] = "false", "false"
 	tracked, _ := engine.Silently(x, nil, "git", "-C", x.Value("flake"), "ls-files", "--", rel)
@@ -328,7 +328,9 @@ func readMachine(x *engine.Ctx) error {
 	if r := facts["org_revision"]; fullHash.MatchString(r) {
 		f.OrgRevision = r
 	}
-	if f.GenFirst = atoiOr(facts["gen_first"]); f.GenFirst > 0 {
+	// A number from the machine, or 0.
+	if n, err := strconv.Atoi(strings.TrimSpace(facts["gen_first"])); err == nil && n > 0 {
+		f.GenFirst = n
 		if r := facts["gen_first_release"]; adoptRelease.MatchString(r) {
 			f.GenFirstRelease = r
 		}
@@ -336,7 +338,10 @@ func readMachine(x *engine.Ctx) error {
 			f.GenFirstDate = d
 		}
 	}
-	f.Role, f.MachineType = guessRole(facts), guessMachineType(facts)
+	f.Role, f.MachineType = "server", guessMachineType(facts)
+	if facts["graphical"] == "true" {
+		f.Role = "workstation"
+	}
 	x.Values["adopt_etc"] = facts["etc"]
 
 	for _, a := range accounts {
@@ -357,7 +362,7 @@ func readMachine(x *engine.Ctx) error {
 				m.Groups = append(m.Groups, g)
 			}
 		}
-		sort.Strings(m.Groups)
+		slices.Sort(m.Groups)
 		hash, err := readShadowHash(x, a.name)
 		if err != nil {
 			return err
@@ -491,13 +496,6 @@ func untarFiles(data []byte) (map[string][]byte, error) {
 		}
 		files[name] = b
 	}
-}
-
-func guessRole(facts map[string]string) string {
-	if facts["graphical"] == "true" {
-		return "workstation"
-	}
-	return "server"
 }
 
 func guessMachineType(facts map[string]string) string {
@@ -644,7 +642,7 @@ func writeAdoptFolder(x *engine.Ctx) error {
 		}
 	}
 	var listed []string
-	for _, p := range sortedPaths(files) {
+	for _, p := range slices.Sorted(maps.Keys(files)) {
 		switch {
 		case slices.Contains(adoptOwnFiles, p):
 		case p == "previous.md":
@@ -783,15 +781,6 @@ func showAdoptMachineNext(x *engine.Ctx) error {
 		"What its old configuration did is in " + x.Value("imp_paths") + "/previous/ and previous.md in the inventory, for reference. Check it at any time with:\n" +
 		"  fleetmgr host check " + host + " --flake " + flake)
 	return nil
-}
-
-// joinInputs makes one list of a flow's inputs from its parts.
-func joinInputs(parts ...[]engine.Input) []engine.Input {
-	var all []engine.Input
-	for _, p := range parts {
-		all = append(all, p...)
-	}
-	return all
 }
 
 // skeletonReady says what a skeleton needs that the machine did not show:

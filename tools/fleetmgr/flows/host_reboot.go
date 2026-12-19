@@ -1,6 +1,7 @@
 package flows
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -63,7 +64,7 @@ var HostReboot = &engine.Flow{
 			Title:    "Wait for {{.host}} to come back",
 			Why:      "A login of its own every few seconds, until one works and the host reports a boot other than the one it was rebooted from, for up to {{.wait}}.",
 			Required: true,
-			Do:       engine.Documented(engine.Method((*hostReboot).waitForBoot), rebootPoll()),
+			Do:       engine.Documented(engine.Method((*hostReboot).waitForBoot), engine.Cmd("ssh", rebootPollArgs("{{.user}}@{{.address}}")...)),
 		},
 		{
 			Title: "Check {{.host}} after the reboot",
@@ -139,19 +140,17 @@ var thisMachine = struct {
 	machineID func() string
 	bootID    func() string
 }{
-	hostname:  os.Hostname,
-	addrs:     net.InterfaceAddrs,
-	lookup:    net.LookupHost,
-	machineID: func() string { return readTrimmed("/etc/machine-id") },
-	bootID:    func() string { return readTrimmed("/proc/sys/kernel/random/boot_id") },
-}
-
-func readTrimmed(path string) string {
-	b, err := os.ReadFile(path)
-	if err != nil {
-		return ""
-	}
-	return strings.TrimSpace(string(b))
+	hostname: os.Hostname,
+	addrs:    net.InterfaceAddrs,
+	lookup:   net.LookupHost,
+	machineID: func() string {
+		b, _ := os.ReadFile("/etc/machine-id")
+		return strings.TrimSpace(string(b))
+	},
+	bootID: func() string {
+		b, _ := os.ReadFile("/proc/sys/kernel/random/boot_id")
+		return strings.TrimSpace(string(b))
+	},
 }
 
 // How the wait goes: a first pause while the host goes down, then a try every
@@ -276,7 +275,7 @@ func (self *hostReboot) checkBefore(x *engine.Ctx) error {
 	if f["state"] == "running" {
 		x.UI.OK("the system is running")
 	} else {
-		x.UI.Note("the system is " + stateOrUnknown(f["state"]) + failedNote(f["failed"]) + "; the check after the reboot compares")
+		x.UI.Note("the system is " + cmp.Or(f["state"], "in a state it did not say") + failedNote(f["failed"]) + "; the check after the reboot compares")
 	}
 	self.checked = true
 	self.bootBefore, self.revisionBefore = f["boot"], f["revision"]
@@ -292,13 +291,6 @@ func (self *hostReboot) checkBefore(x *engine.Ctx) error {
 		x.UI.OK("it boots into the system it runs")
 	}
 	return nil
-}
-
-func stateOrUnknown(s string) string {
-	if s == "" {
-		return "in a state it did not say"
-	}
-	return s
 }
 
 func failedNote(failed string) string {
@@ -339,10 +331,6 @@ func (self *hostReboot) reboot(x *engine.Ctx) error {
 
 // rebootPoll is one try of the wait: a short login of its own that prints
 // the boot id.
-func rebootPoll() *engine.Command {
-	return engine.Cmd("ssh", rebootPollArgs("{{.user}}@{{.address}}")...)
-}
-
 func rebootPollArgs(login string) []string {
 	l := remote.Login{To: login, Timeout: 5, Options: []string{"ServerAliveInterval=5", "ServerAliveCountMax=2"}}
 	return l.Args("cat /proc/sys/kernel/random/boot_id")
@@ -439,7 +427,7 @@ func (self *hostReboot) checkAfter(x *engine.Ctx) error {
 	case f["state"] == "degraded" && knewBefore && len(newlyFailed) > 0:
 		fail("the system is degraded, with units that had not failed before the reboot: " + strings.Join(newlyFailed, ", "))
 	default:
-		x.UI.Note("the system is " + stateOrUnknown(f["state"]) + failedNote(f["failed"]))
+		x.UI.Note("the system is " + cmp.Or(f["state"], "in a state it did not say") + failedNote(f["failed"]))
 	}
 	next, current := self.nextSystem, f["current"]
 	switch {

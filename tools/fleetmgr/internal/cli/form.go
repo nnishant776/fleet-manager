@@ -8,7 +8,6 @@ import (
 	"os/exec"
 	"regexp"
 	"slices"
-	"sort"
 	"strings"
 	"sync"
 
@@ -80,7 +79,11 @@ func (self *flowForm) Fields() []ui.Field {
 		if in.Secret {
 			continue
 		}
-		fd := ui.Field{Name: in.Name, Flag: flagName(in), Prompt: engine.DocText(in.Prompt), Help: engine.DocText(in.Help),
+		flag := "--" + in.Name
+		if in.Short != "" {
+			flag = "-" + in.Short + ", " + flag
+		}
+		fd := ui.Field{Name: in.Name, Flag: flag, Prompt: engine.DocText(in.Prompt), Help: engine.DocText(in.Help),
 			Required: !in.Optional && !in.Bool, Other: in.Other}
 		set := fixedSet(in)
 		switch {
@@ -102,13 +105,6 @@ func (self *flowForm) Fields() []ui.Field {
 		out = append(out, fd)
 	}
 	return append(out, globalFields...)
-}
-
-func flagName(in engine.Input) string {
-	if in.Short != "" {
-		return "-" + in.Short + ", --" + in.Name
-	}
-	return "--" + in.Name
 }
 
 // Start is what the screen opens with: the values given, and the switches
@@ -345,10 +341,8 @@ func (self *flowForm) remember(x *engine.Ctx, what string, work func() memoEntry
 
 // snapshot writes the values in a fixed order.
 func snapshot(values map[string]string) string {
-	keys := slices.Collect(maps.Keys(values))
-	sort.Strings(keys)
 	var b strings.Builder
-	for _, k := range keys {
+	for _, k := range slices.Sorted(maps.Keys(values)) {
 		b.WriteString(k + "=" + values[k] + "\x00")
 	}
 	return b.String()

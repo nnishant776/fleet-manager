@@ -17,23 +17,14 @@ type MenuPrefs struct {
 	DocsHidden bool // the docs panel is hidden, and the commands fill the screen
 }
 
-// menuPrefsPath is the file in dir; none when there is no folder.
-func menuPrefsPath(dir string) string {
-	if dir == "" {
-		return ""
-	}
-	return filepath.Join(dir, "menu")
-}
-
 // LoadMenuPrefs reads the layout kept in dir; anything missing or unreadable
 // is the default.
 func LoadMenuPrefs(dir string) MenuPrefs {
 	var p MenuPrefs
-	path := menuPrefsPath(dir)
-	if path == "" {
+	if dir == "" {
 		return p
 	}
-	data, err := os.ReadFile(path)
+	data, err := os.ReadFile(filepath.Join(dir, "menu"))
 	if err != nil {
 		return p
 	}
@@ -57,10 +48,10 @@ func LoadMenuPrefs(dir string) MenuPrefs {
 // Save keeps the layout in dir for the next run. A layout that cannot be
 // kept is no reason to fail, so errors are dropped.
 func (self MenuPrefs) Save(dir string) {
-	path := menuPrefsPath(dir)
-	if path == "" {
+	if dir == "" {
 		return
 	}
+	path := filepath.Join(dir, "menu")
 	docs := "shown"
 	if self.DocsHidden {
 		docs = "hidden"

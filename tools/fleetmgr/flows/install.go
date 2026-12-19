@@ -4,7 +4,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
+	"path"
 	"regexp"
 	"slices"
 	"strings"
@@ -125,7 +127,12 @@ func checkNetwork(x *engine.Ctx) error {
 		// runs then, stands for the network.
 		x.Values["reach"] = x.Value("flake")
 		if private(x) {
-			x.Values["reach"] = installerFlake(x)
+			// The commit --rev names, fetched with git so the files are that
+			// commit's, or main as it is now for an unpinned install.
+			x.Values["reach"] = fleetmgr.Upstream
+			if rev := x.Value("rev"); rev != "" {
+				x.Values["reach"] = "git+" + fleetmgr.UpstreamURL + "?rev=" + rev
+			}
 		}
 		_, err := fleetmgr.Nix("flake", "metadata", "{{.reach}}").ReadOnly().Quiet().OK("{{.reach}} is reachable").Run(x)
 		if err == nil {
@@ -276,7 +283,7 @@ func chooseDisks(x *engine.Ctx) error {
 		var options []string
 		for _, line := range strings.Split(list, "\n") {
 			f := strings.Fields(line)
-			if len(f) == 0 || f[0] == boot || slices.Contains(mapValues(chosen), f[0]) {
+			if len(f) == 0 || f[0] == boot || slices.Contains(slices.Collect(maps.Values(chosen)), f[0]) {
 				continue
 			}
 			options = append(options, strings.Join(f, "  "))
@@ -300,14 +307,6 @@ func chooseDisks(x *engine.Ctx) error {
 	return nil
 }
 
-func mapValues(m map[string]string) []string {
-	var v []string
-	for _, s := range m {
-		v = append(v, s)
-	}
-	return v
-}
-
 func runOSInstall(x *engine.Ctx) error {
 	args := []string{"run", "{{.flake}}#os-install", "--", "-H", "{{.host}}"}
 	disks := x.Value("disks")
@@ -315,7 +314,11 @@ func runOSInstall(x *engine.Ctx) error {
 		// fleet-manager's os-install, since the host's own flake cannot be
 		// read yet; it clones that with the host's key, and offers the disks
 		// not given here.
-		args = []string{"run", installerFlake(x) + "#os-install", "--", "--flake", "{{.flake}}", "-H", "{{.host}}"}
+		installer := fleetmgr.Upstream
+		if rev := x.Value("rev"); rev != "" {
+			installer = "git+" + fleetmgr.UpstreamURL + "?rev=" + rev
+		}
+		args = []string{"run", installer + "#os-install", "--", "--flake", "{{.flake}}", "-H", "{{.host}}"}
 		disks = x.Value("disk")
 		// A private configuration needs the host's identity, in the usual place.
 		x.Values["state_path"] = "/var/lib/fleet"
@@ -388,7 +391,7 @@ func checkInstalled(x *engine.Ctx) error {
 	x.UI.OK("the system is on /mnt")
 	if p := x.Value("state_path"); p != "" {
 		// The state directory is root's alone.
-		if _, err := engine.Cmd("sudo", "-n", "test", "-f", "/mnt"+p+"/age.key").RunQuiet(x); err != nil {
+		if _, err := engine.Cmd("sudo", "-n", "test", "-f", path.Join("/mnt", p, "age.key")).RunQuiet(x); err != nil {
 			return errors.New("no identity under /mnt" + p)
 		}
 		x.UI.OK("its identity is under /mnt" + p)
@@ -420,18 +423,6 @@ func private(x *engine.Ctx) bool {
 	return strings.HasPrefix(x.Value("flake"), "git+ssh://") || x.Value("delivery") != ""
 }
 
-// unlessPrivate skips a step that has to read the host's configuration,
-// which a private one cannot be before the host is enrolled.
-// installerFlake is the fleet-manager a private host's os-install comes from: the
-// commit --rev names, fetched with git so the files are that commit's, or
-// main as it is now for an unpinned install.
-func installerFlake(x *engine.Ctx) string {
-	if rev := x.Value("rev"); rev != "" {
-		return "git+" + fleetmgr.UpstreamURL + "?rev=" + rev
-	}
-	return fleetmgr.Upstream
-}
-
 // pinnedFlake is whether the flake names its commit: ?rev= on a git URL, or
 // github:owner/repo/<commit>.
 var pinnedFlake = regexp.MustCompile(`[?&]rev=[0-9a-f]{40}(&|$)|^github:[^/]+/[^/]+/[0-9a-f]{40}$`)
@@ -459,6 +450,8 @@ func checkPinned(x *engine.Ctx) error {
 	return nil
 }
 
+// unlessPrivate skips a step that has to read the host's configuration,
+// which a private one cannot be before the host is enrolled.
 func unlessPrivate(reason string) func(*engine.Ctx) (bool, string) {
 	return func(x *engine.Ctx) (bool, string) {
 		if private(x) {

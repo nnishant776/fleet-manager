@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"slices"
 	"strings"
 	"syscall"
 	"time"
@@ -110,7 +111,7 @@ func (self Exec) Run(ctx context.Context, s Spec) (Result, error) {
 	defer closeAll(files)
 	cmd.ExtraFiles = files
 	if len(s.Env) > 0 || len(s.Hidden) > 0 || len(fileEnv) > 0 || runsSelf {
-		cmd.Env = append(append(append(os.Environ(), s.Env...), s.Hidden...), fileEnv...)
+		cmd.Env = slices.Concat(os.Environ(), s.Env, s.Hidden, fileEnv)
 	}
 	if runsSelf && self.SelfEnv != "" {
 		cmd.Env = append(cmd.Env, self.SelfEnv+"=1")

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"maps"
 	"path"
 	"regexp"
 	"slices"
@@ -348,7 +349,7 @@ func readPrevious(x *engine.Ctx, f *machineFacts, kind string) error {
 	}
 	_, deleted, odd := changedPaths(e.Changes)
 	if e.Git || e.FleetManager || kind == "flake" && !definesHost(kind, e) || kind == "none" && f.OrgRevision != "" {
-		kept := sortedPaths(f.Previous)
+		kept := slices.Sorted(maps.Keys(f.Previous))
 		o := previousOrigin{Revision: f.OrgRevision, FleetHost: f.OrgFleetHost, EtcNixosWas: kind}
 		f.PreviousNote = previousNote(f.Host, f.Hostname, kind, e, o, kept, secrets, odd, deleted)
 	}

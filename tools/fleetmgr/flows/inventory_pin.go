@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"sort"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -167,7 +167,7 @@ func pinnedFleetManager(flake string) (rev, url string, err error) {
 	if err != nil {
 		return "", "", err
 	}
-	rev, url, found, err := fleetManagerPin(data, flake+"/flake.lock")
+	rev, url, found, err := fleetManagerPin(data, filepath.Join(flake, "flake.lock"))
 	if err == nil && !found {
 		err = errors.New("the inventory has no fleet-manager input")
 	}
@@ -491,7 +491,7 @@ func checkHostsAfterPin(x *engine.Ctx) error {
 			names = append(names, h)
 		}
 	}
-	sort.Strings(names)
+	slices.Sort(names)
 	var changed []string
 	for _, h := range names {
 		switch {

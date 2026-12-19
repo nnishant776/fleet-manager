@@ -5,11 +5,12 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"maps"
 	"os"
 	"path"
 	"path/filepath"
 	"regexp"
-	"sort"
+	"slices"
 	"strings"
 
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/engine"
@@ -414,7 +415,7 @@ func buildImport(src string, r relocation, fmID, address string) (files []import
 	for u := range r.Users {
 		roots = append(roots, "users/"+u)
 	}
-	sort.Strings(roots)
+	slices.Sort(roots)
 	for _, root := range roots {
 		err := filepath.WalkDir(filepath.Join(src, filepath.FromSlash(root)), func(p string, d fs.DirEntry, err error) error {
 			if err != nil || d.IsDir() {
@@ -471,11 +472,7 @@ func seeImportReads(x *engine.Ctx) error {
 		return err
 	}
 	if len(outside) > 0 {
-		var files []string
-		for f := range outside {
-			files = append(files, f)
-		}
-		sort.Strings(files)
+		files := slices.Sorted(maps.Keys(outside))
 		var lines []string
 		for _, f := range files {
 			for _, p := range outside[f] {
@@ -486,15 +483,6 @@ func seeImportReads(x *engine.Ctx) error {
 	}
 	x.UI.OK(fmt.Sprintf("%d files, none reading anything outside the host's folder or the users' that come along, other than fleet/allowed_signers", len(files)))
 	return nil
-}
-
-// inventoryAddress is the address hosts fetch the inventory from: --address,
-// or what inventoryAddressOf finds.
-func inventoryAddress(x *engine.Ctx) (string, error) {
-	if a := x.Value("address"); a != "" {
-		return a, nil
-	}
-	return inventoryAddressOf(x)
 }
 
 // inventoryAddressOf is the address the inventory's hosts fetch it from,
@@ -588,9 +576,13 @@ func sameFiles(dest string, files []importedFile, prefix string) bool {
 }
 
 func copyIntoInventory(x *engine.Ctx) error {
-	address, err := inventoryAddress(x)
-	if err != nil {
-		return err
+	// --address, or what inventoryAddressOf finds.
+	address := x.Value("address")
+	if address == "" {
+		var err error
+		if address, err = inventoryAddressOf(x); err != nil {
+			return err
+		}
 	}
 	x.Values["imp_address"] = address
 	r := importReloc(x)
@@ -601,16 +593,16 @@ func copyIntoInventory(x *engine.Ctx) error {
 	}
 	// A user the inventory has already, with the same files, is not copied again.
 	var write []importedFile
-	paths := []string{r.HostsDir + "/" + r.Host}
+	paths := []string{path.Join(r.HostsDir, r.Host)}
 	for _, f := range files {
 		if underPath(f.New, paths[0]) {
 			write = append(write, f)
 		}
 	}
 	users := strings.Fields(x.Value("imp_users"))
-	sort.Strings(users)
+	slices.Sort(users)
 	for _, u := range users {
-		prefix := r.UsersDir + "/" + u
+		prefix := path.Join(r.UsersDir, u)
 		var mine []importedFile
 		for _, f := range files {
 			if underPath(f.New, prefix) {
@@ -760,7 +752,7 @@ func commitImport(x *engine.Ctx) error {
 	host := x.Value("host")
 	paths := strings.Fields(x.Value("imp_paths"))
 	if len(paths) == 0 {
-		paths = []string{x.Value("imp_hosts_dir") + "/" + host}
+		paths = []string{path.Join(x.Value("imp_hosts_dir"), host)}
 	}
 	x.Values["imp_subject"] = "feat(hosts): " + host + " moves here from fleet-manager"
 	x.Values["imp_body"] = fmt.Sprintf("Copied from fleet-manager at %s: it now fetches %s, and its signers file is this repository's.",
@@ -809,7 +801,7 @@ func showImportNext(x *engine.Ctx) error {
 	}
 	rm := "hosts/" + host
 	users := strings.Fields(x.Value("imp_users"))
-	sort.Strings(users)
+	slices.Sort(users)
 	for _, u := range users {
 		rm += " users/" + u
 	}

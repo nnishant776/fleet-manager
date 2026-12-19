@@ -1,11 +1,12 @@
 package flows
 
 import (
+	"cmp"
 	"fmt"
 	"net/url"
 	"path"
 	"path/filepath"
-	"sort"
+	"slices"
 	"strings"
 
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/trust"
@@ -117,7 +118,7 @@ type edit struct {
 }
 
 func applyEdits(src string, edits []edit) string {
-	sort.Slice(edits, func(a, b int) bool { return edits[a].start < edits[b].start })
+	slices.SortFunc(edits, func(a, b edit) int { return cmp.Compare(a.start, b.start) })
 	var b strings.Builder
 	last := 0
 	for _, e := range edits {

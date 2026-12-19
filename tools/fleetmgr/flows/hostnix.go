@@ -5,11 +5,12 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path"
 	"path/filepath"
 	"reflect"
-	"sort"
+	"slices"
 	"strings"
 
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/engine"
@@ -69,20 +70,13 @@ func openHostNix(x *engine.Ctx, host, dir string) (*hostNix, error) {
 	return readHostNix(x, host, dir, false)
 }
 
-// openNewHostNix reads the folder of a host being made, written but not
-// committed yet, and staged for the flake to see it: there is no way in to
-// keep yet, and the files are fleetmgr's own.
-func openNewHostNix(x *engine.Ctx, host, dir string) (*hostNix, error) {
-	return readHostNix(x, host, dir, true)
-}
-
 func readHostNix(x *engine.Ctx, host, dir string, fresh bool) (*hostNix, error) {
 	h := &hostNix{
 		flake: x.Value("flake"), host: host, dir: dir, attr: "nixosConfigurations",
 		tools: &nixedit.Tools{}, orig: map[string][]byte{}, cur: map[string][]byte{}, fmtd: map[string][]byte{},
 		newHost: fresh,
 	}
-	if out, err := engine.Silently(x, nil, "nix", append(fleetNixFlags(), "eval", "--json", h.flake+"#darwinConfigurations", "--apply", "builtins.attrNames")...); err == nil {
+	if out, err := engine.Silently(x, nil, "nix", "--extra-experimental-features", "nix-command flakes", "eval", "--json", h.flake+"#darwinConfigurations", "--apply", "builtins.attrNames"); err == nil {
 		var names []string
 		if json.Unmarshal([]byte(out), &names) == nil {
 			for _, n := range names {
@@ -103,7 +97,7 @@ func readHostNix(x *engine.Ctx, host, dir string, fresh bool) (*hostNix, error) 
 			todo = append(todo, path.Join(dir, e.Name()))
 		}
 	}
-	sort.Strings(todo)
+	slices.Sort(todo)
 	seen := map[string]bool{}
 	for len(todo) > 0 {
 		rel := todo[0]
@@ -137,10 +131,6 @@ func readHostNix(x *engine.Ctx, host, dir string, fresh bool) (*hostNix, error) 
 		return nil, fmt.Errorf("%s has changes that are not committed:\n%s\nCommit or undo them first: fleetmgr commits only its own", dir, out)
 	}
 	return h, nil
-}
-
-func fleetNixFlags() []string {
-	return []string{"--extra-experimental-features", "nix-command flakes"}
 }
 
 // file is the current version of a file, parsed; nil when it does not exist
@@ -359,14 +349,6 @@ func (self *hostNix) decideSetEntry(x *engine.Ctx, r editReq, info optionInfo, e
 	return fmt.Errorf("%s is defined in a way fleetmgr does not change as a whole:\n%sChange it by hand", p, self.where(info, append(exact, opaque...)))
 }
 
-// sameValue says whether the evaluated value is v.
-func sameValue(info optionInfo, v any) bool {
-	if !info.HasValue {
-		return false
-	}
-	return jsonEqual(info.Value, v)
-}
-
 func jsonEqual(raw json.RawMessage, v any) bool {
 	want, err := json.Marshal(normalize(v))
 	if err != nil {
@@ -403,7 +385,7 @@ func normalize(v any) any {
 }
 
 func (self *hostNix) decideSet(x *engine.Ctx, r editReq, info optionInfo, exact, opaque []located) error {
-	if len(exact) == 0 && len(opaque) == 0 && sameValue(info, r.value) {
+	if len(exact) == 0 && len(opaque) == 0 && info.HasValue && jsonEqual(info.Value, r.value) {
 		x.UI.Skip(nixedit.PathString(r.path) + " is " + oneLine(nixedit.Render(r.value)) + " already")
 		return nil
 	}
@@ -413,7 +395,7 @@ func (self *hostNix) decideSet(x *engine.Ctx, r editReq, info optionInfo, exact,
 	clean := true
 	for i, l := range exact {
 		inner, _ := nixedit.Peel(l.spot.Value)
-		if priority(l.spot) == info.Prio && contains(info.Files, l.file) && nixedit.IsLiteral(inner) {
+		if priority(l.spot) == info.Prio && slices.Contains(info.Files, l.file) && nixedit.IsLiteral(inner) {
 			if win != nil {
 				clean = false
 			}
@@ -431,7 +413,7 @@ func (self *hostNix) decideSet(x *engine.Ctx, r editReq, info optionInfo, exact,
 		}
 	}
 	if win != nil && clean {
-		if sameValue(info, r.value) {
+		if info.HasValue && jsonEqual(info.Value, r.value) {
 			x.UI.Skip(nixedit.PathString(r.path) + " is " + oneLine(nixedit.Render(r.value)) + " already")
 			return nil
 		}
@@ -480,7 +462,7 @@ func (self *hostNix) decideUnset(x *engine.Ctx, r editReq, info optionInfo, exac
 		}
 		byFile[l.file] = append(byFile[l.file], f.RemoveBinding(l.spot.Binding))
 	}
-	for _, rel := range keysSorted(byFile) {
+	for _, rel := range slices.Sorted(maps.Keys(byFile)) {
 		if err := self.apply(r, rel, "", byFile[rel]...); err != nil {
 			return err
 		}
@@ -563,7 +545,12 @@ func (self *hostNix) decideRemove(x *engine.Ctx, r editReq, info optionInfo, exa
 		if err != nil {
 			return err
 		}
-		edits, err := f.ListRemove(inner, decodeLike(r.value))
+		// The value as nixedit.Decode gives it back, to find it in a list.
+		value := r.value
+		if n, ok := value.(int); ok {
+			value = int64(n)
+		}
+		edits, err := f.ListRemove(inner, value)
 		if err != nil || len(edits) == 0 {
 			continue
 		}
@@ -583,15 +570,6 @@ func (self *hostNix) decideRemove(x *engine.Ctx, r editReq, info optionInfo, exa
 		}
 	}
 	return self.conflictList(x, r, info, append(exact, opaque...), rest)
-}
-
-// decodeLike is a value as nixedit.Decode gives it back, to find it in a list.
-func decodeLike(v any) any {
-	switch x := v.(type) {
-	case int:
-		return int64(x)
-	}
-	return v
 }
 
 // conflict explains why a setting cannot be changed in place, and asks
@@ -752,24 +730,6 @@ func (self *hostNix) apply(r editReq, rel, note string, edits ...nixedit.Edit) e
 	self.reqs = append(self.reqs, r)
 	self.notes = append(self.notes, r.describe()+" in "+rel+note)
 	return nil
-}
-
-func contains(list []string, s string) bool {
-	for _, x := range list {
-		if x == s {
-			return true
-		}
-	}
-	return false
-}
-
-func keysSorted[V any](m map[string]V) []string {
-	keys := make([]string, 0, len(m))
-	for k := range m {
-		keys = append(keys, k)
-	}
-	sort.Strings(keys)
-	return keys
 }
 
 // changedFiles are the files that differ from what they were.

@@ -1,6 +1,7 @@
 package flows
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"strconv"
@@ -69,7 +70,9 @@ var hostConfigStep = engine.Step{
 					return "", errors.New("the system records no revision (installed from uncommitted changes?)")
 				case f[1] == "none":
 					return gitrepo.Short(f[0]) + ", with no checkout in /etc/nixos", nil
-				case f[0] != f[1] && len(f) == 3 && syncRunning(f[2]):
+				case f[0] != f[1] && len(f) == 3 && (f[2] == "activating" || f[2] == "deactivating"):
+					// A oneshot unit is activating while a sync runs, and deactivating
+					// while it is stopped.
 					// The sync moves the checkout first, then builds and switches.
 					return fmt.Sprintf("%s; the sync running now is taking it to its checkout, %s", gitrepo.Short(f[0]), gitrepo.Short(f[1])), nil
 				case f[0] != f[1]:
@@ -137,7 +140,9 @@ var hostConfigStep = engine.Step{
 				}
 				// While a sync runs, systemd has already reset its result and
 				// its exit time: they say nothing yet.
-				if state, started, _ := strings.Cut(now, " "); syncRunning(state) {
+				// A oneshot unit is activating while it runs, and deactivating while it
+				// is stopped.
+				if state, started, _ := strings.Cut(now, " "); state == "activating" || state == "deactivating" {
 					if started = strings.TrimSpace(started); started == "" || started == "n/a" {
 						return "running now", nil
 					}
@@ -256,11 +261,11 @@ func describeDelivery(record map[string]string, now time.Time) (string, error) {
 	if err != nil {
 		return "takes deliveries from the registry, and has taken none yet", nil
 	}
-	what := "delivery format " + orUnknownField(record["format"])
+	what := "delivery format " + cmp.Or(record["format"], "unknown")
 	if seq := record["seq"]; seq != "" {
 		what += ", version " + seq
 	}
-	what += ", signed " + orUnknownField(record["tagger_date"])
+	what += ", signed " + cmp.Or(record["tagger_date"], "unknown")
 	// A delivery from the inbox, which fleetmgr host deliver --protocol ssh fills.
 	if record["source"] == "local" {
 		what += ", delivered over SSH"
@@ -362,13 +367,6 @@ var hostHealthStep = engine.Step{
 	}),
 }
 
-// syncRunning says whether the sync unit's ActiveState is that of a sync
-// under way: a oneshot unit is activating while it runs, and deactivating
-// while it is stopped.
-func syncRunning(state string) bool {
-	return state == "activating" || state == "deactivating"
-}
-
 // maxSyncAgeDays is how long a host may go without a sync before it is worth
 // asking whether its timer is stopped; the timer runs daily by default. A
 // host that syncs by hand has no timer to ask about, and is not judged by it.
@@ -388,11 +386,4 @@ func syncAgeDays(line string) (int, bool) {
 		return 0, false
 	}
 	return int((up - exit/1e6) / 86400), true
-}
-
-func orUnknownField(s string) string {
-	if s == "" {
-		return "unknown"
-	}
-	return s
 }

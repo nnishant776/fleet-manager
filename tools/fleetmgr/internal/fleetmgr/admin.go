@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/engine"
@@ -104,7 +105,7 @@ func KnowHostKey(x *engine.Ctx) error {
 		return err
 	}
 	// ssh-keygen finds nothing in a file that is not there.
-	for _, f := range append(append([]string{}, t.UserFiles...), t.GlobalFiles...) {
+	for _, f := range slices.Concat(t.UserFiles, t.GlobalFiles) {
 		if _, err := engine.Cmd("ssh-keygen", "-F", t.KeyName, "-f", f).RunQuiet(x); err == nil {
 			x.UI.OK("this machine knows " + x.Value("address") + "'s host key, in " + f)
 			return nil

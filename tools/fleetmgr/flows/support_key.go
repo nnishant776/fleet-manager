@@ -44,11 +44,11 @@ var SupportKeyRotate = &engine.Flow{
 		addressInput,
 		{Name: "old-key", Prompt: "The key support takes today", Help: "Its private key file, or the .pub of a key your agent holds"},
 		{Name: "new-key", Prompt: "Where the new key goes", Help: "A private key file; made unless it, or its .pub, is there"},
-		kindInput("kind"),
+		kindInput,
 		fromInput,
 	},
 	Needs: []string{"ssh", "ssh-keygen", "ssh-add"},
-	Steps: joinSteps(
+	Steps: slices.Concat(
 		[]engine.Step{cloneSync, signersCheck},
 		[]engine.Step{checkInventoryStep, supportLetsYouIn("old-key", ""), pinCheckStep("kind"), makeKeyStep("new-key", "kind"), addKeyStep("new-key")},
 		pushInventorySteps("support_added", ", with the new key"),

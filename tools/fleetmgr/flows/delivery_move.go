@@ -12,8 +12,11 @@ package flows
 import (
 	"errors"
 	"fmt"
+	"maps"
 	"os"
+	"path"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/delivery"
@@ -29,7 +32,7 @@ func registryMoveEdits(files map[string][]byte, to, fleet string) ([]folderChang
 	urlPath := []string{"conf", "fleet", "delivery", "url"}
 	var changes []folderChange
 	var urls, ids []string
-	for _, name := range keysSorted(files) {
+	for _, name := range slices.Sorted(maps.Keys(files)) {
 		f, err := nixedit.Parse(files[name])
 		if err != nil {
 			return nil, fmt.Errorf("%s: %w", name, err)
@@ -113,7 +116,7 @@ func writeRegistryMove(x *engine.Ctx, rel string, s deliverySettings, to string)
 	x.UI.Text(host + " takes its configuration from " + s.URL + ", and is to take it from " + to + ", with its id, " + s.ID + ".")
 	var paths []string
 	for _, c := range ch {
-		paths = append(paths, rel+"/"+c.name)
+		paths = append(paths, path.Join(rel, c.name))
 		x.UI.Text(rel + "/" + c.name + ", as it becomes:\n\n" + string(c.text))
 	}
 	if ok, err := x.Approve("Give " + host + " the registry " + to + " in " + rel + "?"); !ok || err != nil {

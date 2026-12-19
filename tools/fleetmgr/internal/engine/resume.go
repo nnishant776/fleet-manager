@@ -7,7 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
-	"sort"
+	"slices"
 	"strings"
 	"time"
 
@@ -218,7 +218,7 @@ func ListUnfinished(now time.Time) []Unfinished {
 			out = append(out, *u)
 		}
 	}
-	sort.Slice(out, func(i, j int) bool { return out[i].When.After(out[j].When) })
+	slices.SortFunc(out, func(a, b Unfinished) int { return b.When.Compare(a.When) })
 	return out
 }
 

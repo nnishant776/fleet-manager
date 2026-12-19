@@ -1,6 +1,7 @@
 package engine
 
 import (
+	"cmp"
 	"regexp"
 	"strings"
 
@@ -48,7 +49,8 @@ func Describe(f *Flow) Doc {
 		d.Usage += "..."
 	}
 	for _, in := range f.Inputs {
-		fd := FlagDoc{Long: "--" + in.Name, Short: in.Short, Help: in.FlagHelp()}
+		// A flag says what its value is; prompts are questions.
+		fd := FlagDoc{Long: "--" + in.Name, Short: in.Short, Help: cmp.Or(in.Help, in.Prompt)}
 		if in.Secret {
 			fd.Long, fd.Short = "--"+in.Name+"-stdin", ""
 			fd.Help = "read the " + in.Name + " from standard input, instead of being asked. " + fd.Help
@@ -144,15 +146,6 @@ func shows(a Action) []show {
 		return all
 	}
 	return nil
-}
-
-// FlagHelp is what a flag says about its value: its help, else its prompt.
-// The flag says what the value is; prompts are questions.
-func (self Input) FlagHelp() string {
-	if self.Help != "" {
-		return self.Help
-	}
-	return self.Prompt
 }
 
 // RestArg is the name of the last positional argument when the flow lets it

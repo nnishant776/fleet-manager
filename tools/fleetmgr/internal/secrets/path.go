@@ -2,6 +2,7 @@ package secrets
 
 import (
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 
@@ -51,11 +52,7 @@ func CheckPlace(doc map[string]any, name string) error {
 		inner, isGroup := v.(map[string]any)
 		if i == len(parts)-1 {
 			if isGroup {
-				var names []string
-				for k := range inner {
-					names = append(names, k)
-				}
-				slices.Sort(names)
+				names := slices.Sorted(maps.Keys(inner))
 				return fmt.Errorf("%s holds secrets of its own (%s), which one value would replace; name one of them, as %s/%s",
 					here, strings.Join(names, ", "), here, names[0])
 			}

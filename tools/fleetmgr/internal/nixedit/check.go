@@ -2,12 +2,13 @@ package nixedit
 
 import (
 	"bytes"
+	"cmp"
 	"errors"
 	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
-	"sort"
+	"slices"
 	"strings"
 	"sync"
 )
@@ -182,17 +183,11 @@ func Bracket(f *File) []byte {
 	walk(f.Root())
 	opens := append([]span(nil), spans...)
 	closes := append([]span(nil), spans...)
-	sort.SliceStable(opens, func(i, j int) bool {
-		if opens[i].s != opens[j].s {
-			return opens[i].s < opens[j].s
-		}
-		return opens[i].e > opens[j].e
+	slices.SortStableFunc(opens, func(a, b span) int {
+		return cmp.Or(cmp.Compare(a.s, b.s), cmp.Compare(b.e, a.e))
 	})
-	sort.SliceStable(closes, func(i, j int) bool {
-		if closes[i].e != closes[j].e {
-			return closes[i].e < closes[j].e
-		}
-		return closes[i].s > closes[j].s
+	slices.SortStableFunc(closes, func(a, b span) int {
+		return cmp.Or(cmp.Compare(a.e, b.e), cmp.Compare(b.s, a.s))
 	})
 	src := f.Src
 	out := make([]byte, 0, len(src)+2*len(spans))

@@ -46,12 +46,6 @@ func UnverifiedCommits(x *engine.Ctx, dir, signers, base, tip string) ([]string,
 	return bad, err
 }
 
-// CountCommits is how many commits base..tip holds.
-func CountCommits(x *engine.Ctx, dir, base, tip string) (int, error) {
-	_, n, err := RangeSignatures(x, dir, "", base, tip)
-	return n, err
-}
-
 // checkRangeSigned refuses to take origin's main, at tip, over commits no key of
 // the clone's own signers file signed. The commit you trusted last is where the
 // range starts; without one (first use) or when it is not an ancestor of tip,

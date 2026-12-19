@@ -6,6 +6,7 @@
 package cli
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -124,7 +125,8 @@ func command(f *engine.Flow, opts *engine.Options, run runFunc) *cobra.Command {
 		},
 	}
 	for _, in := range f.Inputs {
-		help := in.FlagHelp()
+		// A flag says what its value is; prompts are questions.
+		help := cmp.Or(in.Help, in.Prompt)
 		if in.Secret {
 			b := false
 			stdin[in.Name] = &b

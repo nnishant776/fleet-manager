@@ -20,22 +20,19 @@ import (
 // their commits, and the enrollment file that gives the maintainer the public
 // halves. user init makes them; the other user commands use them.
 
-// loginName is the name of the person running fleetmgr, which is the default
-// user of the user commands.
-func loginName() string {
-	if u, err := user.Current(); err == nil {
-		return u.Username
-	}
-	return os.Getenv("USER")
-}
-
 // ownUserName is the user whose branch a user command works on: the login
 // name unless --user says otherwise.
 func ownUserName() engine.Input {
 	in := secrets.UserName()
 	in.Prompt = "Which user are you?"
 	in.Help = "The user's name: lowercase letters, digits and '-'; your login name by default"
-	in.Default = func(*engine.Ctx) (string, error) { return loginName(), nil }
+	// The name of the person running fleetmgr.
+	in.Default = func(*engine.Ctx) (string, error) {
+		if u, err := user.Current(); err == nil {
+			return u.Username, nil
+		}
+		return os.Getenv("USER"), nil
+	}
 	return in
 }
 

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 	"strings"
 
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/engine"
@@ -410,7 +411,7 @@ func currentKeys(x *engine.Ctx, key string) (string, error) {
 		return "", err
 	}
 	if !x.Options.DryRun {
-		if _, err := os.Stat(x.Value("work") + "/" + file); err != nil {
+		if _, err := os.Stat(filepath.Join(x.Value("work"), file)); err != nil {
 			return "", nil
 		}
 	}

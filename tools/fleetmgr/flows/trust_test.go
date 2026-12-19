@@ -4,6 +4,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -180,13 +181,16 @@ func TestCommandsWarnWhenTheCheckoutsKeysDiffer(t *testing.T) {
 func TestEveryCommandWithAFlakeComparesKeysFirst(t *testing.T) {
 	for _, f := range All() {
 		name := strings.Join(f.Path, " ")
-		if !hasInput(f, "flake") && !hasInput(f, "repo") {
+		has := func(name string) bool {
+			return slices.ContainsFunc(f.Inputs, func(in engine.Input) bool { return in.Name == name })
+		}
+		if !has("flake") && !has("repo") {
 			continue
 		}
 		if f.Steps[0].Title != cloneSync.Title {
 			t.Errorf("fleetmgr %s starts with %q", name, f.Steps[0].Title)
 		}
-		if f == TrustSigners || !hasInput(f, "flake") {
+		if f == TrustSigners || !has("flake") {
 			continue
 		}
 		if f.Steps[1].Title != signersCheck.Title {

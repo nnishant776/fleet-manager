@@ -4,9 +4,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/engine"
@@ -117,11 +119,11 @@ func (self *hostNix) verify(x *engine.Ctx) error {
 			if info.HasValue && !jsonEqual(info.Value, r.value) {
 				return fmt.Errorf("%s evaluates to %s, not %s, after the change", p, oneLine(string(info.Value)), oneLine(nixedit.Render(r.value)))
 			}
-			if !contains(info.Files, r.file) {
+			if !slices.Contains(info.Files, r.file) {
 				return fmt.Errorf("%s does not come from %s after the change, but from %s", p, r.file, strings.Join(info.Files, ", "))
 			}
 		case opUnset:
-			if contains(info.Files, r.file) {
+			if slices.Contains(info.Files, r.file) {
 				return fmt.Errorf("%s still comes from %s after the change", p, r.file)
 			}
 		case opAdd:
@@ -247,7 +249,7 @@ func (self *hostNix) Commit(x *engine.Ctx, subject, body string) error {
 	files := self.changedFiles()
 	if len(self.fmtd) > 0 {
 		var laid []string
-		for _, rel := range keysSorted(self.fmtd) {
+		for _, rel := range slices.Sorted(maps.Keys(self.fmtd)) {
 			if err := os.WriteFile(filepath.Join(self.flake, filepath.FromSlash(rel)), self.fmtd[rel], 0o644); err != nil {
 				self.restore(x, files)
 				return err

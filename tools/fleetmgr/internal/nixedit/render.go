@@ -2,8 +2,9 @@ package nixedit
 
 import (
 	"fmt"
+	"maps"
 	"regexp"
-	"sort"
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -164,18 +165,13 @@ func render(b *strings.Builder, v any, indent string) {
 			if needsParens(e) {
 				s = "(" + s + ")"
 			}
-			b.WriteString(reindent(s, indent+"  "))
+			b.WriteString(strings.ReplaceAll(s, "\n", "\n"+indent+"  "))
 			b.WriteString("\n")
 		}
 		b.WriteString(indent + "]")
 	case map[string]string:
-		keys := make([]string, 0, len(x))
-		for k := range x {
-			keys = append(keys, k)
-		}
-		sort.Strings(keys)
 		var a Attrs
-		for _, k := range keys {
+		for _, k := range slices.Sorted(maps.Keys(x)) {
 			a.Set(x[k], k)
 		}
 		render(b, a, indent)
@@ -205,11 +201,6 @@ func writeEntry(b *strings.Builder, e Entry, indent string) {
 	render(&vb, e.Value, indent)
 	b.WriteString(vb.String())
 	b.WriteString(";\n")
-}
-
-// reindent indents every line of s after the first.
-func reindent(s, indent string) string {
-	return strings.ReplaceAll(s, "\n", "\n"+indent)
 }
 
 // needsParens says whether v, rendered, is an application that a list

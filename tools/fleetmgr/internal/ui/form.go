@@ -247,12 +247,6 @@ func (self *formModel) value(i int) string {
 	return self.st(i).Default
 }
 
-// isDefault says whether a field shows its default.
-func (self *formModel) isDefault(i int) bool {
-	v, ok := self.given1(i)
-	return !ok || v == self.st(i).Default
-}
-
 // errOf is what is wrong with a field's value, if anything: as it is typed,
 // then as Work found it; nothing before Work has said what the defaults are.
 func (self *formModel) errOf(i int) string {
@@ -381,10 +375,6 @@ func (self *formModel) reset(i int) tea.Cmd {
 	return self.changed()
 }
 
-func (self *formModel) toggle(i int) tea.Cmd {
-	return self.set(i, strconv.FormatBool(self.value(i) != "true"))
-}
-
 // radio moves a radio field's choice by d, around the ends when wrap.
 func (self *formModel) radio(i, d int, wrap bool) tea.Cmd {
 	opts := self.fields[i].Options
@@ -474,7 +464,7 @@ func (self *formModel) key(msg tea.KeyPressMsg) (tea.Cmd, formAction) {
 		switch field.Kind {
 		case SwitchField:
 			if k == "enter" || k == " " || k == "space" {
-				return self.toggle(i), stay
+				return self.set(i, strconv.FormatBool(self.value(i) != "true")), stay
 			}
 		case RadioField:
 			switch k {
@@ -799,10 +789,11 @@ func (self *menuModel) fieldValue(i, w int) (plain, styled []string) {
 		p = self.cut(p, w)
 		return []string{p}, []string{s.Render(p)}
 	}
-	if _, ok := f.given1(i); !ok && f.state == nil {
+	given, ok := f.given1(i)
+	if !ok && f.state == nil {
 		return one(self.look.Glyphs().Ellipsis, dim)
 	}
-	shownDefault := f.isDefault(i) && v != ""
+	shownDefault := (!ok || given == f.st(i).Default) && v != ""
 	switch fd.Kind {
 	case SwitchField:
 		box := "[ ]"

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -55,7 +56,7 @@ type secretsUsers struct {
 	listingHosts []string       // user-retire: the hosts that list the user
 }
 
-func userFilePath(user, host string) string { return "users/" + user + "/" + host + ".yaml" }
+func userFilePath(user, host string) string { return path.Join("users", user, host+".yaml") }
 
 // SecretsUserEnroll lists a user on hosts and moves their files to their branch.
 var SecretsUserEnroll = &engine.Flow{

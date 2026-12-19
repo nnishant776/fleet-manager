@@ -2,12 +2,14 @@ package flows
 
 import (
 	"fmt"
-	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/nixedit"
+	"maps"
 	"os"
 	"path"
 	"path/filepath"
-	"sort"
+	"slices"
 	"strings"
+
+	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/nixedit"
 )
 
 // machineFacts is what fleetmgr host adopt reads from a machine that runs no
@@ -321,19 +323,9 @@ func adoptFiles(f machineFacts, s fleetSettings, copy bool) (map[string][]byte, 
 	return files, nil
 }
 
-// sortedPaths are a folder's paths in order, for showing.
-func sortedPaths(files map[string][]byte) []string {
-	var paths []string
-	for p := range files {
-		paths = append(paths, p)
-	}
-	sort.Strings(paths)
-	return paths
-}
-
 // writeHostFolder writes the files under root, making the folders they need.
 func writeHostFolder(root string, files map[string][]byte) error {
-	for _, p := range sortedPaths(files) {
+	for _, p := range slices.Sorted(maps.Keys(files)) {
 		dest := filepath.Join(root, filepath.FromSlash(p))
 		if err := os.MkdirAll(filepath.Dir(dest), 0o755); err != nil {
 			return err

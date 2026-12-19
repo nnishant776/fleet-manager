@@ -51,15 +51,6 @@ var allHostsInput = engine.Input{
 	Default: func(*engine.Ctx) (string, error) { return "false", nil },
 }
 
-// ownFlakeInput is where the configuration repository's keys are found: the
-// checkout whose origin names the copy of its signers you trust, if any.
-func ownFlakeInput() engine.Input {
-	in := fleetmgr.FlakeInput
-	in.Optional = true
-	in.Help = "A checkout of the configuration repository, whose origin names your copy of its signers (fleetmgr trust signers); defaults to this directory's flake, then /etc/nixos. Not needed with --signers"
-	return in
-}
-
 var signersInput = engine.Input{
 	Name: "signers", Prompt: "Signers file", Optional: true,
 	Help:    "An allowed_signers file to check your branch's newest commit against, besides your own key; by default your copy of the configuration repository's",
@@ -71,8 +62,13 @@ var signersInput = engine.Input{
 func userEditFlow(f engine.Flow, e userEdit) *engine.Flow {
 	f.Rest = true
 	f.Args = append(f.Args, "host")
+	// ownFlake is where the configuration repository's keys are found: the
+	// checkout whose origin names the copy of its signers you trust, if any.
+	ownFlake := fleetmgr.FlakeInput
+	ownFlake.Optional = true
+	ownFlake.Help = "A checkout of the configuration repository, whose origin names your copy of its signers (fleetmgr trust signers); defaults to this directory's flake, then /etc/nixos. Not needed with --signers"
 	f.Inputs = append(append([]engine.Input{secrets.RepoInput, ownUserName()}, e.inputs...),
-		hostsInput, allHostsInput, identityInput, signingKeyInput, enrollInput, ownFlakeInput(), signersInput)
+		hostsInput, allHostsInput, identityInput, signingKeyInput, enrollInput, ownFlake, signersInput)
 	f.Needs = append([]string{"git", "sops", "age", "ssh-keygen"}, f.Needs...)
 	steps := append([]engine.Step{cloneSync, signersCheck}, e.pre...)
 	steps = append(steps,

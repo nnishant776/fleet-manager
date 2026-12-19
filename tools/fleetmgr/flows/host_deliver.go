@@ -14,10 +14,11 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"maps"
 	"net/http"
 	"os"
 	"path/filepath"
-	"sort"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -420,11 +421,7 @@ func (self *deliveryRun) build(h *deliveryHost) ([]byte, error) {
 		return nil, err
 	}
 	want := self.refsOf(h)
-	var names []string
-	for ref := range want {
-		names = append(names, ref)
-	}
-	sort.Strings(names)
+	names := slices.Sorted(maps.Keys(want))
 	if _, err := fleetmgr.GitRead(bare, append([]string{"bundle", "create", "-q", file}, names...)...).OK("bundled " + strconv.Itoa(len(names)) + " refs").Run(x); err != nil {
 		return nil, err
 	}
@@ -608,13 +605,19 @@ func (self *deliveryRun) report() error {
 			if h.leaving {
 				line += ", its last: it moves back to the forge"
 			}
-			lines = append(lines, line+self.pendingNote(h))
+			if h.pending {
+				line += "; its manifest is not on origin yet: the next host deliver pushes it"
+			}
+			lines = append(lines, line)
 		case "sent":
 			line := fmt.Sprintf("%s: delivered over SSH %d, and it took it", h.name, h.size)
 			if h.leaving {
 				line += ", its last: it moves back to the forge"
 			}
-			lines = append(lines, line+self.pendingNote(h))
+			if h.pending {
+				line += "; its manifest is not on origin yet: the next host deliver pushes it"
+			}
+			lines = append(lines, line)
 		case "none":
 		case "moved":
 			lines = append(lines, h.name+": moved back to the forge, and its manifest delivery/"+h.name+" is removed")

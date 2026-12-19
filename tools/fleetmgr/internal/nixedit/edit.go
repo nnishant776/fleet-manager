@@ -1,10 +1,11 @@
 package nixedit
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"reflect"
-	"sort"
+	"slices"
 	"strings"
 )
 
@@ -17,7 +18,7 @@ type Edit struct {
 // Apply makes the edits, which must not overlap.
 func Apply(src []byte, edits ...Edit) ([]byte, error) {
 	es := append([]Edit(nil), edits...)
-	sort.Slice(es, func(i, j int) bool { return es[i].Start < es[j].Start })
+	slices.SortFunc(es, func(a, b Edit) int { return cmp.Compare(a.Start, b.Start) })
 	var out []byte
 	pos := 0
 	for _, e := range es {

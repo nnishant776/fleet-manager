@@ -1,8 +1,11 @@
 package flows
 
 import (
+	"slices"
 	"strings"
 	"testing"
+
+	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/engine"
 )
 
 // Every flow that takes a checkout or a repository starts by bringing the
@@ -12,11 +15,14 @@ import (
 // this holds every flow to it, a new one too.
 func TestFlowsStartWithTheCloneAndTheSignersCheck(t *testing.T) {
 	for _, f := range All() {
+		has := func(name string) bool {
+			return slices.ContainsFunc(f.Inputs, func(in engine.Input) bool { return in.Name == name })
+		}
 		var want []string
-		if hasInput(f, "flake") || hasInput(f, "repo") {
+		if has("flake") || has("repo") {
 			want = append(want, cloneSync.Title)
 		}
-		if f != TrustSigners && hasInput(f, "flake") {
+		if f != TrustSigners && has("flake") {
 			want = append(want, signersCheck.Title)
 		}
 		name := strings.Join(f.Path, " ")

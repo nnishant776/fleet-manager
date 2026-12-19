@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -57,7 +58,7 @@ var HostAdopt = &engine.Flow{
 		"A personal machine of the inventory is refused: its owner is adopted with fleetmgr host adopt-owner.",
 	Example: "  fleetmgr host adopt laptop3 --address 192.0.2.20 --admin alice --skeleton --flake inventory --repo secrets",
 	Args:    []string{"host"},
-	Inputs: joinInputs(
+	Inputs: slices.Concat(
 		[]engine.Input{
 			fleetmgr.FlakeInput,
 			{Name: "host", Prompt: "Which host?", Pattern: secrets.NamePattern,
@@ -71,7 +72,7 @@ var HostAdopt = &engine.Flow{
 	),
 	Needs:   []string{"git", "nix", "tar", "ssh", "ssh-agent", "ssh-add", "ssh-keyscan", "sops", "age", "ssh-keygen"},
 	Cleanup: fleetmgr.StopAgent,
-	Steps:   joinSteps([]engine.Step{cloneSync, signersCheck}, machineSteps, machineSwitchSteps, deployKeysRemovalSteps, []engine.Step{machineNextStep}),
+	Steps:   slices.Concat([]engine.Step{cloneSync, signersCheck}, machineSteps, machineSwitchSteps, deployKeysRemovalSteps, []engine.Step{machineNextStep}),
 }
 
 // HostAdoptOwner brings a personal machine's owner under the fleet: it reads
@@ -108,7 +109,7 @@ var HostAdoptOwner = &engine.Flow{
 	},
 	Needs:   []string{"git", "nix", "tar", "ssh", "ssh-agent", "ssh-add", "ssh-keyscan", "sops", "age", "ssh-keygen"},
 	Cleanup: fleetmgr.StopAgent,
-	Steps:   joinSteps([]engine.Step{cloneSync, signersCheck}, ownerAdoptSteps),
+	Steps:   slices.Concat([]engine.Step{cloneSync, signersCheck}, ownerAdoptSteps),
 }
 
 // adoptAddressInput and supportUserInput are the inputs both adopt flows

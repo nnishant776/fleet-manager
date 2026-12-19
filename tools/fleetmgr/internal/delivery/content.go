@@ -7,7 +7,7 @@ import (
 	"encoding/hex"
 	"io"
 	"regexp"
-	"sort"
+	"slices"
 )
 
 const (
@@ -42,7 +42,7 @@ func ContentID(refs map[string]string, recipient string) string {
 	for ref, obj := range refs {
 		lines = append(lines, ref+" "+obj+"\n")
 	}
-	sort.Strings(lines)
+	slices.Sort(lines)
 	h := sha256.New()
 	for _, l := range lines {
 		io.WriteString(h, l)

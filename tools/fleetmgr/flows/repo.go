@@ -2,9 +2,11 @@ package flows
 
 import (
 	"fmt"
+	"maps"
 	"os"
+	"path"
 	"path/filepath"
-	"sort"
+	"slices"
 	"strings"
 
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/engine"
@@ -52,7 +54,7 @@ func nameFromAddress(x *engine.Ctx) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return strings.ToLower(id[strings.LastIndex(id, "/")+1:]), nil
+	return strings.ToLower(path.Base(id)), nil
 }
 
 // addedRepos sorts the named repositories: fleet-manager's name, the ones
@@ -60,11 +62,7 @@ func nameFromAddress(x *engine.Ctx) (string, error) {
 // which borrow another's keys (the secrets repository).
 func addedRepos(names map[string]string) (fm string, inventories, others []string) {
 	upstream, _ := trust.RepoID(fleetmgr.UpstreamURL)
-	var all []string
-	for n := range names {
-		all = append(all, n)
-	}
-	sort.Strings(all)
+	all := slices.Sorted(maps.Keys(names))
 	for _, n := range all {
 		clone, err := fleetmgr.ClonePathOfID(names[n])
 		switch {
@@ -376,7 +374,7 @@ func chooseSignersFrom(x *engine.Ctx, names map[string]string) (string, error) {
 			choices = append(choices, n)
 		}
 	}
-	sort.Strings(choices)
+	slices.Sort(choices)
 	id := x.Value("repo_id")
 	if len(choices) == 0 {
 		return "", fmt.Errorf("%s has no fleet/allowed_signers, so its commits are checked against the keys of another repository, "+
@@ -511,13 +509,6 @@ var RepoList = &engine.Flow{
 	}},
 }
 
-func shortHash(c string) string {
-	if len(c) > 12 {
-		return c[:12]
-	}
-	return c
-}
-
 func listRepos(x *engine.Ctx) error {
 	names, err := fleetmgr.ReadNames()
 	if err != nil {
@@ -529,7 +520,7 @@ func listRepos(x *engine.Ctx) error {
 		byName = append(byName, n)
 		named[id] = true
 	}
-	sort.Strings(byName)
+	slices.Sort(byName)
 	var lines []string
 	for _, n := range byName {
 		id := names[n]
@@ -543,7 +534,7 @@ func listRepos(x *engine.Ctx) error {
 				address = o
 			}
 			if h, err := engine.Silently(x, nil, "git", "-C", clone, "rev-parse", "HEAD"); err == nil && h != "" {
-				at = shortHash(h)
+				at = h[:min(12, len(h))]
 			}
 		}
 		lines = append(lines, n, "  repository  "+id, "  address     "+address, "  clone       "+clone)
@@ -579,18 +570,14 @@ func listRepos(x *engine.Ctx) error {
 }
 
 func trustedLines(recs map[string]string) []string {
-	var branches []string
-	for b := range recs {
-		branches = append(branches, b)
-	}
-	sort.Strings(branches)
+	branches := slices.Sorted(maps.Keys(recs))
 	var lines []string
 	for i, b := range branches {
 		label := "  trusted     "
 		if i > 0 {
 			label = "              "
 		}
-		lines = append(lines, label+b+" "+shortHash(recs[b]))
+		lines = append(lines, label+b+" "+recs[b][:min(12, len(recs[b]))])
 	}
 	return lines
 }

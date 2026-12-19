@@ -2,7 +2,6 @@ package secrets
 
 import (
 	"runtime"
-	"slices"
 	"strings"
 
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/engine"
@@ -27,17 +26,4 @@ func SopsKey(identity string) engine.HiddenEnv {
 		return engine.HiddenEnv{Entry: sopsKeyFileEnv + "=" + identity, To: []string{"sops"}, File: true}
 	}
 	return engine.HiddenEnv{Entry: sopsKeyEnv + "=" + identity, To: []string{"sops"}}
-}
-
-// isSopsKey says whether h is an identity for sops (SopsKey, or one from
-// before it).
-func isSopsKey(h engine.HiddenEnv) bool {
-	return slices.Contains(h.To, "sops") &&
-		(strings.HasPrefix(h.Entry, sopsKeyEnv+"=") || strings.HasPrefix(h.Entry, sopsKeyFileEnv+"="))
-}
-
-// sopsKeyVar is the variable an entry of SopsKey sets.
-func sopsKeyVar(h engine.HiddenEnv) string {
-	name, _, _ := strings.Cut(h.Entry, "=")
-	return name
 }

@@ -76,12 +76,14 @@ func ParseTime(s string) (time.Time, error) {
 
 // Check says what is wrong with a manifest's fields, if anything.
 func (self Manifest) Check() error {
+	// The store is where a host fetches from: an oci://<registry>/<repository>.
+	_, registryErr := ParseOCI(self.Store)
 	switch {
 	case !ValidHost(self.Host):
 		return fmt.Errorf("host %q is not a host's name", self.Host)
 	case !ValidID(self.ID):
 		return fmt.Errorf("id %q is not 32 hex digits", self.ID)
-	case !validRegistry(self.Store):
+	case registryErr != nil:
 		return fmt.Errorf("registry %q is not an oci:// address on one line", self.Store)
 	case !ValidCommit(self.Config):
 		return fmt.Errorf("config %q is not a commit", self.Config)
@@ -103,16 +105,6 @@ func (self Manifest) Check() error {
 		seen[u.User] = true
 	}
 	return nil
-}
-
-// validRegistry is where a host fetches from, as a manifest may hold it: a
-// registry's oci://<registry>/<repository> (oci.go).
-func validRegistry(s string) bool {
-	if !IsOCI(s) {
-		return false
-	}
-	_, err := ParseOCI(s)
-	return err == nil
 }
 
 // Text is the manifest as the tag's message: exactly the fields, one per

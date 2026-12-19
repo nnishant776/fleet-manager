@@ -122,7 +122,7 @@ var HostEnroll = &engine.Flow{
 	},
 	Needs:   []string{"ssh", "ssh-agent", "ssh-add", "ssh-keygen", "ssh-keyscan", "git", "sops", "age"},
 	Cleanup: fleetmgr.StopAgent,
-	Steps: joinSteps([]engine.Step{cloneSync, signersCheck}, enrollDeliverySteps, []engine.Step{knowHostKeyStep, adminKeyStep, adminSudoStep}, enrollIdentitySteps,
+	Steps: slices.Concat([]engine.Step{cloneSync, signersCheck}, enrollDeliverySteps, []engine.Step{knowHostKeyStep, adminKeyStep, adminSudoStep}, enrollIdentitySteps,
 		[]engine.Step{deliverEnrolledStep}, enrollChecksSteps, trialSwitchSteps(needsSwitch), forgeSteps, moveSteps, enrollFinishSteps, deployKeysRemovalSteps),
 }
 
@@ -710,7 +710,9 @@ func copyEnrollmentWith(x *engine.Ctx, on func(string) *engine.Command) error {
 		if x.Options.DryRun {
 			x.UI.Note("dry run: the file names no bundle key, which a real run's init makes")
 		} else {
-			return noBundleKey(x.Value("host"))
+			// Stops the run: a host that took deliveries without one could open none of
+			// them.
+			return fmt.Errorf("the enrollment file from %s names no bundle key: sync %s to the inventory's pin (fleetmgr host sync %s), then run this again", x.Value("host"), x.Value("host"), x.Value("host"))
 		}
 	}
 	// A host that fetches from the forge fetches its secrets with its deploy
@@ -730,13 +732,6 @@ func copyEnrollmentWith(x *engine.Ctx, on func(string) *engine.Command) error {
 	}
 	x.UI.OK("copied to " + path + ", checksum " + remote[:16] + "… on both sides")
 	return nil
-}
-
-// noBundleKey is the error for an enrollment file that names no bundle key,
-// which stops the run: a host that took deliveries without one could open
-// none of them.
-func noBundleKey(host string) error {
-	return fmt.Errorf("the enrollment file from %s names no bundle key: sync %s to the inventory's pin (fleetmgr host sync %s), then run this again", host, host, host)
 }
 
 // cutLast splits off the last line.

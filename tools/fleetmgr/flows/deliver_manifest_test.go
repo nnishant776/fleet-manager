@@ -190,7 +190,11 @@ func (self *dlFixture) run(ci, renew bool) *deliveryHost {
 	self.out.Reset()
 	r := &deliveryRun{x: self.ctx(), flake: self.inv, origin: self.invAddr, signers: self.signers, repo: self.sec, ci: ci, renew: renew, now: self.now}
 	r.addHosts(self.settings, []string{"desk1"}, false)
-	if err := r.makeManifests(); err != nil {
+	err := r.fetchAll()
+	if err == nil {
+		err = r.manifests()
+	}
+	if err != nil {
 		self.t.Fatalf("%v\n%s", err, self.out)
 	}
 	self.lastRun = r

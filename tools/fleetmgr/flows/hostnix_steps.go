@@ -8,6 +8,7 @@ package flows
 import (
 	"errors"
 	"fmt"
+	"path"
 	"strings"
 
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/engine"
@@ -35,7 +36,7 @@ func checkHostInInventory(x *engine.Ctx) error {
 		return err
 	}
 	x.Values["imp_hosts_dir"], x.Values["imp_host_branches"] = hosts, fmt.Sprint(branches)
-	rel := hosts + "/" + x.Value("host")
+	rel := path.Join(hosts, x.Value("host"))
 	x.Values["imp_paths"] = rel
 	if tracked, _ := engine.Silently(x, nil, "git", "-C", x.Value("flake"), "ls-files", "--", rel); tracked == "" {
 		return fmt.Errorf("%s is not in the inventory (%s)", x.Value("host"), rel)

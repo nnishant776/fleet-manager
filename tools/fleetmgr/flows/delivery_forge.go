@@ -13,7 +13,9 @@ package flows
 import (
 	"errors"
 	"fmt"
+	"maps"
 	"os"
+	"path"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -144,7 +146,7 @@ func removeEnrollDelivery(x *engine.Ctx) error {
 		return err
 	}
 	host, flake := x.Value("host"), x.Value("flake")
-	rel := hosts + "/" + host
+	rel := path.Join(hosts, host)
 	x.Values["imp_paths"], x.Values["imp_host_branches"] = rel, fmt.Sprint(l.HostBranches)
 	files, err := hostFolderFiles(filepath.Join(flake, filepath.FromSlash(rel)))
 	if err != nil {
@@ -164,7 +166,7 @@ func removeEnrollDelivery(x *engine.Ctx) error {
 	}
 	var paths []string
 	for _, c := range ch {
-		paths = append(paths, rel+"/"+c.name)
+		paths = append(paths, path.Join(rel, c.name))
 		if c.remove {
 			x.UI.Text(rel + "/" + c.name + " goes: it sets nothing but conf.fleet.delivery.")
 		} else {
@@ -239,7 +241,7 @@ type folderChange struct {
 // whether one of them does.
 func deliveryRemoval(files map[string][]byte) (changes []folderChange, maybes []string, err error) {
 	path := []string{"conf", "fleet", "delivery"}
-	for _, name := range keysSorted(files) {
+	for _, name := range slices.Sorted(maps.Keys(files)) {
 		src := files[name]
 		f, err := nixedit.Parse(src)
 		if err != nil {

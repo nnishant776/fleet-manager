@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -390,7 +391,7 @@ func (self *UI) Pick(title, help string, options []string, def, otherLabel strin
 		return v, nil
 	}
 	value := def
-	labels := padded(append(append([]string{}, options...), otherLabel))
+	labels := padded(slices.Concat(options, []string{otherLabel}))
 	opts := make([]huh.Option[string], len(options)+1)
 	for i, o := range options {
 		opts[i] = huh.NewOption(labels[i], o)

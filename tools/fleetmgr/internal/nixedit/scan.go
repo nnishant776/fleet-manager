@@ -2,6 +2,7 @@ package nixedit
 
 import (
 	"errors"
+	"slices"
 	"strings"
 )
 
@@ -77,7 +78,7 @@ func (self *File) Find(path []string) []Spot {
 		return nil
 	}
 	var out []Spot
-	self.walk(root, append(append([]string(nil), pre...), path...), under, Node{}, &out)
+	self.walk(root, slices.Concat(pre, path), under, Node{}, &out)
 	return out
 }
 
@@ -216,7 +217,7 @@ func (self *File) insertionSet(path []string) (set Node, rest []string, err erro
 	if root.Kind() != "attrset_expression" {
 		return Node{}, nil, ErrNoPlace
 	}
-	set, rest = root, append(append([]string(nil), pre...), path...)
+	set, rest = root, slices.Concat(pre, path)
 	for {
 		next, consumed := Node{}, 0
 		for _, b := range bindings(set) {

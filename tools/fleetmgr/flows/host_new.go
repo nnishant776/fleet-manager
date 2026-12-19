@@ -4,7 +4,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
+	"path"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -107,7 +109,7 @@ var HostNew = &engine.Flow{
 			Help: "Run with each public key on stdin, instead of the forge's API or the web page; for scripts"},
 	},
 	Needs: []string{"git", "nix", "sops", "age", "ssh-keygen", "mkpasswd"},
-	Steps: joinSteps([]engine.Step{cloneSync, signersCheck}, newHostPart1, installPrepSteps(true), newHostPart2),
+	Steps: slices.Concat([]engine.Step{cloneSync, signersCheck}, newHostPart1, installPrepSteps(true), newHostPart2),
 }
 
 // newAccountPattern is an account as --account gives it.
@@ -273,7 +275,7 @@ func checkNewHostTarget(x *engine.Ctx) error {
 		return newHostDelivery(x)
 	}
 	added, _ := engine.Silently(x, nil, "git", "-C", x.Value("flake"), "log", "--diff-filter=A", "--format=%s", "--",
-		x.Value("imp_paths")+"/default.nix")
+		path.Join(x.Value("imp_paths"), "default.nix"))
 	lines := strings.Split(strings.TrimSpace(added), "\n")
 	if lines[len(lines)-1] != newHostSubject(x.Value("host")) {
 		return fmt.Errorf("%s is in the inventory already, and fleetmgr host new did not add it: pick another name, or bring a running machine in with fleetmgr host enroll or host adopt", x.Value("host"))
@@ -400,17 +402,18 @@ func writeNewHostFolder(x *engine.Ctx) error {
 	if err := layOutHostFiles(rel, files); err != nil {
 		return err
 	}
-	for _, name := range keysSorted(files) {
+	names := slices.Sorted(maps.Keys(files))
+	for _, name := range names {
 		x.UI.Text(name + ", as fleetmgr writes it:\n\n" + string(files[name]))
 	}
-	if ok, err := x.Approve("Write " + strings.Join(keysSorted(files), " and ") + " into " + x.Value("flake") + "/" + rel + "?"); !ok || err != nil {
+	if ok, err := x.Approve("Write " + strings.Join(names, " and ") + " into " + x.Value("flake") + "/" + rel + "?"); !ok || err != nil {
 		return err
 	}
 	if err := writeHostFolder(filepath.Join(x.Value("flake"), filepath.FromSlash(rel)), files); err != nil {
 		return err
 	}
 	x.Kept("new folder", rel+" in {{.flake}}, not committed: look at it, change it if it does not evaluate, and run this again to go on from it")
-	x.UI.OK("wrote " + rel + "/" + strings.Join(keysSorted(files), ", "))
+	x.UI.OK("wrote " + rel + "/" + strings.Join(names, ", "))
 	return nil
 }
 
@@ -439,7 +442,10 @@ func setNewHostExtras(x *engine.Ctx) error {
 	if _, err := engine.Silently(x, nil, "git", "-C", x.Value("flake"), "add", "--", rel); err != nil {
 		return fmt.Errorf("git add %s: %w", rel, err)
 	}
-	h, err := openNewHostNix(x, x.Value("host"), rel)
+	// The folder of a host being made, written but not committed yet, and staged
+	// for the flake to see it: there is no way in to keep yet, and the files are
+	// fleetmgr's own.
+	h, err := readHostNix(x, x.Value("host"), rel, true)
 	if err != nil {
 		return err
 	}
@@ -566,7 +572,7 @@ func storedFor(x *engine.Ctx, user, key string) bool {
 	if ref == "" {
 		return false
 	}
-	doc, err := engine.Silently(x, nil, "git", "-C", x.Value("repo"), "show", ref+":users/"+user+"/"+x.Value("host")+".yaml")
+	doc, err := engine.Silently(x, nil, "git", "-C", x.Value("repo"), "show", ref+":"+path.Join("users", user, x.Value("host")+".yaml"))
 	if err != nil {
 		return false
 	}

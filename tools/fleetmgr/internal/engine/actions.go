@@ -133,12 +133,6 @@ func (self *Command) CaptureHidden(entry func(output string) HiddenEnv) *Command
 	return self
 }
 
-// CaptureEnv keeps the output as environment NAME=output for the later
-// commands named in to (CaptureHidden).
-func (self *Command) CaptureEnv(name string, to ...string) *Command {
-	return self.CaptureHidden(func(out string) HiddenEnv { return HiddenEnv{Entry: name + "=" + out, To: to} })
-}
-
 // StdinNote says what goes to stdin, for the shown command.
 func (self *Command) StdinNote(note string) *Command { self.stdinNote = note; return self }
 

@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -303,7 +304,11 @@ func watchSigning(x *engine.Ctx, s engine.Spec, f keyFacts, key, what string) fu
 	}
 	// Signed with the key's own file (a security key's handle) where there is
 	// one, as ssh-keygen does given the .pub beside it, else through the agent.
-	loaded := file != "" && fileExistsHere(strings.TrimSuffix(file, ".pub"))
+	loaded := false
+	if file != "" {
+		_, err := os.Stat(strings.TrimSuffix(file, ".pub"))
+		loaded = err == nil
+	}
 	for _, held := range f.agentKeys(agentSocket(s, "")) {
 		if sameKey(held, line) {
 			loaded = true
@@ -388,8 +393,6 @@ func expandHome(p string) string {
 	return p
 }
 
-func fileExistsHere(p string) bool { _, err := os.Stat(p); return err == nil }
-
 // agentSocket is the agent a command uses: IdentityAgent's, if it names
 // one, else SSH_AUTH_SOCK as the command gets it.
 func agentSocket(s engine.Spec, identityAgent string) string {
@@ -444,8 +447,8 @@ func sharedConnectionOpen(path string, dest []string) bool {
 func gitSigningConfig(s engine.Spec, globals []string) map[string]string {
 	ctx, cancel := quickly()
 	defer cancel()
-	args := append(append([]string{}, globals...), "config", "--get-regexp",
-		`^(commit\.gpgsign|tag\.gpgsign|gpg\.format|user\.signingkey)$`)
+	args := slices.Concat(globals, []string{"config", "--get-regexp",
+		`^(commit\.gpgsign|tag\.gpgsign|gpg\.format|user\.signingkey)$`})
 	cmd := exec.CommandContext(ctx, "git", args...)
 	cmd.Dir = s.Dir
 	cmd.Env = append(os.Environ(), s.Env...)

@@ -11,13 +11,14 @@ package flows
 // without conf.fleet.delivery.url is never touched here.
 
 import (
+	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"os/exec"
 	"slices"
-	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -226,11 +227,7 @@ func fetchChecked(dir string, refspecs ...string) *engine.Command {
 // that has a registry. A named host without one is skipped, and says why.
 func (self *deliveryRun) addHosts(settings map[string]deliverySettings, names []string, all bool) {
 	if all {
-		names = names[:0]
-		for h := range settings {
-			names = append(names, h)
-		}
-		sort.Strings(names)
+		names = slices.Sorted(maps.Keys(settings))
 	}
 	for _, n := range names {
 		if slices.ContainsFunc(self.hosts, func(h *deliveryHost) bool { return h.name == n }) {
@@ -316,14 +313,7 @@ func (self *deliveryRun) secretsRepoOf(h *deliveryHost) (string, error) {
 	if v := os.Getenv("FLEETMGR_SECRETS_REPO"); v != "" {
 		return v, nil
 	}
-	return "", fmt.Errorf("no clone of its secrets repository (%s): add one with fleetmgr repo add, or give --repo", orUnset(h.settings.SecretsURL))
-}
-
-func orUnset(s string) string {
-	if s == "" {
-		return "conf.secrets.repo.url is not set"
-	}
-	return s
+	return "", fmt.Errorf("no clone of its secrets repository (%s): add one with fleetmgr repo add, or give --repo", cmp.Or(h.settings.SecretsURL, "conf.secrets.repo.url is not set"))
 }
 
 // readSecrets fetches each host's branch of the secrets repository and its
@@ -726,15 +716,6 @@ func (self *deliveryRun) fetchAll() error {
 	return nil
 }
 
-// makeManifests is the run up to the manifests: the tips fetched and read,
-// and each host's manifest checked or made.
-func (self *deliveryRun) makeManifests() error {
-	if err := self.fetchAll(); err != nil {
-		return err
-	}
-	return self.manifests()
-}
-
 // deliveryRepoInput is publish's --repo: the secrets repository, which a
 // host that delivers through a registry needs for its manifest.
 var deliveryRepoInput = engine.Input{
@@ -799,7 +780,7 @@ func publishedDeliveryHosts(x *engine.Ctx, settings map[string]deliverySettings)
 			hosts = append(hosts, h)
 		}
 	}
-	sort.Strings(hosts)
+	slices.Sort(hosts)
 	return slices.Compact(hosts)
 }
 

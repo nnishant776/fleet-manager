@@ -3,6 +3,7 @@ package flows
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 
@@ -79,7 +80,7 @@ func checkBranchHoldsSecrets(x *engine.Ctx) error {
 		hints = append(hints, hint)
 	}
 	checked := 0
-	for _, name := range sortedKeys(declared) {
+	for _, name := range slices.Sorted(maps.Keys(declared)) {
 		s := declared[name]
 		path, ok := strings.CutPrefix(s.SopsFile, prefix)
 		if !ok {
@@ -94,9 +95,10 @@ func checkBranchHoldsSecrets(x *engine.Ctx) error {
 		if s.Key == "" {
 			continue
 		}
-		has, err := keyPresent(doc, s.Key)
+		// A / in the key nests it, as sops-nix does.
+		has, err := secrets.HasKey(doc, strings.Split(s.Key, "/")...)
 		if err != nil {
-			return err
+			return fmt.Errorf("could not read the file: %w", err)
 		}
 		if !has {
 			add("missing key "+s.Key+" in "+path+" (for "+name+")", addCommand(host, path, s.Key))
@@ -111,16 +113,6 @@ func checkBranchHoldsSecrets(x *engine.Ctx) error {
 	}
 	x.UI.OK(fmt.Sprintf("host/%s holds the %d secrets the configuration declares from the secrets repository", host, checked))
 	return nil
-}
-
-// keyPresent says whether a sops file holds the key, a / nesting it as
-// sops-nix does.
-func keyPresent(doc, key string) (bool, error) {
-	has, err := secrets.HasKey(doc, strings.Split(key, "/")...)
-	if err != nil {
-		return false, fmt.Errorf("could not read the file: %w", err)
-	}
-	return has, nil
 }
 
 // addCommand is the command that stores what is missing: the secret in a
@@ -145,13 +137,4 @@ func addCommand(host, path, key string) string {
 		return "fleetmgr host secret " + host + " " + key
 	}
 	return "add " + key + " to " + path + " on host/" + host
-}
-
-func sortedKeys(m map[string]declaredSecret) []string {
-	keys := make([]string, 0, len(m))
-	for k := range m {
-		keys = append(keys, k)
-	}
-	slices.Sort(keys)
-	return keys
 }

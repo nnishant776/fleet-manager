@@ -4,9 +4,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
+	"path"
 	"path/filepath"
-	"sort"
+	"slices"
 	"strings"
 
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/engine"
@@ -159,10 +161,10 @@ func hostAccounts(x *engine.Ctx) (map[string][]string, map[string]string, error)
 // sliceTree builds the tree of host's branch from commit rev with a scratch
 // index, leaving the checkout as it is, and returns it.
 func sliceTree(x *engine.Ctx, rev, host string, l inventory.Layout, accounts []string) (string, error) {
-	paths := []string{"flake.nix", "flake.lock", "fleet", l.Hosts + "/" + host}
+	paths := []string{"flake.nix", "flake.lock", "fleet", path.Join(l.Hosts, host)}
 	if l.Users != nil {
 		for _, u := range accounts {
-			p := *l.Users + "/" + u
+			p := path.Join(*l.Users, u)
 			if _, err := engine.Silently(x, nil, "git", "-C", x.Value("flake"), "cat-file", "-e", rev+":"+p); err == nil {
 				paths = append(paths, p)
 			}
@@ -215,10 +217,7 @@ func cutHostBranches(x *engine.Ctx) error {
 	}
 	hosts := strings.Fields(x.Value("host"))
 	if len(hosts) == 0 {
-		for h := range accounts {
-			hosts = append(hosts, h)
-		}
-		sort.Strings(hosts)
+		hosts = slices.Sorted(maps.Keys(accounts))
 	}
 	// Before any commit is made: the fleet-manager commits that a branch's pin
 	// moves over are checked, each of them.

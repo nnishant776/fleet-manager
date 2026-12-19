@@ -7,6 +7,7 @@ package flows
 // left as it is, and the step says so.
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"os"
@@ -265,10 +266,10 @@ done`).RunQuiet(x)
 	case last["etag"] == "":
 		x.UI.Note(host + " has accepted no delivery yet.")
 	case strings.Trim(last["etag"], `"`) == v.ETag:
-		x.UI.OK(host + " accepted the newest version, good until " + orNotRecorded(last["not_after"]))
+		x.UI.OK(host + " accepted the newest version, good until " + cmp.Or(strings.TrimSpace(last["not_after"]), "not recorded"))
 	default:
 		x.UI.Note(fmt.Sprintf("%s last accepted version %s, good until %s; the registry's newest is %d. Its next sync takes it, if it passes every check.",
-			host, orNotRecorded(last["seq"]), orNotRecorded(last["not_after"]), v.Seq))
+			host, cmp.Or(strings.TrimSpace(last["seq"]), "not recorded"), cmp.Or(strings.TrimSpace(last["not_after"]), "not recorded"), v.Seq))
 	}
 	return nil
 }
@@ -295,13 +296,4 @@ func registryNewest(x *engine.Ctx, host string, m delivery.Manifest) (delivery.V
 	x.UI.OK(fmt.Sprintf("the registry's newest version is %d, %d bytes, under a manifest signed at %s; its digest is %s",
 		cur.Seq, cur.Layer.Size, delivery.FormatTime(cur.ManifestTime), cur.Digest))
 	return delivery.Version{Seq: int(cur.Seq), ETag: strings.TrimPrefix(cur.Layer.Digest, "sha256:"), Size: cur.Layer.Size}, nil
-}
-
-// orNotRecorded is a field of a host's delivery record as host check shows
-// it, or "not recorded" when the host has not written it.
-func orNotRecorded(s string) string {
-	if s = strings.TrimSpace(s); s == "" {
-		return "not recorded"
-	}
-	return s
 }

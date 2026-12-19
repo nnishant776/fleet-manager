@@ -22,7 +22,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
-	"sort"
+	"slices"
 	"strings"
 
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/appdirs"
@@ -216,6 +216,6 @@ func KnownIDs() ([]string, error) {
 		}
 		return nil
 	})
-	sort.Strings(ids)
+	slices.Sort(ids)
 	return ids, err
 }

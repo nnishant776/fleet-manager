@@ -54,12 +54,12 @@ var SupportKeyAdd = &engine.Flow{
 		fromSecretsOnly(secrets.RecoveryInput),
 		addressInput,
 		{Name: "key", Prompt: "Where the new key goes", Help: "A private key file; made unless it, or its .pub, is there"},
-		kindInput("kind"),
+		kindInput,
 		fromInput,
 		loginKeyInput,
 	},
 	Needs: []string{"ssh", "ssh-keygen", "ssh-add"},
-	Steps: joinSteps(
+	Steps: slices.Concat(
 		[]engine.Step{cloneSync, signersCheck},
 		[]engine.Step{checkInventoryStep, supportLetsYouIn("login-key", ""), pinCheckStep("kind"), makeKeyStep("key", "kind"), addKeyStep("key")},
 		pushInventorySteps("support_added", ", with the new key"),
@@ -97,7 +97,7 @@ var SupportKeyRemove = &engine.Flow{
 		loginKeyInput,
 	},
 	Needs: []string{"ssh"},
-	Steps: joinSteps(
+	Steps: slices.Concat(
 		[]engine.Step{cloneSync, signersCheck},
 		[]engine.Step{checkInventoryStep, supportLetsYouIn("login-key", "key"), removeKeyStep("key")},
 		pushInventorySteps("support_removed", ", without the key"),
@@ -122,12 +122,10 @@ var (
 		Optional: true, Default: func(*engine.Ctx) (string, error) { return "", nil }}
 )
 
-func kindInput(name string) engine.Input {
-	return engine.Input{Name: name, Prompt: "Kind of new key",
-		Help: "hardware (a FIDO2 security key: a touch on every login, its PIN when you load it), " +
-			"software (Ed25519, with a passphrase) or pq (post-quantum, ML-DSA-44 with Ed25519, with a passphrase); hardware by default",
-		Pattern: `^(hardware|software|pq)$`, Default: func(*engine.Ctx) (string, error) { return "hardware", nil }}
-}
+var kindInput = engine.Input{Name: "kind", Prompt: "Kind of new key",
+	Help: "hardware (a FIDO2 security key: a touch on every login, its PIN when you load it), " +
+		"software (Ed25519, with a passphrase) or pq (post-quantum, ML-DSA-44 with Ed25519, with a passphrase); hardware by default",
+	Pattern: `^(hardware|software|pq)$`, Default: func(*engine.Ctx) (string, error) { return "hardware", nil }}
 
 var checkInventoryStep = engine.Step{
 	Title: "Check the inventory",
@@ -445,13 +443,11 @@ func loadKeyStep(keyValue, kindValue string) engine.Step {
 			}
 			return true, ""
 		},
-		Do: engine.Documented(func(x *engine.Ctx) error { return loadKey(x, keyValue) },
+		Do: engine.Documented(func(x *engine.Ctx) error {
+			return loadHandle(x, keyValue, "opens support", func() error { return testKey(x, keyValue, loginOpts{pub: true}) })
+		},
 			engine.Cmd("ssh-add", "-L"), keyLogin(keyValue, loginOpts{pub: true}, "sudo -n id -u")),
 	}
-}
-
-func loadKey(x *engine.Ctx, keyValue string) error {
-	return loadHandle(x, keyValue, "opens support", func() error { return testKey(x, keyValue, loginOpts{pub: true}) })
 }
 
 // loadHandle has you load a key on a security key into your agent, its
@@ -564,7 +560,12 @@ func keyLogin(keyValue string, o loginOpts, script string) *engine.Command {
 		if o.pub {
 			x.Values[id] = pubOf(x.Value(keyValue))
 		} else {
-			x.Values[id] = identityFile(x.Value(keyValue))
+			// What ssh -i takes for a key: its file, else its .pub.
+			k := x.Value(keyValue)
+			x.Values[id] = k
+			if !strings.HasSuffix(k, ".pub") && !fileExists(k) && fileExists(k+".pub") {
+				x.Values[id] = k + ".pub"
+			}
 		}
 		return nil
 	})
@@ -579,14 +580,6 @@ func keyLogin(keyValue string, o loginOpts, script string) *engine.Command {
 func usualLogin(script string) *engine.Command {
 	login := remote.Login{To: "support@{{.address}}", Verbose: true}
 	return engine.Cmd("ssh", login.Args(script)...).Explain(fleetmgr.SSHTrouble("support"))
-}
-
-// identityFile is what ssh -i takes for a key: its file, else its .pub.
-func identityFile(k string) string {
-	if strings.HasSuffix(k, ".pub") || fileExists(k) || !fileExists(k+".pub") {
-		return k
-	}
-	return k + ".pub"
 }
 
 // pubOf is the .pub of a key named by its file or its .pub.
@@ -649,16 +642,13 @@ func fingerprintFile(file string) (string, error) {
 func fingerprint(line string) (string, error) {
 	f := strings.Fields(line)
 	for i := 0; i+1 < len(f); i++ {
-		if blob, err := base64.StdEncoding.DecodeString(f[i+1]); err == nil && len(blob) > 4 && looksLikeKeyType(f[i]) {
+		if blob, err := base64.StdEncoding.DecodeString(f[i+1]); err == nil && len(blob) > 4 &&
+			(strings.HasPrefix(f[i], "ssh-") || strings.HasPrefix(f[i], "sk-") || strings.HasPrefix(f[i], "ecdsa-")) {
 			sum := sha256.Sum256(blob)
 			return "SHA256:" + base64.RawStdEncoding.EncodeToString(sum[:]), nil
 		}
 	}
 	return "", errors.New("not an SSH public key: " + firstLine(line))
-}
-
-func looksLikeKeyType(s string) bool {
-	return strings.HasPrefix(s, "ssh-") || strings.HasPrefix(s, "sk-") || strings.HasPrefix(s, "ecdsa-")
 }
 
 // keyOrUnknown names a fingerprint ssh -v gave, or says it gave none.

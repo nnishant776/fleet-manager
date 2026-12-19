@@ -6,9 +6,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/url"
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/engine"
@@ -51,7 +53,7 @@ var InstallPrep = &engine.Flow{
 			Pattern: secrets.NamePattern, Choices: fleetmgr.Hosts},
 	},
 	Needs: []string{"git", "nix"},
-	Steps: joinSteps([]engine.Step{cloneSync, signersCheck}, installPrepSteps(false)),
+	Steps: slices.Concat([]engine.Step{cloneSync, signersCheck}, installPrepSteps(false)),
 }
 
 // installPrepSteps are install prep's steps, which host new runs too; there
@@ -317,23 +319,30 @@ func printInstallLine(x *engine.Ctx) error {
 	if fm != inv {
 		env += " FLAKE=" + engine.Quote(flakeAt(x.Value("config_url"), x.Value("config_ref"), inv))
 	}
+	// What the install line adds for a host with a registry, or nothing.
+	viaRegistry := ""
+	if x.Value("delivery_url") != "" && x.Value("signers_sha256") != "" {
+		viaRegistry = " --delivery " + engine.Quote(x.Value("delivery_url")) + " --delivery-id " + x.Value("delivery_id") +
+			" --signers-sha256 " + x.Value("signers_sha256")
+	}
 	x.UI.Text("curl -sSfL " + fleetmgr.UpstreamRaw + "/" + fm + "/bootstrap -o /tmp/bootstrap \\\n" +
 		"  && echo '" + x.Value("bootstrap_sum") + "  /tmp/bootstrap' | sha256sum -c \\\n" +
-		"  && " + env + " sh /tmp/bootstrap " + x.Value("host") + deliveryLine(x))
+		"  && " + env + " sh /tmp/bootstrap " + x.Value("host") + viaRegistry)
 	return nil
 }
 
 // flakeAt is a configuration repository's git URL as a flake reference to
 // commit rev of branch ref: git@host:path and ssh:// become git+ssh://, https
 // git+https://. The installer clones that branch alone.
-func flakeAt(url, ref, rev string) string {
+func flakeAt(address, ref, rev string) string {
 	query := "?ref=" + ref + "&rev=" + rev
 	switch {
-	case scpURL.MatchString(url):
-		userHost, path, _ := strings.Cut(url, ":")
-		url = "ssh://" + userHost + "/" + strings.TrimPrefix(path, "/")
-	case !strings.HasPrefix(url, "ssh://") && !strings.HasPrefix(url, "https://"):
-		return url + query
+	case scpURL.MatchString(address):
+		userHost, repoPath, _ := strings.Cut(address, ":")
+		user, host, _ := strings.Cut(userHost, "@")
+		address = (&url.URL{Scheme: "ssh", User: url.User(user), Host: host, Path: "/" + strings.TrimPrefix(repoPath, "/")}).String()
+	case !strings.HasPrefix(address, "ssh://") && !strings.HasPrefix(address, "https://"):
+		return address + query
 	}
-	return "git+" + url + query
+	return "git+" + address + query
 }

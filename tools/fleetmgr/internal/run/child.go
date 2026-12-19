@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"runtime"
+	"slices"
 	"strings"
 	"syscall"
 	"time"
@@ -67,7 +68,7 @@ func (self Exec) Start(s Spec) (Child, error) {
 	defer closeAll(files)
 	cmd.ExtraFiles = files
 	if len(s.Env) > 0 || len(s.Hidden) > 0 || len(fileEnv) > 0 {
-		cmd.Env = append(append(append(os.Environ(), s.Env...), s.Hidden...), fileEnv...)
+		cmd.Env = slices.Concat(os.Environ(), s.Env, s.Hidden, fileEnv)
 	}
 	stderr := &capped{max: 4096}
 	cmd.Stderr = stderr

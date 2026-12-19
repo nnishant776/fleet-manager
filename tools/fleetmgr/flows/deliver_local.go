@@ -251,11 +251,3 @@ func (self *deliveryRun) keepPending(h *deliveryHost, obj string, pushErr error)
 	h.tagObj, h.signed, h.pending = obj, true, true
 	return nil
 }
-
-// pendingNote is what a host's line adds when its manifest is not on origin.
-func (self *deliveryRun) pendingNote(h *deliveryHost) string {
-	if !h.pending {
-		return ""
-	}
-	return "; its manifest is not on origin yet: the next host deliver pushes it"
-}

@@ -64,7 +64,10 @@ var SecretsRecoveryRotate = &engine.Flow{
 			Title: "Unlock your recovery identity",
 			Why: "The one that opens every file today, which must be the one recovery.pub names: sops adds the new key to each file with it. " +
 				"Decrypted into this run's memory only; age asks for its passphrase.",
-			Do: engine.Func(unlockOldRecovery),
+			Do: engine.Func(func(x *engine.Ctx) error {
+				return unlockIdentity(x, "old_identity", "old_key", x.Value("old_recipient"),
+					"the recovery identity your files are encrypted to, which recovery.pub names")
+			}),
 		},
 		{
 			Title: "Make the new recovery identity",
@@ -157,7 +160,9 @@ var SecretsRecoveryFinish = &engine.Flow{
 		{
 			Title: "Unlock your new recovery identity",
 			Why:   "{{.recovery}}, which must be the identity rotate put in place. Decrypted into this run's memory only; age asks for its passphrase.",
-			Do:    engine.Func(unlockNewRecovery),
+			Do: engine.Func(func(x *engine.Ctx) error {
+				return unlockIdentity(x, "recovery", "new_identity", x.Value("new_recipient"), "the identity the move is to")
+			}),
 		},
 		{
 			Title: "Check every file opens with the new identity alone",
@@ -465,18 +470,6 @@ func unlockIdentity(x *engine.Ctx, file, into, want, what string) error {
 	}
 	secrets.UseIdentityForSops(x, x.Value(into))
 	return nil
-}
-
-// unlockOldRecovery opens the identity that opens every file today.
-func unlockOldRecovery(x *engine.Ctx) error {
-	return unlockIdentity(x, "old_identity", "old_key", x.Value("old_recipient"),
-		"the recovery identity your files are encrypted to, which recovery.pub names")
-}
-
-// unlockNewRecovery opens the identity rotate put in place, which must be the
-// one the move is to, and makes it the one sops decrypts with.
-func unlockNewRecovery(x *engine.Ctx) error {
-	return unlockIdentity(x, "recovery", "new_identity", x.Value("new_recipient"), "the identity the move is to")
 }
 
 // planned is a branch of the move and the files a step changes on it.

@@ -1,8 +1,10 @@
 package flows
 
 import (
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -115,7 +117,7 @@ func checkGoldenIn(t *testing.T, golden, dir string, files map[string][]byte) {
 		}
 		return
 	}
-	for _, p := range sortedPaths(files) {
+	for _, p := range slices.Sorted(maps.Keys(files)) {
 		want, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(p)))
 		if err != nil {
 			t.Fatalf("%v: run the test with FLEETMGR_UPDATE_GOLDEN=1, check the files, and commit them", err)
