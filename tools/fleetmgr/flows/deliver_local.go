@@ -197,7 +197,7 @@ func (self *deliveryRun) readPending(h *deliveryHost) {
 		return
 	}
 	drop := func() {
-		_, _ = gitRead(self.flake, "update-ref", "-d", ref).OK("dropped " + ref).Run(x)
+		_, _ = fleetmgr.GitRead(self.flake, "update-ref", "-d", ref).OK("dropped " + ref).Run(x)
 	}
 	origin := h.tag
 	err = self.checkTag(h, ref)
@@ -229,7 +229,7 @@ func (self *deliveryRun) readPending(h *deliveryHost) {
 		x.UI.Note(h.name + ": " + tag + ", which an earlier run signed, still cannot be pushed to origin: this run builds on it, and it stays pending.")
 		h.pending = true
 	} else {
-		if _, err := gitRead(self.flake, "update-ref", "refs/fleet/delivery/"+h.name, obj).OK("noted it as origin's").Run(x); err != nil {
+		if _, err := fleetmgr.GitRead(self.flake, "update-ref", "refs/fleet/delivery/"+h.name, obj).OK("noted it as origin's").Run(x); err != nil {
 			self.fail(h, err)
 			return
 		}
@@ -243,7 +243,7 @@ func (self *deliveryRun) readPending(h *deliveryHost) {
 // next host deliver pushes it.
 func (self *deliveryRun) keepPending(h *deliveryHost, obj string, pushErr error) error {
 	x := self.x
-	if _, err := gitRead(self.flake, "update-ref", "refs/fleet/pending/"+h.name, obj).OK("kept it as pending").Run(x); err != nil {
+	if _, err := fleetmgr.GitRead(self.flake, "update-ref", "refs/fleet/pending/"+h.name, obj).OK("kept it as pending").Run(x); err != nil {
 		return err
 	}
 	x.UI.Note(fmt.Sprintf("%s: could not push delivery/%s to origin (%v). It is delivered all the same, "+

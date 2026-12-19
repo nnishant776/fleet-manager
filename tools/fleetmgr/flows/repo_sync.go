@@ -10,6 +10,7 @@ import (
 
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/engine"
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/fleetmgr"
+	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/gitrepo"
 )
 
 // RepoSync fetches the tools' clones and lets the maintainer review what is
@@ -236,7 +237,7 @@ func (self *syncRepo) accept(x *engine.Ctx) error {
 			if err := fleetmgr.WriteTrusted(self.address, b.name, b.write); err != nil {
 				return err
 			}
-			x.UI.OK("you now trust " + b.name + " at " + fleetmgr.Short(b.write))
+			x.UI.OK("you now trust " + b.name + " at " + gitrepo.Short(b.write))
 		case b.remove:
 			if err := fleetmgr.RemoveTrusted(self.address, b.name); err != nil {
 				return err
@@ -385,11 +386,11 @@ func (self *syncRepo) signersFile(x *engine.Ctx, mainRec string) (string, func()
 		self.fail(x, "its keys differ from yours, but no commit after the one you trusted changed them")
 		return "", nothing, false
 	}
-	if _, err := fleetmgr.GitIn(x, self.clone, "-c", "gpg.ssh.allowedSignersFile="+copyPath, "verify-commit", c); err != nil {
-		self.fail(x, "its keys changed in "+fleetmgr.Short(c)+", which no key you trust signed")
+	if _, err := fleetmgr.GitIn(x, self.clone, gitrepo.VerifyCommit(copyPath, c)...); err != nil {
+		self.fail(x, "its keys changed in "+gitrepo.Short(c)+", which no key you trust signed")
 		return "", nothing, false
 	}
-	x.UI.OK("the change to its keys, in " + fleetmgr.Short(c) + ", is signed by a key you trust")
+	x.UI.OK("the change to its keys, in " + gitrepo.Short(c) + ", is signed by a key you trust")
 	tmp, err := os.CreateTemp("", "fleetmgr-signers-*")
 	if err != nil {
 		self.fail(x, err.Error())
@@ -436,13 +437,13 @@ func (self *syncRepo) branch(x *engine.Ctx, b *syncBranch, file, rewrite string)
 	}
 	switch {
 	case b.rec == "":
-		x.UI.OK(b.name + " is new: first trusted commit " + fleetmgr.Short(b.tip))
+		x.UI.OK(b.name + " is new: first trusted commit " + gitrepo.Short(b.tip))
 		self.show(x, file, "-1", b.tip)
 	case follows:
-		x.UI.OK(b.name + " follows " + fleetmgr.Short(b.rec) + ", the commit you trusted")
+		x.UI.OK(b.name + " follows " + gitrepo.Short(b.rec) + ", the commit you trusted")
 		self.show(x, file, b.rec+".."+b.tip)
 	default:
-		msg := b.name + " does not follow " + fleetmgr.Short(b.rec) + ", the commit you trusted"
+		msg := b.name + " does not follow " + gitrepo.Short(b.rec) + ", the commit you trusted"
 		if b.name != rewrite {
 			self.fail(x, msg+": if the history was rewritten on purpose, review it with fleetmgr repo sync "+self.name+" --accept-rewrite "+b.name)
 			return
@@ -450,7 +451,7 @@ func (self *syncRepo) branch(x *engine.Ctx, b *syncBranch, file, rewrite string)
 		x.UI.Note(msg + "; you asked to accept the rewrite")
 	}
 	// The tip check.
-	_, err := fleetmgr.GitIn(x, self.clone, "-c", "gpg.ssh.allowedSignersFile="+file, "verify-commit", b.tip)
+	_, err := fleetmgr.GitIn(x, self.clone, gitrepo.VerifyCommit(file, b.tip)...)
 	signed := err == nil
 	left := false
 	switch {
@@ -465,7 +466,7 @@ func (self *syncRepo) branch(x *engine.Ctx, b *syncBranch, file, rewrite string)
 			b.name + " checks it against " + strings.TrimPrefix(b.name, "user/") + "'s own key")
 		left = true
 	default:
-		self.fail(x, b.name+"'s newest commit, "+fleetmgr.Short(b.tip)+", is not signed by a key you trust")
+		self.fail(x, b.name+"'s newest commit, "+gitrepo.Short(b.tip)+", is not signed by a key you trust")
 		return
 	}
 	// The newest commit's signature does not vouch for the ones under it. A
@@ -531,7 +532,7 @@ func (self *syncRepo) confirmRewrite(x *engine.Ctx, b *syncBranch, file string) 
 		x.UI.Note("New, in the branch and not in the commits you trusted:")
 		self.show(x, file, b.rec+".."+b.tip)
 	} else {
-		x.UI.Note("The commit you trusted, " + fleetmgr.Short(b.rec) + ", is not in the clone, so what was dropped cannot be shown. The branch's newest commit:")
+		x.UI.Note("The commit you trusted, " + gitrepo.Short(b.rec) + ", is not in the clone, so what was dropped cannot be shown. The branch's newest commit:")
 		self.show(x, file, "-1", b.tip)
 	}
 	if x.Options.DryRun {
@@ -587,7 +588,7 @@ func (self *syncRepo) show(x *engine.Ctx, file string, rng ...string) {
 		default:
 			sig = "✗ not verified (" + status + ")"
 		}
-		out = append(out, fleetmgr.Short(hash)+" "+date+" "+author+" "+subject+"  "+sig)
+		out = append(out, gitrepo.Short(hash)+" "+date+" "+author+" "+subject+"  "+sig)
 	}
 	x.UI.Text(strings.Join(out, "\n"))
 }

@@ -9,6 +9,7 @@ import (
 
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/engine"
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/fleetmgr"
+	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/gitrepo"
 )
 
 // A fleet-manager commit that a pin brings in is not vouched for by its own
@@ -116,12 +117,10 @@ func verifyFleetManagerPin(x *engine.Ctx, pin, base string) error {
 
 // verifyPinIn is verifyFleetManagerPin in a history already fetched.
 func verifyPinIn(x *engine.Ctx, dir, signers, pin, base string) error {
-	short := fleetmgr.Short
-
 	if _, err := fleetmgr.CommitOf(x, dir, pin); err != nil {
 		return fmt.Errorf("%s is not in the history of fleet-manager's main, as fetched: pin only commits that are on main", pin)
 	}
-	if _, err := engine.Cmd("git", "-C", dir, "-c", "gpg.ssh.allowedSignersFile="+signers, "verify-commit", pin).ReadOnly().Quiet().
+	if _, err := fleetmgr.GitRead(dir, gitrepo.VerifyCommit(signers, pin)...).
 		Explain(func(engine.Result) string {
 			return "fleet-manager's " + pin + " is not signed by a key you trust for fleet-manager (" + signers + ")"
 		}).OK(pin + " is signed by a key you trust").Run(x); err != nil {
@@ -153,9 +152,9 @@ func verifyPinIn(x *engine.Ctx, dir, signers, pin, base string) error {
 		}
 		if len(bad) > 0 {
 			return fmt.Errorf("%d of the %s from %s to %s are not signed by a key you trust (%s), so the signature on %s does not vouch for them:\n  %s",
-				len(bad), commits(total), short(from), short(pin), signers, short(pin), strings.Join(bad, "\n  "))
+				len(bad), commits(total), gitrepo.Short(from), gitrepo.Short(pin), signers, gitrepo.Short(pin), strings.Join(bad, "\n  "))
 		}
-		x.UI.OK(fmt.Sprintf("%s from %s to %s, each signed by a key you trust", commits(total), short(from), short(pin)))
+		x.UI.OK(fmt.Sprintf("%s from %s to %s, each signed by a key you trust", commits(total), gitrepo.Short(from), gitrepo.Short(pin)))
 	}
 	return fleetmgr.CheckTrustedLine(x, dir, fleetmgr.UpstreamURL, "main", pin)
 }
@@ -164,7 +163,6 @@ func verifyPinIn(x *engine.Ctx, dir, signers, pin, base string) error {
 // where base and pin part, or the commit you trusted last. When the pin brings
 // nothing that was not checked before, from is "" and nothingNew says so.
 func pinRangeStart(x *engine.Ctx, dir, pin, base string) (from, nothingNew string, err error) {
-	short := fleetmgr.Short
 	if base != "" {
 		if b, err := fleetmgr.CommitOf(x, dir, base); err == nil {
 			switch up, err := fleetmgr.Follows(x, dir, b, pin); {
@@ -178,16 +176,16 @@ func pinRangeStart(x *engine.Ctx, dir, pin, base string) (from, nothingNew strin
 				return "", "", err
 			}
 			if down {
-				return "", "an older commit than " + short(b) + ": it brings no commit that was not pinned before", nil
+				return "", "an older commit than " + gitrepo.Short(b) + ": it brings no commit that was not pinned before", nil
 			}
 			res, err := fleetmgr.GitIn(x, dir, "merge-base", b, pin)
 			mb := strings.TrimSpace(res.Stdout)
 			if err != nil || mb == "" {
-				return "", "", fmt.Errorf("%s and %s have no commit in common in fleet-manager's history", short(b), short(pin))
+				return "", "", fmt.Errorf("%s and %s have no commit in common in fleet-manager's history", gitrepo.Short(b), gitrepo.Short(pin))
 			}
 			return mb, "", nil
 		}
-		x.UI.Note("the commit pinned before, " + short(base) + ", is not in fleet-manager's history as fetched: the commits are checked from the one you trusted last")
+		x.UI.Note("the commit pinned before, " + gitrepo.Short(base) + ", is not in fleet-manager's history as fetched: the commits are checked from the one you trusted last")
 	}
 	rec, err := fleetmgr.ReadTrusted(fleetmgr.UpstreamURL, "main")
 	if err != nil {
@@ -200,7 +198,7 @@ func pinRangeStart(x *engine.Ctx, dir, pin, base string) (from, nothingNew strin
 		return "", "it is the commit you trusted on fleet-manager's main: its commits were checked as the record moved to it", nil
 	}
 	apart := fmt.Errorf("the commit you trusted on fleet-manager's main, %s, and %s have gone apart, or %s is not in its history as fetched: "+
-		"neither can be checked against the other. Review it with fleetmgr repo sync fleet-manager", short(rec), short(pin), short(rec))
+		"neither can be checked against the other. Review it with fleetmgr repo sync fleet-manager", gitrepo.Short(rec), gitrepo.Short(pin), gitrepo.Short(rec))
 	if _, err := fleetmgr.CommitOf(x, dir, rec); err != nil {
 		return "", "", apart
 	}
@@ -216,7 +214,7 @@ func pinRangeStart(x *engine.Ctx, dir, pin, base string) (from, nothingNew strin
 		return "", "", err
 	}
 	if down {
-		return "", "behind " + short(rec) + ", the commit you trusted on fleet-manager's main: its commits were checked as the record moved on", nil
+		return "", "behind " + gitrepo.Short(rec) + ", the commit you trusted on fleet-manager's main: its commits were checked as the record moved on", nil
 	}
 	return "", "", apart
 }

@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/engine"
+	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/gitrepo"
 )
 
 // RangeSignatures checks each commit of base..tip in the checkout dir. signers
@@ -17,38 +18,24 @@ import (
 // in the file signed, a line "short-hash ✗ <fingerprint, or unsigned> subject",
 // newest first, and how many commits the range holds.
 func RangeSignatures(x *engine.Ctx, dir, signers, base, tip string) (bad []string, total int, err error) {
-	args := []string{}
-	if signers != "" {
-		args = append(args, "-c", "gpg.ssh.allowedSignersFile="+signers)
-	}
-	args = append(args, "log", "--format=%H%x1f%G?%x1f%GK%x1f%s", base+".."+tip)
-	res, err := gitIn(x, dir, args...)
+	commits, err := RepoAt(x, dir).Signatures(x.Context, signers, base, tip)
 	if err != nil {
-		return nil, 0, fmt.Errorf("listing the commits from %s to %s in %s: %w", short(base), short(tip), dir, err)
+		return nil, 0, fmt.Errorf("listing the commits from %s to %s in %s: %w", gitrepo.Short(base), gitrepo.Short(tip), dir, err)
 	}
-	for _, l := range strings.Split(strings.TrimSpace(res.Stdout), "\n") {
-		if l == "" {
-			continue
-		}
-		f := strings.SplitN(l, "\x1f", 4)
-		if len(f) != 4 {
-			continue
-		}
-		total++
-		hash, status, key, subject := f[0], f[1], f[2], f[3]
-		if status == "G" {
+	for _, c := range commits {
+		if c.Good() {
 			continue
 		}
 		who := "unsigned"
 		switch {
-		case key != "":
-			who = key
-		case status != "N":
-			who = "not verified (" + status + ")"
+		case c.Key != "":
+			who = c.Key
+		case c.Status != "N":
+			who = "not verified (" + c.Status + ")"
 		}
-		bad = append(bad, short(hash)+" ✗ "+who+" "+subject)
+		bad = append(bad, gitrepo.Short(c.Hash)+" ✗ "+who+" "+c.Subject)
 	}
-	return bad, total, nil
+	return bad, len(commits), nil
 }
 
 // UnverifiedCommits lists the commits of base..tip that no key in the signers
@@ -73,14 +60,14 @@ func checkRangeSigned(x *engine.Ctx, dir, address, tip string) error {
 	if err != nil {
 		return err
 	}
-	tipHash, err := commitOf(x, dir, tip)
+	tipHash, err := CommitOf(x, dir, tip)
 	if err != nil {
 		return err
 	}
 	if rec == "" || rec == tipHash {
 		return nil
 	}
-	ok, err := follows(x, dir, rec, tipHash)
+	ok, err := Follows(x, dir, rec, tipHash)
 	if err != nil || !ok {
 		return nil
 	}
@@ -98,5 +85,5 @@ func checkRangeSigned(x *engine.Ctx, dir, address, tip string) error {
 		}
 	}
 	return fmt.Errorf("%d of the commits on main since %s, the commit you trusted, are not signed by a key you trust:\n  %s\n"+
-		"Review them with fleetmgr repo sync %s", len(bad), short(rec), strings.Join(bad, "\n  "), where)
+		"Review them with fleetmgr repo sync %s", len(bad), gitrepo.Short(rec), strings.Join(bad, "\n  "), where)
 }

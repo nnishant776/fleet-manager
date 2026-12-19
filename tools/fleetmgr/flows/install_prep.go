@@ -13,6 +13,7 @@ import (
 
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/engine"
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/fleetmgr"
+	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/gitrepo"
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/secrets"
 )
 
@@ -86,13 +87,10 @@ func checkConfigCommit(x *engine.Ctx) error {
 	if st, err := os.Stat(filepath.Join(flake, ".git")); err != nil || st == nil {
 		return fmt.Errorf("%s is not a git checkout: the commits are checked in a checkout of the configuration", flake)
 	}
-	g := func(args ...string) *engine.Command {
-		return engine.Cmd("git", append([]string{"-C", "{{.flake}}"}, args...)...).ReadOnly().Quiet()
-	}
 	// The repository first: its commits are checked against your copy of its
 	// keys, never against the checkout's own fleet/allowed_signers, which a
 	// pushed commit could have changed.
-	if _, err := g("remote", "get-url", "origin").Capture("origin").OK("the checkout fetches {{.origin}}").Run(x); err != nil {
+	if _, err := fleetmgr.GitRead("{{.flake}}", "remote", "get-url", "origin").Capture("origin").OK("the checkout fetches {{.origin}}").Run(x); err != nil {
 		return err
 	}
 	signers, err := trustedSignersFor(x, x.Value("origin"), flake)
@@ -101,18 +99,18 @@ func checkConfigCommit(x *engine.Ctx) error {
 	}
 	x.Values["signers"] = signers
 	steps := []*engine.Command{
-		g("status", "--porcelain", "--untracked-files=no").Expect(func(r engine.Result) error {
+		fleetmgr.GitRead("{{.flake}}", "status", "--porcelain", "--untracked-files=no").Expect(func(r engine.Result) error {
 			if strings.TrimSpace(r.Stdout) != "" {
 				return errors.New("the checkout has uncommitted changes: what is installed is a commit, so commit or discard them")
 			}
 			return nil
 		}).OK("no uncommitted changes"),
-		g("rev-parse", "HEAD").Capture("inv").OK("its newest commit is {{.inv}}"),
-		g("-c", "gpg.ssh.allowedSignersFile={{.signers}}", "verify-commit", "HEAD").
+		fleetmgr.GitRead("{{.flake}}", "rev-parse", "HEAD").Capture("inv").OK("its newest commit is {{.inv}}"),
+		fleetmgr.GitRead("{{.flake}}", gitrepo.VerifyCommit("{{.signers}}", "HEAD")...).
 			Explain(func(engine.Result) string {
 				return "the newest commit, {{.inv}}, is not signed by a key you trust ({{.signers}})"
 			}).OK("{{.inv}} is signed by a key you trust"),
-		g("branch", "-r", "--contains", "HEAD").Expect(func(r engine.Result) error {
+		fleetmgr.GitRead("{{.flake}}", "branch", "-r", "--contains", "HEAD").Expect(func(r engine.Result) error {
 			if strings.TrimSpace(r.Stdout) == "" {
 				return errors.New("the newest commit is on no branch of the remote: push it, since the installer fetches it")
 			}
@@ -157,11 +155,11 @@ func checkConfigCommit(x *engine.Ctx) error {
 	}
 	// Otherwise this commit, which has to be on the branch the host tracks:
 	// the installer clones that branch alone.
-	if _, err := g("fetch", "-q", "origin", "+refs/heads/{{.config_ref}}:refs/remotes/origin/{{.config_ref}}").
+	if _, err := fleetmgr.GitRead("{{.flake}}", "fetch", "-q", "origin", "+refs/heads/{{.config_ref}}:refs/remotes/origin/{{.config_ref}}").
 		OK("fetched {{.config_ref}}").Run(x); err != nil {
 		return err
 	}
-	_, err = g("merge-base", "--is-ancestor", "HEAD", "refs/remotes/origin/{{.config_ref}}").
+	_, err = fleetmgr.GitRead("{{.flake}}", "merge-base", "--is-ancestor", "HEAD", "refs/remotes/origin/{{.config_ref}}").
 		Explain(func(engine.Result) string {
 			return "the newest commit, {{.inv}}, is not on {{.config_ref}}, the branch {{.host}} tracks: push it there"
 		}).OK("{{.inv}} is on {{.config_ref}}").Run(x)
@@ -173,12 +171,12 @@ func checkConfigCommit(x *engine.Ctx) error {
 // one checked above, so that what is installed is what main says.
 func checkHostBranch(x *engine.Ctx, l layout) error {
 	steps := []*engine.Command{
-		publishGit("fetch", "-q", "origin", "+refs/heads/{{.config_ref}}:refs/remotes/origin/{{.config_ref}}").
+		fleetmgr.GitRead("{{.flake}}", "fetch", "-q", "origin", "+refs/heads/{{.config_ref}}:refs/remotes/origin/{{.config_ref}}").
 			Explain(func(engine.Result) string {
 				return "{{.config_ref}} could not be fetched: is it published? fleetmgr inventory publish {{.host}} makes it"
 			}).OK("fetched {{.config_ref}}"),
-		publishGit("rev-parse", "refs/remotes/origin/{{.config_ref}}^{commit}").Capture("branch_rev").OK("its newest commit is {{.branch_rev}}"),
-		publishGit("-c", "gpg.ssh.allowedSignersFile={{.signers}}", "verify-commit", "{{.branch_rev}}").
+		fleetmgr.GitRead("{{.flake}}", "rev-parse", "refs/remotes/origin/{{.config_ref}}^{commit}").Capture("branch_rev").OK("its newest commit is {{.branch_rev}}"),
+		fleetmgr.GitRead("{{.flake}}", gitrepo.VerifyCommit("{{.signers}}", "{{.branch_rev}}")...).
 			Explain(func(engine.Result) string {
 				return "the newest commit of {{.config_ref}}, {{.branch_rev}}, is not signed by a key you trust ({{.signers}})"
 			}).OK("{{.branch_rev}} is signed by a key you trust"),

@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/engine"
+	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/gitrepo"
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/ui"
 )
 
@@ -256,7 +257,7 @@ func TestSyncCloneTakesANewSignedCommit(t *testing.T) {
 	if f.record("main") != two || f.head() != two || !f.detached() {
 		t.Errorf("record %q, head %q\n%s", f.record("main"), f.head(), f.out)
 	}
-	if !strings.Contains(f.out.String(), "the clone is at "+short(two)) {
+	if !strings.Contains(f.out.String(), "the clone is at "+gitrepo.Short(two)) {
 		t.Errorf("output lacks the commit:\n%s", f.out)
 	}
 }
@@ -324,7 +325,7 @@ func TestSyncCloneMovesALaggingBranchAndLeavesOneAhead(t *testing.T) {
 	}
 	out := strings.Join(strings.Fields(f.out.String()), " ") // the output wraps long lines
 	for _, want := range []string{
-		"moved lagging to origin's " + short(two),
+		"moved lagging to origin's " + gitrepo.Short(two),
 		"ahead has commits not pushed: git -C " + f.clone + " push origin ahead",
 	} {
 		if !strings.Contains(out, want) {

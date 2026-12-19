@@ -9,6 +9,7 @@ import (
 
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/engine"
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/fleetmgr"
+	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/gitrepo"
 )
 
 // HostCheck looks at one host without changing anything.
@@ -67,14 +68,14 @@ var hostConfigStep = engine.Step{
 				case f[0] == "unknown":
 					return "", errors.New("the system records no revision (installed from uncommitted changes?)")
 				case f[1] == "none":
-					return short(f[0]) + ", with no checkout in /etc/nixos", nil
+					return gitrepo.Short(f[0]) + ", with no checkout in /etc/nixos", nil
 				case f[0] != f[1] && len(f) == 3 && syncRunning(f[2]):
 					// The sync moves the checkout first, then builds and switches.
-					return fmt.Sprintf("%s; the sync running now is taking it to its checkout, %s", short(f[0]), short(f[1])), nil
+					return fmt.Sprintf("%s; the sync running now is taking it to its checkout, %s", gitrepo.Short(f[0]), gitrepo.Short(f[1])), nil
 				case f[0] != f[1]:
-					return "", fmt.Errorf("runs %s but its checkout is at %s", short(f[0]), short(f[1]))
+					return "", fmt.Errorf("runs %s but its checkout is at %s", gitrepo.Short(f[0]), gitrepo.Short(f[1]))
 				}
-				return short(f[0]) + ", the same as its checkout", nil
+				return gitrepo.Short(f[0]) + ", the same as its checkout", nil
 			},
 		},
 		engine.Probe{
@@ -299,12 +300,12 @@ var hostSecretsStep = engine.Step{
 					case len(f) == 3 && f[0] == "user" && f[2] == "host-branch":
 						users = append(users, f[1]+" (host branch)")
 					case len(f) == 3 && f[0] == "user":
-						users = append(users, f[1]+" (own branch, "+short(f[2])+")")
+						users = append(users, f[1]+" (own branch, "+gitrepo.Short(f[2])+")")
 					case len(f) == 4 && f[0] == "user" && f[2] == "kept":
-						users = append(users, f[1]+" (kept the file from "+short(f[3])+")")
+						users = append(users, f[1]+" (kept the file from "+gitrepo.Short(f[3])+")")
 					}
 				}
-				detail := "commit " + short(commit)
+				detail := "commit " + gitrepo.Short(commit)
 				if len(users) > 0 {
 					detail += "; users: " + strings.Join(users, ", ")
 				}
@@ -359,13 +360,6 @@ var hostHealthStep = engine.Step{
 			return "", fmt.Errorf("%s; failed: %s", f[0], strings.Join(f[1:], ", "))
 		},
 	}),
-}
-
-func short(rev string) string {
-	if len(rev) > 12 {
-		return rev[:12]
-	}
-	return rev
 }
 
 // syncRunning says whether the sync unit's ActiveState is that of a sync

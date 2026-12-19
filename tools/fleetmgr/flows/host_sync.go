@@ -9,6 +9,7 @@ import (
 
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/engine"
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/fleetmgr"
+	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/gitrepo"
 )
 
 // HostSync has one host sync now.
@@ -85,14 +86,14 @@ func seeWhatIsPublished(x *engine.Ctx) error {
 	expected := publishedTip(x, ref)
 	x.Values["expected_rev"] = expected
 	if expected == "" {
-		x.UI.OK(x.Value("host") + " runs " + short(running) + "; the newest commit of " + ref + " is not known: the sync applies any new secrets and checks the rest")
+		x.UI.OK(x.Value("host") + " runs " + gitrepo.Short(running) + "; the newest commit of " + ref + " is not known: the sync applies any new secrets and checks the rest")
 		return nil
 	}
 	if running == expected {
-		x.UI.OK(fmt.Sprintf("%s runs %s, the newest commit of %s: the sync applies any new secrets and checks the rest", x.Value("host"), short(running), ref))
+		x.UI.OK(fmt.Sprintf("%s runs %s, the newest commit of %s: the sync applies any new secrets and checks the rest", x.Value("host"), gitrepo.Short(running), ref))
 		return nil
 	}
-	x.UI.OK(fmt.Sprintf("%s runs %s; %s is at %s: the sync takes it there", x.Value("host"), short(running), ref, short(expected)))
+	x.UI.OK(fmt.Sprintf("%s runs %s; %s is at %s: the sync takes it there", x.Value("host"), gitrepo.Short(running), ref, gitrepo.Short(expected)))
 	return nil
 }
 
@@ -161,10 +162,10 @@ func checkRunning(x *engine.Ctx, before, expected, what string) error {
 	host := x.Value("host")
 	switch {
 	case expected == "":
-		x.UI.OK(host + " runs " + short(now))
+		x.UI.OK(host + " runs " + gitrepo.Short(now))
 		return nil
 	case now == expected:
-		x.UI.OK(host + " now runs " + short(now) + ", " + what)
+		x.UI.OK(host + " now runs " + gitrepo.Short(now) + ", " + what)
 		return nil
 	}
 	verb := "now runs"
@@ -173,5 +174,5 @@ func checkRunning(x *engine.Ctx, before, expected, what string) error {
 	}
 	showSyncLog(x)
 	return fmt.Errorf("%s %s %s, not %s (%s): the log above says why, and fleetmgr host check shows a problem the host recorded",
-		host, verb, short(now), short(expected), what)
+		host, verb, gitrepo.Short(now), gitrepo.Short(expected), what)
 }

@@ -8,6 +8,7 @@ import (
 
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/engine"
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/fleetmgr"
+	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/gitrepo"
 )
 
 // Where host adopt takes a skeleton's system.stateVersion from. It must be
@@ -54,7 +55,7 @@ func fleetManagerHostAt(x *engine.Ctx, f *machineFacts) error {
 	}
 	defer cleanup()
 	git := func(args ...string) error {
-		_, err := engine.Cmd("git", append([]string{"-C", dir}, args...)...).ReadOnly().Quiet().Run(x)
+		_, err := fleetmgr.GitRead(dir, args...).Run(x)
 		return err
 	}
 	if git("cat-file", "-e", f.OrgRevision+"^{commit}") != nil ||
@@ -62,7 +63,7 @@ func fleetManagerHostAt(x *engine.Ctx, f *machineFacts) error {
 		x.UI.Skip("its /etc/org/revision, " + f.OrgRevision[:12] + ", is not a commit of fleet-manager's main")
 		return nil
 	}
-	if git("-c", "gpg.ssh.allowedSignersFile="+signers, "verify-commit", f.OrgRevision) != nil {
+	if git(gitrepo.VerifyCommit(signers, f.OrgRevision)...) != nil {
 		x.UI.Skip("fleet-manager's " + f.OrgRevision[:12] + ", which it runs, is not signed by a key you trust: nothing is read from it")
 		return nil
 	}

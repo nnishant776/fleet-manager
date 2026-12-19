@@ -25,6 +25,7 @@ import (
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/delivery"
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/engine"
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/fleetmgr"
+	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/gitrepo"
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/secrets"
 )
 
@@ -212,15 +213,10 @@ func (self *deliveryRun) window(h *deliveryHost) time.Duration {
 	return delivery.Window(h.settings.WindowDays)
 }
 
-// gitRead is a read-only git command in dir, shown.
-func gitRead(dir string, args ...string) *engine.Command {
-	return engine.Cmd("git", append([]string{"-C", dir}, args...)...).ReadOnly().Quiet()
-}
-
 // fetchChecked fetches with every object checked, and SSH signatures, as
 // the delivery path does everywhere.
 func fetchChecked(dir string, refspecs ...string) *engine.Command {
-	return gitRead(dir, append([]string{"-c", "fetch.fsckObjects=true", "-c", "gpg.format=ssh",
+	return fleetmgr.GitRead(dir, append([]string{"-c", "fetch.fsckObjects=true", "-c", "gpg.format=ssh",
 		"fetch", "-q", "--no-tags", "--prune", "origin"}, refspecs...)...)
 }
 
@@ -288,7 +284,7 @@ func (self *deliveryRun) readConfig() {
 			continue
 		}
 		if !self.ci {
-			if _, err := gitRead(self.flake, "-c", "gpg.ssh.allowedSignersFile="+self.signers, "verify-commit", c).
+			if _, err := fleetmgr.GitRead(self.flake, gitrepo.VerifyCommit(self.signers, c)...).
 				Explain(func(engine.Result) string {
 					return "the newest commit of host/" + h.name + " is not signed by a key you trust (" + self.signers + ")"
 				}).OK("host/" + h.name + " is signed by a key you trust").Run(self.x); err != nil {
@@ -396,7 +392,7 @@ func (self *deliveryRun) readHostSecrets(h *deliveryHost) error {
 	}
 	if !self.ci {
 		// Hosts check the secrets' commits against the inventory's keys.
-		if _, err := gitRead(h.repo, "-c", "gpg.ssh.allowedSignersFile="+self.signers, "verify-commit", c).
+		if _, err := fleetmgr.GitRead(h.repo, gitrepo.VerifyCommit(self.signers, c)...).
 			Explain(func(engine.Result) string {
 				return "the newest commit of host/" + h.name + " of the secrets is not signed by a key you trust (" + self.signers + ")"
 			}).OK("host/" + h.name + " of the secrets is signed by a key you trust").Run(self.x); err != nil {
@@ -501,7 +497,7 @@ func (self *deliveryRun) readTags() {
 // checkTag verifies the tag at ref, reads it as h's manifest, and keeps it as
 // h.tag.
 func (self *deliveryRun) checkTag(h *deliveryHost, ref string) error {
-	if _, err := gitRead(self.flake, "-c", "gpg.ssh.allowedSignersFile="+self.signers, "-c", "gpg.format=ssh", "verify-tag", ref).
+	if _, err := fleetmgr.GitRead(self.flake, gitrepo.VerifyTag(self.signers, ref)...).
 		Explain(func(engine.Result) string { return "it is not signed by a key you trust (" + self.signers + ")" }).
 		OK("delivery/" + h.name + " is signed by a key you trust").Run(self.x); err != nil {
 		return err
@@ -624,11 +620,11 @@ func (self *deliveryRun) manifestCI(h *deliveryHost) {
 		return
 	case m.Config != h.config:
 		self.skip(h, fmt.Sprintf("its manifest names config %s, but host/%s of the inventory is at %s; the maintainer's host deliver signs a new one",
-			fleetmgr.Short(m.Config), h.name, fleetmgr.Short(h.config)))
+			gitrepo.Short(m.Config), h.name, gitrepo.Short(h.config)))
 		return
 	case m.Secrets != h.secrets:
 		self.skip(h, fmt.Sprintf("its manifest names secrets %s, but host/%s of the secrets is at %s; the maintainer's host deliver signs a new one",
-			fleetmgr.Short(m.Secrets), h.name, fleetmgr.Short(h.secrets)))
+			gitrepo.Short(m.Secrets), h.name, gitrepo.Short(h.secrets)))
 		return
 	case !self.now.Before(m.NotAfter):
 		self.skip(h, "its manifest ran out at "+delivery.FormatTime(m.NotAfter)+"; the maintainer's host deliver --renew signs a new one")
@@ -707,7 +703,7 @@ func (self *deliveryRun) sign(h *deliveryHost, why string) error {
 		}
 		return self.keepPending(h, obj, err)
 	}
-	if _, err := gitRead(self.flake, "update-ref", "refs/fleet/delivery/"+h.name, obj).OK("noted it as origin's").Run(x); err != nil {
+	if _, err := fleetmgr.GitRead(self.flake, "update-ref", "refs/fleet/delivery/"+h.name, obj).OK("noted it as origin's").Run(x); err != nil {
 		return err
 	}
 	h.tagObj, h.signed = obj, true

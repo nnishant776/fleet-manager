@@ -8,6 +8,7 @@ import (
 
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/engine"
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/fleetmgr"
+	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/gitrepo"
 )
 
 const (
@@ -285,7 +286,7 @@ func TestInventoryImportMovesTheHost(t *testing.T) {
 			branchPush = true
 		}
 	}
-	for _, want := range []string{"feat(hosts): mini moves here from fleet-manager", "Copied from fleet-manager at " + fleetmgr.Short(impFM),
+	for _, want := range []string{"feat(hosts): mini moves here from fleet-manager", "Copied from fleet-manager at " + gitrepo.Short(impFM),
 		"it now fetches ssh://git@forge/inventory.git", "config/hosts/mini", "config/users/alice"} {
 		if !strings.Contains(commit, want) {
 			t.Errorf("the commit lacks %q:\n%s", want, commit)

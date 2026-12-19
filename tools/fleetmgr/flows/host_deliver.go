@@ -26,6 +26,7 @@ import (
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/delivery"
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/engine"
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/fleetmgr"
+	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/gitrepo"
 )
 
 // HostDeliver signs, builds and uploads the delivery hosts' bundles.
@@ -279,7 +280,7 @@ func deliverCheckSource(x *engine.Ctx) error {
 			return err
 		}
 	}
-	if _, err := gitRead(r.flake, "status", "--porcelain", "--untracked-files=no").Expect(func(res engine.Result) error {
+	if _, err := fleetmgr.GitRead(r.flake, "status", "--porcelain", "--untracked-files=no").Expect(func(res engine.Result) error {
 		if strings.TrimSpace(res.Stdout) != "" {
 			return errors.New("the checkout has uncommitted changes: the hosts' settings are read from it, so commit or discard them")
 		}
@@ -287,7 +288,7 @@ func deliverCheckSource(x *engine.Ctx) error {
 	}).OK("no uncommitted changes").Run(x); err != nil {
 		return err
 	}
-	_, err = gitRead(r.flake, "-c", "gpg.ssh.allowedSignersFile="+r.signers, "verify-commit", "HEAD").
+	_, err = fleetmgr.GitRead(r.flake, gitrepo.VerifyCommit(r.signers, "HEAD")...).
 		Explain(func(engine.Result) string {
 			return "the checkout's newest commit is not signed by a key you trust (" + r.signers + ")"
 		}).OK("its newest commit is signed by a key you trust").Run(x)
@@ -393,14 +394,14 @@ func (self *deliveryRun) build(h *deliveryHost) ([]byte, error) {
 		return nil, err
 	}
 	fetch := func(from string, refspecs ...string) error {
-		_, err := gitRead(bare, append([]string{"-c", "fetch.fsckObjects=true", "-c", "gpg.format=ssh", "fetch", "-q", "--no-tags", from}, refspecs...)...).
+		_, err := fleetmgr.GitRead(bare, append([]string{"-c", "fetch.fsckObjects=true", "-c", "gpg.format=ssh", "fetch", "-q", "--no-tags", from}, refspecs...)...).
 			OK("fetched from " + from).Run(x)
 		return err
 	}
 	// The manifest this run delivers with, which is origin's unless this run
 	// signed one it could not push (deliver_local.go), under a ref of its own
 	// to fetch from.
-	if _, err := gitRead(self.flake, "update-ref", "refs/fleet/build/"+h.name, h.tagObj).OK("noted the manifest it is built with").Run(x); err != nil {
+	if _, err := fleetmgr.GitRead(self.flake, "update-ref", "refs/fleet/build/"+h.name, h.tagObj).OK("noted the manifest it is built with").Run(x); err != nil {
 		return nil, err
 	}
 	if err := fetch(inventory, "refs/remotes/origin/host/"+h.name+":"+delivery.ConfigRef,
@@ -420,13 +421,13 @@ func (self *deliveryRun) build(h *deliveryHost) ([]byte, error) {
 		names = append(names, ref)
 	}
 	sort.Strings(names)
-	if _, err := gitRead(bare, append([]string{"bundle", "create", "-q", file}, names...)...).OK("bundled " + strconv.Itoa(len(names)) + " refs").Run(x); err != nil {
+	if _, err := fleetmgr.GitRead(bare, append([]string{"bundle", "create", "-q", file}, names...)...).OK("bundled " + strconv.Itoa(len(names)) + " refs").Run(x); err != nil {
 		return nil, err
 	}
-	if _, err := gitRead(bare, "bundle", "verify", "-q", file).OK("the bundle checks").Run(x); err != nil {
+	if _, err := fleetmgr.GitRead(bare, "bundle", "verify", "-q", file).OK("the bundle checks").Run(x); err != nil {
 		return nil, err
 	}
-	res, err := gitRead(bare, "bundle", "list-heads", file).OK("listed its refs").Run(x)
+	res, err := fleetmgr.GitRead(bare, "bundle", "list-heads", file).OK("listed its refs").Run(x)
 	if err != nil {
 		return nil, err
 	}

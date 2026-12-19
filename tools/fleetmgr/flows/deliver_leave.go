@@ -31,6 +31,7 @@ import (
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/delivery"
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/engine"
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/fleetmgr"
+	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/gitrepo"
 )
 
 // noRegistryReason is why a host without conf.fleet.delivery.url is skipped.
@@ -163,7 +164,7 @@ func (self *deliveryRun) forgetManifest(h *deliveryHost) error {
 	}
 	for _, ref := range []string{"refs/fleet/delivery/" + h.name, "refs/tags/" + tag} {
 		if out, _ := engine.Silently(x, nil, "git", "-C", self.flake, "rev-parse", "-q", "--verify", ref); out != "" {
-			if _, err := gitRead(self.flake, "update-ref", "-d", ref).Run(x); err != nil {
+			if _, err := fleetmgr.GitRead(self.flake, "update-ref", "-d", ref).Run(x); err != nil {
 				return err
 			}
 		}
@@ -181,11 +182,11 @@ func (self *deliveryRun) ciLeaving(h *deliveryHost) error {
 	var why []string
 	if m.Config != h.config {
 		why = append(why, fmt.Sprintf("its manifest names config %s, but host/%s of the inventory is at %s",
-			fleetmgr.Short(m.Config), h.name, fleetmgr.Short(h.config)))
+			gitrepo.Short(m.Config), h.name, gitrepo.Short(h.config)))
 	}
 	if m.Secrets != h.secrets {
 		why = append(why, fmt.Sprintf("its manifest names secrets %s, but host/%s of the secrets is at %s",
-			fleetmgr.Short(m.Secrets), h.name, fleetmgr.Short(h.secrets)))
+			gitrepo.Short(m.Secrets), h.name, gitrepo.Short(h.secrets)))
 	}
 	if !slices.Equal(userNames(m.Users), userNames(h.users)) {
 		why = append(why, "its manifest lists other users than hosts/"+h.name+".yaml")

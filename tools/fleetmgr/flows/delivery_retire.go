@@ -132,6 +132,6 @@ func forgetRegistryTag(x *engine.Ctx) error {
 	if x.Options.DryRun {
 		return nil
 	}
-	_, err := gitRead(x.Value("retire_inventory"), "update-ref", "-d", "refs/fleet/delivery/"+x.Value("host")).OK("forgot its manifest").Run(x)
+	_, err := fleetmgr.GitRead(x.Value("retire_inventory"), "update-ref", "-d", "refs/fleet/delivery/"+x.Value("host")).OK("forgot its manifest").Run(x)
 	return err
 }

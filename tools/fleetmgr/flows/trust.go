@@ -9,6 +9,7 @@ import (
 
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/engine"
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/fleetmgr"
+	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/gitrepo"
 )
 
 // TrustSigners keeps the maintainer's own copy of a checkout's
@@ -150,8 +151,7 @@ func keepSignersCopy(x *engine.Ctx) error {
 	if strings.TrimSpace(res.Stdout) == "" && !x.Options.DryRun {
 		return errors.New("no commit changed fleet/allowed_signers: the file differs from HEAD's; commit or discard it")
 	}
-	if _, err := engine.Cmd("git", "-C", "{{.flake}}", "-c", "gpg.ssh.allowedSignersFile={{.signers_copy}}", "verify-commit", "{{.signers_change}}").
-		ReadOnly().Quiet().
+	if _, err := fleetmgr.GitRead("{{.flake}}", gitrepo.VerifyCommit("{{.signers_copy}}", "{{.signers_change}}")...).
 		Explain(func(engine.Result) string {
 			return "the change, in {{.signers_change}}, is not signed by a key you trust, so your copy stays as it is. " +
 				"If you expected it, check it with git log --show-signature -1 {{.signers_change}}; " +

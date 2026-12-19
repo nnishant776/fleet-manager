@@ -6,6 +6,7 @@ import (
 
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/engine"
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/fleetmgr"
+	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/gitrepo"
 )
 
 const (
@@ -89,7 +90,7 @@ func TestPublishGoesOnWhenEveryCommitOfThePinIsSigned(t *testing.T) {
 	if !committed(fake) {
 		t.Errorf("made no commit\n%s", out)
 	}
-	if !strings.Contains(flat(out), "2 commits from "+fleetmgr.Short(pubOld)+" to "+fleetmgr.Short(pubNew)+", each signed by a key you trust") {
+	if !strings.Contains(flat(out), "2 commits from "+gitrepo.Short(pubOld)+" to "+gitrepo.Short(pubNew)+", each signed by a key you trust") {
 		t.Errorf("did not say so:\n%s", out)
 	}
 }
@@ -99,7 +100,7 @@ func TestPublishGoesOnWhenEveryCommitOfThePinIsSigned(t *testing.T) {
 func TestPublishChecksANewBranchFromTheRecord(t *testing.T) {
 	sigs := sigLine(pubNew, "N", "", "unsigned")
 	err, fake, _ := publishRun(t, "beta", lockPinning(pubNew), lockPinning(pubOld), sigs)
-	if err == nil || !strings.Contains(err.Error(), "host/beta would pin fleet-manager at "+fleetmgr.Short(pubNew)) {
+	if err == nil || !strings.Contains(err.Error(), "host/beta would pin fleet-manager at "+gitrepo.Short(pubNew)) {
 		t.Fatalf("err = %v", err)
 	}
 	if committed(fake) {

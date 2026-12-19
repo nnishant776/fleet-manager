@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/gitrepo"
 )
 
 // otherKeyCommit adds a commit to work's main signed by a second key, which
@@ -50,7 +52,7 @@ func TestUnverifiedCommitsListsAnUnsignedOneUnderASignedTip(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(bad) != 1 || bad[0] != short(mid)+" ✗ unsigned sneaked in" {
+	if len(bad) != 1 || bad[0] != gitrepo.Short(mid)+" ✗ unsigned sneaked in" {
 		t.Errorf("bad = %q", bad)
 	}
 }
@@ -68,7 +70,7 @@ func TestUnverifiedCommitsListsACommitByAnUnknownKeyWithItsFingerprint(t *testin
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(bad) != 1 || bad[0] != short(c)+" ✗ "+fp+" by someone else" {
+	if len(bad) != 1 || bad[0] != gitrepo.Short(c)+" ✗ "+fp+" by someone else" {
 		t.Errorf("bad = %q, want the fingerprint %s", bad, fp)
 	}
 }
@@ -88,7 +90,7 @@ func TestSyncCloneRefusesAnUnsignedCommitUnderASignedTip(t *testing.T) {
 	if err == nil {
 		t.Fatalf("went ahead\n%s", f.out)
 	}
-	for _, want := range []string{"1 of the commits on main since " + short(one), short(bad) + " ✗ unsigned sneaked in", "Review them with fleetmgr repo sync "} {
+	for _, want := range []string{"1 of the commits on main since " + gitrepo.Short(one), gitrepo.Short(bad) + " ✗ unsigned sneaked in", "Review them with fleetmgr repo sync "} {
 		if !strings.Contains(err.Error(), want) {
 			t.Errorf("the error lacks %q: %v", want, err)
 		}

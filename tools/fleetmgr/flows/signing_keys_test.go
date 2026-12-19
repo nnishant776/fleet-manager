@@ -12,6 +12,7 @@ import (
 
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/engine"
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/fleetmgr"
+	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/gitrepo"
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/ui"
 )
 
@@ -313,7 +314,7 @@ func TestSigningKeyUseWaitsForEveryHostAndBothLists(t *testing.T) {
 		t.Fatalf("fleet-manager's list without the key: %v\n%s", err, w.out)
 	}
 	w.mergeFleetManager(t)
-	if err := w.use(nil); err == nil || !strings.Contains(flat(w.out.String()), "nas runs "+short(before)+", whose list does not have the key yet") {
+	if err := w.use(nil); err == nil || !strings.Contains(flat(w.out.String()), "nas runs "+gitrepo.Short(before)+", whose list does not have the key yet") {
 		t.Fatalf("a host on the old list: %v\n%s", err, w.out)
 	}
 	if k := signingKeyIn(t, w.inv); k != old {

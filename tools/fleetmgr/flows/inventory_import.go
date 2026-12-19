@@ -14,6 +14,7 @@ import (
 
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/engine"
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/fleetmgr"
+	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/gitrepo"
 )
 
 // InventoryImport moves a host that fleet-manager defines into a private
@@ -232,7 +233,7 @@ func readImportSource(x *engine.Ctx) error {
 			return err
 		}
 		x.Values["imp_signers"], x.Values["imp_commit"] = signers, commit
-		if _, err := engine.Cmd("git", "-C", dir, "-c", "gpg.ssh.allowedSignersFile={{.imp_signers}}", "verify-commit", "HEAD").ReadOnly().Quiet().
+		if _, err := fleetmgr.GitRead(dir, gitrepo.VerifyCommit("{{.imp_signers}}", "HEAD")...).
 			Explain(func(engine.Result) string {
 				return "the checkout's newest commit, {{.imp_commit}}, is not signed by a key you trust ({{.imp_signers}})"
 			}).OK("{{.imp_commit}} is signed by a key you trust").Run(x); err != nil {
@@ -243,7 +244,7 @@ func readImportSource(x *engine.Ctx) error {
 			x.UI.Skip("could not fetch origin, so whether the commit is on main is not known")
 		} else if main, err := fleetmgr.CommitOf(x, dir, fmMain); err == nil {
 			if on, err := fleetmgr.Follows(x, dir, commit, main); err == nil && !on {
-				x.UI.Note(fleetmgr.Short(commit) + " is not on fleet-manager's main: hosts have never run it")
+				x.UI.Note(gitrepo.Short(commit) + " is not on fleet-manager's main: hosts have never run it")
 			}
 		}
 	}
@@ -256,7 +257,7 @@ func readImportSource(x *engine.Ctx) error {
 		return err
 	}
 	x.Values["imp_dir"], x.Values["imp_commit"], x.Values["imp_fm_id"] = dir, commit, id
-	x.UI.OK("reading " + fleetmgr.Short(commit) + " of " + origin)
+	x.UI.OK("reading " + gitrepo.Short(commit) + " of " + origin)
 
 	listed := func(args ...string) (string, error) {
 		res, err := engine.Cmd("git", append([]string{"-C", dir, "ls-tree", "-d", "--name-only", commit, "--"}, args...)...).RunQuiet(x)
@@ -268,7 +269,7 @@ func readImportSource(x *engine.Ctx) error {
 		for _, l := range strings.Fields(all) {
 			names = append(names, strings.TrimPrefix(l, "hosts/"))
 		}
-		return fmt.Errorf("fleet-manager has no hosts/%s at %s; hosts/ there holds: %s", host, fleetmgr.Short(commit), strings.Join(names, ", "))
+		return fmt.Errorf("fleet-manager has no hosts/%s at %s; hosts/ there holds: %s", host, gitrepo.Short(commit), strings.Join(names, ", "))
 	}
 
 	tmp, err := os.MkdirTemp("", "fleetmgr-import-*")
@@ -338,7 +339,7 @@ func requireSecrets(x *engine.Ctx, dir, commit, host string) error {
 	res, err := engine.Cmd("nix", "eval", "--json", ref+"#nixosConfigurations."+host+".config.conf.secrets.repo.url").
 		ReadOnly().Quiet().Run(x)
 	if err != nil {
-		return fmt.Errorf("reading %s's secrets address at %s: %w: %s", host, fleetmgr.Short(commit), err, strings.TrimSpace(res.Stderr))
+		return fmt.Errorf("reading %s's secrets address at %s: %w: %s", host, gitrepo.Short(commit), err, strings.TrimSpace(res.Stderr))
 	}
 	var url *string
 	if err := json.Unmarshal([]byte(strings.TrimSpace(res.Stdout)), &url); err != nil {
@@ -373,7 +374,7 @@ func requireSecrets(x *engine.Ctx, dir, commit, host string) error {
 		"configuration over SSH with its own configuration key, which comes with the identity its secrets give it, and takes its "+
 		"login keys from them; copying its files cannot give it either. In fleet-manager first: %s, turn on "+
 		"conf.fleet.support.keysFromSecrets, move its login keys into the secrets, and enroll it (fleetmgr host enroll %s). Then run this again",
-		host, fleetmgr.Short(commit), set, host)
+		host, gitrepo.Short(commit), set, host)
 }
 
 // sourceAccounts is the accounts a host declares at a commit of fleet-manager,
@@ -387,7 +388,7 @@ func sourceAccounts(x *engine.Ctx, dir, commit, host string) ([]string, string, 
 			if strings.Contains(res.Stderr, "does not provide attribute") || strings.Contains(res.Stderr, "attribute '"+host+"' missing") {
 				continue
 			}
-			return nil, "", fmt.Errorf("reading %s's accounts at %s: %w: %s", host, fleetmgr.Short(commit), err, strings.TrimSpace(res.Stderr))
+			return nil, "", fmt.Errorf("reading %s's accounts at %s: %w: %s", host, gitrepo.Short(commit), err, strings.TrimSpace(res.Stderr))
 		}
 		var accounts []string
 		if err := json.Unmarshal([]byte(res.Stdout), &accounts); err != nil {
@@ -395,7 +396,7 @@ func sourceAccounts(x *engine.Ctx, dir, commit, host string) ([]string, string, 
 		}
 		return accounts, kind, nil
 	}
-	return nil, "", fmt.Errorf("fleet-manager has hosts/%s at %s, but no nixosConfigurations.%s or darwinConfigurations.%s", host, fleetmgr.Short(commit), host, host)
+	return nil, "", fmt.Errorf("fleet-manager has hosts/%s at %s, but no nixosConfigurations.%s or darwinConfigurations.%s", host, gitrepo.Short(commit), host, host)
 }
 
 // importedFile is one file the host brings, as it is written in the
@@ -767,7 +768,7 @@ func commitImport(x *engine.Ctx) error {
 	}
 	x.Values["imp_subject"] = "feat(hosts): " + host + " moves here from fleet-manager"
 	x.Values["imp_body"] = fmt.Sprintf("Copied from fleet-manager at %s: it now fetches %s, and its signers file is this repository's.",
-		fleetmgr.Short(x.Value("imp_commit")), x.Value("imp_address"))
+		gitrepo.Short(x.Value("imp_commit")), x.Value("imp_address"))
 	if _, err := engine.Cmd("git", append([]string{"-C", "{{.flake}}", "commit", "-q", "-m", "{{.imp_subject}}", "-m", "{{.imp_body}}", "--"}, paths...)...).
 		OK("committed: {{.imp_subject}}").Run(x); err != nil {
 		return err

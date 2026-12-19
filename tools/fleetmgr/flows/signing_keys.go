@@ -13,6 +13,7 @@ import (
 
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/engine"
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/fleetmgr"
+	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/gitrepo"
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/secrets"
 )
 
@@ -265,10 +266,10 @@ func checkFleetManagerMain(x *engine.Ctx) error {
 	if err != nil {
 		return err
 	}
-	if _, err := engine.Cmd("git", "-C", fm, "-c", "gpg.ssh.allowedSignersFile="+copyPath, "verify-commit", main).ReadOnly().Quiet().
+	if _, err := fleetmgr.GitRead(fm, gitrepo.VerifyCommit(copyPath, main)...).
 		Explain(func(engine.Result) string {
-			return "fleet-manager's main, " + short(main) + ", is not signed by a key you trust (" + copyPath + "), so nothing is cut from it"
-		}).OK("fleet-manager's main, " + short(main) + ", is signed by a key you trust").Run(x); err != nil {
+			return "fleet-manager's main, " + gitrepo.Short(main) + ", is not signed by a key you trust (" + copyPath + "), so nothing is cut from it"
+		}).OK("fleet-manager's main, " + gitrepo.Short(main) + ", is signed by a key you trust").Run(x); err != nil {
 		return err
 	}
 	return fleetmgr.CheckTrustedLine(x, fm, fleetManagerURL, "main", main)
@@ -492,7 +493,7 @@ func proposeFleetManagerSigners(x *engine.Ctx, adding bool) error {
 	}
 	res, err := fleetmgr.GitIn(x, fm, "show", main+":fleet/allowed_signers")
 	if err != nil {
-		return fmt.Errorf("fleet-manager's main, %s, has no fleet/allowed_signers: %w", short(main), err)
+		return fmt.Errorf("fleet-manager's main, %s, has no fleet/allowed_signers: %w", gitrepo.Short(main), err)
 	}
 	data := []byte(res.Stdout)
 	keys, err := fleetmgr.ParseSigners(data)
@@ -529,7 +530,7 @@ func proposeFleetManagerSigners(x *engine.Ctx, adding bool) error {
 		return nil
 	}
 	if x.Options.DryRun {
-		x.UI.Skip("dry run: a commit on " + short(main) + " would be pushed to " + branch + ", with a pull request")
+		x.UI.Skip("dry run: a commit on " + gitrepo.Short(main) + " would be pushed to " + branch + ", with a pull request")
 		return nil
 	}
 	dir, err := os.MkdirTemp("", "fleetmgr-signers-")
@@ -539,7 +540,7 @@ func proposeFleetManagerSigners(x *engine.Ctx, adding bool) error {
 	defer os.RemoveAll(dir)
 	wt := filepath.Join(dir, "fleet-manager")
 	if _, err := engine.Cmd("git", "-C", fm, "worktree", "add", "-q", "--detach", wt, main).
-		OK("a worktree of fleet-manager at " + short(main)).Run(x); err != nil {
+		OK("a worktree of fleet-manager at " + gitrepo.Short(main)).Run(x); err != nil {
 		return err
 	}
 	defer func() { _, _ = engine.Silently(x, nil, "git", "-C", fm, "worktree", "remove", "--force", wt) }()
@@ -781,16 +782,16 @@ func checkHostsRunKey(x *engine.Ctx) error {
 			continue
 		}
 		if _, err := fleetmgr.CommitOf(x, flake, rev); err != nil {
-			problems = append(problems, h+" runs "+short(rev)+", which origin's branches do not have")
+			problems = append(problems, h+" runs "+gitrepo.Short(rev)+", which origin's branches do not have")
 			continue
 		}
 		res, err := fleetmgr.GitIn(x, flake, "show", rev+":fleet/allowed_signers")
 		keys, perr := fleetmgr.ParseSigners([]byte(res.Stdout))
 		if err != nil || perr != nil || !fleetmgr.HasKey(keys, t, blob) {
-			problems = append(problems, h+" runs "+short(rev)+", whose list does not have the key yet: sync it (fleetmgr host sync "+h+")")
+			problems = append(problems, h+" runs "+gitrepo.Short(rev)+", whose list does not have the key yet: sync it (fleetmgr host sync "+h+")")
 			continue
 		}
-		x.UI.OK(h + " runs " + short(rev) + ", whose list has the key")
+		x.UI.OK(h + " runs " + gitrepo.Short(rev) + ", whose list has the key")
 		checked++
 	}
 	for k := range skip {

@@ -22,6 +22,7 @@ import (
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/appdirs"
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/engine"
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/fsx"
+	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/gitrepo"
 )
 
 // ClonePath is where the tools' clone of the repository at address lives.
@@ -199,8 +200,7 @@ func SyncClone(x *engine.Ctx, dir string) error {
 		ReadOnly().Quiet().OK("fetched origin into " + dir).Run(x); err != nil {
 		return err
 	}
-	if _, err := engine.Cmd("git", "-C", dir, "verify-commit", "refs/remotes/origin/main").
-		ReadOnly().Quiet().
+	if _, err := GitRead(dir, gitrepo.VerifyCommit("", "refs/remotes/origin/main")...).
 		Explain(func(engine.Result) string {
 			return "origin's main is not signed by a key you trust: git checks it against the clone's gpg.ssh.allowedSignersFile setting. " +
 				"Look at it with git -C " + dir + " log --show-signature -1 origin/main"
@@ -218,7 +218,7 @@ func SyncClone(x *engine.Ctx, dir string) error {
 	if err := CheckTrusted(x, dir, origin, "main", "refs/remotes/origin/main"); err != nil {
 		return err
 	}
-	tip, err := commitOf(x, dir, "refs/remotes/origin/main")
+	tip, err := CommitOf(x, dir, "refs/remotes/origin/main")
 	if err != nil {
 		return err
 	}
@@ -228,19 +228,19 @@ func SyncClone(x *engine.Ctx, dir string) error {
 // MoveClone detaches the tools' clone at tip (origin's main, once it is
 // checked) and moves the local branches that only lag behind origin's.
 func MoveClone(x *engine.Ctx, dir, tip string) error {
-	here, _ := commitOf(x, dir, "HEAD")
+	here, _ := CommitOf(x, dir, "HEAD")
 	detached := false
-	if res, err := gitIn(x, dir, "symbolic-ref", "-q", "HEAD"); err != nil && res.Code != 0 {
+	if res, err := GitIn(x, dir, "symbolic-ref", "-q", "HEAD"); err != nil && res.Code != 0 {
 		detached = true
 	}
 	switch {
 	case here == tip && detached:
-		x.UI.OK("the clone is at " + short(tip))
+		x.UI.OK("the clone is at " + gitrepo.Short(tip))
 	case x.Options.DryRun:
-		x.UI.Skip("dry run: the clone would move to " + short(tip))
+		x.UI.Skip("dry run: the clone would move to " + gitrepo.Short(tip))
 	default:
 		if _, err := engine.Cmd("git", "-C", dir, "checkout", "-q", "--detach", tip).
-			ReadOnly().Quiet().OK("the clone is at " + short(tip)).Run(x); err != nil {
+			ReadOnly().Quiet().OK("the clone is at " + gitrepo.Short(tip)).Run(x); err != nil {
 			return err
 		}
 	}
@@ -250,7 +250,7 @@ func MoveClone(x *engine.Ctx, dir, tip string) error {
 // syncBranches moves the clone's local branches that only lag behind
 // origin's, and says what is left for a person to look at.
 func syncBranches(x *engine.Ctx, dir string) error {
-	res, err := gitIn(x, dir, "for-each-ref", "--format=%(refname:short) %(objectname)", "refs/heads")
+	res, err := GitIn(x, dir, "for-each-ref", "--format=%(refname:short) %(objectname)", "refs/heads")
 	if err != nil {
 		return err
 	}
@@ -260,29 +260,29 @@ func syncBranches(x *engine.Ctx, dir string) error {
 			continue
 		}
 		b, local := f[0], f[1]
-		remote, err := commitOf(x, dir, "refs/remotes/origin/"+b)
+		remote, err := CommitOf(x, dir, "refs/remotes/origin/"+b)
 		if err != nil {
 			continue // origin lacks it: it stays
 		}
 		if local == remote {
 			continue
 		}
-		behind, err := follows(x, dir, local, remote)
+		behind, err := Follows(x, dir, local, remote)
 		if err != nil {
 			return err
 		}
 		if behind {
 			if x.Options.DryRun {
-				x.UI.Skip("dry run: " + b + " would move to origin's " + short(remote))
+				x.UI.Skip("dry run: " + b + " would move to origin's " + gitrepo.Short(remote))
 				continue
 			}
 			if _, err := engine.Cmd("git", "-C", dir, "update-ref", "refs/heads/"+b, remote, local).
-				ReadOnly().Quiet().OK("moved " + b + " to origin's " + short(remote)).Run(x); err != nil {
+				ReadOnly().Quiet().OK("moved " + b + " to origin's " + gitrepo.Short(remote)).Run(x); err != nil {
 				return err
 			}
 			continue
 		}
-		ahead, err := follows(x, dir, remote, local)
+		ahead, err := Follows(x, dir, remote, local)
 		if err != nil {
 			return err
 		}

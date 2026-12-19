@@ -7,6 +7,7 @@ import (
 
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/engine"
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/fleetmgr"
+	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/gitrepo"
 )
 
 const (
@@ -243,7 +244,7 @@ func TestPrepRefusesAPinAheadOfTheRecordOverAnUnsignedCommit(t *testing.T) {
 		}
 		return prepRepo(invAddress, "")(s)
 	})
-	if err == nil || !strings.Contains(flat(out), "1 of the 2 commits from "+fleetmgr.Short(prepRecord)+" to "+fleetmgr.Short(pinnedFM)) ||
+	if err == nil || !strings.Contains(flat(out), "1 of the 2 commits from "+gitrepo.Short(prepRecord)+" to "+gitrepo.Short(pinnedFM)) ||
 		!strings.Contains(out, "✗ unsigned fix: sneaked in") {
 		t.Fatalf("went ahead, or without saying why: %v\n%s", err, out)
 	}

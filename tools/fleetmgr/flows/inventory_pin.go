@@ -12,6 +12,7 @@ import (
 
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/engine"
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/fleetmgr"
+	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/gitrepo"
 )
 
 // InventoryPin moves a private inventory to a newer fleet-manager: it changes
@@ -147,15 +148,11 @@ func whenPublishing(s engine.Step) engine.Step {
 func unlessPinned(s engine.Step) engine.Step {
 	s.When = func(x *engine.Ctx) (bool, string) {
 		if x.Value("done") == "true" {
-			return false, "the inventory pins " + fleetmgr.Short(x.Value("new_pin")) + " already"
+			return false, "the inventory pins " + gitrepo.Short(x.Value("new_pin")) + " already"
 		}
 		return true, ""
 	}
 	return s
-}
-
-func pinGit(args ...string) *engine.Command {
-	return engine.Cmd("git", append([]string{"-C", "{{.flake}}"}, args...)...).ReadOnly().Quiet()
 }
 
 // pinnedFleetManager reads the commit and the address that flake.lock pins
@@ -201,7 +198,7 @@ func checkInventoryCheckout(x *engine.Ctx) error {
 	if n := x.Value("flake_name"); n != "" {
 		x.Values["flake_given"] = n
 	}
-	if _, err := pinGit("status", "--porcelain", "--untracked-files=no").Expect(func(r engine.Result) error {
+	if _, err := fleetmgr.GitRead("{{.flake}}", "status", "--porcelain", "--untracked-files=no").Expect(func(r engine.Result) error {
 		if strings.TrimSpace(r.Stdout) != "" {
 			return errors.New("the checkout has uncommitted changes: commit or discard them first")
 		}
@@ -209,11 +206,11 @@ func checkInventoryCheckout(x *engine.Ctx) error {
 	}).OK("no uncommitted changes").Run(x); err != nil {
 		return err
 	}
-	if _, err := pinGit("remote", "get-url", "origin").Capture("inv_origin").OK("the checkout fetches {{.inv_origin}}").Run(x); err != nil {
+	if _, err := fleetmgr.GitRead("{{.flake}}", "remote", "get-url", "origin").Capture("inv_origin").OK("the checkout fetches {{.inv_origin}}").Run(x); err != nil {
 		return err
 	}
 	origin := x.Value("inv_origin")
-	if _, err := pinGit("fetch", "-q", "origin", "main").OK("fetched origin's main").Run(x); err != nil {
+	if _, err := fleetmgr.GitRead("{{.flake}}", "fetch", "-q", "origin", "main").OK("fetched origin's main").Run(x); err != nil {
 		return err
 	}
 	head, err := fleetmgr.CommitOf(x, flake, "HEAD")
@@ -241,13 +238,13 @@ func checkInventoryCheckout(x *engine.Ctx) error {
 		}
 		return errors.New("it and origin's main have gone apart")
 	}
-	x.UI.OK("the checkout is level with origin's main, " + fleetmgr.Short(head))
+	x.UI.OK("the checkout is level with origin's main, " + gitrepo.Short(head))
 	signers, err := trustedSignersFor(x, origin, flake)
 	if err != nil {
 		return err
 	}
 	x.Values["signers"], x.Values["inv_head"] = signers, head
-	if _, err := pinGit("-c", "gpg.ssh.allowedSignersFile={{.signers}}", "verify-commit", "HEAD").
+	if _, err := fleetmgr.GitRead("{{.flake}}", gitrepo.VerifyCommit("{{.signers}}", "HEAD")...).
 		Explain(func(engine.Result) string {
 			return "the newest commit, {{.inv_head}}, is not signed by a key you trust ({{.signers}})"
 		}).OK("{{.inv_head}} is signed by a key you trust").Run(x); err != nil {
@@ -270,7 +267,7 @@ func checkPinSource(x *engine.Ctx) error {
 		return fmt.Errorf("it pins fleet-manager from %s, not %s: pin that one by hand", url, fleetmgr.UpstreamURL)
 	}
 	x.Values["old_pin"] = rev
-	x.UI.OK("fleet-manager is pinned at " + fleetmgr.Short(rev))
+	x.UI.OK("fleet-manager is pinned at " + gitrepo.Short(rev))
 	return nil
 }
 
@@ -323,7 +320,7 @@ func chooseNewPin(x *engine.Ctx) error {
 	x.Values["new_pin"] = pin
 	if pin == x.Value("old_pin") {
 		x.Values["done"] = "true"
-		x.UI.OK("the inventory pins " + fleetmgr.Short(pin) + " already: nothing to do")
+		x.UI.OK("the inventory pins " + gitrepo.Short(pin) + " already: nothing to do")
 		return nil
 	}
 	// The pin, and each commit it brings: a signature on the newest commit does
@@ -332,7 +329,7 @@ func chooseNewPin(x *engine.Ctx) error {
 	if err := verifyFleetManagerPin(x, pin, x.Value("old_pin")); err != nil {
 		return err
 	}
-	x.UI.OK("pinning " + fleetmgr.Short(pin))
+	x.UI.OK("pinning " + gitrepo.Short(pin))
 	return nil
 }
 
@@ -376,7 +373,7 @@ func seeWhatChanges(x *engine.Ctx) error {
 	switch {
 	case err != nil:
 		x.UI.Note("the pinned commit is not in fleet-manager's history as fetched")
-		if _, err := x.Approve("Pin " + fleetmgr.Short(newPin) + " anyway?"); err != nil {
+		if _, err := x.Approve("Pin " + gitrepo.Short(newPin) + " anyway?"); err != nil {
 			return err
 		}
 	default:
@@ -390,7 +387,7 @@ func seeWhatChanges(x *engine.Ctx) error {
 				return err
 			}
 			x.Values["pin_count"] = fmt.Sprint(len(lines))
-			x.UI.OK(fmt.Sprintf("%s since the pinned %s", commits(len(lines)), fleetmgr.Short(oldPin)))
+			x.UI.OK(fmt.Sprintf("%s since the pinned %s", commits(len(lines)), gitrepo.Short(oldPin)))
 			showCommits(x, lines)
 			break
 		}
@@ -403,15 +400,15 @@ func seeWhatChanges(x *engine.Ctx) error {
 			if err != nil {
 				return err
 			}
-			x.UI.Note(fmt.Sprintf("%s is older than the pinned %s: pinning it takes %s out:", fleetmgr.Short(newPin), fleetmgr.Short(oldPin), commits(len(lines))))
+			x.UI.Note(fmt.Sprintf("%s is older than the pinned %s: pinning it takes %s out:", gitrepo.Short(newPin), gitrepo.Short(oldPin), commits(len(lines))))
 			showCommits(x, lines)
 			if _, err := x.Approve("Pin the older commit?"); err != nil {
 				return err
 			}
 			break
 		}
-		x.UI.Note(fmt.Sprintf("the pinned %s and %s have gone apart: neither follows the other in fleet-manager's history", fleetmgr.Short(oldPin), fleetmgr.Short(newPin)))
-		if _, err := x.Approve("Pin " + fleetmgr.Short(newPin) + " anyway?"); err != nil {
+		x.UI.Note(fmt.Sprintf("the pinned %s and %s have gone apart: neither follows the other in fleet-manager's history", gitrepo.Short(oldPin), gitrepo.Short(newPin)))
+		if _, err := x.Approve("Pin " + gitrepo.Short(newPin) + " anyway?"); err != nil {
 			return err
 		}
 	}
@@ -507,7 +504,7 @@ func checkHostsAfterPin(x *engine.Ctx) error {
 
 func commitPin(x *engine.Ctx) error {
 	n, _ := strconv.Atoi(x.Value("pin_count"))
-	body := fmt.Sprintf("From %s to %s: %s.", fleetmgr.Short(x.Value("old_pin")), fleetmgr.Short(x.Value("new_pin")), commits(n))
+	body := fmt.Sprintf("From %s to %s: %s.", gitrepo.Short(x.Value("old_pin")), gitrepo.Short(x.Value("new_pin")), commits(n))
 	switch c := x.Value("hosts_changed"); {
 	case x.Options.DryRun:
 		// The hosts were not evaluated with the new lock.
@@ -516,7 +513,7 @@ func commitPin(x *engine.Ctx) error {
 	default:
 		body += " No host changes."
 	}
-	x.Values["pin_subject"] = "build: pin fleet-manager at " + fleetmgr.Short(x.Value("new_pin"))
+	x.Values["pin_subject"] = "build: pin fleet-manager at " + gitrepo.Short(x.Value("new_pin"))
 	x.Values["pin_body"] = body
 	if _, err := engine.Cmd("git", "-C", "{{.flake}}", "commit", "-q", "-m", "{{.pin_subject}}", "-m", "{{.pin_body}}", "--", "flake.lock").
 		OK("committed: {{.pin_subject}}").Run(x); err != nil {

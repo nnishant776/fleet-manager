@@ -12,6 +12,7 @@ import (
 
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/engine"
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/fleetmgr"
+	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/gitrepo"
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/remote"
 )
 
@@ -428,11 +429,11 @@ func checkAfterReboot(x *engine.Ctx) error {
 	case next != "" && current != next:
 		fail("it booted into " + current + ", not its boot default " + next + ": the boot loader may have fallen back to an older system")
 	case f["revision"] != "" && f["revision"] == x.Value("revision_before"):
-		x.UI.OK("it runs revision " + short(f["revision"]) + ", as before")
+		x.UI.OK("it runs revision " + gitrepo.Short(f["revision"]) + ", as before")
 	case next != "":
-		x.UI.OK("it runs revision " + short(f["revision"]) + ", from its boot default")
+		x.UI.OK("it runs revision " + gitrepo.Short(f["revision"]) + ", from its boot default")
 	default:
-		x.UI.OK("it runs revision " + short(f["revision"]))
+		x.UI.OK("it runs revision " + gitrepo.Short(f["revision"]))
 	}
 	switch {
 	case f["enrolled"] == "yes" && f["secrets"] == "yes":

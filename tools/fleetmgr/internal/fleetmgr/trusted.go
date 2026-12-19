@@ -24,6 +24,7 @@ import (
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/appdirs"
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/engine"
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/fsx"
+	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/gitrepo"
 )
 
 // TrustedPath is where the trusted commit of a branch of the repository at
@@ -98,78 +99,36 @@ func RemoveTrusted(address, branch string) error {
 
 // OriginOf is the address of the checkout's origin.
 func OriginOf(x *engine.Ctx, dir string) (string, error) {
-	origin, err := engine.Silently(x, nil, "git", "-C", dir, "remote", "get-url", "origin")
+	origin, err := RepoAt(x, dir).Origin(x.Context)
 	if err != nil || origin == "" {
 		return "", fmt.Errorf("%s has no origin: trusted commits are kept per repository, named after its address", dir)
 	}
 	return origin, nil
 }
 
-func gitIn(x *engine.Ctx, dir string, args ...string) (engine.Result, error) {
-	return x.Runner.Run(x.Context, engine.Spec{Name: "git", Args: append([]string{"-C", dir}, args...)})
-}
+// RepoAt is the checkout dir, read through the run's gate, unshown.
+func RepoAt(x *engine.Ctx, dir string) gitrepo.Repo { return gitrepo.Repo{Dir: dir, Runner: x.Gate()} }
 
-// commitOf is the full hash of a ref or commit in the checkout.
-func commitOf(x *engine.Ctx, dir, ref string) (string, error) {
-	res, err := gitIn(x, dir, "rev-parse", "--verify", "-q", ref+"^{commit}")
-	if err != nil || strings.TrimSpace(res.Stdout) == "" {
-		return "", fmt.Errorf("%s is no commit in %s", ref, dir)
-	}
-	return strings.TrimSpace(res.Stdout), nil
-}
-
-// follows says whether commit a is b or an ancestor of it. A shallow clone
-// may not have the history that tells, and then it says so rather than guess.
-func follows(x *engine.Ctx, dir, a, b string) (bool, error) {
-	if a == b {
-		return true, nil
-	}
-	shallow := false
-	if res, err := gitIn(x, dir, "rev-parse", "--is-shallow-repository"); err == nil && strings.TrimSpace(res.Stdout) == "true" {
-		shallow = true
-	}
-	cannotTell := fmt.Errorf("%s is a shallow clone, and cannot tell whether %s follows %s from the history it has: "+
-		"fetch the rest (git -C %s fetch --unshallow) and try again", dir, b, a, dir)
-	if _, err := gitIn(x, dir, "cat-file", "-e", a+"^{commit}"); err != nil {
-		// With the whole history, a commit that b descends from is there.
-		if shallow {
-			return false, cannotTell
-		}
-		return false, nil
-	}
-	res, err := gitIn(x, dir, "merge-base", "--is-ancestor", a, b)
-	switch {
-	case err == nil:
-		return true, nil
-	case res.Code == 1:
-		if shallow {
-			return false, cannotTell
-		}
-		return false, nil
-	}
-	return false, fmt.Errorf("git merge-base --is-ancestor %s %s in %s: %w", a, b, dir, err)
-}
-
-// GitIn runs git in the checkout dir and returns what it printed; a nonzero
-// exit is an error with the result's Code set.
+// GitIn runs git in the checkout dir, unshown, and returns what it printed;
+// a nonzero exit is an error with the result's Code set.
 func GitIn(x *engine.Ctx, dir string, args ...string) (engine.Result, error) {
-	return gitIn(x, dir, args...)
+	return RepoAt(x, dir).Git(x.Context, args...)
 }
 
 // CommitOf is the full hash of a ref or commit in the checkout.
-func CommitOf(x *engine.Ctx, dir, ref string) (string, error) { return commitOf(x, dir, ref) }
+func CommitOf(x *engine.Ctx, dir, ref string) (string, error) {
+	return RepoAt(x, dir).CommitOf(x.Context, ref)
+}
 
-// Follows says whether commit a is b or an ancestor of it; see follows.
-func Follows(x *engine.Ctx, dir, a, b string) (bool, error) { return follows(x, dir, a, b) }
+// Follows says whether commit a is b or an ancestor of it (gitrepo.Repo.Follows).
+func Follows(x *engine.Ctx, dir, a, b string) (bool, error) {
+	return RepoAt(x, dir).Follows(x.Context, a, b)
+}
 
-// Short is the first 12 characters of a commit hash.
-func Short(c string) string { return short(c) }
-
-func short(c string) string {
-	if len(c) > 12 {
-		return c[:12]
-	}
-	return c
+// GitRead is a git command in dir that only reads, as a step shows it, with
+// its output kept quiet.
+func GitRead(dir string, args ...string) *engine.Command {
+	return engine.Cmd("git", gitrepo.In(dir, args...)...).ReadOnly().Quiet()
 }
 
 // CheckTrusted accepts the tip (a ref or commit in the checkout dir) of the
@@ -192,7 +151,7 @@ func checkTrusted(x *engine.Ctx, dir, address, branch, ref string, line bool) er
 	if err != nil {
 		return fmt.Errorf("%w: trusted commits are kept per repository, named after its address (a repository on this machine needs a file:// address, git remote set-url origin file://<path>)", err)
 	}
-	tip, err := commitOf(x, dir, ref)
+	tip, err := CommitOf(x, dir, ref)
 	if err != nil {
 		return err
 	}
@@ -224,23 +183,23 @@ func checkTrusted(x *engine.Ctx, dir, address, branch, ref string, line bool) er
 		return save()
 	}
 	if rec == tip {
-		x.UI.OK(branch + " is at " + short(tip) + ", the commit you trusted")
+		x.UI.OK(branch + " is at " + gitrepo.Short(tip) + ", the commit you trusted")
 		return nil
 	}
-	ok, err := follows(x, dir, rec, tip)
+	ok, err := Follows(x, dir, rec, tip)
 	if err != nil {
 		return err
 	}
 	if ok {
-		x.UI.OK(branch + " at " + short(tip) + " follows " + short(rec) + ", the commit you trusted")
+		x.UI.OK(branch + " at " + gitrepo.Short(tip) + " follows " + gitrepo.Short(rec) + ", the commit you trusted")
 		return save()
 	}
-	behind, err := follows(x, dir, tip, rec)
+	behind, err := Follows(x, dir, tip, rec)
 	if err != nil && line {
 		return err
 	}
 	if behind && line {
-		x.UI.OK(short(tip) + " is on the line of " + what + ", behind " + short(rec) + ", the commit you trusted")
+		x.UI.OK(gitrepo.Short(tip) + " is on the line of " + what + ", behind " + gitrepo.Short(rec) + ", the commit you trusted")
 		return nil
 	}
 	p, _ := TrustedPath(address, branch)
@@ -270,7 +229,7 @@ func AdvanceTrusted(x *engine.Ctx, dir, branch string) error {
 	if err != nil {
 		return err
 	}
-	tip, err := commitOf(x, dir, "refs/heads/"+branch)
+	tip, err := CommitOf(x, dir, "refs/heads/"+branch)
 	if err != nil {
 		return err
 	}

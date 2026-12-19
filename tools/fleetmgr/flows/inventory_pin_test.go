@@ -10,6 +10,7 @@ import (
 
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/engine"
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/fleetmgr"
+	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/gitrepo"
 )
 
 const (
@@ -214,7 +215,7 @@ func TestInventoryPinMovesToNewerMain(t *testing.T) {
 		t.Fatalf("%v\n%s", err, out)
 	}
 	o := out.String()
-	for _, want := range []string{"2 commits since the pinned " + fleetmgr.Short(pinOld), "fix(nas): a fix", "nas: its system changes", "pi: stays the same"} {
+	for _, want := range []string{"2 commits since the pinned " + gitrepo.Short(pinOld), "fix(nas): a fix", "nas: its system changes", "pi: stays the same"} {
 		if !strings.Contains(o, want) {
 			t.Errorf("output lacks %q:\n%s", want, o)
 		}
@@ -243,8 +244,8 @@ func TestInventoryPinMovesToNewerMain(t *testing.T) {
 	if evals != 2 {
 		t.Errorf("evaluated the hosts %d times, want 2", evals)
 	}
-	short := fleetmgr.Short(pinNew)
-	for _, want := range []string{"build: pin fleet-manager at " + short, "From " + fleetmgr.Short(pinOld) + " to " + short + ": 2 commits.", "Hosts that change: nas.", "flake.lock"} {
+	short := gitrepo.Short(pinNew)
+	for _, want := range []string{"build: pin fleet-manager at " + short, "From " + gitrepo.Short(pinOld) + " to " + short + ": 2 commits.", "Hosts that change: nas.", "flake.lock"} {
 		if !strings.Contains(commit, want) {
 			t.Errorf("the commit lacks %q:\n%s", want, commit)
 		}
@@ -478,7 +479,7 @@ func TestInventoryPinRefusesAnUnsignedCommitUnderASignedOne(t *testing.T) {
 	if err == nil {
 		t.Fatalf("went ahead\n%s", out)
 	}
-	for _, want := range []string{"1 of the 2 commits from " + fleetmgr.Short(pinOld) + " to " + fleetmgr.Short(pinNew), fleetmgr.Short(sneaked) + " ✗ unsigned fix(nas): sneaked in"} {
+	for _, want := range []string{"1 of the 2 commits from " + gitrepo.Short(pinOld) + " to " + gitrepo.Short(pinNew), gitrepo.Short(sneaked) + " ✗ unsigned fix(nas): sneaked in"} {
 		if !strings.Contains(flat(out), want) {
 			t.Errorf("the output lacks %q:\n%s", want, out)
 		}
@@ -494,7 +495,7 @@ func TestInventoryPinSaysEveryCommitIsSigned(t *testing.T) {
 	if err != nil {
 		t.Fatalf("%v\n%s", err, out)
 	}
-	if want := "2 commits from " + fleetmgr.Short(pinOld) + " to " + fleetmgr.Short(pinNew) + ", each signed by a key you trust"; !strings.Contains(flat(out), want) {
+	if want := "2 commits from " + gitrepo.Short(pinOld) + " to " + gitrepo.Short(pinNew) + ", each signed by a key you trust"; !strings.Contains(flat(out), want) {
 		t.Errorf("the output lacks %q:\n%s", want, out)
 	}
 }
@@ -595,7 +596,7 @@ func TestVerifyFleetManagerPinFromTheRecordWhenThereIsNoBase(t *testing.T) {
 		if err != nil {
 			t.Fatalf("base %q: %v\n%s", base, err, out)
 		}
-		if want := "2 commits from " + fleetmgr.Short(fmRec) + " to " + fleetmgr.Short(fmPin) + ", each signed by a key you trust"; !strings.Contains(out, want) {
+		if want := "2 commits from " + gitrepo.Short(fmRec) + " to " + gitrepo.Short(fmPin) + ", each signed by a key you trust"; !strings.Contains(out, want) {
 			t.Errorf("base %q: the output lacks %q:\n%s", base, want, out)
 		}
 	}
@@ -619,7 +620,7 @@ func TestVerifyFleetManagerPinChecksFromTheBase(t *testing.T) {
 	// The base is an ancestor of the pin: base..pin, whatever the record is.
 	f.ancestors[fmOld+" "+fmPin] = true
 	f.sigs[fmOld+".."+fmPin] = sigLine(fmPin, "G", "SHA256:good", "x")
-	if err, out := f.verify(t, "", fmPin, fmOld); err != nil || !strings.Contains(out, "1 commit from "+fleetmgr.Short(fmOld)) {
+	if err, out := f.verify(t, "", fmPin, fmOld); err != nil || !strings.Contains(out, "1 commit from "+gitrepo.Short(fmOld)) {
 		t.Errorf("%v\n%s", err, out)
 	}
 	if len(f.logged) != 1 || f.logged[0] != fmOld+".."+fmPin {
@@ -640,7 +641,7 @@ func TestVerifyFleetManagerPinOlderThanTheBaseBringsNothing(t *testing.T) {
 	f := newFMFake()
 	f.ancestors[fmPin+" "+fmOld] = true
 	err, out := f.verify(t, "", fmPin, fmOld)
-	if err != nil || !strings.Contains(out, "an older commit than "+fleetmgr.Short(fmOld)+": it brings no commit that was not pinned before") {
+	if err != nil || !strings.Contains(out, "an older commit than "+gitrepo.Short(fmOld)+": it brings no commit that was not pinned before") {
 		t.Errorf("%v\n%s", err, out)
 	}
 	if len(f.logged) != 0 {
@@ -655,7 +656,7 @@ func TestVerifyFleetManagerPinBehindTheRecordIsAcceptedWithoutARange(t *testing.
 	f.ancestors[fmPin+" "+fmRec] = true
 	f.ancestors[fmRec+" "+fmTip] = true
 	err, out := f.verify(t, fmRec, fmPin, "")
-	if err != nil || !strings.Contains(out, "behind "+fleetmgr.Short(fmRec)+", the commit you trusted") {
+	if err != nil || !strings.Contains(out, "behind "+gitrepo.Short(fmRec)+", the commit you trusted") {
 		t.Errorf("%v\n%s", err, out)
 	}
 	if len(f.logged) != 0 {
@@ -669,7 +670,7 @@ func TestVerifyFleetManagerPinBehindTheRecordIsAcceptedWithoutARange(t *testing.
 func TestVerifyFleetManagerPinRefusesWhatCannotBePlacedAgainstTheRecord(t *testing.T) {
 	f := newFMFake()
 	err, _ := f.verify(t, fmRec, fmPin, "")
-	if err == nil || !strings.Contains(err.Error(), fleetmgr.Short(fmRec)) || !strings.Contains(err.Error(), fleetmgr.Short(fmPin)) || !strings.Contains(err.Error(), "gone apart") {
+	if err == nil || !strings.Contains(err.Error(), gitrepo.Short(fmRec)) || !strings.Contains(err.Error(), gitrepo.Short(fmPin)) || !strings.Contains(err.Error(), "gone apart") {
 		t.Errorf("gone apart: %v", err)
 	}
 	f.missing[fmRec] = true
@@ -751,15 +752,15 @@ func TestVerifyFleetManagerPinWithRealGit(t *testing.T) {
 		t.Fatal(err)
 	}
 	err, _ := verify(c4, "")
-	if err == nil || !strings.Contains(err.Error(), "1 of the 3 commits from "+fleetmgr.Short(c1)+" to "+fleetmgr.Short(c4)) || !strings.Contains(err.Error(), fleetmgr.Short(c2)+" ✗ unsigned sneaked in") {
+	if err == nil || !strings.Contains(err.Error(), "1 of the 3 commits from "+gitrepo.Short(c1)+" to "+gitrepo.Short(c4)) || !strings.Contains(err.Error(), gitrepo.Short(c2)+" ✗ unsigned sneaked in") {
 		t.Fatalf("an unsigned commit under signed ones, from the record: %v", err)
 	}
-	if err, _ := verify(c3, c1); err == nil || !strings.Contains(err.Error(), fleetmgr.Short(c2)+" ✗ unsigned") {
+	if err, _ := verify(c3, c1); err == nil || !strings.Contains(err.Error(), gitrepo.Short(c2)+" ✗ unsigned") {
 		t.Errorf("an unsigned commit, from a base: %v", err)
 	}
 	// From a base above the unsigned commit, all is signed.
 	err, out := verify(c4, c3)
-	if err != nil || !strings.Contains(flat(out), "1 commit from "+fleetmgr.Short(c3)+" to "+fleetmgr.Short(c4)+", each signed by a key you trust") {
+	if err != nil || !strings.Contains(flat(out), "1 commit from "+gitrepo.Short(c3)+" to "+gitrepo.Short(c4)+", each signed by a key you trust") {
 		t.Errorf("signed range: %v\n%s", err, out)
 	}
 	// An older pin than the base brings nothing, and the unsigned commit

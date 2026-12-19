@@ -9,6 +9,7 @@ import (
 
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/engine"
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/fleetmgr"
+	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/gitrepo"
 )
 
 // cloneSync starts every command that takes a checkout or a repository (see
@@ -395,7 +396,7 @@ func chooseSignersFrom(x *engine.Ctx, names map[string]string) (string, error) {
 }
 
 func verifyCommit(x *engine.Ctx, dir, ref string) error {
-	_, err := engine.Cmd("git", "-C", dir, "verify-commit", ref).ReadOnly().Quiet().OK(ref + " is signed by a key you trust").Run(x)
+	_, err := fleetmgr.GitRead(dir, gitrepo.VerifyCommit("", ref)...).OK(ref + " is signed by a key you trust").Run(x)
 	return err
 }
 

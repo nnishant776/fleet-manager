@@ -21,6 +21,7 @@ import (
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/delivery"
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/engine"
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/fleetmgr"
+	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/gitrepo"
 )
 
 // installDeliveryStep is install prep's look at the host's registry; in host
@@ -86,7 +87,7 @@ func checkInstallDelivery(x *engine.Ctx, newHost bool) error {
 		return fmt.Errorf("fleet/allowed_signers in %s, the commit the line pins, is not your copy of the keys (%s): "+
 			"if the keys changed on purpose, take the change with fleetmgr trust signers --flake %s, then run this again", inv, x.Value("signers"), flake)
 	}
-	x.UI.OK("fleet/allowed_signers in " + fleetmgr.Short(inv) + " is your copy, SHA-256 " + x.Value("signers_sha256"))
+	x.UI.OK("fleet/allowed_signers in " + gitrepo.Short(inv) + " is your copy, SHA-256 " + x.Value("signers_sha256"))
 
 	if newHost {
 		x.UI.Note(host + "'s manifest, delivery/" + host + ", is signed and its file uploaded at the end, once it is enrolled: the installer waits for them.")
@@ -94,7 +95,7 @@ func checkInstallDelivery(x *engine.Ctx, newHost bool) error {
 	}
 	ref := "refs/fleet/delivery/" + host
 	again := ": run fleetmgr host deliver " + host + " --flake " + flake + ", then this again"
-	if _, err := gitRead(flake, "-c", "fetch.fsckObjects=true", "fetch", "-q", "--no-tags", "origin", "+refs/tags/delivery/"+host+":"+ref).
+	if _, err := fleetmgr.GitRead(flake, "-c", "fetch.fsckObjects=true", "fetch", "-q", "--no-tags", "origin", "+refs/tags/delivery/"+host+":"+ref).
 		OK("fetched its manifest, delivery/" + host).Run(x); err != nil {
 		if x.Options.DryRun {
 			return nil
@@ -111,13 +112,13 @@ func checkInstallDelivery(x *engine.Ctx, newHost bool) error {
 	case m.ID != id || m.Store != url:
 		return fmt.Errorf("delivery/%s names the registry %s and id %s, not %s's own%s", host, m.Store, m.ID, host, again)
 	case m.Config != inv:
-		return fmt.Errorf("delivery/%s names %s, not %s, the commit this line pins%s", host, fleetmgr.Short(m.Config), fleetmgr.Short(inv), again)
+		return fmt.Errorf("delivery/%s names %s, not %s, the commit this line pins%s", host, gitrepo.Short(m.Config), gitrepo.Short(inv), again)
 	case !deliveryNow().Before(m.NotAfter):
 		return fmt.Errorf("delivery/%s ran out at %s%s", host, delivery.FormatTime(m.NotAfter), again)
 	case h.tag.TooLong(delivery.Window(window)):
 		return fmt.Errorf("delivery/%s is good for longer than twice the fleet's window, which hosts refuse%s", host, again)
 	}
-	x.UI.OK("delivery/" + host + " names " + fleetmgr.Short(inv) + ", good until " + delivery.FormatTime(m.NotAfter))
+	x.UI.OK("delivery/" + host + " names " + gitrepo.Short(inv) + ", good until " + delivery.FormatTime(m.NotAfter))
 	return nil
 }
 

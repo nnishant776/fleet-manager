@@ -11,6 +11,7 @@ import (
 
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/engine"
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/fleetmgr"
+	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/gitrepo"
 )
 
 // InventoryPublish cuts each host's own files from a private inventory's
@@ -83,16 +84,12 @@ type layout struct {
 	DeliveryURL *string `json:"deliveryUrl"`
 }
 
-func publishGit(args ...string) *engine.Command {
-	return engine.Cmd("git", append([]string{"-C", "{{.flake}}"}, args...)...).ReadOnly().Quiet()
-}
-
 func checkPublishSource(x *engine.Ctx) error {
 	flake := x.Value("flake")
 	if _, err := os.Stat(filepath.Join(flake, ".git")); err != nil {
 		return fmt.Errorf("%s is not a git checkout of the inventory", flake)
 	}
-	if _, err := publishGit("remote", "get-url", "origin").Capture("origin").OK("the checkout fetches {{.origin}}").Run(x); err != nil {
+	if _, err := fleetmgr.GitRead("{{.flake}}", "remote", "get-url", "origin").Capture("origin").OK("the checkout fetches {{.origin}}").Run(x); err != nil {
 		return err
 	}
 	signers, err := trustedSignersFor(x, x.Value("origin"), flake)
@@ -101,18 +98,18 @@ func checkPublishSource(x *engine.Ctx) error {
 	}
 	x.Values["signers"] = signers
 	steps := []*engine.Command{
-		publishGit("status", "--porcelain", "--untracked-files=no").Expect(func(r engine.Result) error {
+		fleetmgr.GitRead("{{.flake}}", "status", "--porcelain", "--untracked-files=no").Expect(func(r engine.Result) error {
 			if strings.TrimSpace(r.Stdout) != "" {
 				return errors.New("the checkout has uncommitted changes: branches are cut from a commit, so commit or discard them")
 			}
 			return nil
 		}).OK("no uncommitted changes"),
-		publishGit("rev-parse", "HEAD").Capture("main_rev").OK("its newest commit is {{.main_rev}}"),
-		publishGit("-c", "gpg.ssh.allowedSignersFile={{.signers}}", "verify-commit", "HEAD").
+		fleetmgr.GitRead("{{.flake}}", "rev-parse", "HEAD").Capture("main_rev").OK("its newest commit is {{.main_rev}}"),
+		fleetmgr.GitRead("{{.flake}}", gitrepo.VerifyCommit("{{.signers}}", "HEAD")...).
 			Explain(func(engine.Result) string {
 				return "the newest commit, {{.main_rev}}, is not signed by a key you trust ({{.signers}})"
 			}).OK("{{.main_rev}} is signed by a key you trust"),
-		publishGit("branch", "-r", "--contains", "HEAD").Expect(func(r engine.Result) error {
+		fleetmgr.GitRead("{{.flake}}", "branch", "-r", "--contains", "HEAD").Expect(func(r engine.Result) error {
 			if strings.TrimSpace(r.Stdout) == "" {
 				return errors.New("the newest commit is on no branch of the remote: push it first, so that what hosts get is on main too")
 			}
@@ -127,7 +124,7 @@ func checkPublishSource(x *engine.Ctx) error {
 			"--apply", "cs: builtins.mapAttrs (_: c: builtins.attrNames c.config.conf.users.accounts) cs").
 			ReadOnly().Quiet().Capture("darwin_accounts").OK("read the Macs' accounts"),
 		// The branches as the remote has them, to build on.
-		publishGit("fetch", "-q", "origin", "+refs/heads/host/*:refs/remotes/origin/host/*").OK("fetched the hosts' branches"),
+		fleetmgr.GitRead("{{.flake}}", "fetch", "-q", "origin", "+refs/heads/host/*:refs/remotes/origin/host/*").OK("fetched the hosts' branches"),
 	}
 	for _, c := range steps {
 		if _, err := c.Run(x); err != nil {
@@ -296,7 +293,7 @@ func checkBranchPins(x *engine.Ctx, hosts []string) error {
 		}
 		checked[oldPin] = true
 		if err := verifyFleetManagerPin(x, newPin, oldPin); err != nil {
-			return fmt.Errorf("host/%s would pin fleet-manager at %s: %w", h, fleetmgr.Short(newPin), err)
+			return fmt.Errorf("host/%s would pin fleet-manager at %s: %w", h, gitrepo.Short(newPin), err)
 		}
 	}
 	return nil
@@ -314,7 +311,7 @@ func cutHostBranch(x *engine.Ctx, host, kind string, l layout, accounts []string
 	if err == nil && parent != "" {
 		x.Values["slice_parent"] = parent
 		// A commit someone else pushed to the branch is not built on.
-		if _, err := publishGit("-c", "gpg.ssh.allowedSignersFile={{.signers}}", "verify-commit", "{{.slice_parent}}").
+		if _, err := fleetmgr.GitRead("{{.flake}}", gitrepo.VerifyCommit("{{.signers}}", "{{.slice_parent}}")...).
 			Explain(func(engine.Result) string {
 				return "the newest commit of host/{{.slice_host}}, {{.slice_parent}}, is not signed by a key you trust: " +
 					"someone else pushed it; look at it with git log --show-signature before publishing"

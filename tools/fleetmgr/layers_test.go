@@ -34,7 +34,8 @@ var layers = map[string]int{
 	"internal/engine": 1,
 
 	// Libraries that know the hosts, and nothing of the engine.
-	"internal/remote": 1,
+	"internal/remote":  1,
+	"internal/gitrepo": 1,
 
 	"internal/cli":     2,
 	"internal/runbook": 2,

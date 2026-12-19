@@ -10,6 +10,7 @@ import (
 
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/engine"
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/fleetmgr"
+	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/gitrepo"
 )
 
 // A user listed in hosts/<host>.yaml (the reserved, encrypted key users, with
@@ -40,7 +41,7 @@ func UserBranchRef(x *engine.Ctx, user string) string {
 // gpg.ssh.allowedSignersFile, which a change builds on, and that it follows
 // the commit you trusted last on that branch.
 func VerifyTip(x *engine.Ctx, ref string) error {
-	if _, err := repoCmd("git", "verify-commit", ref).Explain(func(engine.Result) string {
+	if _, err := repoCmd("git", gitrepo.VerifyCommit("", ref)...).Explain(func(engine.Result) string {
 		return "the newest commit of " + ref + " is not signed by a key in gpg.ssh.allowedSignersFile (fleetmgr setup sets it):" +
 			" look at it with git log --show-signature -1 " + ref + " before going on"
 	}).RunQuiet(x); err != nil {
@@ -302,7 +303,7 @@ func verifyAgainst(x *engine.Ctx, ref, user, key string, signers []byte, explain
 		return err
 	}
 	tmp.Close()
-	if _, err = repoCmd("git", "-c", "gpg.ssh.allowedSignersFile="+tmp.Name(), "verify-commit", ref).Explain(func(engine.Result) string {
+	if _, err = repoCmd("git", gitrepo.VerifyCommit(tmp.Name(), ref)...).Explain(func(engine.Result) string {
 		return explain
 	}).RunQuiet(x); err != nil {
 		return err

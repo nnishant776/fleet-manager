@@ -13,6 +13,7 @@ import (
 
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/engine"
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/fleetmgr"
+	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/gitrepo"
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/ui"
 )
 
@@ -823,7 +824,7 @@ func TestEnrollDoesNotSwitchOverAnUnsignedCommitUnderTheTip(t *testing.T) {
 	if err == nil {
 		t.Fatalf("switched over an unsigned commit\n%s", out)
 	}
-	if !strings.Contains(flat(out), "1 of the 2 commits from "+fleetmgr.Short(enrollRecord)+" to "+fleetmgr.Short(enrollMain)) || !strings.Contains(out, "✗ unsigned fix: sneaked in") {
+	if !strings.Contains(flat(out), "1 of the 2 commits from "+gitrepo.Short(enrollRecord)+" to "+gitrepo.Short(enrollMain)) || !strings.Contains(out, "✗ unsigned fix: sneaked in") {
 		t.Errorf("output:\n%s", out)
 	}
 	if got := ranMatching(fake, "fleetmgr-trial-build"); len(got) > 0 {
