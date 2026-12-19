@@ -65,6 +65,6 @@ func exampleFlow(f *engine.Flow, ex Example) *engine.Flow {
 // out for the book's pictures.
 type noRunner struct{}
 
-func (noRunner) Run(context.Context, engine.Spec) (engine.Result, error) {
+func (self noRunner) Run(context.Context, engine.Spec) (engine.Result, error) {
 	return engine.Result{}, errors.New("nothing runs for the book's pictures")
 }

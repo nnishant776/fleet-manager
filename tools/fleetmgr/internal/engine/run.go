@@ -31,7 +31,7 @@ func Quote(s string) string { return run.Quote(s) }
 // answers of an unfinished run and prints the line that goes on.
 type Exec struct{}
 
-var self = run.Exec{Self: "fleetmgr", SelfEnv: SubrunEnv}
+var realExec = run.Exec{Self: "fleetmgr", SelfEnv: SubrunEnv}
 
-func (Exec) Run(ctx context.Context, s Spec) (Result, error) { return self.Run(ctx, s) }
-func (Exec) Start(s Spec) (Child, error)                     { return self.Start(s) }
+func (self Exec) Run(ctx context.Context, s Spec) (Result, error) { return realExec.Run(ctx, s) }
+func (self Exec) Start(s Spec) (Child, error)                     { return realExec.Start(s) }

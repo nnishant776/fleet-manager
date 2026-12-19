@@ -79,16 +79,16 @@ type syncRepo struct {
 	rewriteSeen              bool
 }
 
-func (p *syncRepo) fail(x *engine.Ctx, reason string) {
-	p.problems = append(p.problems, reason)
+func (self *syncRepo) fail(x *engine.Ctx, reason string) {
+	self.problems = append(self.problems, reason)
 	x.UI.Fail(reason)
 }
 
-func (p *syncRepo) changed() bool {
-	if p.keys != nil {
+func (self *syncRepo) changed() bool {
+	if self.keys != nil {
 		return true
 	}
-	for _, b := range p.branches {
+	for _, b := range self.branches {
 		if b.write != "" || b.remove {
 			return true
 		}
@@ -223,62 +223,62 @@ func syncOne(x *engine.Ctx, name, id, rewrite string) (*syncRepo, string, error)
 	return p, "accepted", nil
 }
 
-func (p *syncRepo) accept(x *engine.Ctx) error {
-	if p.keys != nil {
-		if err := fleetmgr.WriteSignersCopy(p.keysPath, p.keys); err != nil {
+func (self *syncRepo) accept(x *engine.Ctx) error {
+	if self.keys != nil {
+		if err := fleetmgr.WriteSignersCopy(self.keysPath, self.keys); err != nil {
 			return err
 		}
-		x.UI.OK("kept the new keys in " + p.keysPath)
+		x.UI.OK("kept the new keys in " + self.keysPath)
 	}
-	for _, b := range p.branches {
+	for _, b := range self.branches {
 		switch {
 		case b.write != "":
-			if err := fleetmgr.WriteTrusted(p.address, b.name, b.write); err != nil {
+			if err := fleetmgr.WriteTrusted(self.address, b.name, b.write); err != nil {
 				return err
 			}
 			x.UI.OK("you now trust " + b.name + " at " + fleetmgr.Short(b.write))
 		case b.remove:
-			if err := fleetmgr.RemoveTrusted(p.address, b.name); err != nil {
+			if err := fleetmgr.RemoveTrusted(self.address, b.name); err != nil {
 				return err
 			}
 			x.UI.OK("the record of " + b.name + " is gone")
 		}
 	}
-	return fleetmgr.MoveClone(x, p.clone, p.mainTip)
+	return fleetmgr.MoveClone(x, self.clone, self.mainTip)
 }
 
 // review fetches the clone and checks every branch, filling in the plan and
 // the problems. Nothing is written.
-func (p *syncRepo) review(x *engine.Ctx, rewrite string) {
-	clone, err := fleetmgr.ClonePathOfID(p.id)
+func (self *syncRepo) review(x *engine.Ctx, rewrite string) {
+	clone, err := fleetmgr.ClonePathOfID(self.id)
 	if err != nil {
-		p.fail(x, err.Error())
+		self.fail(x, err.Error())
 		return
 	}
-	p.clone = clone
+	self.clone = clone
 	if !fileExists(clone) {
-		p.fail(x, "its clone is not in "+clone+": run fleetmgr repo add again with its address")
+		self.fail(x, "its clone is not in "+clone+": run fleetmgr repo add again with its address")
 		return
 	}
-	if p.address, err = fleetmgr.OriginOf(x, clone); err != nil {
-		p.fail(x, err.Error())
+	if self.address, err = fleetmgr.OriginOf(x, clone); err != nil {
+		self.fail(x, err.Error())
 		return
 	}
 	if _, err := engine.Cmd("git", "-C", clone, "fetch", "-q", "--prune", "origin").
 		ReadOnly().Quiet().OK("fetched origin into " + clone).Run(x); err != nil {
-		p.fail(x, "origin could not be fetched")
+		self.fail(x, "origin could not be fetched")
 		return
 	}
-	if p.mainTip, err = fleetmgr.CommitOf(x, clone, "refs/remotes/origin/main"); err != nil {
-		p.fail(x, "origin has no main")
+	if self.mainTip, err = fleetmgr.CommitOf(x, clone, "refs/remotes/origin/main"); err != nil {
+		self.fail(x, "origin has no main")
 		return
 	}
-	recs, err := fleetmgr.Records(p.id)
+	recs, err := fleetmgr.Records(self.id)
 	if err != nil {
-		p.fail(x, err.Error())
+		self.fail(x, err.Error())
 		return
 	}
-	file, cleanup, ok := p.signersFile(x, recs["main"])
+	file, cleanup, ok := self.signersFile(x, recs["main"])
 	defer cleanup()
 	if !ok {
 		return
@@ -288,7 +288,7 @@ func (p *syncRepo) review(x *engine.Ctx, rewrite string) {
 	res, err := fleetmgr.GitIn(x, clone, "for-each-ref", "--format=%(refname)",
 		"refs/remotes/origin/main", "refs/remotes/origin/host", "refs/remotes/origin/user")
 	if err != nil {
-		p.fail(x, err.Error())
+		self.fail(x, err.Error())
 		return
 	}
 	tips := map[string]string{}
@@ -296,7 +296,7 @@ func (p *syncRepo) review(x *engine.Ctx, rewrite string) {
 	for _, ref := range strings.Fields(res.Stdout) {
 		b := strings.TrimPrefix(ref, "refs/remotes/origin/")
 		if tips[b], err = fleetmgr.CommitOf(x, clone, ref); err != nil {
-			p.fail(x, err.Error())
+			self.fail(x, err.Error())
 			return
 		}
 		branches = append(branches, b)
@@ -322,8 +322,8 @@ func (p *syncRepo) review(x *engine.Ctx, rewrite string) {
 			same = append(same, b)
 			continue
 		}
-		p.branches = append(p.branches, bp)
-		p.branch(x, bp, file, rewrite)
+		self.branches = append(self.branches, bp)
+		self.branch(x, bp, file, rewrite)
 	}
 	if len(same) > 0 {
 		x.UI.Skip(fmt.Sprintf("unchanged: %s", strings.Join(same, ", ")))
@@ -336,35 +336,35 @@ var recordHash = regexp.MustCompile(`^[0-9a-f]{40}([0-9a-f]{24})?$`)
 // checked against. For a repository with its own fleet/allowed_signers that
 // has changed, it is origin's, in a temporary file, once the commit that
 // changed it is shown to be signed by a key in your copy.
-func (p *syncRepo) signersFile(x *engine.Ctx, mainRec string) (string, func(), bool) {
+func (self *syncRepo) signersFile(x *engine.Ctx, mainRec string) (string, func(), bool) {
 	nothing := func() {}
-	res, err := fleetmgr.GitIn(x, p.clone, "config", "--get", "gpg.ssh.allowedSignersFile")
+	res, err := fleetmgr.GitIn(x, self.clone, "config", "--get", "gpg.ssh.allowedSignersFile")
 	file := strings.TrimSpace(res.Stdout)
 	if err != nil || file == "" {
-		p.fail(x, "the clone has no gpg.ssh.allowedSignersFile: run fleetmgr repo add again")
+		self.fail(x, "the clone has no gpg.ssh.allowedSignersFile: run fleetmgr repo add again")
 		return "", nothing, false
 	}
-	if _, err := fleetmgr.GitIn(x, p.clone, "cat-file", "-e", "refs/remotes/origin/main:fleet/allowed_signers"); err != nil {
+	if _, err := fleetmgr.GitIn(x, self.clone, "cat-file", "-e", "refs/remotes/origin/main:fleet/allowed_signers"); err != nil {
 		return file, nothing, true // it borrows the keys of another repository
 	}
-	res, err = fleetmgr.GitIn(x, p.clone, "show", "refs/remotes/origin/main:fleet/allowed_signers")
+	res, err = fleetmgr.GitIn(x, self.clone, "show", "refs/remotes/origin/main:fleet/allowed_signers")
 	if err != nil {
-		p.fail(x, err.Error())
+		self.fail(x, err.Error())
 		return "", nothing, false
 	}
 	data := []byte(res.Stdout)
 	now, err := fleetmgr.ParseSigners(data)
 	if err != nil {
-		p.fail(x, "its fleet/allowed_signers: "+err.Error())
+		self.fail(x, "its fleet/allowed_signers: "+err.Error())
 		return "", nothing, false
 	}
-	copyPath, mine, err := fleetmgr.TrustedSigners(p.address)
+	copyPath, mine, err := fleetmgr.TrustedSigners(self.address)
 	if errors.Is(err, fleetmgr.ErrNoSignersCopy) {
-		p.fail(x, "you trust no keys for "+p.id+" yet: run fleetmgr repo add again")
+		self.fail(x, "you trust no keys for "+self.id+" yet: run fleetmgr repo add again")
 		return "", nothing, false
 	}
 	if err != nil {
-		p.fail(x, err.Error())
+		self.fail(x, err.Error())
 		return "", nothing, false
 	}
 	added, removed := fleetmgr.DiffSigners(mine, now)
@@ -375,24 +375,24 @@ func (p *syncRepo) signersFile(x *engine.Ctx, mainRec string) (string, func(), b
 	x.UI.Text(signersChange(added, removed))
 	rng := []string{"refs/remotes/origin/main"}
 	if mainRec != "" {
-		if _, err := fleetmgr.GitIn(x, p.clone, "cat-file", "-e", mainRec+"^{commit}"); err == nil {
+		if _, err := fleetmgr.GitIn(x, self.clone, "cat-file", "-e", mainRec+"^{commit}"); err == nil {
 			rng = []string{mainRec + "..refs/remotes/origin/main"}
 		}
 	}
-	res, err = fleetmgr.GitIn(x, p.clone, append(append([]string{"log", "-1", "--format=%H"}, rng...), "--", "fleet/allowed_signers")...)
+	res, err = fleetmgr.GitIn(x, self.clone, append(append([]string{"log", "-1", "--format=%H"}, rng...), "--", "fleet/allowed_signers")...)
 	c := strings.TrimSpace(res.Stdout)
 	if err != nil || c == "" {
-		p.fail(x, "its keys differ from yours, but no commit after the one you trusted changed them")
+		self.fail(x, "its keys differ from yours, but no commit after the one you trusted changed them")
 		return "", nothing, false
 	}
-	if _, err := fleetmgr.GitIn(x, p.clone, "-c", "gpg.ssh.allowedSignersFile="+copyPath, "verify-commit", c); err != nil {
-		p.fail(x, "its keys changed in "+fleetmgr.Short(c)+", which no key you trust signed")
+	if _, err := fleetmgr.GitIn(x, self.clone, "-c", "gpg.ssh.allowedSignersFile="+copyPath, "verify-commit", c); err != nil {
+		self.fail(x, "its keys changed in "+fleetmgr.Short(c)+", which no key you trust signed")
 		return "", nothing, false
 	}
 	x.UI.OK("the change to its keys, in " + fleetmgr.Short(c) + ", is signed by a key you trust")
 	tmp, err := os.CreateTemp("", "fleetmgr-signers-*")
 	if err != nil {
-		p.fail(x, err.Error())
+		self.fail(x, err.Error())
 		return "", nothing, false
 	}
 	cleanup := func() { _ = os.Remove(tmp.Name()) }
@@ -402,16 +402,16 @@ func (p *syncRepo) signersFile(x *engine.Ctx, mainRec string) (string, func(), b
 	}
 	if werr != nil {
 		cleanup()
-		p.fail(x, werr.Error())
+		self.fail(x, werr.Error())
 		return "", nothing, false
 	}
-	p.keys, p.keysPath = data, copyPath
+	self.keys, self.keysPath = data, copyPath
 	return tmp.Name(), cleanup, true
 }
 
 // branch checks one changed branch against the file of keys and plans what
 // accepting does to it.
-func (p *syncRepo) branch(x *engine.Ctx, b *syncBranch, file, rewrite string) {
+func (self *syncRepo) branch(x *engine.Ctx, b *syncBranch, file, rewrite string) {
 	user := strings.HasPrefix(b.name, "user/")
 	if b.tip == "" {
 		x.UI.Skip(b.name + " is gone from origin: its record goes when you accept")
@@ -419,38 +419,38 @@ func (p *syncRepo) branch(x *engine.Ctx, b *syncBranch, file, rewrite string) {
 		return
 	}
 	if b.rec != "" && !recordHash.MatchString(b.rec) {
-		p.fail(x, "the record of "+b.name+" does not hold a commit hash: remove it to trust the branch afresh")
+		self.fail(x, "the record of "+b.name+" does not hold a commit hash: remove it to trust the branch afresh")
 		return
 	}
 	follows := false
 	if b.rec != "" {
 		var err error
-		if follows, err = fleetmgr.Follows(x, p.clone, b.rec, b.tip); err != nil {
-			p.fail(x, b.name+": "+err.Error())
+		if follows, err = fleetmgr.Follows(x, self.clone, b.rec, b.tip); err != nil {
+			self.fail(x, b.name+": "+err.Error())
 			return
 		}
 	}
 	rewritten := b.rec != "" && !follows
 	if b.name == rewrite {
-		p.rewriteSeen = true
+		self.rewriteSeen = true
 	}
 	switch {
 	case b.rec == "":
 		x.UI.OK(b.name + " is new: first trusted commit " + fleetmgr.Short(b.tip))
-		p.show(x, file, "-1", b.tip)
+		self.show(x, file, "-1", b.tip)
 	case follows:
 		x.UI.OK(b.name + " follows " + fleetmgr.Short(b.rec) + ", the commit you trusted")
-		p.show(x, file, b.rec+".."+b.tip)
+		self.show(x, file, b.rec+".."+b.tip)
 	default:
 		msg := b.name + " does not follow " + fleetmgr.Short(b.rec) + ", the commit you trusted"
 		if b.name != rewrite {
-			p.fail(x, msg+": if the history was rewritten on purpose, review it with fleetmgr repo sync "+p.name+" --accept-rewrite "+b.name)
+			self.fail(x, msg+": if the history was rewritten on purpose, review it with fleetmgr repo sync "+self.name+" --accept-rewrite "+b.name)
 			return
 		}
 		x.UI.Note(msg + "; you asked to accept the rewrite")
 	}
 	// The tip check.
-	_, err := fleetmgr.GitIn(x, p.clone, "-c", "gpg.ssh.allowedSignersFile="+file, "verify-commit", b.tip)
+	_, err := fleetmgr.GitIn(x, self.clone, "-c", "gpg.ssh.allowedSignersFile="+file, "verify-commit", b.tip)
 	signed := err == nil
 	left := false
 	switch {
@@ -458,23 +458,23 @@ func (p *syncRepo) branch(x *engine.Ctx, b *syncBranch, file, rewrite string) {
 		x.UI.OK(b.name + "'s newest commit is signed by a key you trust")
 	case user:
 		fp := "no key"
-		if res, err := fleetmgr.GitIn(x, p.clone, "-c", "gpg.ssh.allowedSignersFile="+file, "log", "-1", "--format=%GK", b.tip); err == nil && strings.TrimSpace(res.Stdout) != "" {
+		if res, err := fleetmgr.GitIn(x, self.clone, "-c", "gpg.ssh.allowedSignersFile="+file, "log", "-1", "--format=%GK", b.tip); err == nil && strings.TrimSpace(res.Stdout) != "" {
 			fp = strings.TrimSpace(res.Stdout)
 		}
 		x.UI.Note("left: " + b.name + " is signed by " + fp + ", which is not one of your keys; the next secrets command on " +
 			b.name + " checks it against " + strings.TrimPrefix(b.name, "user/") + "'s own key")
 		left = true
 	default:
-		p.fail(x, b.name+"'s newest commit, "+fleetmgr.Short(b.tip)+", is not signed by a key you trust")
+		self.fail(x, b.name+"'s newest commit, "+fleetmgr.Short(b.tip)+", is not signed by a key you trust")
 		return
 	}
 	// The newest commit's signature does not vouch for the ones under it. A
 	// user's branch is signed by its user, whose key only the encrypted files name.
-	if follows && !user && !p.confirmUnsigned(x, b, file) {
+	if follows && !user && !self.confirmUnsigned(x, b, file) {
 		return
 	}
 	if rewritten {
-		if !p.confirmRewrite(x, b, file) {
+		if !self.confirmRewrite(x, b, file) {
 			return
 		}
 		if user {
@@ -493,10 +493,10 @@ func (p *syncRepo) branch(x *engine.Ctx, b *syncBranch, file, rewrite string) {
 // the file signed. They are accepted only by typing the branch's name at a
 // terminal; with --yes or without one the repository is refused. It says
 // whether the branch goes on.
-func (p *syncRepo) confirmUnsigned(x *engine.Ctx, b *syncBranch, file string) bool {
-	bad, err := fleetmgr.UnverifiedCommits(x, p.clone, file, b.rec, b.tip)
+func (self *syncRepo) confirmUnsigned(x *engine.Ctx, b *syncBranch, file string) bool {
+	bad, err := fleetmgr.UnverifiedCommits(x, self.clone, file, b.rec, b.tip)
 	if err != nil {
-		p.fail(x, b.name+": "+err.Error())
+		self.fail(x, b.name+": "+err.Error())
 		return false
 	}
 	if len(bad) == 0 {
@@ -511,12 +511,12 @@ func (p *syncRepo) confirmUnsigned(x *engine.Ctx, b *syncBranch, file string) bo
 	ok, err := x.Agree(engine.Question{Prompt: "Accept the unsigned commits on " + b.name + "?", Word: b.name,
 		Otherwise: b.name + " has commits not signed by a key you trust", SkipWithYes: true})
 	if err != nil {
-		p.fail(x, err.Error())
+		self.fail(x, err.Error())
 		return false
 	}
 	if !ok {
 		x.UI.Skip("that is not the branch's name: the commits are not accepted")
-		p.declined = true
+		self.declined = true
 		return false
 	}
 	return true
@@ -524,15 +524,15 @@ func (p *syncRepo) confirmUnsigned(x *engine.Ctx, b *syncBranch, file string) bo
 
 // confirmRewrite shows what a rewrite dropped and added, and asks for the
 // branch's name to be typed. It says whether the rewrite is taken.
-func (p *syncRepo) confirmRewrite(x *engine.Ctx, b *syncBranch, file string) bool {
-	if _, err := fleetmgr.GitIn(x, p.clone, "cat-file", "-e", b.rec+"^{commit}"); err == nil {
+func (self *syncRepo) confirmRewrite(x *engine.Ctx, b *syncBranch, file string) bool {
+	if _, err := fleetmgr.GitIn(x, self.clone, "cat-file", "-e", b.rec+"^{commit}"); err == nil {
 		x.UI.Note("Dropped, in the commits you trusted and not in the branch now:")
-		p.show(x, file, b.tip+".."+b.rec)
+		self.show(x, file, b.tip+".."+b.rec)
 		x.UI.Note("New, in the branch and not in the commits you trusted:")
-		p.show(x, file, b.rec+".."+b.tip)
+		self.show(x, file, b.rec+".."+b.tip)
 	} else {
 		x.UI.Note("The commit you trusted, " + fleetmgr.Short(b.rec) + ", is not in the clone, so what was dropped cannot be shown. The branch's newest commit:")
-		p.show(x, file, "-1", b.tip)
+		self.show(x, file, "-1", b.tip)
 	}
 	if x.Options.DryRun {
 		x.UI.Skip("dry run: you would be asked to type " + b.name)
@@ -541,12 +541,12 @@ func (p *syncRepo) confirmRewrite(x *engine.Ctx, b *syncBranch, file string) boo
 	ok, err := x.Agree(engine.Question{Prompt: "Accept the rewrite of " + b.name + "?", Word: b.name,
 		Otherwise: "--accept-rewrite needs you at a terminal to type the branch's name"})
 	if err != nil {
-		p.fail(x, err.Error())
+		self.fail(x, err.Error())
 		return false
 	}
 	if !ok {
 		x.UI.Skip("that is not the branch's name: the rewrite is not accepted")
-		p.declined = true
+		self.declined = true
 		return false
 	}
 	return true
@@ -556,10 +556,10 @@ const syncShown = 30
 
 // show lists commits, newest first, one line each: hash, date, author,
 // subject, and who signed it.
-func (p *syncRepo) show(x *engine.Ctx, file string, rng ...string) {
+func (self *syncRepo) show(x *engine.Ctx, file string, rng ...string) {
 	args := append([]string{"-c", "gpg.ssh.allowedSignersFile=" + file, "log",
 		"--format=%H%x1f%G?%x1f%GS%x1f%GK%x1f%ad%x1f%an%x1f%s", "--date=short"}, rng...)
-	res, err := fleetmgr.GitIn(x, p.clone, args...)
+	res, err := fleetmgr.GitIn(x, self.clone, args...)
 	if err != nil {
 		x.UI.Note("the commits could not be listed: " + err.Error())
 		return

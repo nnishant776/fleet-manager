@@ -64,16 +64,16 @@ func newAdoptEnv(t *testing.T) *adoptEnv {
 	return a
 }
 
-func (a *adoptEnv) hostDir() string {
-	return filepath.Join(a.inv, filepath.FromSlash(a.layoutHosts), "laptop1")
+func (self *adoptEnv) hostDir() string {
+	return filepath.Join(self.inv, filepath.FromSlash(self.layoutHosts), "laptop1")
 }
 
 // ownerInfo is what evaluating laptop1 says of the owner's account and of
 // personal mode, from its files as they are.
-func (a *adoptEnv) ownerInfo(args string) string {
-	conf, _ := os.ReadFile(filepath.Join(a.hostDir(), "conf.nix"))
-	def, _ := os.ReadFile(filepath.Join(a.hostDir(), "default.nix"))
-	rel := a.layoutHosts + "/laptop1/"
+func (self *adoptEnv) ownerInfo(args string) string {
+	conf, _ := os.ReadFile(filepath.Join(self.hostDir(), "conf.nix"))
+	def, _ := os.ReadFile(filepath.Join(self.hostDir(), "default.nix"))
+	rel := self.layoutHosts + "/laptop1/"
 	accounts := optionInfo{Exists: true, Rest: []string{"alice"}, Type: "attrsOf", Prio: 100,
 		Files: []string{testStore + "/" + rel + "conf.nix"}, Defined: true, Entry: strings.Contains(string(conf), "users.accounts.alice")}
 	enabled := !strings.Contains(string(def), "enable = false")
@@ -91,17 +91,17 @@ func (a *adoptEnv) ownerInfo(args string) string {
 	return string(js)
 }
 
-func (a *adoptEnv) write() {
-	a.t.Helper()
-	if err := os.MkdirAll(a.hostDir(), 0o755); err != nil {
-		a.t.Fatal(err)
+func (self *adoptEnv) write() {
+	self.t.Helper()
+	if err := os.MkdirAll(self.hostDir(), 0o755); err != nil {
+		self.t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(a.hostDir(), "default.nix"), []byte(a.def), 0o644); err != nil {
-		a.t.Fatal(err)
+	if err := os.WriteFile(filepath.Join(self.hostDir(), "default.nix"), []byte(self.def), 0o644); err != nil {
+		self.t.Fatal(err)
 	}
 }
 
-func (a *adoptEnv) respond(s engine.Spec) (engine.Result, error) {
+func (self *adoptEnv) respond(s engine.Spec) (engine.Result, error) {
 	args := strings.Join(s.Args, " ")
 	ok := func(out string) (engine.Result, error) { return engine.Result{Stdout: out}, nil }
 	fail := func(stderr string) (engine.Result, error) {
@@ -114,25 +114,25 @@ func (a *adoptEnv) respond(s engine.Spec) (engine.Result, error) {
 		case script == "id -un; hostname":
 			return ok("support\nlaptop1\n")
 		case strings.Contains(script, "cat /var/lib/fleet/owner"):
-			if a.marker == "" {
+			if self.marker == "" {
 				return fail("cat: /var/lib/fleet/owner: No such file or directory")
 			}
-			return ok(a.marker + "\n")
+			return ok(self.marker + "\n")
 		case strings.HasPrefix(script, "getent passwd "):
-			return ok("alice:x:1000:100:" + a.gecos + ":/home/alice:/run/current-system/sw/bin/bash\n")
+			return ok("alice:x:1000:100:" + self.gecos + ":/home/alice:/run/current-system/sw/bin/bash\n")
 		case strings.HasPrefix(script, "sudo -n getent shadow "):
-			return ok("alice:" + a.hash + ":19000:0:99999:7:::\n")
+			return ok("alice:" + self.hash + ":19000:0:99999:7:::\n")
 		case strings.Contains(script, "authorized_keys'") && strings.Contains(script, "sudo -n cat"):
-			if len(a.keys) == 0 {
+			if len(self.keys) == 0 {
 				return ok("")
 			}
-			return ok("# the owner's\n" + strings.Join(a.keys, "\n") + "\n")
+			return ok("# the owner's\n" + strings.Join(self.keys, "\n") + "\n")
 		}
 		return ok("")
 	case "nix":
 		switch {
 		case strings.Contains(args, ".options --apply"):
-			return ok(a.ownerInfo(args))
+			return ok(self.ownerInfo(args))
 		case strings.Contains(args, "flake metadata"):
 			return ok(`{"path":"` + testStore + `"}`)
 		case strings.Contains(args, "fromSecrets = "):
@@ -142,60 +142,60 @@ func (a *adoptEnv) respond(s engine.Spec) (engine.Result, error) {
 		case strings.Contains(args, "darwinConfigurations --apply builtins.attrNames"):
 			return ok("[]")
 		case strings.Contains(args, "config.conf.fleet.personal.enable else null"):
-			if a.personal {
+			if self.personal {
 				return ok("true")
 			}
 			return ok("false")
 		case strings.HasSuffix(args, "conf.fleet.personal"):
 			p := "false"
-			if a.personal {
+			if self.personal {
 				p = "true"
 			}
 			v := "false"
-			if a.privileged {
+			if self.privileged {
 				v = "true"
 			}
 			return ok(`{"enable":` + p + `,"ownerPrivileged":` + v + `}`)
 		case strings.Contains(args, "#fleetLayout"):
-			return ok(`{"hostBranches":true,"hosts":"` + a.layoutHosts + `","users":"config/users","shared":[]}`)
+			return ok(`{"hostBranches":true,"hosts":"` + self.layoutHosts + `","users":"config/users","shared":[]}`)
 		}
-		return a.importEnv.respond(s)
+		return self.importEnv.respond(s)
 	case "git":
-		if strings.Contains(args, "-C "+a.inv+" ls-files -- ") {
-			return ok(a.layoutHosts + "/laptop1/default.nix\n")
+		if strings.Contains(args, "-C "+self.inv+" ls-files -- ") {
+			return ok(self.layoutHosts + "/laptop1/default.nix\n")
 		}
 		if strings.HasPrefix(args, "diff --no-index") {
 			return ok("")
 		}
-		if strings.Contains(args, "-C "+a.inv+" ") {
-			return a.importEnv.respond(s)
+		if strings.Contains(args, "-C "+self.inv+" ") {
+			return self.importEnv.respond(s)
 		}
 	case "sh":
-		return a.importEnv.respond(s)
+		return self.importEnv.respond(s)
 	}
-	return a.repo.respond(s)
+	return self.repo.respond(s)
 }
 
-func (a *adoptEnv) run(flags map[string]string, mutate func(*engine.Ctx)) (error, *engine.Fake, string) {
-	a.t.Helper()
-	a.write()
-	x, fake, out := newFakeCtx(a.respond)
+func (self *adoptEnv) run(flags map[string]string, mutate func(*engine.Ctx)) (error, *engine.Fake, string) {
+	self.t.Helper()
+	self.write()
+	x, fake, out := newFakeCtx(self.respond)
 	if mutate != nil {
 		mutate(x)
 	}
-	flags["flake"], flags["host"], flags["repo"], flags["recovery"] = a.inv, "laptop1", a.t.TempDir(), ""
+	flags["flake"], flags["host"], flags["repo"], flags["recovery"] = self.inv, "laptop1", self.t.TempDir(), ""
 	err := engine.RunWith(x, HostAdopt, flags)
 	return err, fake, out.String()
 }
 
 // nothingChanged fails for anything the run wrote: in the inventory, the
 // secrets or git.
-func (a *adoptEnv) nothingChanged(t *testing.T, fake *engine.Fake, out string) {
+func (self *adoptEnv) nothingChanged(t *testing.T, fake *engine.Fake, out string) {
 	t.Helper()
-	if fileExists(filepath.Join(a.hostDir(), "owner.nix")) {
+	if fileExists(filepath.Join(self.hostDir(), "owner.nix")) {
 		t.Errorf("owner.nix is there")
 	}
-	if got, _ := os.ReadFile(filepath.Join(a.hostDir(), "default.nix")); string(got) != a.def {
+	if got, _ := os.ReadFile(filepath.Join(self.hostDir(), "default.nix")); string(got) != self.def {
 		t.Errorf("default.nix changed:\n%s", got)
 	}
 	for _, c := range fake.Commands() {
@@ -210,13 +210,13 @@ func (a *adoptEnv) nothingChanged(t *testing.T, fake *engine.Fake, out string) {
 // ownerDeclared fails unless the run declared the owner in conf.nix, took
 // the host out of personal mode in default.nix, and committed both, after
 // the secrets were pushed.
-func (a *adoptEnv) ownerDeclared(t *testing.T, fake *engine.Fake) (conf, def string) {
+func (self *adoptEnv) ownerDeclared(t *testing.T, fake *engine.Fake) (conf, def string) {
 	t.Helper()
-	c, err := os.ReadFile(filepath.Join(a.hostDir(), "conf.nix"))
+	c, err := os.ReadFile(filepath.Join(self.hostDir(), "conf.nix"))
 	if err != nil {
 		t.Fatalf("no conf.nix: %v", err)
 	}
-	d, _ := os.ReadFile(filepath.Join(a.hostDir(), "default.nix"))
+	d, _ := os.ReadFile(filepath.Join(self.hostDir(), "default.nix"))
 	if !strings.Contains(string(d), "conf.fleet.personal.enable = false;") || strings.Contains(string(d), "enable = true") {
 		t.Errorf("personal mode is not off in default.nix:\n%s", d)
 	}
@@ -228,7 +228,7 @@ func (a *adoptEnv) ownerDeclared(t *testing.T, fake *engine.Fake) (conf, def str
 			t.Errorf("conf.nix holds %q:\n%s", no, c)
 		}
 	}
-	if fileExists(filepath.Join(a.hostDir(), "owner.nix")) {
+	if fileExists(filepath.Join(self.hostDir(), "owner.nix")) {
 		t.Errorf("owner.nix is there")
 	}
 	inOrder(t, fake, "sops set --value-stdin users/alice/laptop1.yaml", "commit -q -m 'feat(hosts): laptop1, alice adopted, personal mode off'", "push origin HEAD:refs/heads/main")

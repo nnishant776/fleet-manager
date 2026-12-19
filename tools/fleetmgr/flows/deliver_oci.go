@@ -57,15 +57,15 @@ func registryCredentials(ci bool, registry string) (creds *delivery.Credentials,
 
 // registryOf is the client for a host's registry, with the run's
 // credentials for it, or none.
-func (r *deliveryRun) registryOf(addr string) (*delivery.Registry, error) {
-	if c, ok := r.registries[addr]; ok {
+func (self *deliveryRun) registryOf(addr string) (*delivery.Registry, error) {
+	if c, ok := self.registries[addr]; ok {
 		return c, nil
 	}
 	a, err := delivery.ParseOCI(addr)
 	if err != nil {
 		return nil, err
 	}
-	creds, source, err := registryCredentials(r.ci, a.Registry)
+	creds, source, err := registryCredentials(self.ci, a.Registry)
 	if err != nil {
 		return nil, err
 	}
@@ -73,14 +73,14 @@ func (r *deliveryRun) registryOf(addr string) (*delivery.Registry, error) {
 	if err != nil {
 		return nil, err
 	}
-	noteRetries(r.x, c)
+	noteRetries(self.x, c)
 	if creds != nil {
-		r.x.UI.OK(a.Registry + ": pushing with the credentials in " + source)
+		self.x.UI.OK(a.Registry + ": pushing with the credentials in " + source)
 	}
-	if r.registries == nil {
-		r.registries = map[string]*delivery.Registry{}
+	if self.registries == nil {
+		self.registries = map[string]*delivery.Registry{}
 	}
-	r.registries[addr] = c
+	self.registries[addr] = c
 	return c, nil
 }
 
@@ -94,12 +94,12 @@ func noCredentials(registry string) error {
 // is unchanged; a version under a newer manifest than this one is left
 // alone, and the host skipped (the registry's 409); anything else is to push.
 // Without credentials the read is anonymous, as a host's.
-func (r *deliveryRun) checkRegistry(addr string, hosts []*deliveryHost) error {
-	x := r.x
-	c, err := r.registryOf(addr)
+func (self *deliveryRun) checkRegistry(addr string, hosts []*deliveryHost) error {
+	x := self.x
+	c, err := self.registryOf(addr)
 	if err != nil {
 		for _, h := range hosts {
-			r.fail(h, err)
+			self.fail(h, err)
 		}
 		return nil
 	}
@@ -111,16 +111,16 @@ func (r *deliveryRun) checkRegistry(addr string, hosts []*deliveryHost) error {
 		case err != nil && x.Context.Err() != nil:
 			return err
 		case errors.Is(err, delivery.ErrCredentialsNeeded):
-			r.needsCredentials(h, c, err)
+			self.needsCredentials(h, c, err)
 			if !h.done() {
 				n++
 			}
 		case err != nil:
-			r.fail(h, fmt.Errorf("asking %s: %w", c.Address.Registry, err))
+			self.fail(h, fmt.Errorf("asking %s: %w", c.Address.Registry, err))
 		case cur != nil && cur.ContentID == h.contentID:
 			h.outcome = "unchanged"
 		case cur != nil && h.tag.Tagger.Before(cur.ManifestTime):
-			r.skip(h, behindReason(cur, h))
+			self.skip(h, behindReason(cur, h))
 		default:
 			h.upload = true
 			n++
@@ -133,13 +133,13 @@ func (r *deliveryRun) checkRegistry(addr string, hosts []*deliveryHost) error {
 // needsCredentials is a registry asking for credentials this run does not
 // have: CI fails the host; the maintainer's run leaves it to the inventory's
 // workflow, which pushes with its own token.
-func (r *deliveryRun) needsCredentials(h *deliveryHost, c *delivery.Registry, err error) {
-	if r.ci {
-		r.fail(h, fmt.Errorf("%w (%v)", noCredentials(c.Address.Registry), err))
+func (self *deliveryRun) needsCredentials(h *deliveryHost, c *delivery.Registry, err error) {
+	if self.ci {
+		self.fail(h, fmt.Errorf("%w (%v)", noCredentials(c.Address.Registry), err))
 		return
 	}
 	h.upload, h.viaWorkflow = false, true
-	r.x.UI.Note(h.name + ": " + c.Address.Registry + " asks for credentials, and none are set here (FLEETMGR_REGISTRY_USERNAME and " +
+	self.x.UI.Note(h.name + ": " + c.Address.Registry + " asks for credentials, and none are set here (FLEETMGR_REGISTRY_USERNAME and " +
 		"FLEETMGR_REGISTRY_PASSWORD): the inventory's workflow pushes its bundle, with its own token.")
 }
 
@@ -150,11 +150,11 @@ func behindReason(cur *delivery.OCIVersion, h *deliveryHost) string {
 
 // pushOCI pushes h's sealed bundle to its registry, as the next version of
 // its tag.
-func (r *deliveryRun) pushOCI(h *deliveryHost, body []byte) error {
-	x := r.x
-	c, err := r.registryOf(h.settings.URL)
+func (self *deliveryRun) pushOCI(h *deliveryHost, body []byte) error {
+	x := self.x
+	c, err := self.registryOf(h.settings.URL)
 	if err != nil {
-		r.fail(h, err)
+		self.fail(h, err)
 		return nil
 	}
 	x.UI.Command(fmt.Sprintf("PUT %s   # %d bytes, content id %s", c.Address.ManifestURL(h.settings.ID), len(body), h.contentID))
@@ -166,14 +166,14 @@ func (r *deliveryRun) pushOCI(h *deliveryHost, body []byte) error {
 	case err != nil && x.Context.Err() != nil:
 		return err
 	case errors.Is(err, delivery.ErrCredentialsNeeded):
-		r.needsCredentials(h, c, err)
+		self.needsCredentials(h, c, err)
 	case err != nil:
-		r.fail(h, fmt.Errorf("pushing to %s: %w", c.Address.Registry, err))
+		self.fail(h, fmt.Errorf("pushing to %s: %w", c.Address.Registry, err))
 	case p.Unchanged:
 		h.outcome = "unchanged"
 		x.UI.OK(h.name + ": the registry has this content already")
 	case p.Behind != nil:
-		r.skip(h, behindReason(p.Behind, h))
+		self.skip(h, behindReason(p.Behind, h))
 	default:
 		h.outcome, h.seq, h.size = "delivered", int(p.Seq), int64(len(body))
 		x.UI.OK(fmt.Sprintf("%s: version %d, %d bytes, manifest %s", h.name, p.Seq, len(body), p.Digest))
@@ -203,11 +203,11 @@ var deliverWorkflowStep = engine.Step{
 // startWorkflow runs gh workflow run deliver.yml on the inventory's origin,
 // once, for the hosts that wait for it. When it cannot, they are skipped,
 // with the command to run by hand.
-func (r *deliveryRun) startWorkflow() error {
-	x := r.x
+func (self *deliveryRun) startWorkflow() error {
+	x := self.x
 	var hosts []*deliveryHost
 	var names []string
-	for _, h := range r.live() {
+	for _, h := range self.live() {
 		if h.viaWorkflow {
 			hosts = append(hosts, h)
 			names = append(names, h.name)
@@ -218,10 +218,10 @@ func (r *deliveryRun) startWorkflow() error {
 	}
 	leave := func(why string) {
 		for _, h := range hosts {
-			r.skip(h, "its bundle is the inventory's workflow's to push, and it was not started: "+why)
+			self.skip(h, "its bundle is the inventory's workflow's to push, and it was not started: "+why)
 		}
 	}
-	repo, err := githubRepoOf(x, r.flake)
+	repo, err := githubRepoOf(x, self.flake)
 	if err != nil {
 		leave(err.Error() + "; set FLEETMGR_REGISTRY_USERNAME and FLEETMGR_REGISTRY_PASSWORD to push from here")
 		return nil
@@ -242,7 +242,7 @@ func (r *deliveryRun) startWorkflow() error {
 	if x.Options.DryRun {
 		return nil
 	}
-	r.workflowRepo = repo
+	self.workflowRepo = repo
 	for _, h := range hosts {
 		h.outcome = "workflow"
 	}

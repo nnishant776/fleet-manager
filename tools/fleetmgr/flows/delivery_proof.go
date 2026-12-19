@@ -174,29 +174,29 @@ func lookAtDelivery(x *engine.Ctx) (hostDelivery, error) {
 // gaps says what does not hold yet of the proof's delivery checks, against
 // the manifest tag and the registry's newest version (nil for none): none
 // when the host takes its deliveries.
-func (s hostDelivery) gaps(host string, tag *delivery.Tag, reg *delivery.OCIVersion) []string {
+func (self hostDelivery) gaps(host string, tag *delivery.Tag, reg *delivery.OCIVersion) []string {
 	var g []string
 	m := tag.Manifest
-	if s.origin != deliveryMirror {
-		g = append(g, "/etc/nixos fetches from "+orNothing(s.origin)+", not from its delivery mirror, "+deliveryMirror)
+	if self.origin != deliveryMirror {
+		g = append(g, "/etc/nixos fetches from "+orNothing(self.origin)+", not from its delivery mirror, "+deliveryMirror)
 	}
-	signed, err := delivery.ParseTime(s.last["tagger_date"])
+	signed, err := delivery.ParseTime(self.last["tagger_date"])
 	switch {
-	case s.last["tagger_date"] == "":
+	case self.last["tagger_date"] == "":
 		g = append(g, host+" has taken no delivery yet")
 	case err != nil || signed.Before(tag.Tagger):
-		g = append(g, "the delivery "+host+" took last was signed "+s.last["tagger_date"]+", before "+delivery.FormatTime(tag.Tagger)+", when delivery/"+host+" was")
-	case s.last["source"] == "registry" && (reg == nil || strings.Trim(s.last["etag"], `"`) != strings.TrimPrefix(reg.Layer.Digest, "sha256:")):
+		g = append(g, "the delivery "+host+" took last was signed "+self.last["tagger_date"]+", before "+delivery.FormatTime(tag.Tagger)+", when delivery/"+host+" was")
+	case self.last["source"] == "registry" && (reg == nil || strings.Trim(self.last["etag"], `"`) != strings.TrimPrefix(reg.Layer.Digest, "sha256:")):
 		g = append(g, "the file "+host+" took last from the registry is not the registry's newest")
 	}
-	if s.accepted != m.Config {
-		g = append(g, "its configuration is at "+orNothing(s.accepted)+", not at "+m.Config+", the commit delivery/"+host+" names")
+	if self.accepted != m.Config {
+		g = append(g, "its configuration is at "+orNothing(self.accepted)+", not at "+m.Config+", the commit delivery/"+host+" names")
 	}
-	if s.acceptedHost != m.Secrets {
-		g = append(g, "its secrets are at "+orNothing(s.acceptedHost)+", not at "+m.Secrets+", the commit delivery/"+host+" names")
+	if self.acceptedHost != m.Secrets {
+		g = append(g, "its secrets are at "+orNothing(self.acceptedHost)+", not at "+m.Secrets+", the commit delivery/"+host+" names")
 	}
-	if s.notice != "" {
-		g = append(g, "its sync has a notice, "+s.notice+", which fleetmgr host check "+host+" shows")
+	if self.notice != "" {
+		g = append(g, "its sync has a notice, "+self.notice+", which fleetmgr host check "+host+" shows")
 	}
 	return g
 }

@@ -56,16 +56,16 @@ func LoadMenuPrefs(dir string) MenuPrefs {
 
 // Save keeps the layout in dir for the next run. A layout that cannot be
 // kept is no reason to fail, so errors are dropped.
-func (p MenuPrefs) Save(dir string) {
+func (self MenuPrefs) Save(dir string) {
 	path := menuPrefsPath(dir)
 	if path == "" {
 		return
 	}
 	docs := "shown"
-	if p.DocsHidden {
+	if self.DocsHidden {
 		docs = "hidden"
 	}
-	data := "list-width " + strconv.Itoa(p.ListWidth) + "\ndocs " + docs + "\n"
+	data := "list-width " + strconv.Itoa(self.ListWidth) + "\ndocs " + docs + "\n"
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return
 	}

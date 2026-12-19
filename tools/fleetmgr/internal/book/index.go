@@ -58,29 +58,29 @@ type section struct {
 	first  int // the index in the page's lines of its first line
 }
 
-func (s *section) link() string {
-	if s.anchor == "" {
-		return s.ch.File
+func (self *section) link() string {
+	if self.anchor == "" {
+		return self.ch.File
 	}
-	return s.ch.File + "#" + s.anchor
+	return self.ch.File + "#" + self.anchor
 }
 
-func (s *section) place() place {
-	return place{label: s.ch.Number + " › " + s.title, link: s.link(), key: s.link()}
+func (self *section) place() place {
+	return place{label: self.ch.Number + " › " + self.title, link: self.link(), key: self.link()}
 }
 
 // sections splits a page at its ## headings.
-func (p *page) sections() []*section {
-	all := p.all()
+func (self *page) sections() []*section {
+	all := self.all()
 	code := codeLines(all)
 	byLine := map[int]head{}
-	for _, h := range p.heads {
+	for _, h := range self.heads {
 		byLine[h.line] = h
 	}
-	secs := []*section{{ch: p.ch, title: p.ch.Title}}
+	secs := []*section{{ch: self.ch, title: self.ch.Title}}
 	for i, l := range all {
 		if h, ok := byLine[i]; ok && h.level == 2 {
-			secs = append(secs, &section{ch: p.ch, title: h.text, anchor: h.anchor, first: i})
+			secs = append(secs, &section{ch: self.ch, title: h.text, anchor: h.anchor, first: i})
 		}
 		s := secs[len(secs)-1]
 		s.lines = append(s.lines, l)
@@ -138,9 +138,9 @@ func newIndexer(chapters []*Chapter, pages map[string]*page, cmds []Command) *in
 }
 
 // add takes a term in, once.
-func (ix *indexer) add(t *term) {
+func (self *indexer) add(t *term) {
 	key := strings.ToLower(t.find)
-	if _, ok := ix.byKey[key]; ok {
+	if _, ok := self.byKey[key]; ok {
 		return
 	}
 	if t.kind == proseTerm {
@@ -152,8 +152,8 @@ func (ix *indexer) add(t *term) {
 		// recovery identity's.
 		t.re = regexp.MustCompile(`(?i)` + strings.Join(words, `\s+`) + `(?:es|s|'s|’s)?`)
 	}
-	ix.byKey[key] = t
-	ix.terms = append(ix.terms, t)
+	self.byKey[key] = t
+	self.terms = append(self.terms, t)
 }
 
 var (
@@ -164,8 +164,8 @@ var (
 // options are the rows of the configuration reference's tables whose first
 // column is Option, and of the one of an account's fields, Field under
 // conf.users.
-func (ix *indexer) options() {
-	p := ix.pages[Config]
+func (self *indexer) options() {
+	p := self.pages[Config]
 	if p == nil {
 		return
 	}
@@ -198,7 +198,7 @@ func (ix *indexer) options() {
 				} else {
 					t.show, t.find, t.coded = "`conf."+name+"`", "conf."+name, []string{"`" + name + "`"}
 				}
-				ix.add(t)
+				self.add(t)
 			}
 		}
 		i = j - 1
@@ -225,8 +225,8 @@ var glossaryLine = regexp.MustCompile(`^- \*\*(.+?)\*\*: `)
 
 // glossary takes the terms of the glossary, each defined where the first
 // link of its entry points, or in its letter's section.
-func (ix *indexer) glossary() {
-	p := ix.pages[Glossary]
+func (self *indexer) glossary() {
+	p := self.pages[Glossary]
 	if p == nil {
 		return
 	}
@@ -250,25 +250,25 @@ func (ix *indexer) glossary() {
 		}
 		loc := link.FindStringSubmatchIndex(maskCode(entry))
 		if loc != nil {
-			t.def = ix.placeOf(entry[loc[4]:loc[5]], entry[loc[2]:loc[3]])
+			t.def = self.placeOf(entry[loc[4]:loc[5]], entry[loc[2]:loc[3]])
 		} else {
 			t.def = sectionAt(secs, i).place()
 		}
 		// An option or a command the glossary has as well is listed once, as
 		// what it is, defined where the glossary links to when it does.
-		if old := ix.byKey[strings.ToLower(t.find)]; old != nil {
+		if old := self.byKey[strings.ToLower(t.find)]; old != nil {
 			if loc != nil {
 				old.def = t.def
 			}
 			continue
 		}
-		ix.add(t)
+		self.add(t)
 	}
 }
 
 // placeOf is where a link of the glossary's points: a section of the book,
 // named as the index names them, or a page outside it, named as the link is.
-func (ix *indexer) placeOf(target, text string) place {
+func (self *indexer) placeOf(target, text string) place {
 	target = strings.Trim(target, "<>")
 	file, anchor, _ := strings.Cut(target, "#")
 	if file == "" {
@@ -280,7 +280,7 @@ func (ix *indexer) placeOf(target, text string) place {
 	if anchor != "" {
 		link += "#" + anchor
 	}
-	p := ix.pages[file]
+	p := self.pages[file]
 	if p == nil || p.ch.Number == "" {
 		return place{label: text, link: link}
 	}
@@ -306,7 +306,7 @@ type text struct {
 	commands map[string]bool // the commands its code names
 }
 
-func (ix *indexer) textOf(s *section) text {
+func (self *indexer) textOf(s *section) text {
 	var raw, prose, code, para []string
 	// Code spans are found a paragraph at a time, as one may go on to the
 	// next line.
@@ -332,8 +332,8 @@ func (ix *indexer) textOf(s *section) text {
 	}
 	spans()
 	t := text{raw: strings.Join(raw, "\n")}
-	t.code, t.commands = ix.blankCommands(strings.Join(code, "\n"))
-	t.prose, _ = ix.blankCommands(strings.Join(prose, "\n"))
+	t.code, t.commands = self.blankCommands(strings.Join(code, "\n"))
+	t.prose, _ = self.blankCommands(strings.Join(prose, "\n"))
 	return t
 }
 
@@ -364,9 +364,9 @@ func codeSpans(s string) []string {
 
 // blankCommands finds the commands in a text, the longer first, and blanks
 // each out once found.
-func (ix *indexer) blankCommands(s string) (string, map[string]bool) {
+func (self *indexer) blankCommands(s string) (string, map[string]bool) {
 	found := map[string]bool{}
-	for _, c := range ix.commands {
+	for _, c := range self.commands {
 		b := []byte(s)
 		for i := codeAt(s, c, 0); i >= 0; i = codeAt(s, c, i+len(c)) {
 			found[c] = true
@@ -446,37 +446,37 @@ func hasPhrase(s string, re *regexp.Regexp, longer []*regexp.Regexp) bool {
 }
 
 // mentions says whether a section mentions a term.
-func (t *term) mentions(s *section, tx text) bool {
-	switch t.kind {
+func (self *term) mentions(s *section, tx text) bool {
+	switch self.kind {
 	case proseTerm:
-		return hasPhrase(tx.prose, t.re, t.longer)
+		return hasPhrase(tx.prose, self.re, self.longer)
 	case commandTerm:
-		return tx.commands[t.find]
+		return tx.commands[self.find]
 	}
-	if codeAt(tx.code, t.find, 0) >= 0 {
+	if codeAt(tx.code, self.find, 0) >= 0 {
 		return true
 	}
-	for _, c := range t.coded {
+	for _, c := range self.coded {
 		if strings.Contains(tx.raw, c) {
 			return true
 		}
 	}
-	return t.field != "" && (s.ch.File == Config || s.ch.File == Accounts) && strings.Contains(tx.raw, t.field)
+	return self.field != "" && (s.ch.File == Config || s.ch.File == Accounts) && strings.Contains(tx.raw, self.field)
 }
 
 // page writes the index, a chapter of its own.
-func (ix *indexer) page(ch *Chapter) *page {
+func (self *indexer) page(ch *Chapter) *page {
 	var secs []*section
-	for _, c := range ix.chapters[1:] {
-		if p := ix.pages[c.File]; p != nil && c.File != Glossary && c.File != Index {
+	for _, c := range self.chapters[1:] {
+		if p := self.pages[c.File]; p != nil && c.File != Glossary && c.File != Index {
 			secs = append(secs, p.sections()...)
 		}
 	}
 	texts := make([]text, len(secs))
 	for i, s := range secs {
-		texts[i] = ix.textOf(s)
+		texts[i] = self.textOf(s)
 	}
-	terms := slices.Clone(ix.terms)
+	terms := slices.Clone(self.terms)
 	slices.SortStableFunc(terms, func(a, b *term) int {
 		ga, gb := group(a), group(b)
 		if (ga == symbols) != (gb == symbols) {

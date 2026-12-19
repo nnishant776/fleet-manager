@@ -57,8 +57,8 @@ func DetectLook(getenv func(string) string, themeEnv string) Look {
 // Dark says whether to draw for a dark background: the theme variable if set,
 // else what the terminal answered (dark when it did not answer, as the
 // console is).
-func (l Look) Dark(answered bool) bool {
-	switch l.Theme {
+func (self Look) Dark(answered bool) bool {
+	switch self.Theme {
 	case "light":
 		return false
 	case "dark":
@@ -68,8 +68,8 @@ func (l Look) Dark(answered bool) bool {
 }
 
 // Selector marks the highlighted row of a list.
-func (l Look) Selector() string {
-	if l.Console {
+func (self Look) Selector() string {
+	if self.Console {
 		return "> "
 	}
 	return "› "
@@ -80,8 +80,8 @@ func (l Look) Selector() string {
 // text. The console has one grey among its eight backgrounds, so there it is
 // black on that grey, and not bold: the console shows bold as a brighter
 // colour, which would turn the black text grey.
-func (l Look) Highlight(dark bool) lipgloss.Style {
-	if l.Console {
+func (self Look) Highlight(dark bool) lipgloss.Style {
+	if self.Console {
 		return lipgloss.NewStyle().Background(lipgloss.White).Foreground(lipgloss.Black)
 	}
 	s := lipgloss.NewStyle().Bold(true)
@@ -96,8 +96,8 @@ func (l Look) Highlight(dark bool) lipgloss.Style {
 // Accent is the colour of what leads the eye: the usage line, the focused
 // panel's border. The console's blue is too dark on its black, so there it
 // is cyan.
-func (l Look) Accent() color.Color {
-	if l.Console {
+func (self Look) Accent() color.Color {
+	if self.Console {
 		return lipgloss.Cyan
 	}
 	return Accent
@@ -106,12 +106,12 @@ func (l Look) Accent() color.Color {
 // Section is the style of a section's name in a list: yellow on a dark
 // background, where it stands out, and the accent on a light one, where
 // yellow fades into the white.
-func (l Look) Section(dark bool) lipgloss.Style {
+func (self Look) Section(dark bool) lipgloss.Style {
 	s := lipgloss.NewStyle().Bold(true)
-	if dark || l.Console {
+	if dark || self.Console {
 		return s.Foreground(Warn)
 	}
-	return s.Foreground(l.Accent())
+	return s.Foreground(self.Accent())
 }
 
 // Glyphs are the characters the output draws with. The console's font has
@@ -124,8 +124,8 @@ type Glyphs struct {
 }
 
 // Glyphs returns the glyphs for this terminal.
-func (l Look) Glyphs() Glyphs {
-	if l.Console {
+func (self Look) Glyphs() Glyphs {
+	if self.Console {
 		return Glyphs{
 			Ok: "√", Fail: "×", Skip: "-", Note: "!", Gutter: "│", Ellipsis: "...",
 			Spinner: []string{"|", "/", "-", "\\"},

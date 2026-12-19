@@ -49,7 +49,7 @@ func simLines(m map[string]string) string {
 	return b.String()
 }
 
-func (h *rebootSim) respond(s engine.Spec) (engine.Result, error) {
+func (self *rebootSim) respond(s engine.Spec) (engine.Result, error) {
 	if s.Name == "ssh" && len(s.Args) > 0 && s.Args[0] == "-G" {
 		return engine.Result{Stdout: "user support\nhostname 192.0.2.10\nport 22\n"}, nil
 	}
@@ -58,20 +58,20 @@ func (h *rebootSim) respond(s engine.Spec) (engine.Result, error) {
 	}
 	switch last := s.Args[len(s.Args)-1]; last {
 	case rebootBeforeScript:
-		return engine.Result{Stdout: simLines(h.before)}, nil
+		return engine.Result{Stdout: simLines(self.before)}, nil
 	case rebootAfterScript:
-		return engine.Result{Stdout: simLines(h.after)}, nil
+		return engine.Result{Stdout: simLines(self.after)}, nil
 	case "sudo -n systemctl reboot":
-		if h.rebootResult.Code != 0 {
-			return h.rebootResult, errors.New("exited with code 255")
+		if self.rebootResult.Code != 0 {
+			return self.rebootResult, errors.New("exited with code 255")
 		}
-		return h.rebootResult, nil
+		return self.rebootResult, nil
 	case "cat /proc/sys/kernel/random/boot_id":
-		h.tries++
+		self.tries++
 		switch {
-		case h.tries <= h.upOld:
+		case self.tries <= self.upOld:
 			return engine.Result{Stdout: oldBoot + "\n"}, nil
-		case h.tries <= h.upOld+h.down:
+		case self.tries <= self.upOld+self.down:
 			return engine.Result{Code: 255, Stderr: "ssh: connect to host 192.0.2.10 port 22: Connection refused\n"}, errors.New("exited with code 255")
 		}
 		return engine.Result{Stdout: newBoot + "\n"}, nil

@@ -32,8 +32,8 @@ var errMovedAll = errors.New("--moved says that the hosts named have switched to
 // id. Without --moved each takes its delivery from the registry its manifest
 // names; with it, the hosts named have switched, and their manifests are
 // signed for their new registry.
-func (r *deliveryRun) findMoving() {
-	for _, h := range r.live() {
+func (self *deliveryRun) findMoving() {
+	for _, h := range self.live() {
 		if h.leaving || h.old == nil {
 			continue
 		}
@@ -41,12 +41,12 @@ func (r *deliveryRun) findMoving() {
 		if m.Store == h.settings.URL || m.ID != h.settings.ID || !delivery.IsOCI(m.Store) {
 			continue
 		}
-		if r.moved {
-			r.x.UI.Note(h.name + " runs the configuration with its new registry, " + h.settings.URL + " (--moved): its manifest is signed for it, and its file goes there, no longer to " + m.Store + ".")
+		if self.moved {
+			self.x.UI.Note(h.name + " runs the configuration with its new registry, " + h.settings.URL + " (--moved): its manifest is signed for it, and its file goes there, no longer to " + m.Store + ".")
 			continue
 		}
 		h.movingTo, h.settings.URL = h.settings.URL, m.Store
-		r.x.UI.Note(h.name + "'s registry changed, from " + m.Store + " to " + h.movingTo + ". It fetches from " + m.Store +
+		self.x.UI.Note(h.name + "'s registry changed, from " + m.Store + " to " + h.movingTo + ". It fetches from " + m.Store +
 			" until it runs the configuration that names the new one, so its delivery goes there, and carries the change; " +
 			"fleetmgr host enroll " + h.name + " finishes the move.")
 	}

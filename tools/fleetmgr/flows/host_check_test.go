@@ -15,9 +15,9 @@ import (
 // hostAnswers maps a fragment of a remote script to what the host prints.
 type hostAnswers map[string]string
 
-func (h hostAnswers) respond(s engine.Spec) (engine.Result, error) {
+func (self hostAnswers) respond(s engine.Spec) (engine.Result, error) {
 	script := s.Args[len(s.Args)-1]
-	for fragment, out := range h {
+	for fragment, out := range self {
 		if strings.Contains(script, fragment) {
 			return engine.Result{Stdout: out}, nil
 		}

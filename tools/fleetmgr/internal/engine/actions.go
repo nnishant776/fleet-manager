@@ -41,25 +41,25 @@ type Command struct {
 // mattering to a live run only: the runbooks, and what a dry run shows, leave
 // them out, since there they would only puzzle a reader, as the socket of a
 // run's shared SSH connection does. A live run shows them: they are run.
-func (c *Command) LiveOnly(args ...string) *Command {
-	for i := 0; i+len(args) <= len(c.args); i++ {
-		if len(args) > 0 && slices.Equal(c.args[i:i+len(args)], args) {
-			if c.liveOnly == nil {
-				c.liveOnly = map[int]bool{}
+func (self *Command) LiveOnly(args ...string) *Command {
+	for i := 0; i+len(args) <= len(self.args); i++ {
+		if len(args) > 0 && slices.Equal(self.args[i:i+len(args)], args) {
+			if self.liveOnly == nil {
+				self.liveOnly = map[int]bool{}
 			}
 			for j := range args {
-				c.liveOnly[i+j] = true
+				self.liveOnly[i+j] = true
 			}
-			return c
+			return self
 		}
 	}
-	panic(fmt.Sprintf("LiveOnly: %q are not among the arguments of %s", args, c.name))
+	panic(fmt.Sprintf("LiveOnly: %q are not among the arguments of %s", args, self.name))
 }
 
 // Prepare runs f before the command is filled in from the values, each time
 // it is run or shown: to make a value only a running command needs, such as
 // a directory, and set it for the command's {{.name}}.
-func (c *Command) Prepare(f func(*Ctx) error) *Command { c.prepare = f; return c }
+func (self *Command) Prepare(f func(*Ctx) error) *Command { self.prepare = f; return self }
 
 // A Watcher sees every command a run starts for real, just before it starts,
 // after any question: it may say something first, such as that a security key
@@ -77,96 +77,99 @@ func Watch(w Watcher) { watchers = append(watchers, w) }
 // register how to put back what it is about to change, for one. A command
 // may have several, run in the order they were added: a wrapper such as
 // StillRunning adds its own to what the command does already.
-func (c *Command) Before(f func(*Ctx) error) *Command {
-	if prev := c.before; prev != nil {
-		c.before = func(x *Ctx) error {
+func (self *Command) Before(f func(*Ctx) error) *Command {
+	if prev := self.before; prev != nil {
+		self.before = func(x *Ctx) error {
 			if err := prev(x); err != nil {
 				return err
 			}
 			return f(x)
 		}
 	} else {
-		c.before = f
+		self.before = f
 	}
-	return c
+	return self
 }
 
 // After runs f once the command has succeeded.
-func (c *Command) After(f func(*Ctx) error) *Command { c.after = f; return c }
+func (self *Command) After(f func(*Ctx) error) *Command { self.after = f; return self }
 
 // Explain sets how a failure of the command is said: given the result, the
 // reason in plain words and what to try, templated like the rest, or "" to
 // keep the plain error.
-func (c *Command) Explain(f func(Result) string) *Command { c.explain = f; return c }
+func (self *Command) Explain(f func(Result) string) *Command { self.explain = f; return self }
 
 // Cmd starts a command step.
 func Cmd(name string, args ...string) *Command { return &Command{name: name, args: args} }
 
-func (c *Command) In(dir string) *Command               { c.dir = dir; return c }
-func (c *Command) Env(kv ...string) *Command            { c.env = append(c.env, kv...); return c }
-func (c *Command) StdinFrom(input string) *Command      { c.stdinFrom = input; return c }
-func (c *Command) Stdin(text string) *Command           { c.stdinText = text; return c }
-func (c *Command) Capture(name string) *Command         { c.capture = name; return c }
-func (c *Command) ReadOnly() *Command                   { c.readOnly = true; return c }
-func (c *Command) Interactive() *Command                { c.interactive = true; return c }
-func (c *Command) Quiet() *Command                      { c.quiet = true; return c }
-func (c *Command) OK(msg string) *Command               { c.ok = msg; return c }
-func (c *Command) Expect(f func(Result) error) *Command { c.expect = f; return c }
+func (self *Command) In(dir string) *Command               { self.dir = dir; return self }
+func (self *Command) Env(kv ...string) *Command            { self.env = append(self.env, kv...); return self }
+func (self *Command) StdinFrom(input string) *Command      { self.stdinFrom = input; return self }
+func (self *Command) Stdin(text string) *Command           { self.stdinText = text; return self }
+func (self *Command) Capture(name string) *Command         { self.capture = name; return self }
+func (self *Command) ReadOnly() *Command                   { self.readOnly = true; return self }
+func (self *Command) Interactive() *Command                { self.interactive = true; return self }
+func (self *Command) Quiet() *Command                      { self.quiet = true; return self }
+func (self *Command) OK(msg string) *Command               { self.ok = msg; return self }
+func (self *Command) Expect(f func(Result) error) *Command { self.expect = f; return self }
 
 // Prompts marks a command that asks on the terminal itself, such as age
 // asking for a passphrase, while its output is still captured.
-func (c *Command) Prompts() *Command { c.prompts = true; return c }
+func (self *Command) Prompts() *Command { self.prompts = true; return self }
 
 // CaptureSecret keeps the output as a value, like Capture, but never shows
 // it, not even with --verbose.
-func (c *Command) CaptureSecret(name string) *Command { c.capture, c.secret = name, true; return c }
+func (self *Command) CaptureSecret(name string) *Command {
+	self.capture, self.secret = name, true
+	return self
+}
 
 // CaptureHidden keeps the output as hidden environment, as entry makes it,
 // for the later commands that entry names and no other, passed on but
 // never shown: an identity unlocked for sops, for example, which so never
 // reaches git, whose hooks come from the repository, or ssh.
-func (c *Command) CaptureHidden(entry func(output string) HiddenEnv) *Command {
-	c.hidden, c.secret = entry, true
-	return c
+func (self *Command) CaptureHidden(entry func(output string) HiddenEnv) *Command {
+	self.hidden, self.secret = entry, true
+	return self
 }
 
 // CaptureEnv keeps the output as environment NAME=output for the later
 // commands named in to (CaptureHidden).
-func (c *Command) CaptureEnv(name string, to ...string) *Command {
-	return c.CaptureHidden(func(out string) HiddenEnv { return HiddenEnv{Entry: name + "=" + out, To: to} })
+func (self *Command) CaptureEnv(name string, to ...string) *Command {
+	return self.CaptureHidden(func(out string) HiddenEnv { return HiddenEnv{Entry: name + "=" + out, To: to} })
 }
 
 // StdinNote says what goes to stdin, for the shown command.
-func (c *Command) StdinNote(note string) *Command { c.stdinNote = note; return c }
+func (self *Command) StdinNote(note string) *Command { self.stdinNote = note; return self }
 
 // StdinSecretFirst puts the value of name, a secret such as a password, on
 // the first line of stdin, before what the command gets on it otherwise. It
 // is never shown; note says what it is, on the shown line. An empty value
 // adds nothing.
-func (c *Command) StdinSecretFirst(name, note string) *Command {
-	c.stdinFirst, c.firstNote = name, note
-	return c
+func (self *Command) StdinSecretFirst(name, note string) *Command {
+	self.stdinFirst, self.firstNote = name, note
+	return self
 }
 
 // spec expands the command against the values.
-func (c *Command) spec(x *Ctx) (Spec, error) {
-	s := Spec{Interactive: c.interactive, Prompts: c.prompts}
+func (self *Command) spec(x *Ctx) (Spec, error) {
+	s := Spec{Interactive: self.interactive, Prompts: self.prompts}
 	var err error
-	if s.Name, err = x.Expand(c.name); err != nil {
+	if s.Name, err = x.Expand(self.name); err != nil {
 		return s, err
 	}
 	s.Hidden, s.HiddenFiles = x.hiddenFor(s.Name)
-	for _, a := range c.args {
+	for _, a := range self.args {
 		e, err := x.Expand(a)
 		if err != nil {
 			return s, err
 		}
 		s.Args = append(s.Args, e)
 	}
-	if s.Dir, err = x.Expand(c.dir); err != nil {
+	if s.Dir, err = x.Expand(self.dir); err != nil {
 		return s, err
 	}
-	for _, kv := range c.env {
+	for _, kv := range self.env {
 		e, err := x.Expand(kv)
 		if err != nil {
 			return s, err
@@ -174,60 +177,60 @@ func (c *Command) spec(x *Ctx) (Spec, error) {
 		s.Env = append(s.Env, e)
 	}
 	switch {
-	case c.stdinFrom != "":
-		s.Stdin = x.Values[c.stdinFrom]
-	case c.stdinText != "":
-		if s.Stdin, err = x.Expand(c.stdinText); err != nil {
+	case self.stdinFrom != "":
+		s.Stdin = x.Values[self.stdinFrom]
+	case self.stdinText != "":
+		if s.Stdin, err = x.Expand(self.stdinText); err != nil {
 			return s, err
 		}
 	}
-	if v := x.Values[c.stdinFirst]; c.stdinFirst != "" && v != "" {
+	if v := x.Values[self.stdinFirst]; self.stdinFirst != "" && v != "" {
 		s.Stdin = v + "\n" + s.Stdin
 	}
-	s.StdinNote, s.LiveOnly = c.noteFor(x), c.liveOnly
+	s.StdinNote, s.LiveOnly = self.noteFor(x), self.liveOnly
 	return s, nil
 }
 
 // noteFor is what the line a person reads says goes on stdin. A runbook
 // page has no run, so x is nil there, and a value that would come first on
 // stdin is not known.
-func (c *Command) noteFor(x *Ctx) string {
+func (self *Command) noteFor(x *Ctx) string {
 	var on []string
-	if c.stdinFirst != "" && x != nil && x.Values[c.stdinFirst] != "" {
-		on = append(on, c.firstNote)
+	if self.stdinFirst != "" && x != nil && x.Values[self.stdinFirst] != "" {
+		on = append(on, self.firstNote)
 	}
 	switch {
-	case c.stdinNote != "":
-		on = append(on, c.stdinNote)
-	case c.stdinFrom != "":
-		on = append(on, c.stdinFrom)
+	case self.stdinNote != "":
+		on = append(on, self.stdinNote)
+	case self.stdinFrom != "":
+		on = append(on, self.stdinFrom)
 	}
 	return strings.Join(on, ", then ")
 }
 
-func (c *Command) run(x *Ctx) error {
-	_, err := c.exec(x, false)
+func (self *Command) run(x *Ctx) error {
+	_, err := self.exec(x, false)
 	return err
 }
 
 // exec runs the command; asQuietCheck is used by Check, which reports the
 // result itself.
-func (c *Command) exec(x *Ctx, asQuietCheck bool) (Result, error) {
-	if c.prepare != nil {
-		if err := c.prepare(x); err != nil {
+func (self *Command) exec(x *Ctx, asQuietCheck bool) (Result, error) {
+	if self.prepare != nil {
+		if err := self.prepare(x); err != nil {
 			return Result{}, err
 		}
 	}
-	s, err := c.spec(x)
+	s, err := self.spec(x)
 	if err != nil {
 		return Result{}, err
 	}
 	x.UI.Command(run.Display(s, x.Options.DryRun))
 	// A dry run still looks, so that it shows what would really happen; it
 	// only leaves out what changes something.
-	if x.Options.DryRun && !c.readOnly {
-		if c.capture != "" {
-			x.Values[c.capture] = "<" + c.capture + ">"
+	if x.Options.DryRun && !self.readOnly {
+		if self.capture != "" {
+			x.Values[self.capture] = "<" + self.capture + ">"
 		}
 		if !asQuietCheck {
 			x.UI.Skip("dry run: not run")
@@ -236,13 +239,13 @@ func (c *Command) exec(x *Ctx, asQuietCheck bool) (Result, error) {
 	}
 	// Putting back what this run changed asks nothing: it is what the person
 	// agreed to, undone.
-	if !c.readOnly && !x.undoing {
+	if !self.readOnly && !x.undoing {
 		if _, err := x.Approve("Run it?"); err != nil {
 			return Result{}, err
 		}
 	}
-	if c.before != nil {
-		if err := c.before(x); err != nil {
+	if self.before != nil {
+		if err := self.before(x); err != nil {
 			return Result{}, err
 		}
 	}
@@ -258,7 +261,7 @@ func (c *Command) exec(x *Ctx, asQuietCheck bool) (Result, error) {
 	}
 	res, err := x.Runner.Run(x.Context, s)
 	stop()
-	if !c.quiet || err != nil || x.Options.Verbose {
+	if !self.quiet || err != nil || x.Options.Verbose {
 		max := 20
 		if x.Options.Verbose {
 			max = 0
@@ -268,13 +271,13 @@ func (c *Command) exec(x *Ctx, asQuietCheck bool) (Result, error) {
 			shown += "\n"
 		}
 		shown += res.Stderr
-		if c.secret {
+		if self.secret {
 			shown = res.Stderr
 		}
 		x.UI.Output(shown, max)
 	}
-	if err == nil && c.expect != nil {
-		err = c.expect(res)
+	if err == nil && self.expect != nil {
+		err = self.expect(res)
 	}
 	if err != nil && x.Context.Err() == nil {
 		for _, h := range hints {
@@ -283,8 +286,8 @@ func (c *Command) exec(x *Ctx, asQuietCheck bool) (Result, error) {
 			}
 		}
 	}
-	if err != nil && c.explain != nil {
-		if why := c.explain(res); why != "" {
+	if err != nil && self.explain != nil {
+		if why := self.explain(res); why != "" {
 			if why, xerr := x.Expand(why); xerr == nil {
 				err = errors.New(why)
 			}
@@ -293,19 +296,19 @@ func (c *Command) exec(x *Ctx, asQuietCheck bool) (Result, error) {
 	if err != nil {
 		return res, err
 	}
-	if c.capture != "" {
-		x.Values[c.capture] = strings.TrimSpace(res.Stdout)
+	if self.capture != "" {
+		x.Values[self.capture] = strings.TrimSpace(res.Stdout)
 	}
-	if c.hidden != nil {
-		x.Hidden = append(x.Hidden, c.hidden(strings.TrimSpace(res.Stdout)))
+	if self.hidden != nil {
+		x.Hidden = append(x.Hidden, self.hidden(strings.TrimSpace(res.Stdout)))
 	}
-	if c.after != nil {
-		if err := c.after(x); err != nil {
+	if self.after != nil {
+		if err := self.after(x); err != nil {
 			return res, err
 		}
 	}
 	if !asQuietCheck {
-		msg := c.ok
+		msg := self.ok
 		if msg == "" {
 			msg = "done"
 		}
@@ -322,8 +325,8 @@ func Seq(actions ...Action) Action { return seq(actions) }
 
 type seq []Action
 
-func (s seq) run(x *Ctx) error {
-	for _, a := range s {
+func (self seq) run(x *Ctx) error {
+	for _, a := range self {
 		if err := a.run(x); err != nil {
 			return err
 		}
@@ -345,9 +348,9 @@ func Checks(probes ...Probe) Action { return checks(probes) }
 
 type checks []Probe
 
-func (cs checks) run(x *Ctx) error {
+func (self checks) run(x *Ctx) error {
 	failed := 0
-	for _, p := range cs {
+	for _, p := range self {
 		what, err := x.Expand(p.What)
 		if err != nil {
 			return err
@@ -372,8 +375,8 @@ func (cs checks) run(x *Ctx) error {
 		x.UI.OK(what)
 	}
 	if failed > 0 {
-		err := fmt.Errorf("%d of %d checks failed", failed, len(cs))
-		if len(cs) == 1 {
+		err := fmt.Errorf("%d of %d checks failed", failed, len(self))
+		if len(self) == 1 {
 			// The one ✗ above says it all.
 			return alreadyShown{err}
 		}
@@ -388,7 +391,7 @@ func Func(f func(x *Ctx) error) Action { return fn(f) }
 
 type fn func(*Ctx) error
 
-func (f fn) run(x *Ctx) error { return f(x) }
+func (self fn) run(x *Ctx) error { return self(x) }
 
 // Documented is a step written in Go whose commands are known ahead: it runs
 // f, and its runbook shows cmds as what it runs, as Func's cannot.
@@ -399,15 +402,15 @@ type documented struct {
 	cmds []*Command
 }
 
-func (d documented) run(x *Ctx) error { return d.f(x) }
+func (self documented) run(x *Ctx) error { return self.f(x) }
 
 // Show prints text to copy, such as configuration lines, under the step.
 func Show(text string) Action { return show(text) }
 
 type show string
 
-func (s show) run(x *Ctx) error {
-	t, err := x.Expand(string(s))
+func (self show) run(x *Ctx) error {
+	t, err := x.Expand(string(self))
 	if err != nil {
 		return err
 	}
@@ -421,8 +424,8 @@ func Wait(question string) Action { return wait(question) }
 
 type wait string
 
-func (w wait) run(x *Ctx) error {
-	q, err := x.Expand(string(w))
+func (self wait) run(x *Ctx) error {
+	q, err := x.Expand(string(self))
 	if err != nil {
 		return err
 	}
@@ -445,11 +448,11 @@ func (w wait) run(x *Ctx) error {
 
 // Run runs the command from Go code, such as a Func step, the same way a
 // step would: shown, asked about if it changes things, its output shown.
-func (c *Command) Run(x *Ctx) (Result, error) { return c.exec(x, false) }
+func (self *Command) Run(x *Ctx) (Result, error) { return self.exec(x, false) }
 
 // RunQuiet runs a read-only command from Go code and returns its result
 // without reporting ✓; for reading state.
-func (c *Command) RunQuiet(x *Ctx) (Result, error) { return c.ReadOnly().Quiet().exec(x, true) }
+func (self *Command) RunQuiet(x *Ctx) (Result, error) { return self.ReadOnly().Quiet().exec(x, true) }
 
 // WaitFor is Wait from Go code.
 func WaitFor(x *Ctx, question string) error { return wait(question).run(x) }
@@ -467,4 +470,4 @@ func Silently(x *Ctx, env []string, name string, args ...string) (string, error)
 // Run does not show it again.
 type alreadyShown struct{ error }
 
-func (e alreadyShown) Unwrap() error { return e.error }
+func (self alreadyShown) Unwrap() error { return self.error }

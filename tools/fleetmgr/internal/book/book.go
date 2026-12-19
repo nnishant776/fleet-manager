@@ -51,14 +51,14 @@ type Chapter struct {
 
 // Name is how the book names a chapter: "1. How it works", "Appendix A.
 // Configuration reference", or the preface's title alone.
-func (c *Chapter) Name() string {
+func (self *Chapter) Name() string {
 	switch {
-	case c.Appendix:
-		return "Appendix " + c.Number + ". " + c.Title
-	case c.Number != "":
-		return c.Number + ". " + c.Title
+	case self.Appendix:
+		return "Appendix " + self.Number + ". " + self.Title
+	case self.Number != "":
+		return self.Number + ". " + self.Title
 	}
-	return c.Title
+	return self.Title
 }
 
 // Problem is something wrong at a line of a file.
@@ -68,7 +68,7 @@ type Problem struct {
 	What string
 }
 
-func (p Problem) String() string { return fmt.Sprintf("%s:%d: %s", p.File, p.Line, p.What) }
+func (self Problem) String() string { return fmt.Sprintf("%s:%d: %s", self.File, self.Line, self.What) }
 
 // Command is a fleetmgr command, for the index: its name, such as fleetmgr host
 // check, and its runbook's path from the guide.
@@ -100,11 +100,11 @@ type page struct {
 }
 
 // all is the page's lines, its heading among them.
-func (p *page) all() []string {
-	if p.h1 == "" {
-		return p.body
+func (self *page) all() []string {
+	if self.h1 == "" {
+		return self.body
 	}
-	return append([]string{p.h1}, p.body...)
+	return append([]string{self.h1}, self.body...)
 }
 
 // Make reads the guide in dir and works out its pages. It fails only when
@@ -314,17 +314,17 @@ func withoutBlocks(path string, ls []string, chapter bool) ([]string, []Problem)
 // render writes a chapter: its heading, the links at its top, its opening,
 // its sections listed before the first of them, the rest of its text, and the
 // links at its bottom.
-func (p *page) render(prev, next *Chapter) string {
+func (self *page) render(prev, next *Chapter) string {
 	links := nav(prev, next, true)
-	parts := []string{p.h1, top(links)}
-	text := p.body
-	if secs := sections(p.heads); len(secs) > 0 {
+	parts := []string{self.h1, top(links)}
+	text := self.body
+	if secs := sections(self.heads); len(secs) > 0 {
 		first := secs[0].line - 1 // in the body, which is after the heading
-		if opening := trimBlank(p.body[:first]); len(opening) > 0 {
+		if opening := trimBlank(self.body[:first]); len(opening) > 0 {
 			parts = append(parts, strings.Join(opening, "\n"))
 		}
 		parts = append(parts, listed(secs))
-		text = p.body[first:]
+		text = self.body[first:]
 	}
 	if len(text) > 0 {
 		parts = append(parts, strings.Join(text, "\n"))
@@ -435,14 +435,14 @@ type Change struct {
 }
 
 // Changed lists the pages that differ from their files, in the book's order.
-func (b *Book) Changed() []Change {
+func (self *Book) Changed() []Change {
 	var changes []Change
-	for _, ch := range b.Chapters {
-		text, ok := b.Pages[ch.File]
+	for _, ch := range self.Chapters {
+		text, ok := self.Pages[ch.File]
 		if !ok {
 			continue
 		}
-		path := filepath.Join(b.Dir, ch.File)
+		path := filepath.Join(self.Dir, ch.File)
 		old, err := os.ReadFile(path)
 		switch {
 		case err != nil:

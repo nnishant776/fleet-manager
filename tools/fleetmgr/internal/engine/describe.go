@@ -120,12 +120,12 @@ func commands(a Action) []string {
 
 // doc is the command as a runbook shows it: as a dry run would, with the
 // values as names.
-func (c *Command) doc() string {
-	s := Spec{Name: DocText(c.name), Dir: DocText(c.dir), StdinNote: c.noteFor(nil), LiveOnly: c.liveOnly}
-	for _, a := range c.args {
+func (self *Command) doc() string {
+	s := Spec{Name: DocText(self.name), Dir: DocText(self.dir), StdinNote: self.noteFor(nil), LiveOnly: self.liveOnly}
+	for _, a := range self.args {
 		s.Args = append(s.Args, DocText(a))
 	}
-	for _, kv := range c.env {
+	for _, kv := range self.env {
 		s.Env = append(s.Env, DocText(kv))
 	}
 	return run.Display(s, true)
@@ -148,19 +148,19 @@ func shows(a Action) []show {
 
 // FlagHelp is what a flag says about its value: its help, else its prompt.
 // The flag says what the value is; prompts are questions.
-func (in Input) FlagHelp() string {
-	if in.Help != "" {
-		return in.Help
+func (self Input) FlagHelp() string {
+	if self.Help != "" {
+		return self.Help
 	}
-	return in.Prompt
+	return self.Prompt
 }
 
 // RestArg is the name of the last positional argument when the flow lets it
 // take every word that remains (Flow.Rest), such as the hosts of
 // fleetmgr user password [HOST]...; otherwise empty.
-func (f *Flow) RestArg() string {
-	if !f.Rest || len(f.Args) == 0 {
+func (self *Flow) RestArg() string {
+	if !self.Rest || len(self.Args) == 0 {
 		return ""
 	}
-	return f.Args[len(f.Args)-1]
+	return self.Args[len(self.Args)-1]
 }

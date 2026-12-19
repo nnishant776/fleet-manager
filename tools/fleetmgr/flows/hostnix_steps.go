@@ -61,7 +61,7 @@ func inventoryLayout(x *engine.Ctx) (hosts string, branches bool, err error) {
 
 // changeText makes one change given as text: the option's name, as Nix
 // writes it, and the value, as the option's type reads it.
-func (h *hostNix) changeText(x *engine.Ctx, op editOp, name, value string) error {
+func (self *hostNix) changeText(x *engine.Ctx, op editOp, name, value string) error {
 	p, err := nixedit.SplitPath(name)
 	if err != nil {
 		return fmt.Errorf("%s: %w", name, err)
@@ -69,13 +69,13 @@ func (h *hostNix) changeText(x *engine.Ctx, op editOp, name, value string) error
 	if len(p) == 0 || p[0] != "conf" {
 		return fmt.Errorf("%s is not a conf.* option: fleetmgr sets only the fleet's options", name)
 	}
-	infos, err := h.query(x, p)
+	infos, err := self.query(x, p)
 	if err != nil {
 		return err
 	}
 	info := infos[0]
 	if !info.Exists {
-		return fmt.Errorf("%s has no option %s", h.host, name)
+		return fmt.Errorf("%s has no option %s", self.host, name)
 	}
 	if len(info.Rest) > 0 {
 		return fmt.Errorf("%s is inside %s, of type %s, which fleetmgr host set does not write: change it by hand",
@@ -99,7 +99,7 @@ func (h *hostNix) changeText(x *engine.Ctx, op editOp, name, value string) error
 			return errors.New("unset takes no value")
 		}
 	}
-	return h.ChangeKnown(x, r, info)
+	return self.ChangeKnown(x, r, info)
 }
 
 // setGiven makes the changes --set gives, as option=value each.

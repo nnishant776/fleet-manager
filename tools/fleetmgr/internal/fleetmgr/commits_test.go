@@ -9,16 +9,16 @@ import (
 
 // otherKeyCommit adds a commit to work's main signed by a second key, which
 // the signers file does not list, and returns it and the key's fingerprint.
-func (f *forge) otherKeyCommit(msg string) (commit, fingerprint string) {
-	f.t.Helper()
-	key := filepath.Join(f.root, "other")
+func (self *forge) otherKeyCommit(msg string) (commit, fingerprint string) {
+	self.t.Helper()
+	key := filepath.Join(self.root, "other")
 	if out, err := exec.Command("ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-C", "o@test", "-f", key).CombinedOutput(); err != nil {
-		f.t.Fatalf("ssh-keygen: %v\n%s", err, out)
+		self.t.Fatalf("ssh-keygen: %v\n%s", err, out)
 	}
-	f.run("", "-C", f.work, "-c", "user.name=t", "-c", "user.email=t@test", "-c", "gpg.format=ssh",
+	self.run("", "-C", self.work, "-c", "user.name=t", "-c", "user.email=t@test", "-c", "gpg.format=ssh",
 		"-c", "user.signingKey="+key+".pub", "-c", "commit.gpgsign=true", "commit", "-q", "--allow-empty", "-m", msg)
-	out := f.run("", "-C", f.work, "-c", "gpg.ssh.allowedSignersFile="+filepath.Join(f.root, "allowed_signers"), "log", "-1", "--format=%GK")
-	return f.run("", "-C", f.work, "rev-parse", "HEAD"), out
+	out := self.run("", "-C", self.work, "-c", "gpg.ssh.allowedSignersFile="+filepath.Join(self.root, "allowed_signers"), "log", "-1", "--format=%GK")
+	return self.run("", "-C", self.work, "rev-parse", "HEAD"), out
 }
 
 func TestUnverifiedCommitsASignedRangeHasNone(t *testing.T) {

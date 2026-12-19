@@ -503,7 +503,7 @@ func TestMenuHighlightBar(t *testing.T) {
 
 type lightColour struct{}
 
-func (lightColour) RGBA() (r, g, b, a uint32) { return 0xffff, 0xffff, 0xffff, 0xffff }
+func (self lightColour) RGBA() (r, g, b, a uint32) { return 0xffff, 0xffff, 0xffff, 0xffff }
 
 func TestMenuWithoutTerminal(t *testing.T) {
 	u := NewWith(&bytes.Buffer{}, nil)

@@ -97,17 +97,17 @@ func readDeliverySettings(x *engine.Ctx, flake string) (map[string]deliverySetti
 
 // check says what is wrong with a host's settings, if anything; the host's
 // own configuration refuses the same.
-func (s deliverySettings) check() error {
-	_, ociErr := delivery.ParseOCI(s.URL)
+func (self deliverySettings) check() error {
+	_, ociErr := delivery.ParseOCI(self.URL)
 	switch {
-	case !delivery.IsOCI(s.URL):
-		return fmt.Errorf("conf.fleet.delivery.url %q is not an oci:// address", s.URL)
+	case !delivery.IsOCI(self.URL):
+		return fmt.Errorf("conf.fleet.delivery.url %q is not an oci:// address", self.URL)
 	case ociErr != nil:
 		return fmt.Errorf("conf.fleet.delivery.url: %w", ociErr)
-	case !delivery.ValidID(s.ID):
+	case !delivery.ValidID(self.ID):
 		return errors.New("conf.fleet.delivery.id is not 32 hex digits")
-	case s.WindowDays < 1:
-		return fmt.Errorf("conf.fleet.delivery.windowDays %d is not a number of days", s.WindowDays)
+	case self.WindowDays < 1:
+		return fmt.Errorf("conf.fleet.delivery.windowDays %d is not a number of days", self.WindowDays)
 	}
 	return nil
 }
@@ -181,26 +181,26 @@ type deliveryHost struct {
 	movingTo string
 }
 
-func (h *deliveryHost) done() bool { return h.outcome != "" }
+func (self *deliveryHost) done() bool { return self.outcome != "" }
 
 // skip leaves the host out of the rest of the run, for a reason deliver
 // decided on itself.
-func (r *deliveryRun) skip(h *deliveryHost, reason string) {
+func (self *deliveryRun) skip(h *deliveryHost, reason string) {
 	h.outcome, h.reason = "skipped", reason
-	r.x.UI.Skip(h.name + ": " + reason)
+	self.x.UI.Skip(h.name + ": " + reason)
 }
 
 // fail leaves the host out of the rest of the run, for something that went
 // wrong.
-func (r *deliveryRun) fail(h *deliveryHost, err error) {
+func (self *deliveryRun) fail(h *deliveryHost, err error) {
 	h.outcome, h.reason = "failed", err.Error()
-	r.x.UI.Fail(h.name + ": " + err.Error())
+	self.x.UI.Fail(h.name + ": " + err.Error())
 }
 
 // live are the hosts still going.
-func (r *deliveryRun) live() []*deliveryHost {
+func (self *deliveryRun) live() []*deliveryHost {
 	var out []*deliveryHost
-	for _, h := range r.hosts {
+	for _, h := range self.hosts {
 		if !h.done() {
 			out = append(out, h)
 		}
@@ -208,7 +208,7 @@ func (r *deliveryRun) live() []*deliveryHost {
 	return out
 }
 
-func (r *deliveryRun) window(h *deliveryHost) time.Duration {
+func (self *deliveryRun) window(h *deliveryHost) time.Duration {
 	return delivery.Window(h.settings.WindowDays)
 }
 
@@ -226,7 +226,7 @@ func fetchChecked(dir string, refspecs ...string) *engine.Command {
 
 // addHosts takes the hosts to work on: those named, or with all every host
 // that has a registry. A named host without one is skipped, and says why.
-func (r *deliveryRun) addHosts(settings map[string]deliverySettings, names []string, all bool) {
+func (self *deliveryRun) addHosts(settings map[string]deliverySettings, names []string, all bool) {
 	if all {
 		names = names[:0]
 		for h := range settings {
@@ -235,22 +235,22 @@ func (r *deliveryRun) addHosts(settings map[string]deliverySettings, names []str
 		sort.Strings(names)
 	}
 	for _, n := range names {
-		if slices.ContainsFunc(r.hosts, func(h *deliveryHost) bool { return h.name == n }) {
+		if slices.ContainsFunc(self.hosts, func(h *deliveryHost) bool { return h.name == n }) {
 			continue
 		}
 		h := &deliveryHost{name: n}
-		r.hosts = append(r.hosts, h)
+		self.hosts = append(self.hosts, h)
 		s, ok := settings[n]
 		switch {
 		case !ok:
 			// Unless it has a manifest left, which the fetch tells.
 			h.noRegistry = true
 		case !delivery.ValidHost(n):
-			r.fail(h, fmt.Errorf("%q is not a name a manifest can hold", n))
+			self.fail(h, fmt.Errorf("%q is not a name a manifest can hold", n))
 		default:
 			h.settings = s
 			if err := s.check(); err != nil {
-				r.fail(h, err)
+				self.fail(h, err)
 			}
 		}
 	}
@@ -259,44 +259,44 @@ func (r *deliveryRun) addHosts(settings map[string]deliverySettings, names []str
 // fetchInventory fetches main, the hosts' branches and the delivery tags,
 // which land in refs/fleet/delivery/, apart from your own tags, as origin
 // has them.
-func (r *deliveryRun) fetchInventory() error {
-	hosts := r.live()
-	if len(hosts) == 0 && !r.all {
+func (self *deliveryRun) fetchInventory() error {
+	hosts := self.live()
+	if len(hosts) == 0 && !self.all {
 		return nil
 	}
-	if _, err := fetchChecked(r.flake, "+refs/heads/main:refs/remotes/origin/main",
-		"+refs/heads/host/*:refs/remotes/origin/host/*", "+refs/tags/delivery/*:refs/fleet/delivery/*").OK("fetched main, the hosts' branches and their manifests").Run(r.x); err != nil {
-		if r.oci() || r.x.Context.Err() != nil {
+	if _, err := fetchChecked(self.flake, "+refs/heads/main:refs/remotes/origin/main",
+		"+refs/heads/host/*:refs/remotes/origin/host/*", "+refs/tags/delivery/*:refs/fleet/delivery/*").OK("fetched main, the hosts' branches and their manifests").Run(self.x); err != nil {
+		if self.oci() || self.x.Context.Err() != nil {
 			return err
 		}
-		r.x.UI.Note("could not fetch from the inventory's origin (" + err.Error() + "): this run delivers what the checkout has.")
+		self.x.UI.Note("could not fetch from the inventory's origin (" + err.Error() + "): this run delivers what the checkout has.")
 	}
-	r.fetched = true
-	r.findLeaving()
+	self.fetched = true
+	self.findLeaving()
 	return nil
 }
 
 // readConfig takes each host's branch of the inventory. The maintainer's run
 // checks it first, as publish does: signed by a key you trust, and following
 // the commit you trusted last.
-func (r *deliveryRun) readConfig() {
-	for _, h := range r.live() {
+func (self *deliveryRun) readConfig() {
+	for _, h := range self.live() {
 		ref := "refs/remotes/origin/host/" + h.name
-		c, err := fleetmgr.CommitOf(r.x, r.flake, ref)
+		c, err := fleetmgr.CommitOf(self.x, self.flake, ref)
 		if err != nil {
-			r.fail(h, fmt.Errorf("origin has no host/%s of the inventory: publish it first (fleetmgr inventory publish %s)", h.name, h.name))
+			self.fail(h, fmt.Errorf("origin has no host/%s of the inventory: publish it first (fleetmgr inventory publish %s)", h.name, h.name))
 			continue
 		}
-		if !r.ci {
-			if _, err := gitRead(r.flake, "-c", "gpg.ssh.allowedSignersFile="+r.signers, "verify-commit", c).
+		if !self.ci {
+			if _, err := gitRead(self.flake, "-c", "gpg.ssh.allowedSignersFile="+self.signers, "verify-commit", c).
 				Explain(func(engine.Result) string {
-					return "the newest commit of host/" + h.name + " is not signed by a key you trust (" + r.signers + ")"
-				}).OK("host/" + h.name + " is signed by a key you trust").Run(r.x); err != nil {
-				r.fail(h, err)
+					return "the newest commit of host/" + h.name + " is not signed by a key you trust (" + self.signers + ")"
+				}).OK("host/" + h.name + " is signed by a key you trust").Run(self.x); err != nil {
+				self.fail(h, err)
 				continue
 			}
-			if err := fleetmgr.CheckTrusted(r.x, r.flake, r.origin, "host/"+h.name, c); err != nil {
-				r.fail(h, err)
+			if err := fleetmgr.CheckTrusted(self.x, self.flake, self.origin, "host/"+h.name, c); err != nil {
+				self.fail(h, err)
 				continue
 			}
 		}
@@ -306,9 +306,9 @@ func (r *deliveryRun) readConfig() {
 
 // secretsRepoOf is where a host's secrets come from: --repo, else the tool's
 // own clone of its conf.secrets.repo.url, else FLEETMGR_SECRETS_REPO.
-func (r *deliveryRun) secretsRepoOf(h *deliveryHost) (string, error) {
-	if r.repo != "" {
-		return r.repo, nil
+func (self *deliveryRun) secretsRepoOf(h *deliveryHost) (string, error) {
+	if self.repo != "" {
+		return self.repo, nil
 	}
 	if h.settings.SecretsURL != "" {
 		if p, err := fleetmgr.ClonePath(h.settings.SecretsURL); err == nil && fileExists(p) {
@@ -332,13 +332,13 @@ func orUnset(s string) string {
 // users' branches, and reads what the manifest needs from them: the tips, the
 // users the host's file lists, and the host's bundle recipient. The age
 // recipient in the same record must be one the host's file is encrypted to.
-func (r *deliveryRun) readSecrets() {
+func (self *deliveryRun) readSecrets() {
 	byRepo := map[string][]*deliveryHost{}
 	var repos []string
-	for _, h := range r.live() {
-		repo, err := r.secretsRepoOf(h)
+	for _, h := range self.live() {
+		repo, err := self.secretsRepoOf(h)
 		if err != nil {
-			r.fail(h, err)
+			self.fail(h, err)
 			continue
 		}
 		h.repo = repo
@@ -349,27 +349,27 @@ func (r *deliveryRun) readSecrets() {
 	}
 	for _, repo := range repos {
 		hosts := byRepo[repo]
-		_, err := fetchChecked(repo, "+refs/heads/host/*:refs/remotes/origin/host/*", "+refs/heads/user/*:refs/remotes/origin/user/*").OK("fetched the hosts' and the users' branches of " + repo).Run(r.x)
-		if err != nil && !r.oci() && r.x.Context.Err() == nil {
-			r.x.UI.Note("could not fetch from the origin of " + repo + " (" + err.Error() + "): this run delivers what the clone has.")
+		_, err := fetchChecked(repo, "+refs/heads/host/*:refs/remotes/origin/host/*", "+refs/heads/user/*:refs/remotes/origin/user/*").OK("fetched the hosts' and the users' branches of " + repo).Run(self.x)
+		if err != nil && !self.oci() && self.x.Context.Err() == nil {
+			self.x.UI.Note("could not fetch from the origin of " + repo + " (" + err.Error() + "): this run delivers what the clone has.")
 			err = nil
 		}
 		addr := ""
 		if err == nil {
-			addr, err = fleetmgr.OriginOf(r.x, repo)
+			addr, err = fleetmgr.OriginOf(self.x, repo)
 		}
 		for _, h := range hosts {
 			if err != nil {
-				r.fail(h, err)
+				self.fail(h, err)
 				continue
 			}
 			h.repoAddr = addr
-			if err := r.readHostSecrets(h); errors.Is(err, errNoBundleKey) {
-				r.skip(h, fmt.Sprintf(noBundleKeyReason, h.name))
+			if err := self.readHostSecrets(h); errors.Is(err, errNoBundleKey) {
+				self.skip(h, fmt.Sprintf(noBundleKeyReason, h.name))
 			} else if errors.Is(err, errLeavingWithoutKeys) {
-				r.skip(h, fmt.Sprintf(leavingWithoutKeysReason, h.name))
+				self.skip(h, fmt.Sprintf(leavingWithoutKeysReason, h.name))
 			} else if err != nil {
-				r.fail(h, err)
+				self.fail(h, err)
 			}
 		}
 	}
@@ -389,26 +389,26 @@ const leavingWithoutKeysReason = "it no longer sets conf.fleet.delivery.url, so 
 
 var errLeavingWithoutKeys = errors.New("its enrollment record names no deploy keys")
 
-func (r *deliveryRun) readHostSecrets(h *deliveryHost) error {
-	c, err := fleetmgr.CommitOf(r.x, h.repo, "refs/remotes/origin/host/"+h.name)
+func (self *deliveryRun) readHostSecrets(h *deliveryHost) error {
+	c, err := fleetmgr.CommitOf(self.x, h.repo, "refs/remotes/origin/host/"+h.name)
 	if err != nil {
 		return fmt.Errorf("origin has no host/%s of the secrets: enroll it first", h.name)
 	}
-	if !r.ci {
+	if !self.ci {
 		// Hosts check the secrets' commits against the inventory's keys.
-		if _, err := gitRead(h.repo, "-c", "gpg.ssh.allowedSignersFile="+r.signers, "verify-commit", c).
+		if _, err := gitRead(h.repo, "-c", "gpg.ssh.allowedSignersFile="+self.signers, "verify-commit", c).
 			Explain(func(engine.Result) string {
-				return "the newest commit of host/" + h.name + " of the secrets is not signed by a key you trust (" + r.signers + ")"
-			}).OK("host/" + h.name + " of the secrets is signed by a key you trust").Run(r.x); err != nil {
+				return "the newest commit of host/" + h.name + " of the secrets is not signed by a key you trust (" + self.signers + ")"
+			}).OK("host/" + h.name + " of the secrets is signed by a key you trust").Run(self.x); err != nil {
 			return err
 		}
-		if err := fleetmgr.CheckTrusted(r.x, h.repo, h.repoAddr, "host/"+h.name, c); err != nil {
+		if err := fleetmgr.CheckTrusted(self.x, h.repo, h.repoAddr, "host/"+h.name, c); err != nil {
 			return err
 		}
 	}
 	h.secrets = c
 	show := func(path string) (string, error) {
-		res, err := fleetmgr.GitIn(r.x, h.repo, "show", c+":"+path)
+		res, err := fleetmgr.GitIn(self.x, h.repo, "show", c+":"+path)
 		if err != nil {
 			return "", fmt.Errorf("host/%s of the secrets has no %s", h.name, path)
 		}
@@ -460,7 +460,7 @@ func (r *deliveryRun) readHostSecrets(h *deliveryHost) error {
 		if !delivery.ValidHost(u) {
 			return fmt.Errorf("hosts/%s.yaml lists %q, which is not a name a manifest can hold", h.name, u)
 		}
-		tip, err := fleetmgr.CommitOf(r.x, h.repo, "refs/remotes/origin/user/"+u)
+		tip, err := fleetmgr.CommitOf(self.x, h.repo, "refs/remotes/origin/user/"+u)
 		if err != nil {
 			return fmt.Errorf("hosts/%s.yaml lists %s, but origin has no user/%s", h.name, u, u)
 		}
@@ -474,17 +474,17 @@ var agePattern = userAgePattern
 
 // readTags reads the manifest each host has on origin, if any: it must be
 // signed by a key you trust, and be this host's.
-func (r *deliveryRun) readTags() {
-	for _, h := range r.live() {
+func (self *deliveryRun) readTags() {
+	for _, h := range self.live() {
 		ref := "refs/fleet/delivery/" + h.name
-		obj, err := engine.Silently(r.x, nil, "git", "-C", r.flake, "rev-parse", "-q", "--verify", ref)
+		obj, err := engine.Silently(self.x, nil, "git", "-C", self.flake, "rev-parse", "-q", "--verify", ref)
 		if err != nil || obj == "" {
 			continue
 		}
-		if err := r.checkTag(h, ref); err != nil {
+		if err := self.checkTag(h, ref); err != nil {
 			why := fmt.Sprintf("delivery/%s on origin is not a manifest you can build on: %v. Look at it with git -C %s cat-file tag %s; "+
-				"to start afresh, delete it (git -C %s push origin :refs/tags/delivery/%s) and run this again", h.name, err, r.flake, ref, r.flake, h.name)
-			r.fail(h, errors.New(why))
+				"to start afresh, delete it (git -C %s push origin :refs/tags/delivery/%s) and run this again", h.name, err, self.flake, ref, self.flake, h.name)
+			self.fail(h, errors.New(why))
 			continue
 		}
 		h.oldObj = obj
@@ -493,20 +493,20 @@ func (r *deliveryRun) readTags() {
 	}
 	// A manifest an earlier run signed and could not push comes first
 	// (deliver_local.go).
-	for _, h := range r.live() {
-		r.readPending(h)
+	for _, h := range self.live() {
+		self.readPending(h)
 	}
 }
 
 // checkTag verifies the tag at ref, reads it as h's manifest, and keeps it as
 // h.tag.
-func (r *deliveryRun) checkTag(h *deliveryHost, ref string) error {
-	if _, err := gitRead(r.flake, "-c", "gpg.ssh.allowedSignersFile="+r.signers, "-c", "gpg.format=ssh", "verify-tag", ref).
-		Explain(func(engine.Result) string { return "it is not signed by a key you trust (" + r.signers + ")" }).
-		OK("delivery/" + h.name + " is signed by a key you trust").Run(r.x); err != nil {
+func (self *deliveryRun) checkTag(h *deliveryHost, ref string) error {
+	if _, err := gitRead(self.flake, "-c", "gpg.ssh.allowedSignersFile="+self.signers, "-c", "gpg.format=ssh", "verify-tag", ref).
+		Explain(func(engine.Result) string { return "it is not signed by a key you trust (" + self.signers + ")" }).
+		OK("delivery/" + h.name + " is signed by a key you trust").Run(self.x); err != nil {
 		return err
 	}
-	res, err := fleetmgr.GitIn(r.x, r.flake, "cat-file", "tag", ref)
+	res, err := fleetmgr.GitIn(self.x, self.flake, "cat-file", "tag", ref)
 	if err != nil {
 		return fmt.Errorf("git cat-file tag %s: %w", ref, err)
 	}
@@ -525,22 +525,22 @@ func (r *deliveryRun) checkTag(h *deliveryHost, ref string) error {
 // signs a new one when a tip moved, the settings changed, --renew asks, or
 // the one there runs out within half a window; CI's run never signs, and
 // skips a host whose manifest does not match the tips.
-func (r *deliveryRun) manifests() error {
-	for _, h := range r.live() {
+func (self *deliveryRun) manifests() error {
+	for _, h := range self.live() {
 		var err error
 		switch {
 		case h.leaving:
-			err = r.manifestLeaving(h)
-		case r.ci:
-			r.manifestCI(h)
+			err = self.manifestLeaving(h)
+		case self.ci:
+			self.manifestCI(h)
 		default:
-			err = r.manifestMaintainer(h)
+			err = self.manifestMaintainer(h)
 		}
 		if err != nil {
-			if errors.Is(err, engine.ErrStopped) || r.x.Context.Err() != nil {
+			if errors.Is(err, engine.ErrStopped) || self.x.Context.Err() != nil {
 				return err
 			}
-			r.fail(h, err)
+			self.fail(h, err)
 		}
 	}
 	return nil
@@ -557,13 +557,13 @@ func floorOf(m delivery.Manifest, user string) string {
 
 // rewritten is the first user whose tip does not descend from its floor in
 // the manifest, as a reason, or "".
-func (r *deliveryRun) rewritten(h *deliveryHost, m delivery.Manifest) (string, error) {
+func (self *deliveryRun) rewritten(h *deliveryHost, m delivery.Manifest) (string, error) {
 	for _, u := range h.users {
 		floor := floorOf(m, u.User)
 		if floor == "" {
 			continue
 		}
-		ok, err := fleetmgr.Follows(r.x, h.repo, floor, u.Commit)
+		ok, err := fleetmgr.Follows(self.x, h.repo, floor, u.Commit)
 		if err != nil {
 			return "", err
 		}
@@ -574,19 +574,19 @@ func (r *deliveryRun) rewritten(h *deliveryHost, m delivery.Manifest) (string, e
 	return "", nil
 }
 
-func (r *deliveryRun) manifestMaintainer(h *deliveryHost) error {
-	window := r.window(h)
+func (self *deliveryRun) manifestMaintainer(h *deliveryHost) error {
+	window := self.window(h)
 	var why []string
 	if h.old == nil {
 		why = append(why, "it has no manifest yet")
 	} else {
 		m := h.old.Manifest
-		bad, err := r.rewritten(h, m)
+		bad, err := self.rewritten(h, m)
 		if err != nil {
 			return err
 		}
 		if bad != "" {
-			r.skip(h, bad+", so its manifest stays as it is; look at it with the user before going on")
+			self.skip(h, bad+", so its manifest stays as it is; look at it with the user before going on")
 			return nil
 		}
 		add := func(cond bool, reason string) {
@@ -599,39 +599,39 @@ func (r *deliveryRun) manifestMaintainer(h *deliveryHost) error {
 		add(m.Config != h.config, "host/"+h.name+" of the inventory moved")
 		add(m.Secrets != h.secrets, "host/"+h.name+" of the secrets moved")
 		add(!slices.Equal(m.Users, h.users), "its users' branches moved")
-		add(r.renew, "--renew")
-		add(!r.now.Before(m.NotAfter.Add(-window/2)), "it runs out within half a window, at "+delivery.FormatTime(m.NotAfter))
+		add(self.renew, "--renew")
+		add(!self.now.Before(m.NotAfter.Add(-window/2)), "it runs out within half a window, at "+delivery.FormatTime(m.NotAfter))
 		add(h.old.TooLong(window), "its window is longer than twice the fleet's")
 	}
 	if len(why) == 0 {
 		h.tag, h.signed = h.old, false
 		h.tagObj = h.oldObj
-		r.x.UI.OK(h.name + ": its manifest names the tips, good until " + delivery.FormatTime(h.old.Manifest.NotAfter))
+		self.x.UI.OK(h.name + ": its manifest names the tips, good until " + delivery.FormatTime(h.old.Manifest.NotAfter))
 		return nil
 	}
-	return r.sign(h, strings.Join(why, "; "))
+	return self.sign(h, strings.Join(why, "; "))
 }
 
-func (r *deliveryRun) manifestCI(h *deliveryHost) {
+func (self *deliveryRun) manifestCI(h *deliveryHost) {
 	if h.old == nil {
-		r.skip(h, "it has no manifest yet; the maintainer's host deliver signs one")
+		self.skip(h, "it has no manifest yet; the maintainer's host deliver signs one")
 		return
 	}
 	m := h.old.Manifest
 	switch {
 	case m.ID != h.settings.ID || m.Store != h.settings.URL:
-		r.skip(h, "its manifest names another id or registry than its configuration; the maintainer's host deliver signs a new one")
+		self.skip(h, "its manifest names another id or registry than its configuration; the maintainer's host deliver signs a new one")
 		return
 	case m.Config != h.config:
-		r.skip(h, fmt.Sprintf("its manifest names config %s, but host/%s of the inventory is at %s; the maintainer's host deliver signs a new one",
+		self.skip(h, fmt.Sprintf("its manifest names config %s, but host/%s of the inventory is at %s; the maintainer's host deliver signs a new one",
 			fleetmgr.Short(m.Config), h.name, fleetmgr.Short(h.config)))
 		return
 	case m.Secrets != h.secrets:
-		r.skip(h, fmt.Sprintf("its manifest names secrets %s, but host/%s of the secrets is at %s; the maintainer's host deliver signs a new one",
+		self.skip(h, fmt.Sprintf("its manifest names secrets %s, but host/%s of the secrets is at %s; the maintainer's host deliver signs a new one",
 			fleetmgr.Short(m.Secrets), h.name, fleetmgr.Short(h.secrets)))
 		return
-	case !r.now.Before(m.NotAfter):
-		r.skip(h, "its manifest ran out at "+delivery.FormatTime(m.NotAfter)+"; the maintainer's host deliver --renew signs a new one")
+	case !self.now.Before(m.NotAfter):
+		self.skip(h, "its manifest ran out at "+delivery.FormatTime(m.NotAfter)+"; the maintainer's host deliver --renew signs a new one")
 		return
 	}
 	var names, listed []string
@@ -642,38 +642,38 @@ func (r *deliveryRun) manifestCI(h *deliveryHost) {
 		listed = append(listed, u.User)
 	}
 	if !slices.Equal(names, listed) {
-		r.skip(h, "its manifest lists other users than hosts/"+h.name+".yaml; the maintainer's host deliver signs a new one")
+		self.skip(h, "its manifest lists other users than hosts/"+h.name+".yaml; the maintainer's host deliver signs a new one")
 		return
 	}
-	bad, err := r.rewritten(h, m)
+	bad, err := self.rewritten(h, m)
 	if err != nil {
-		r.fail(h, err)
+		self.fail(h, err)
 		return
 	}
 	if bad != "" {
-		r.skip(h, bad+"; hosts would refuse it")
+		self.skip(h, bad+"; hosts would refuse it")
 		return
 	}
 	h.tag, h.signed, h.tagObj = h.old, false, h.oldObj
-	r.x.UI.OK(h.name + ": its manifest names the tips, good until " + delivery.FormatTime(m.NotAfter))
+	self.x.UI.OK(h.name + ": its manifest names the tips, good until " + delivery.FormatTime(m.NotAfter))
 }
 
 // sign writes and signs the host's manifest, checks it as the hosts will,
 // and pushes it: the only forced push of delivery, of this one tag, and only
 // over the tag this run read.
-func (r *deliveryRun) sign(h *deliveryHost, why string) error {
+func (self *deliveryRun) sign(h *deliveryHost, why string) error {
 	m := delivery.Manifest{Host: h.name, ID: h.settings.ID, Store: h.settings.URL, Config: h.config, Secrets: h.secrets,
-		Users: h.users, NotAfter: r.now.Add(r.window(h))}
+		Users: h.users, NotAfter: self.now.Add(self.window(h))}
 	text, err := m.Text()
 	if err != nil {
 		return err
 	}
-	x := r.x
+	x := self.x
 	x.UI.Text(h.name + ": a new manifest, since " + why + ":\n  " + strings.ReplaceAll(strings.TrimSuffix(text, "\n"), "\n", "\n  "))
 	x.Values["manifest_text"] = text
 	tag := delivery.TagPrefix + h.name
-	if _, err := engine.Cmd("git", "-C", r.flake, "tag", "-s", "-f", "--cleanup=verbatim", "-F", "-", tag, m.Config).
-		Env("GIT_COMMITTER_DATE=@" + strconv.FormatInt(r.now.Unix(), 10) + " +0000").
+	if _, err := engine.Cmd("git", "-C", self.flake, "tag", "-s", "-f", "--cleanup=verbatim", "-F", "-", tag, m.Config).
+		Env("GIT_COMMITTER_DATE=@" + strconv.FormatInt(self.now.Unix(), 10) + " +0000").
 		StdinFrom("manifest_text").StdinNote("the manifest").Quiet().OK("signed " + tag).Run(x); err != nil {
 		return err
 	}
@@ -681,18 +681,18 @@ func (r *deliveryRun) sign(h *deliveryHost, why string) error {
 		h.outcome, h.reason = "dry", "dry run: its manifest would be signed and pushed"
 		return nil
 	}
-	if err := r.checkTag(h, "refs/tags/"+tag); err != nil {
+	if err := self.checkTag(h, "refs/tags/"+tag); err != nil {
 		return fmt.Errorf("the manifest just signed does not check: %w", err)
 	}
-	if got := h.tag; !got.Tagger.Equal(r.now) || !manifestsEqual(got.Manifest, m) {
+	if got := h.tag; !got.Tagger.Equal(self.now) || !manifestsEqual(got.Manifest, m) {
 		return errors.New("the manifest just signed is not the one written")
 	}
-	obj, err := engine.Silently(x, nil, "git", "-C", r.flake, "rev-parse", "refs/tags/"+tag)
+	obj, err := engine.Silently(x, nil, "git", "-C", self.flake, "rev-parse", "refs/tags/"+tag)
 	if err != nil {
 		return err
 	}
 	stale := false
-	if _, err := engine.Cmd("git", "-C", r.flake, "push", "--force-with-lease=refs/tags/"+tag+":"+h.oldObj, "origin",
+	if _, err := engine.Cmd("git", "-C", self.flake, "push", "--force-with-lease=refs/tags/"+tag+":"+h.oldObj, "origin",
 		"refs/tags/"+tag+":refs/tags/"+tag).
 		Explain(func(res engine.Result) string {
 			if strings.Contains(res.Stderr, "stale info") {
@@ -702,12 +702,12 @@ func (r *deliveryRun) sign(h *deliveryHost, why string) error {
 			return ""
 		}).OK("pushed " + tag).Run(x); err != nil {
 		// Over SSH or to a file, the host need not wait for origin.
-		if r.oci() || stale || x.Context.Err() != nil {
+		if self.oci() || stale || x.Context.Err() != nil {
 			return err
 		}
-		return r.keepPending(h, obj, err)
+		return self.keepPending(h, obj, err)
 	}
-	if _, err := gitRead(r.flake, "update-ref", "refs/fleet/delivery/"+h.name, obj).OK("noted it as origin's").Run(x); err != nil {
+	if _, err := gitRead(self.flake, "update-ref", "refs/fleet/delivery/"+h.name, obj).OK("noted it as origin's").Run(x); err != nil {
 		return err
 	}
 	h.tagObj, h.signed = obj, true
@@ -720,24 +720,24 @@ func manifestsEqual(a, b delivery.Manifest) bool {
 }
 
 // fetchAll is the run up to the manifests: the tips fetched and read.
-func (r *deliveryRun) fetchAll() error {
-	if err := r.fetchInventory(); err != nil {
+func (self *deliveryRun) fetchAll() error {
+	if err := self.fetchInventory(); err != nil {
 		return err
 	}
-	r.readConfig()
-	r.readSecrets()
-	r.readTags()
-	r.findMoving()
+	self.readConfig()
+	self.readSecrets()
+	self.readTags()
+	self.findMoving()
 	return nil
 }
 
 // makeManifests is the run up to the manifests: the tips fetched and read,
 // and each host's manifest checked or made.
-func (r *deliveryRun) makeManifests() error {
-	if err := r.fetchAll(); err != nil {
+func (self *deliveryRun) makeManifests() error {
+	if err := self.fetchAll(); err != nil {
 		return err
 	}
-	return r.manifests()
+	return self.manifests()
 }
 
 // deliveryRepoInput is publish's --repo: the secrets repository, which a

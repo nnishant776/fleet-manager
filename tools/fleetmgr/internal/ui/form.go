@@ -144,12 +144,12 @@ type editor struct {
 	pos   int // the cursor, in that line
 }
 
-func (e *editor) text() string {
-	if len(e.lines) == 1 {
-		return string(e.lines[0])
+func (self *editor) text() string {
+	if len(self.lines) == 1 {
+		return string(self.lines[0])
 	}
 	var parts []string
-	for _, l := range e.lines {
+	for _, l := range self.lines {
 		if len(l) > 0 {
 			parts = append(parts, string(l))
 		}
@@ -167,11 +167,11 @@ type chooser struct {
 	cursor  int
 }
 
-func (c *chooser) rows() int {
-	if c.other != "" {
-		return len(c.options) + 1
+func (self *chooser) rows() int {
+	if self.other != "" {
+		return len(self.options) + 1
 	}
-	return len(c.options)
+	return len(self.options)
 }
 
 func newForm(node *MenuNode) *formModel {
@@ -183,90 +183,92 @@ func newForm(node *MenuNode) *formModel {
 
 // work has the values worked out in the background, or again once the run
 // under way ends.
-func (f *formModel) work() tea.Cmd {
-	if f.working {
-		f.pending = true
+func (self *formModel) work() tea.Cmd {
+	if self.working {
+		self.pending = true
 		return nil
 	}
-	f.working, f.pending = true, false
-	id, gen, given, form := f.id, f.gen, maps.Clone(f.given), f.form
+	self.working, self.pending = true, false
+	id, gen, given, form := self.id, self.gen, maps.Clone(self.given), self.form
 	return func() tea.Msg { return workedMsg{id: id, gen: gen, state: form.Work(given)} }
 }
 
 // changed is a value set: the rest is worked out again.
-func (f *formModel) changed() tea.Cmd {
-	f.gen++
-	return f.work()
+func (self *formModel) changed() tea.Cmd {
+	self.gen++
+	return self.work()
 }
 
-func (f *formModel) worked(msg workedMsg) tea.Cmd {
-	f.working = false
-	f.state, f.workedGen = msg.state, msg.gen
-	if f.pending || msg.gen != f.gen {
-		return f.work()
+func (self *formModel) worked(msg workedMsg) tea.Cmd {
+	self.working = false
+	self.state, self.workedGen = msg.state, msg.gen
+	if self.pending || msg.gen != self.gen {
+		return self.work()
 	}
 	return nil
 }
 
 // current says whether what is shown was worked out from the values as they
 // are.
-func (f *formModel) current() bool { return f.state != nil && !f.working && f.workedGen == f.gen }
+func (self *formModel) current() bool {
+	return self.state != nil && !self.working && self.workedGen == self.gen
+}
 
-func (f *formModel) st(i int) FieldState {
-	if i < len(f.state) {
-		return f.state[i]
+func (self *formModel) st(i int) FieldState {
+	if i < len(self.state) {
+		return self.state[i]
 	}
 	return FieldState{}
 }
 
 // rows are the fields that apply, then Run.
-func (f *formModel) rows() []int {
+func (self *formModel) rows() []int {
 	var out []int
-	for i := range f.fields {
-		if !f.st(i).Hidden {
+	for i := range self.fields {
+		if !self.st(i).Hidden {
 			out = append(out, i)
 		}
 	}
-	return append(out, len(f.fields))
+	return append(out, len(self.fields))
 }
 
-func (f *formModel) runRow() bool { return f.cur == len(f.fields) }
+func (self *formModel) runRow() bool { return self.cur == len(self.fields) }
 
-func (f *formModel) given1(i int) (string, bool) {
-	v, ok := f.given[f.fields[i].Name]
+func (self *formModel) given1(i int) (string, bool) {
+	v, ok := self.given[self.fields[i].Name]
 	return v, ok
 }
 
 // value is a field's value: the one given, else its default.
-func (f *formModel) value(i int) string {
-	if v, ok := f.given1(i); ok {
+func (self *formModel) value(i int) string {
+	if v, ok := self.given1(i); ok {
 		return v
 	}
-	return f.st(i).Default
+	return self.st(i).Default
 }
 
 // isDefault says whether a field shows its default.
-func (f *formModel) isDefault(i int) bool {
-	v, ok := f.given1(i)
-	return !ok || v == f.st(i).Default
+func (self *formModel) isDefault(i int) bool {
+	v, ok := self.given1(i)
+	return !ok || v == self.st(i).Default
 }
 
 // errOf is what is wrong with a field's value, if anything: as it is typed,
 // then as Work found it; nothing before Work has said what the defaults are.
-func (f *formModel) errOf(i int) string {
-	name := f.fields[i].Name
+func (self *formModel) errOf(i int) string {
+	name := self.fields[i].Name
 	switch {
-	case f.edit != nil && f.edit.field == i:
-		if err := f.form.Check(name, f.edit.text()); err != nil {
+	case self.edit != nil && self.edit.field == i:
+		if err := self.form.Check(name, self.edit.text()); err != nil {
 			return err.Error()
 		}
 		return ""
-	case f.state == nil:
+	case self.state == nil:
 		return ""
-	case f.current():
-		return f.st(i).Err
+	case self.current():
+		return self.st(i).Err
 	}
-	if err := f.form.Check(name, f.value(i)); err != nil {
+	if err := self.form.Check(name, self.value(i)); err != nil {
 		return err.Error()
 	}
 	return ""
@@ -275,71 +277,71 @@ func (f *formModel) errOf(i int) string {
 // answers are the values the command line takes: those given that differ
 // from their defaults, and those that always go in. A value being typed
 // counts as given, so that the line follows the typing.
-func (f *formModel) answers() map[string]string {
+func (self *formModel) answers() map[string]string {
 	out := map[string]string{}
-	for _, i := range f.rows() {
-		if i == len(f.fields) {
+	for _, i := range self.rows() {
+		if i == len(self.fields) {
 			continue
 		}
-		v := f.value(i)
-		_, given := f.given1(i)
-		if f.edit != nil && f.edit.field == i {
-			v, given = f.edit.text(), true
+		v := self.value(i)
+		_, given := self.given1(i)
+		if self.edit != nil && self.edit.field == i {
+			v, given = self.edit.text(), true
 		}
 		switch {
-		case f.fields[i].Always && v != "":
-			out[f.fields[i].Name] = v
-		case given && v != f.st(i).Default:
-			out[f.fields[i].Name] = v
+		case self.fields[i].Always && v != "":
+			out[self.fields[i].Name] = v
+		case given && v != self.st(i).Default:
+			out[self.fields[i].Name] = v
 		}
 	}
 	return out
 }
 
 // problems counts the fields that apply whose value will not do.
-func (f *formModel) problems() int {
+func (self *formModel) problems() int {
 	n := 0
-	for _, i := range f.rows() {
-		if i < len(f.fields) && f.errOf(i) != "" {
+	for _, i := range self.rows() {
+		if i < len(self.fields) && self.errOf(i) != "" {
 			n++
 		}
 	}
 	return n
 }
 
-func (f *formModel) ready() bool {
-	return f.current() && f.edit == nil && f.choose == nil && f.problems() == 0
+func (self *formModel) ready() bool {
+	return self.current() && self.edit == nil && self.choose == nil && self.problems() == 0
 }
 
-func (f *formModel) move(d int) {
-	rows := f.rows()
-	at := slices.Index(rows, f.cur)
+func (self *formModel) move(d int) {
+	rows := self.rows()
+	at := slices.Index(rows, self.cur)
 	if at < 0 {
 		at = 0
 	}
-	f.cur = rows[min(max(at+d, 0), len(rows)-1)]
+	self.cur = rows[min(max(at+d, 0), len(rows)-1)]
 }
 
 // settle keeps the highlight on a row that applies: the next one when its
 // field stops applying.
-func (f *formModel) settle() {
-	rows := f.rows()
-	if slices.Contains(rows, f.cur) {
+func (self *formModel) settle() {
+	rows := self.rows()
+	if slices.Contains(rows, self.cur) {
 		return
 	}
 	for _, r := range rows {
-		if r > f.cur {
-			f.cur = r
+		if r > self.cur {
+			self.cur = r
 			return
 		}
 	}
-	f.cur = rows[len(rows)-1]
+	self.cur = rows[len(rows)-1]
 }
 
-func (f *formModel) startEdit(i int) {
+func (self *formModel) startEdit(i int) {
 	e := &editor{field: i}
-	v := f.value(i)
-	if f.fields[i].Kind == ManyField {
+	v := self.value(i)
+	if self.fields[i].Kind == ManyField {
 		for _, l := range strings.Split(v, "\n") {
 			if l != "" {
 				e.lines = append(e.lines, []rune(l))
@@ -352,44 +354,44 @@ func (f *formModel) startEdit(i int) {
 	}
 	e.line = len(e.lines) - 1
 	e.pos = len(e.lines[e.line])
-	f.edit = e
+	self.edit = e
 }
 
-func (f *formModel) commit() tea.Cmd {
-	e := f.edit
-	f.edit = nil
-	return f.set(e.field, e.text())
+func (self *formModel) commit() tea.Cmd {
+	e := self.edit
+	self.edit = nil
+	return self.set(e.field, e.text())
 }
 
 // set gives a field a value; nothing changes when it has it already.
-func (f *formModel) set(i int, v string) tea.Cmd {
-	if old, ok := f.given1(i); ok && old == v || !ok && v == f.st(i).Default && f.state != nil {
+func (self *formModel) set(i int, v string) tea.Cmd {
+	if old, ok := self.given1(i); ok && old == v || !ok && v == self.st(i).Default && self.state != nil {
 		return nil
 	}
-	f.given[f.fields[i].Name] = v
-	return f.changed()
+	self.given[self.fields[i].Name] = v
+	return self.changed()
 }
 
 // reset puts a field back to its default.
-func (f *formModel) reset(i int) tea.Cmd {
-	if _, ok := f.given1(i); !ok {
+func (self *formModel) reset(i int) tea.Cmd {
+	if _, ok := self.given1(i); !ok {
 		return nil
 	}
-	delete(f.given, f.fields[i].Name)
-	return f.changed()
+	delete(self.given, self.fields[i].Name)
+	return self.changed()
 }
 
-func (f *formModel) toggle(i int) tea.Cmd {
-	return f.set(i, strconv.FormatBool(f.value(i) != "true"))
+func (self *formModel) toggle(i int) tea.Cmd {
+	return self.set(i, strconv.FormatBool(self.value(i) != "true"))
 }
 
 // radio moves a radio field's choice by d, around the ends when wrap.
-func (f *formModel) radio(i, d int, wrap bool) tea.Cmd {
-	opts := f.fields[i].Options
+func (self *formModel) radio(i, d int, wrap bool) tea.Cmd {
+	opts := self.fields[i].Options
 	if len(opts) == 0 {
 		return nil
 	}
-	at := slices.Index(opts, f.value(i))
+	at := slices.Index(opts, self.value(i))
 	switch n := at + d; {
 	case at < 0:
 		at = 0
@@ -398,21 +400,21 @@ func (f *formModel) radio(i, d int, wrap bool) tea.Cmd {
 	default:
 		at = min(max(n, 0), len(opts)-1)
 	}
-	return f.set(i, opts[at])
+	return self.set(i, opts[at])
 }
 
-func (f *formModel) openChooser(i int) tea.Cmd {
-	f.choose = &chooser{field: i, loading: true, other: f.fields[i].Other}
-	id, name, given, form := f.id, f.fields[i].Name, maps.Clone(f.given), f.form
+func (self *formModel) openChooser(i int) tea.Cmd {
+	self.choose = &chooser{field: i, loading: true, other: self.fields[i].Other}
+	id, name, given, form := self.id, self.fields[i].Name, maps.Clone(self.given), self.form
 	return func() tea.Msg {
 		options, err := form.Choices(name, given)
 		return choicesMsg{id: id, name: name, options: options, err: err}
 	}
 }
 
-func (f *formModel) chosen(msg choicesMsg) {
-	c := f.choose
-	if c == nil || f.fields[c.field].Name != msg.name {
+func (self *formModel) chosen(msg choicesMsg) {
+	c := self.choose
+	if c == nil || self.fields[c.field].Name != msg.name {
 		return
 	}
 	c.loading, c.options = false, msg.options
@@ -422,7 +424,7 @@ func (f *formModel) chosen(msg choicesMsg) {
 	if c.other == "" && (c.err != "" || len(c.options) == 0) {
 		c.other = "Type a value"
 	}
-	if at := slices.Index(c.options, f.value(c.field)); at >= 0 {
+	if at := slices.Index(c.options, self.value(c.field)); at >= 0 {
 		c.cursor = at
 	}
 }
@@ -430,41 +432,41 @@ func (f *formModel) chosen(msg choicesMsg) {
 // key handles a key on the options screen, but for those the whole menu
 // has (Tab, the docs, ? and q), which come here only while a field is typed
 // in or a list is open.
-func (f *formModel) key(msg tea.KeyPressMsg) (tea.Cmd, formAction) {
+func (self *formModel) key(msg tea.KeyPressMsg) (tea.Cmd, formAction) {
 	k := msg.String()
 	switch {
-	case f.edit != nil:
-		return f.editKey(msg), stay
-	case f.choose != nil:
-		return f.chooseKey(k), stay
+	case self.edit != nil:
+		return self.editKey(msg), stay
+	case self.choose != nil:
+		return self.chooseKey(k), stay
 	}
-	i := f.cur
+	i := self.cur
 	field := Field{}
-	if !f.runRow() {
-		field = f.fields[i]
+	if !self.runRow() {
+		field = self.fields[i]
 	}
 	switch k {
 	case "esc":
 		return nil, leave
 	case "up", "k", "shift+tab":
-		f.move(-1)
+		self.move(-1)
 	case "down", "j":
-		f.move(1)
+		self.move(1)
 	case "home":
-		f.cur = f.rows()[0]
+		self.cur = self.rows()[0]
 	case "end":
-		f.cur = len(f.fields)
+		self.cur = len(self.fields)
 	case "r":
-		if f.ready() {
+		if self.ready() {
 			return nil, run
 		}
 	case "x", "delete":
-		if !f.runRow() {
-			return f.reset(i), stay
+		if !self.runRow() {
+			return self.reset(i), stay
 		}
 	case "enter", " ", "space", "left", "right", "h", "l":
-		if f.runRow() {
-			if (k == "enter" || k == " " || k == "space") && f.ready() {
+		if self.runRow() {
+			if (k == "enter" || k == " " || k == "space") && self.ready() {
 				return nil, run
 			}
 			return nil, stay
@@ -472,42 +474,42 @@ func (f *formModel) key(msg tea.KeyPressMsg) (tea.Cmd, formAction) {
 		switch field.Kind {
 		case SwitchField:
 			if k == "enter" || k == " " || k == "space" {
-				return f.toggle(i), stay
+				return self.toggle(i), stay
 			}
 		case RadioField:
 			switch k {
 			case "left", "h":
-				return f.radio(i, -1, false), stay
+				return self.radio(i, -1, false), stay
 			case "right", "l":
-				return f.radio(i, 1, false), stay
+				return self.radio(i, 1, false), stay
 			default:
-				return f.radio(i, 1, true), stay
+				return self.radio(i, 1, true), stay
 			}
 		case ChooseField:
 			if k == "enter" {
-				return f.openChooser(i), stay
+				return self.openChooser(i), stay
 			}
 		default:
 			if k == "enter" {
-				f.startEdit(i)
+				self.startEdit(i)
 			}
 		}
 	}
 	return nil, stay
 }
 
-func (f *formModel) editKey(msg tea.KeyPressMsg) tea.Cmd {
-	e := f.edit
-	many := f.fields[e.field].Kind == ManyField
+func (self *formModel) editKey(msg tea.KeyPressMsg) tea.Cmd {
+	e := self.edit
+	many := self.fields[e.field].Kind == ManyField
 	line := e.lines[e.line]
 	switch msg.String() {
 	case "esc":
-		f.edit = nil
+		self.edit = nil
 	case "tab":
-		return f.commit()
+		return self.commit()
 	case "enter":
 		if !many || len(line) == 0 {
-			return f.commit()
+			return self.commit()
 		}
 		// Another value, on a new line after this one.
 		e.lines = slices.Insert(e.lines, e.line+1, []rune(nil))
@@ -518,8 +520,8 @@ func (f *formModel) editKey(msg tea.KeyPressMsg) tea.Cmd {
 			d = -1
 		}
 		if !many {
-			cmd := f.commit()
-			f.move(d)
+			cmd := self.commit()
+			self.move(d)
 			return cmd
 		}
 		e.line = min(max(e.line+d, 0), len(e.lines)-1)
@@ -553,7 +555,7 @@ func (f *formModel) editKey(msg tea.KeyPressMsg) tea.Cmd {
 		e.lines[e.line], e.pos = nil, 0
 	default:
 		if t := msg.Key().Text; t != "" && msg.Key().Mod&^tea.ModShift == 0 {
-			f.insert(t)
+			self.insert(t)
 		}
 	}
 	return nil
@@ -561,9 +563,9 @@ func (f *formModel) editKey(msg tea.KeyPressMsg) tea.Cmd {
 
 // insert types text at the cursor; a field of several values takes each line
 // of it as a value.
-func (f *formModel) insert(text string) {
-	e := f.edit
-	many := f.fields[e.field].Kind == ManyField
+func (self *formModel) insert(text string) {
+	e := self.edit
+	many := self.fields[e.field].Kind == ManyField
 	for n, part := range strings.Split(strings.ReplaceAll(text, "\r\n", "\n"), "\n") {
 		if n > 0 {
 			if !many {
@@ -580,11 +582,11 @@ func (f *formModel) insert(text string) {
 	}
 }
 
-func (f *formModel) chooseKey(k string) tea.Cmd {
-	c := f.choose
+func (self *formModel) chooseKey(k string) tea.Cmd {
+	c := self.choose
 	switch k {
 	case "esc":
-		f.choose = nil
+		self.choose = nil
 	case "up", "k":
 		c.cursor = max(c.cursor-1, 0)
 	case "down", "j":
@@ -597,12 +599,12 @@ func (f *formModel) chooseKey(k string) tea.Cmd {
 		if c.loading || c.rows() == 0 {
 			return nil
 		}
-		f.choose = nil
+		self.choose = nil
 		if c.cursor >= len(c.options) {
-			f.startEdit(c.field)
+			self.startEdit(c.field)
 			return nil
 		}
-		return f.set(c.field, c.options[c.cursor])
+		return self.set(c.field, c.options[c.cursor])
 	}
 	return nil
 }
@@ -610,19 +612,19 @@ func (f *formModel) chooseKey(k string) tea.Cmd {
 // ---- drawing ----
 
 // formCrumbs is the command the screen is for: fleetmgr › host › check.
-func (m *menuModel) formCrumbs() string { return m.path(strings.Fields(m.form.node.Path)) }
+func (self *menuModel) formCrumbs() string { return self.path(strings.Fields(self.form.node.Path)) }
 
 // commandLines is the command the values make, wrapped to the width, at most
 // three lines.
-func (m *menuModel) commandLines() []string {
-	line := m.form.form.Line(m.form.answers())
-	w := max(m.width-4, 8)
+func (self *menuModel) commandLines() []string {
+	line := self.form.form.Line(self.form.answers())
+	w := max(self.width-4, 8)
 	parts := wrap(line, w)
 	if len(parts) > 3 {
 		parts = parts[:3]
-		parts[2] = m.cut(parts[2]+" "+m.look.Glyphs().Ellipsis, w)
+		parts[2] = self.cut(parts[2]+" "+self.look.Glyphs().Ellipsis, w)
 	}
-	accent := lipgloss.NewStyle().Foreground(m.look.Accent()).Bold(true)
+	accent := lipgloss.NewStyle().Foreground(self.look.Accent()).Bold(true)
 	out := make([]string, len(parts))
 	for i, p := range parts {
 		lead := "   "
@@ -634,27 +636,27 @@ func (m *menuModel) commandLines() []string {
 	return out
 }
 
-func (m *menuModel) formGeometry() geometry {
-	g := geometry{height: max(m.height-2-len(m.commandLines()), 3)}
-	g.wide = m.width >= 72 && g.height >= 12 && !m.prefs.DocsHidden
+func (self *menuModel) formGeometry() geometry {
+	g := geometry{height: max(self.height-2-len(self.commandLines()), 3)}
+	g.wide = self.width >= 72 && g.height >= 12 && !self.prefs.DocsHidden
 	if !g.wide {
-		g.left, g.right = m.width, m.width
+		g.left, g.right = self.width, self.width
 		return g
 	}
-	g.left = min(max(m.width*55/100, minListWidth), m.width-minDocsWidth)
-	g.right = m.width - g.left
+	g.left = min(max(self.width*55/100, minListWidth), self.width-minDocsWidth)
+	g.right = self.width - g.left
 	return g
 }
 
-func (m *menuModel) renderForm() string {
-	f := m.form
+func (self *menuModel) renderForm() string {
+	f := self.form
 	bold := lipgloss.NewStyle().Bold(true)
 	dim := lipgloss.NewStyle().Foreground(Dim)
-	g := m.geometry()
+	g := self.geometry()
 
-	lines := []string{bold.Render(padRight(ansi.Truncate(m.formCrumbs(), m.width, ""), m.width))}
-	showList := g.wide || !m.guideFocus
-	showGuide := g.wide || m.guideFocus
+	lines := []string{bold.Render(padRight(ansi.Truncate(self.formCrumbs(), self.width, ""), self.width))}
+	showList := g.wide || !self.guideFocus
+	showGuide := g.wide || self.guideFocus
 	var list, guide []string
 	if showList {
 		title, body := f.node.Label, []string(nil)
@@ -663,32 +665,32 @@ func (m *menuModel) renderForm() string {
 			if title == "" {
 				title = f.fields[f.choose.field].Prompt
 			}
-			body = m.chooserBody(g)
+			body = self.chooserBody(g)
 		} else {
-			all, spans := m.formBody(max(g.left-2, 1))
+			all, spans := self.formBody(max(g.left-2, 1))
 			body = window(all, spans, f, g.inner())
 		}
-		list = m.panel(title, body, g.left, g.height, !m.guideFocus)
+		list = self.panel(title, body, g.left, g.height, !self.guideFocus)
 	}
 	if showGuide {
-		title, all := m.formGuide(m.guideWidth())
-		guide = m.panel(title, m.guideBody(all, g.inner()), g.right, g.height, m.guideFocus)
+		title, all := self.formGuide(self.guideWidth())
+		guide = self.panel(title, self.guideBody(all, g.inner()), g.right, g.height, self.guideFocus)
 	}
 	switch {
-	case m.showKeys:
-		lines = append(lines, m.panel("Keys", m.formKeysBody(), m.width, g.height, true)...)
+	case self.showKeys:
+		lines = append(lines, self.panel("Keys", self.formKeysBody(), self.width, g.height, true)...)
 	case g.wide:
 		for i := range list {
 			lines = append(lines, list[i]+guide[i])
 		}
-	case m.guideFocus:
+	case self.guideFocus:
 		lines = append(lines, guide...)
 	default:
 		lines = append(lines, list...)
 	}
-	lines = append(lines, m.commandLines()...)
-	lines = append(lines, dim.Render(padRight(m.formKeyLine(), m.width)))
-	return m.finish(lines)
+	lines = append(lines, self.commandLines()...)
+	lines = append(lines, dim.Render(padRight(self.formKeyLine(), self.width)))
+	return self.finish(lines)
 }
 
 // window is the part of the form's lines in view, scrolled so that the
@@ -708,10 +710,10 @@ func window(lines []string, spans map[int][2]int, f *formModel, ih int) []string
 
 // formBody lays out the rows: each field's name, a mark when its value will
 // not do, and its value; then Run. spans says which lines each row takes.
-func (m *menuModel) formBody(iw int) ([]string, map[int][2]int) {
-	f := m.form
+func (self *menuModel) formBody(iw int) ([]string, map[int][2]int) {
+	f := self.form
 	bad := lipgloss.NewStyle().Foreground(Bad)
-	section := m.look.Section(m.dark())
+	section := self.look.Section(self.dark())
 	nameW := 0
 	for _, i := range f.rows() {
 		if i < len(f.fields) {
@@ -725,7 +727,7 @@ func (m *menuModel) formBody(iw int) ([]string, map[int][2]int) {
 	for _, i := range f.rows() {
 		start := len(lines)
 		if i == len(f.fields) {
-			lines = append(lines, "", m.runLine(iw))
+			lines = append(lines, "", self.runLine(iw))
 			spans[i] = [2]int{start, len(lines)}
 			continue
 		}
@@ -736,7 +738,7 @@ func (m *menuModel) formBody(iw int) ([]string, map[int][2]int) {
 			}
 			lines = append(lines, section.Render(" "+fd.Section))
 		}
-		plainName := padRight(m.cut(fieldName(fd), nameW), nameW)
+		plainName := padRight(self.cut(fieldName(fd), nameW), nameW)
 		name := plainName
 		if fd.Required && f.state != nil && f.value(i) == "" {
 			// Still needed.
@@ -744,28 +746,28 @@ func (m *menuModel) formBody(iw int) ([]string, map[int][2]int) {
 		}
 		mark, plainMark := "  ", "  "
 		if e := f.errOf(i); e != "" && (f.value(i) != "" || f.edit != nil && f.edit.field == i) {
-			mark, plainMark = bad.Render(m.look.Glyphs().Fail)+" ", m.look.Glyphs().Fail+" "
+			mark, plainMark = bad.Render(self.look.Glyphs().Fail)+" ", self.look.Glyphs().Fail+" "
 		}
 		var plain, styled []string
 		if f.edit != nil && f.edit.field == i {
-			plain = m.editLines(valueW)
+			plain = self.editLines(valueW)
 			styled = plain
 		} else {
-			plain, styled = m.fieldValue(i, valueW)
+			plain, styled = self.fieldValue(i, valueW)
 		}
 		pad := strings.Repeat(" ", 2+nameW+2)
 		for n := range plain {
 			switch {
-			case i == f.cur && f.edit == nil && !m.guideFocus:
+			case i == f.cur && f.edit == nil && !self.guideFocus:
 				lead := pad
 				if n == 0 {
-					lead = m.look.Selector() + plainName + plainMark
+					lead = self.look.Selector() + plainName + plainMark
 				}
-				lines = append(lines, m.look.Highlight(m.dark()).Render(padRight(lead+plain[n], iw)))
+				lines = append(lines, self.look.Highlight(self.dark()).Render(padRight(lead+plain[n], iw)))
 			case n == 0:
 				sel := "  "
 				if i == f.cur {
-					sel = m.look.Selector()
+					sel = self.look.Selector()
 				}
 				lines = append(lines, sel+name+mark+styled[n])
 			default:
@@ -787,18 +789,18 @@ func fieldName(fd Field) string {
 
 // fieldValue is a field's value as its row shows it, plain and styled, a
 // line each.
-func (m *menuModel) fieldValue(i, w int) (plain, styled []string) {
-	f := m.form
+func (self *menuModel) fieldValue(i, w int) (plain, styled []string) {
+	f := self.form
 	fd := f.fields[i]
 	dim := lipgloss.NewStyle().Foreground(Dim)
 	warn := lipgloss.NewStyle().Foreground(Warn)
 	v := f.value(i)
 	one := func(p string, s lipgloss.Style) ([]string, []string) {
-		p = m.cut(p, w)
+		p = self.cut(p, w)
 		return []string{p}, []string{s.Render(p)}
 	}
 	if _, ok := f.given1(i); !ok && f.state == nil {
-		return one(m.look.Glyphs().Ellipsis, dim)
+		return one(self.look.Glyphs().Ellipsis, dim)
 	}
 	shownDefault := f.isDefault(i) && v != ""
 	switch fd.Kind {
@@ -809,7 +811,7 @@ func (m *menuModel) fieldValue(i, w int) (plain, styled []string) {
 		}
 		return []string{box}, []string{box}
 	case RadioField:
-		dot, none := m.ascii("(•)", "(*)"), "( )"
+		dot, none := self.ascii("(•)", "(*)"), "( )"
 		var items []string
 		for _, o := range fd.Options {
 			label := o
@@ -826,7 +828,7 @@ func (m *menuModel) fieldValue(i, w int) (plain, styled []string) {
 			return []string{row}, []string{row}
 		}
 		for _, it := range items {
-			it = m.cut(it, w)
+			it = self.cut(it, w)
 			plain, styled = append(plain, it), append(styled, it)
 		}
 		return plain, styled
@@ -835,7 +837,7 @@ func (m *menuModel) fieldValue(i, w int) (plain, styled []string) {
 			if fd.Required {
 				return one("needed", warn)
 			}
-			return one(m.ascii("–", "-"), dim)
+			return one(self.ascii("–", "-"), dim)
 		}
 		style := lipgloss.NewStyle()
 		if shownDefault {
@@ -845,7 +847,7 @@ func (m *menuModel) fieldValue(i, w int) (plain, styled []string) {
 			if n == 0 && shownDefault {
 				l += " (default)"
 			}
-			l = m.cut(l, w)
+			l = self.cut(l, w)
 			plain, styled = append(plain, l), append(styled, style.Render(l))
 		}
 		return plain, styled
@@ -855,29 +857,29 @@ func (m *menuModel) fieldValue(i, w int) (plain, styled []string) {
 		case fd.Required:
 			return one("needed", warn)
 		case fd.Kind == ChooseField:
-			return one(m.ascii("– ▾", "- v"), dim)
+			return one(self.ascii("– ▾", "- v"), dim)
 		}
-		return one(m.ascii("–", "-"), dim)
+		return one(self.ascii("–", "-"), dim)
 	}
 	text, style := v, lipgloss.NewStyle()
 	if shownDefault {
 		text, style = v+" (default)", dim
 	}
 	if fd.Kind == ChooseField {
-		text = m.cut(text, max(w-2, 1)) + " " + m.ascii("▾", "v")
+		text = self.cut(text, max(w-2, 1)) + " " + self.ascii("▾", "v")
 	}
 	return one(text, style)
 }
 
 // editLines are the lines of the field being typed in, the cursor shown as a
 // block, each scrolled so that the cursor stays in view.
-func (m *menuModel) editLines(w int) []string {
-	e := m.form.edit
+func (self *menuModel) editLines(w int) []string {
+	e := self.form.edit
 	block := lipgloss.NewStyle().Reverse(true)
 	var out []string
 	for n, l := range e.lines {
 		if n != e.line {
-			out = append(out, m.cut(string(l), w))
+			out = append(out, self.cut(string(l), w))
 			continue
 		}
 		start := max(e.pos-(w-1), 0)
@@ -892,19 +894,19 @@ func (m *menuModel) editLines(w int) []string {
 }
 
 // runLine is the last row: Run, or why it cannot yet.
-func (m *menuModel) runLine(iw int) string {
-	f := m.form
+func (self *menuModel) runLine(iw int) string {
+	f := self.form
 	text := "Run"
 	switch n := f.problems(); {
 	case f.state == nil || !f.current():
-		text += " " + m.ascii("·", "-") + " working out the defaults" + m.look.Glyphs().Ellipsis
+		text += " " + self.ascii("·", "-") + " working out the defaults" + self.look.Glyphs().Ellipsis
 	case n == 1:
-		text += " " + m.ascii("·", "-") + " 1 value to fix first"
+		text += " " + self.ascii("·", "-") + " 1 value to fix first"
 	case n > 1:
-		text += fmt.Sprintf(" %s %d values to fix first", m.ascii("·", "-"), n)
+		text += fmt.Sprintf(" %s %d values to fix first", self.ascii("·", "-"), n)
 	}
-	if f.runRow() && f.edit == nil && !m.guideFocus {
-		return m.look.Highlight(m.dark()).Render(padRight(m.look.Selector()+text, iw))
+	if f.runRow() && f.edit == nil && !self.guideFocus {
+		return self.look.Highlight(self.dark()).Render(padRight(self.look.Selector()+text, iw))
 	}
 	if !f.ready() {
 		return "  " + lipgloss.NewStyle().Foreground(Dim).Render(text)
@@ -913,13 +915,13 @@ func (m *menuModel) runLine(iw int) string {
 }
 
 // chooserBody is a chooser's list, in place of the rows while it is open.
-func (m *menuModel) chooserBody(g geometry) []string {
-	c := m.form.choose
+func (self *menuModel) chooserBody(g geometry) []string {
+	c := self.form.choose
 	iw := max(g.left-2, 1)
 	dim := lipgloss.NewStyle().Foreground(Dim)
 	bad := lipgloss.NewStyle().Foreground(Bad)
 	if c.loading {
-		return []string{dim.Render("  working out the choices" + m.look.Glyphs().Ellipsis)}
+		return []string{dim.Render("  working out the choices" + self.look.Glyphs().Ellipsis)}
 	}
 	var head []string
 	if c.err != "" {
@@ -935,9 +937,9 @@ func (m *menuModel) chooserBody(g geometry) []string {
 	top := min(max(c.cursor-ih+1, 0), max(len(labels)-ih, 0))
 	out := head
 	for n := top; n < len(labels) && n < top+ih; n++ {
-		label := m.cut(labels[n], max(iw-2, 1))
+		label := self.cut(labels[n], max(iw-2, 1))
 		if n == c.cursor {
-			out = append(out, m.look.Highlight(m.dark()).Render(padRight(m.look.Selector()+label, iw)))
+			out = append(out, self.look.Highlight(self.dark()).Render(padRight(self.look.Selector()+label, iw)))
 		} else {
 			out = append(out, "  "+label)
 		}
@@ -948,10 +950,10 @@ func (m *menuModel) chooserBody(g geometry) []string {
 // formGuide is the guide to the highlighted row: what the field is, its flag,
 // how to change it, its default and what is wrong with it; on Run, the
 // command's own guide.
-func (m *menuModel) formGuide(w int) (string, []string) {
-	f := m.form
+func (self *menuModel) formGuide(w int) (string, []string) {
+	f := self.form
 	if f.runRow() {
-		return f.node.Label, m.guideLines(f.node.Guide, w)
+		return f.node.Label, self.guideLines(f.node.Guide, w)
 	}
 	i := f.cur
 	fd, st := f.fields[i], f.st(i)
@@ -971,7 +973,7 @@ func (m *menuModel) formGuide(w int) (string, []string) {
 	how := map[FieldKind]string{
 		TextField:   "Enter types it; x puts back the default.",
 		SwitchField: "A switch: space or enter ticks it.",
-		RadioField:  "One of these: " + m.ascii("← →", "left and right") + " or space choose.",
+		RadioField:  "One of these: " + self.ascii("← →", "left and right") + " or space choose.",
 		ChooseField: "Enter opens the list to choose from.",
 		ManyField:   "One value a line. Enter types them; enter on an empty line ends.",
 	}[fd.Kind]
@@ -989,25 +991,25 @@ func (m *menuModel) formGuide(w int) (string, []string) {
 	}
 	if e := f.errOf(i); e != "" && !(fd.Required && empty) {
 		lines = append(lines, "")
-		for _, l := range wrap(m.look.Glyphs().Fail+" "+e, w) {
+		for _, l := range wrap(self.look.Glyphs().Fail+" "+e, w) {
 			lines = append(lines, bad.Render(l))
 		}
 	}
 	return prompt, lines
 }
 
-func (m *menuModel) formKeyLine() string {
-	f := m.form
-	sep := " " + m.ascii("·", "|") + " "
+func (self *menuModel) formKeyLine() string {
+	f := self.form
+	sep := " " + self.ascii("·", "|") + " "
 	switch {
-	case m.showKeys:
+	case self.showKeys:
 		return " any key: back"
 	case f.edit != nil && f.fields[f.edit.field].Kind == ManyField:
 		return " enter next line" + sep + "enter on an empty line: done" + sep + "esc undo"
 	case f.edit != nil:
-		return " enter done" + sep + "esc undo" + sep + m.ascii("← →", "left/right") + " move"
+		return " enter done" + sep + "esc undo" + sep + self.ascii("← →", "left/right") + " move"
 	case f.choose != nil:
-		return " " + m.ascii("↑↓", "up/down") + " move" + sep + "enter choose" + sep + "esc back"
+		return " " + self.ascii("↑↓", "up/down") + " move" + sep + "enter choose" + sep + "esc back"
 	}
 	act := ""
 	if f.runRow() {
@@ -1016,30 +1018,30 @@ func (m *menuModel) formKeyLine() string {
 		act = map[FieldKind]string{
 			TextField:   "enter edit",
 			SwitchField: "space tick",
-			RadioField:  m.ascii("← →", "left/right") + " choose",
+			RadioField:  self.ascii("← →", "left/right") + " choose",
 			ChooseField: "enter choose",
 			ManyField:   "enter edit",
 		}[f.fields[f.cur].Kind]
 	}
-	hints := []hint{{m.ascii("↑↓", "up/down") + " move", 0}, {act, 0}}
+	hints := []hint{{self.ascii("↑↓", "up/down") + " move", 0}, {act, 0}}
 	if !f.runRow() {
 		hints = append(hints, hint{"x default", 3})
 	}
 	hints = append(hints, hint{"r run", 2}, hint{"esc back", 0})
-	if !m.prefs.DocsHidden {
+	if !self.prefs.DocsHidden {
 		hints = append(hints, hint{"tab docs", 5})
 	}
 	hints = append(hints, hint{"? keys", 1}, hint{"q quit", 0})
-	return m.fitHints(hints)
+	return self.fitHints(hints)
 }
 
 // formKeysBody is every key of the options screen, for ?.
-func (m *menuModel) formKeysBody() []string {
+func (self *menuModel) formKeysBody() []string {
 	keys := [][2]string{
-		{m.ascii("↑ ↓", "up down") + "  j k", "move through the options"},
+		{self.ascii("↑ ↓", "up down") + "  j k", "move through the options"},
 		{"enter", "type a value, open a list, tick a switch, or run"},
 		{"space", "tick a switch, or choose the next radio button"},
-		{m.ascii("← →", "left right") + "  h l", "choose among radio buttons"},
+		{self.ascii("← →", "left right") + "  h l", "choose among radio buttons"},
 		{"x delete", "put the value back to its default"},
 		{"r", "run, once every value will do"},
 		{"esc", "back to the commands; while typing, undo"},

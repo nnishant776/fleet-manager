@@ -52,12 +52,12 @@ func Parse(src []byte) (*File, error) {
 	return f, nil
 }
 
-func (f *File) firstError(n Node) (Node, bool) {
+func (self *File) firstError(n Node) (Node, bool) {
 	if n.n.IsError() || n.n.IsMissing() {
 		return n, true
 	}
 	for _, c := range n.Children() {
-		if bad, ok := f.firstError(c); ok {
+		if bad, ok := self.firstError(c); ok {
 			return bad, true
 		}
 	}
@@ -65,7 +65,7 @@ func (f *File) firstError(n Node) (Node, bool) {
 }
 
 // Root is the file's top node (source_code).
-func (f *File) Root() Node { return Node{f: f, n: f.tree.RootNode()} }
+func (self *File) Root() Node { return Node{f: self, n: self.tree.RootNode()} }
 
 // Node is one node of a parsed file.
 type Node struct {
@@ -74,68 +74,68 @@ type Node struct {
 }
 
 // Valid says whether n is a node at all; a missing field gives one that is not.
-func (n Node) Valid() bool { return n.n != nil }
+func (self Node) Valid() bool { return self.n != nil }
 
 // Kind is the grammar's name for the node, such as binding or string_expression.
-func (n Node) Kind() string {
-	if n.n == nil {
+func (self Node) Kind() string {
+	if self.n == nil {
 		return ""
 	}
-	return n.n.Type(lang)
+	return self.n.Type(lang)
 }
 
 // Start and End are the node's byte offsets in the file.
-func (n Node) Start() int { return int(n.n.StartByte()) }
-func (n Node) End() int   { return int(n.n.EndByte()) }
+func (self Node) Start() int { return int(self.n.StartByte()) }
+func (self Node) End() int   { return int(self.n.EndByte()) }
 
 // Text is the node's source text.
-func (n Node) Text() string { return string(n.f.Src[n.Start():n.End()]) }
+func (self Node) Text() string { return string(self.f.Src[self.Start():self.End()]) }
 
 // Line is the node's first line, counting from 1.
-func (n Node) Line() int { return int(n.n.StartPoint().Row) + 1 }
+func (self Node) Line() int { return int(self.n.StartPoint().Row) + 1 }
 
 // Named says whether the node is a named node of the grammar, not a token
 // such as "{" or ";".
-func (n Node) Named() bool { return n.n.IsNamed() }
+func (self Node) Named() bool { return self.n.IsNamed() }
 
 // Children are every child node, tokens and comments included.
-func (n Node) Children() []Node {
-	if n.n == nil {
+func (self Node) Children() []Node {
+	if self.n == nil {
 		return nil
 	}
-	kids := n.n.Children()
+	kids := self.n.Children()
 	out := make([]Node, len(kids))
 	for i, c := range kids {
-		out[i] = Node{f: n.f, n: c}
+		out[i] = Node{f: self.f, n: c}
 	}
 	return out
 }
 
 // Field is the first child under the grammar's field name, or an invalid Node.
-func (n Node) Field(name string) Node {
-	for _, c := range n.Fields(name) {
+func (self Node) Field(name string) Node {
+	for _, c := range self.Fields(name) {
 		return c
 	}
 	return Node{}
 }
 
 // Fields are every child under the grammar's field name.
-func (n Node) Fields(name string) []Node {
-	if n.n == nil {
+func (self Node) Fields(name string) []Node {
+	if self.n == nil {
 		return nil
 	}
 	var out []Node
-	for i, c := range n.n.Children() {
-		if n.n.FieldNameForChild(i, lang) == name {
-			out = append(out, Node{f: n.f, n: c})
+	for i, c := range self.n.Children() {
+		if self.n.FieldNameForChild(i, lang) == name {
+			out = append(out, Node{f: self.f, n: c})
 		}
 	}
 	return out
 }
 
 // Child is the first named child of the given kind, or an invalid Node.
-func (n Node) Child(kind string) Node {
-	for _, c := range n.Children() {
+func (self Node) Child(kind string) Node {
+	for _, c := range self.Children() {
 		if c.Kind() == kind {
 			return c
 		}
@@ -144,8 +144,8 @@ func (n Node) Child(kind string) Node {
 }
 
 // Token is the first unnamed child whose text is tok, such as "}" or "]".
-func (n Node) Token(tok string) Node {
-	for _, c := range n.Children() {
+func (self Node) Token(tok string) Node {
+	for _, c := range self.Children() {
 		if !c.Named() && c.Text() == tok {
 			return c
 		}
@@ -154,11 +154,11 @@ func (n Node) Token(tok string) Node {
 }
 
 // Unparen is n with any brackets around it taken off.
-func (n Node) Unparen() Node {
-	for n.Kind() == "parenthesized_expression" {
-		n = n.Field("expression")
+func (self Node) Unparen() Node {
+	for self.Kind() == "parenthesized_expression" {
+		self = self.Field("expression")
 	}
-	return n
+	return self
 }
 
 // AttrNames are the names of an attrpath, such as ["conf" "host" "name"] for

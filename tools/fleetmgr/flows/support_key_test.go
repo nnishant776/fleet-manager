@@ -40,22 +40,22 @@ type fakeSupport struct {
 	fidoInfo map[string]string
 }
 
-func (f *fakeSupport) respond(s engine.Spec) (engine.Result, error, bool) {
+func (self *fakeSupport) respond(s engine.Spec) (engine.Result, error, bool) {
 	switch s.Name {
 	case "fido2-token":
 		switch {
-		case s.Args[0] == "-L" && f.fidoList != "":
-			return engine.Result{Stdout: f.fidoList}, nil, true
-		case s.Args[0] == "-I" && f.fidoInfo != nil:
-			return engine.Result{Stdout: f.fidoInfo[s.Args[1]]}, nil, true
+		case s.Args[0] == "-L" && self.fidoList != "":
+			return engine.Result{Stdout: self.fidoList}, nil, true
+		case s.Args[0] == "-I" && self.fidoInfo != nil:
+			return engine.Result{Stdout: self.fidoInfo[s.Args[1]]}, nil, true
 		}
 		return engine.Result{}, nil, false
 	case "ssh-add":
 		out := ""
-		if len(f.agent) > 0 {
-			out = f.agent[min(f.asked, len(f.agent)-1)]
+		if len(self.agent) > 0 {
+			out = self.agent[min(self.asked, len(self.agent)-1)]
 		}
-		f.asked++
+		self.asked++
 		if out == "" {
 			return engine.Result{Code: 1, Stdout: "The agent has no identities.\n"}, errors.New("exited with code 1"), true
 		}
@@ -79,17 +79,17 @@ func (f *fakeSupport) respond(s engine.Spec) (engine.Result, error, bool) {
 		}
 		offered = append(offered, strings.TrimSpace(string(b)))
 	} else {
-		offered = append(offered, f.usual)
+		offered = append(offered, self.usual)
 	}
-	if f.config != "" {
-		offered = append(offered, f.config)
+	if self.config != "" {
+		offered = append(offered, self.config)
 	}
 	var stderr strings.Builder
 	in := false
 	for _, o := range offered {
 		fp, _ := fingerprint(o)
 		stderr.WriteString("debug1: Offering public key: k " + strings.Fields(o)[0] + " " + fp + " explicit\n")
-		for _, a := range f.accepts() {
+		for _, a := range self.accepts() {
 			if afp, _ := fingerprint(a); afp == fp {
 				stderr.WriteString("debug1: Server accepts key: k " + strings.Fields(o)[0] + " " + fp + " explicit\n")
 				in = true
@@ -116,7 +116,7 @@ func (f *fakeSupport) respond(s engine.Spec) (engine.Result, error, bool) {
 // host takes them from.
 type secretsKeys struct{ lines []string }
 
-func (k *secretsKeys) respond(s engine.Spec) (engine.Result, error, bool) {
+func (self *secretsKeys) respond(s engine.Spec) (engine.Result, error, bool) {
 	switch {
 	case s.Name == "nix" && strings.HasSuffix(strings.Join(s.Args, " "), "conf.fleet.support.keysFromSecrets"):
 		return engine.Result{Stdout: "true"}, nil, true
@@ -128,14 +128,14 @@ func (k *secretsKeys) respond(s engine.Spec) (engine.Result, error, bool) {
 		line := strings.TrimSpace(string(b))
 		switch s.Args[i] {
 		case "--add-authorized-keys":
-			k.lines = append(k.lines, line)
+			self.lines = append(self.lines, line)
 		case "--remove-authorized-keys":
 			fp, _ := fingerprint(line)
-			left := slices.DeleteFunc(slices.Clone(k.lines), func(l string) bool { f, _ := fingerprint(l); return f == fp })
+			left := slices.DeleteFunc(slices.Clone(self.lines), func(l string) bool { f, _ := fingerprint(l); return f == fp })
 			if len(left) == 0 {
 				return engine.Result{Code: 1}, errors.New("its file would hold no login keys"), true
 			}
-			k.lines = left
+			self.lines = left
 		}
 	}
 	return engine.Result{}, nil, true

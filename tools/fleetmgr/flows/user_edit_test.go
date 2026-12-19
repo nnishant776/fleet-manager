@@ -30,7 +30,7 @@ func newOwnRepo() *ownRepo {
 	return &ownRepo{local: true, remote: true, files: map[string]string{"nas": "x", "pi": "x"}, stored: map[string]string{}}
 }
 
-func (r *ownRepo) respond(s engine.Spec) (engine.Result, error) {
+func (self *ownRepo) respond(s engine.Spec) (engine.Result, error) {
 	args := strings.Join(s.Args, " ")
 	fail := engine.Result{Code: 1}
 	switch s.Name {
@@ -41,7 +41,7 @@ func (r *ownRepo) respond(s engine.Spec) (engine.Result, error) {
 	case "sops":
 		if s.Args[0] == "-d" {
 			path := s.Args[2]
-			if v, ok := r.stored[path]; ok {
+			if v, ok := self.stored[path]; ok {
 				return engine.Result{Stdout: v}, nil
 			}
 			return engine.Result{Code: 1, Stderr: "component " + path + " not found"}, errors.New("exit 1")
@@ -52,18 +52,18 @@ func (r *ownRepo) respond(s engine.Spec) (engine.Result, error) {
 			for _, a := range s.Args {
 				if p, ok := strings.CutPrefix(a, "gpg.ssh.allowedSignersFile="); ok {
 					b, _ := os.ReadFile(p)
-					r.signersSeen = string(b)
+					self.signersSeen = string(b)
 				}
 			}
-			if r.badSignature {
+			if self.badSignature {
 				return fail, errors.New("exit 1")
 			}
 		case (strings.Contains(args, "rev-parse --verify -q refs/heads/user/") && !strings.HasSuffix(args, "^{commit}")):
-			if !r.local {
+			if !self.local {
 				return fail, errors.New("exit 1")
 			}
 		case (strings.Contains(args, "rev-parse --verify -q refs/remotes/origin/user/") && !strings.HasSuffix(args, "^{commit}")):
-			if !r.remote {
+			if !self.remote {
 				return fail, errors.New("exit 1")
 			}
 		case strings.Contains(args, "rev-parse refs/heads/"):
@@ -71,19 +71,19 @@ func (r *ownRepo) respond(s engine.Spec) (engine.Result, error) {
 		case strings.Contains(args, "rev-parse refs/remotes/"):
 			return engine.Result{Stdout: "2222\n"}, nil
 		case strings.Contains(args, "merge-base --is-ancestor"):
-			if r.diverged {
+			if self.diverged {
 				return fail, errors.New("exit 1")
 			}
 		case strings.Contains(args, "cat-file -e"):
 			ref := s.Args[len(s.Args)-1]
 			_, path, _ := strings.Cut(ref, ":")
 			h := strings.TrimSuffix(strings.TrimPrefix(path, "users/dave/"), ".yaml")
-			if _, ok := r.files[h]; !ok {
+			if _, ok := self.files[h]; !ok {
 				return fail, errors.New("exit 1")
 			}
 		case s.Args[0] == "ls-tree":
 			var lines []string
-			for h := range r.files {
+			for h := range self.files {
 				lines = append(lines, "users/dave/"+h+".yaml")
 			}
 			return engine.Result{Stdout: strings.Join(lines, "\n") + "\n"}, nil

@@ -19,40 +19,40 @@ type removeWorld struct {
 	unreachable bool   // ssh fails
 }
 
-func (w *removeWorld) respond(s engine.Spec) (engine.Result, error) {
+func (self *removeWorld) respond(s engine.Spec) (engine.Result, error) {
 	args := strings.Join(s.Args, " ")
 	switch s.Name {
 	case "git":
 		switch {
 		case strings.Contains(args, "show") && strings.Contains(args, ":hosts/pi1.yaml"):
 			var keys []string
-			if w.listed {
+			if self.listed {
 				keys = append(keys, "users/olduser")
 			}
 			return engine.Result{Stdout: sopsFile("pi1", keys, "age1pq1hostrecipient", "age1recoveryrecipient")}, nil
 		case strings.Contains(args, "cat-file -e"):
-			if w.noFile {
+			if self.noFile {
 				return engine.Result{Code: 1}, errors.New("exit 1")
 			}
 		}
 	case "nix":
 		switch {
 		case strings.Contains(args, "conf.fleet.support"):
-			return engine.Result{Stdout: `{"keysFromSecrets":` + map[bool]string{true: "true", false: "false"}[w.keysFromSec] + `,"user":"support"}`}, nil
+			return engine.Result{Stdout: `{"keysFromSecrets":` + map[bool]string{true: "true", false: "false"}[self.keysFromSec] + `,"user":"support"}`}, nil
 		case strings.Contains(args, "config.sops.secrets"):
-			if w.declared == "" {
+			if self.declared == "" {
 				return engine.Result{Stdout: "{}"}, nil
 			}
-			return engine.Result{Stdout: w.declared}, nil
+			return engine.Result{Stdout: self.declared}, nil
 		}
 	case "ssh":
-		if w.unreachable {
+		if self.unreachable {
 			return engine.Result{Code: 255, Stderr: "ssh: connect to host pi1 port 22: Connection timed out"}, errors.New("exit 255")
 		}
-		if w.systems == "" {
+		if self.systems == "" {
 			return engine.Result{Stdout: "no /run/current-system /nix/store/aaa-nixos-system\nno /nix/var/nix/profiles/system /nix/store/aaa-nixos-system\n"}, nil
 		}
-		return engine.Result{Stdout: w.systems}, nil
+		return engine.Result{Stdout: self.systems}, nil
 	}
 	return engine.Result{}, nil
 }

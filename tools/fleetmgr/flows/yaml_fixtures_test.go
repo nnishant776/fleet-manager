@@ -54,25 +54,25 @@ type yamlTree struct {
 	kids map[string]*yamlTree
 }
 
-func (t *yamlTree) add(path []string) {
+func (self *yamlTree) add(path []string) {
 	if len(path) == 0 {
 		return
 	}
-	if t.kids == nil {
-		t.kids = map[string]*yamlTree{}
+	if self.kids == nil {
+		self.kids = map[string]*yamlTree{}
 	}
-	kid, ok := t.kids[path[0]]
+	kid, ok := self.kids[path[0]]
 	if !ok {
 		kid = &yamlTree{}
-		t.kids[path[0]] = kid
-		t.keys = append(t.keys, path[0])
+		self.kids[path[0]] = kid
+		self.keys = append(self.keys, path[0])
 	}
 	kid.add(path[1:])
 }
 
-func (t *yamlTree) write(b *strings.Builder, indent string) {
-	for _, k := range t.keys {
-		kid := t.kids[k]
+func (self *yamlTree) write(b *strings.Builder, indent string) {
+	for _, k := range self.keys {
+		kid := self.kids[k]
 		if len(kid.keys) == 0 {
 			b.WriteString(indent + k + ": ENC[AES256_GCM,data:aGk=,iv:aXY=,tag:dGFn,type:str]\n")
 			continue

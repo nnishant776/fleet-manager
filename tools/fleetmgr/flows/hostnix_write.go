@@ -14,16 +14,16 @@ import (
 )
 
 // Diff shows what is to change, file by file, as git diff does.
-func (h *hostNix) Diff(x *engine.Ctx) error {
+func (self *hostNix) Diff(x *engine.Ctx) error {
 	dir, err := os.MkdirTemp("", "fleetmgr-diff-")
 	if err != nil {
 		return err
 	}
 	defer os.RemoveAll(dir)
 	var b strings.Builder
-	for _, rel := range h.changedFiles() {
+	for _, rel := range self.changedFiles() {
 		a, c := filepath.Join(dir, "a", filepath.FromSlash(rel)), filepath.Join(dir, "b", filepath.FromSlash(rel))
-		for p, data := range map[string][]byte{a: h.orig[rel], c: h.cur[rel]} {
+		for p, data := range map[string][]byte{a: self.orig[rel], c: self.cur[rel]} {
 			if err := os.MkdirAll(filepath.Dir(p), 0o700); err != nil {
 				return err
 			}
@@ -34,7 +34,7 @@ func (h *hostNix) Diff(x *engine.Ctx) error {
 			}
 		}
 		from := a
-		if _, ok := h.orig[rel]; !ok {
+		if _, ok := self.orig[rel]; !ok {
 			from = "/dev/null"
 		}
 		out, _ := engine.Silently(x, nil, "git", "diff", "--no-index", "--no-color", "--", from, c)
@@ -55,58 +55,58 @@ func (h *hostNix) Diff(x *engine.Ctx) error {
 //
 // Any failure puts every file back as it was and keeps the failed versions
 // for you to look at.
-func (h *hostNix) Write(x *engine.Ctx) error {
-	if h.written || !h.Changed() {
+func (self *hostNix) Write(x *engine.Ctx) error {
+	if self.written || !self.Changed() {
 		return nil
 	}
 	if x.Options.DryRun {
 		x.UI.Skip("dry run: nothing is written, so the evaluated host is not checked")
 		return nil
 	}
-	if !h.newHost {
-		a, err := h.access(x)
+	if !self.newHost {
+		a, err := self.access(x)
 		if err != nil {
 			return err
 		}
-		h.before = &a
+		self.before = &a
 	}
-	files := h.changedFiles()
+	files := self.changedFiles()
 	for _, rel := range files {
-		p := filepath.Join(h.flake, filepath.FromSlash(rel))
+		p := filepath.Join(self.flake, filepath.FromSlash(rel))
 		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
 			return err
 		}
-		if err := os.WriteFile(p, h.cur[rel], 0o644); err != nil {
-			h.restore(x, files)
+		if err := os.WriteFile(p, self.cur[rel], 0o644); err != nil {
+			self.restore(x, files)
 			return err
 		}
 	}
-	h.written = true
-	if _, err := engine.Silently(x, nil, "git", append([]string{"-C", h.flake, "add", "--"}, files...)...); err != nil {
-		h.restore(x, files)
+	self.written = true
+	if _, err := engine.Silently(x, nil, "git", append([]string{"-C", self.flake, "add", "--"}, files...)...); err != nil {
+		self.restore(x, files)
 		return fmt.Errorf("git add: %w", err)
 	}
-	if err := h.verify(x); err != nil {
-		kept := h.keepFailed(files)
-		h.restore(x, files)
+	if err := self.verify(x); err != nil {
+		kept := self.keepFailed(files)
+		self.restore(x, files)
 		if kept != "" {
-			err = fmt.Errorf("%w\nThe files as they would have been are in %s; %s is as it was", err, kept, h.dir)
+			err = fmt.Errorf("%w\nThe files as they would have been are in %s; %s is as it was", err, kept, self.dir)
 		}
 		return err
 	}
 	return nil
 }
 
-func (h *hostNix) verify(x *engine.Ctx) error {
+func (self *hostNix) verify(x *engine.Ctx) error {
 	var paths [][]string
-	for _, r := range h.reqs {
+	for _, r := range self.reqs {
 		paths = append(paths, r.path)
 	}
-	infos, err := h.query(x, paths...)
+	infos, err := self.query(x, paths...)
 	if err != nil {
 		return err
 	}
-	for i, r := range h.reqs {
+	for i, r := range self.reqs {
 		info := infos[i]
 		p := nixedit.PathString(r.path)
 		switch r.op {
@@ -125,11 +125,11 @@ func (h *hostNix) verify(x *engine.Ctx) error {
 				return fmt.Errorf("%s still comes from %s after the change", p, r.file)
 			}
 		case opAdd:
-			if !listHas(h.listValue(info), r.value) {
+			if !listHas(self.listValue(info), r.value) {
 				return fmt.Errorf("%s does not hold %s after the change", p, oneLine(nixedit.Render(r.value)))
 			}
 		case opRemove:
-			if listHas(h.listValue(info), r.value) {
+			if listHas(self.listValue(info), r.value) {
 				return fmt.Errorf("%s still holds %s after the change: another definition adds it.\nRun again with --override to fix the whole list with lib.mkForce", p, oneLine(nixedit.Render(r.value)))
 			}
 		case opDeclare:
@@ -138,23 +138,23 @@ func (h *hostNix) verify(x *engine.Ctx) error {
 			}
 		case opUndeclare:
 			if info.Entry {
-				return fmt.Errorf("%s is still declared after the change, outside %s", p, h.dir)
+				return fmt.Errorf("%s is still declared after the change, outside %s", p, self.dir)
 			}
 		}
 	}
-	if err := h.drvPath(x); err != nil {
+	if err := self.drvPath(x); err != nil {
 		return err
 	}
-	after, err := h.access(x)
+	after, err := self.access(x)
 	if err != nil {
 		return err
 	}
-	return h.checkAccess(after)
+	return self.checkAccess(after)
 }
 
 // asked says whether a change was asked of the option at p.
-func (h *hostNix) asked(p ...string) bool {
-	for _, r := range h.reqs {
+func (self *hostNix) asked(p ...string) bool {
+	for _, r := range self.reqs {
 		if nixedit.PathString(r.path) == nixedit.PathString(p) {
 			return true
 		}
@@ -162,9 +162,9 @@ func (h *hostNix) asked(p ...string) bool {
 	return false
 }
 
-func (h *hostNix) checkAccess(a accessFacts) error {
+func (self *hostNix) checkAccess(a accessFacts) error {
 	way := func(f accessFacts) bool { return f.Keys > 0 || f.FromSecrets }
-	if h.before == nil {
+	if self.before == nil {
 		switch {
 		case !a.SSH:
 			return errors.New("the host would have no SSH: nothing could reach it")
@@ -173,7 +173,7 @@ func (h *hostNix) checkAccess(a accessFacts) error {
 		}
 		return nil
 	}
-	b := *h.before
+	b := *self.before
 	same := func(x, y *string) bool { return x == nil && y == nil || x != nil && y != nil && *x == *y }
 	switch {
 	case b.SSH && !a.SSH:
@@ -182,38 +182,38 @@ func (h *hostNix) checkAccess(a accessFacts) error {
 		return errors.New("the change turns the support account off: you would lose your way in. Nothing is written")
 	case way(b) && !way(a):
 		return errors.New("the change leaves the support account no key: you would lose your way in. Nothing is written")
-	case !same(b.Repo, a.Repo) && !h.asked("conf", "fleet", "repo", "url"):
+	case !same(b.Repo, a.Repo) && !self.asked("conf", "fleet", "repo", "url"):
 		return errors.New("the change moves the address the host updates from, which was not asked. Nothing is written")
-	case !same(b.SecretsRepo, a.SecretsRepo) && !h.asked("conf", "secrets", "repo", "url"):
+	case !same(b.SecretsRepo, a.SecretsRepo) && !self.asked("conf", "secrets", "repo", "url"):
 		return errors.New("the change moves the address the host takes its secrets from, which was not asked. Nothing is written")
-	case !same(b.Delivery, a.Delivery) && !h.asked("conf", "fleet", "delivery", "url"):
+	case !same(b.Delivery, a.Delivery) && !self.asked("conf", "fleet", "delivery", "url"):
 		return errors.New("the change moves the registry the host takes its configuration from, which was not asked. Nothing is written")
 	}
 	return nil
 }
 
 // restore puts every file back as it was, and unstages it.
-func (h *hostNix) restore(x *engine.Ctx, files []string) {
-	_, _ = engine.Silently(x, nil, "git", append([]string{"-C", h.flake, "reset", "-q", "--"}, files...)...)
+func (self *hostNix) restore(x *engine.Ctx, files []string) {
+	_, _ = engine.Silently(x, nil, "git", append([]string{"-C", self.flake, "reset", "-q", "--"}, files...)...)
 	for _, rel := range files {
-		p := filepath.Join(h.flake, filepath.FromSlash(rel))
-		if orig, ok := h.orig[rel]; ok {
+		p := filepath.Join(self.flake, filepath.FromSlash(rel))
+		if orig, ok := self.orig[rel]; ok {
 			_ = os.WriteFile(p, orig, 0o644)
 		} else {
 			_ = os.Remove(p)
 		}
 	}
-	h.written = false
+	self.written = false
 }
 
-func (h *hostNix) keepFailed(files []string) string {
-	dir, err := os.MkdirTemp("", "fleetmgr-failed-"+h.host+"-")
+func (self *hostNix) keepFailed(files []string) string {
+	dir, err := os.MkdirTemp("", "fleetmgr-failed-"+self.host+"-")
 	if err != nil {
 		return ""
 	}
 	for _, rel := range files {
 		p := filepath.Join(dir, filepath.FromSlash(rel))
-		if os.MkdirAll(filepath.Dir(p), 0o700) != nil || os.WriteFile(p, h.cur[rel], 0o600) != nil {
+		if os.MkdirAll(filepath.Dir(p), 0o700) != nil || os.WriteFile(p, self.cur[rel], 0o600) != nil {
 			return ""
 		}
 	}
@@ -224,57 +224,57 @@ func (h *hostNix) keepFailed(files []string) string {
 // them: a commit that only lays out files nixfmt lays out differently
 // first, when there are any, then the change. Without a yes every file goes
 // back as it was.
-func (h *hostNix) Commit(x *engine.Ctx, subject, body string) error {
-	if !h.Changed() {
+func (self *hostNix) Commit(x *engine.Ctx, subject, body string) error {
+	if !self.Changed() {
 		x.UI.Skip("nothing to change")
 		return nil
 	}
-	x.UI.Text(strings.Join(h.notes, "\n"))
-	if err := h.Write(x); err != nil {
+	x.UI.Text(strings.Join(self.notes, "\n"))
+	if err := self.Write(x); err != nil {
 		return err
 	}
-	if err := h.Diff(x); err != nil {
-		h.restore(x, h.changedFiles())
+	if err := self.Diff(x); err != nil {
+		self.restore(x, self.changedFiles())
 		return err
 	}
-	ok, err := x.Approve("Commit this to " + h.dir + "?")
+	ok, err := x.Approve("Commit this to " + self.dir + "?")
 	if err != nil || !ok {
 		if !x.Options.DryRun {
-			h.restore(x, h.changedFiles())
+			self.restore(x, self.changedFiles())
 		}
 		return err
 	}
-	files := h.changedFiles()
-	if len(h.fmtd) > 0 {
+	files := self.changedFiles()
+	if len(self.fmtd) > 0 {
 		var laid []string
-		for _, rel := range keysSorted(h.fmtd) {
-			if err := os.WriteFile(filepath.Join(h.flake, filepath.FromSlash(rel)), h.fmtd[rel], 0o644); err != nil {
-				h.restore(x, files)
+		for _, rel := range keysSorted(self.fmtd) {
+			if err := os.WriteFile(filepath.Join(self.flake, filepath.FromSlash(rel)), self.fmtd[rel], 0o644); err != nil {
+				self.restore(x, files)
 				return err
 			}
 			laid = append(laid, rel)
 		}
-		if _, err := engine.Cmd("git", append([]string{"-C", h.flake, "commit", "-q",
-			"-m", "style(hosts): lay out " + strings.Join(baseNames(laid), ", ") + " of " + h.host + " with nixfmt",
+		if _, err := engine.Cmd("git", append([]string{"-C", self.flake, "commit", "-q",
+			"-m", "style(hosts): lay out " + strings.Join(baseNames(laid), ", ") + " of " + self.host + " with nixfmt",
 			"-m", "Before fleetmgr changes them, so that the change's own commit shows only the change. Nix reads them as before.",
 			"--"}, laid...)...).OK("committed the layout of " + strings.Join(laid, ", ")).Run(x); err != nil {
-			h.restore(x, files)
+			self.restore(x, files)
 			return err
 		}
 		for _, rel := range files {
-			if err := os.WriteFile(filepath.Join(h.flake, filepath.FromSlash(rel)), h.cur[rel], 0o644); err != nil {
+			if err := os.WriteFile(filepath.Join(self.flake, filepath.FromSlash(rel)), self.cur[rel], 0o644); err != nil {
 				return err
 			}
 		}
-		if _, err := engine.Silently(x, nil, "git", append([]string{"-C", h.flake, "add", "--"}, files...)...); err != nil {
+		if _, err := engine.Silently(x, nil, "git", append([]string{"-C", self.flake, "add", "--"}, files...)...); err != nil {
 			return err
 		}
 	}
 	if body != "" {
 		body += "\n\n"
 	}
-	body += strings.Join(h.notes, "\n")
-	if _, err := engine.Cmd("git", append([]string{"-C", h.flake, "commit", "-q", "-m", subject, "-m", body, "--"}, files...)...).
+	body += strings.Join(self.notes, "\n")
+	if _, err := engine.Cmd("git", append([]string{"-C", self.flake, "commit", "-q", "-m", subject, "-m", body, "--"}, files...)...).
 		OK("committed: " + subject).Run(x); err != nil {
 		return err
 	}
@@ -290,10 +290,10 @@ func baseNames(paths []string) []string {
 }
 
 // Rendered is the files as they will be written, by name in the folder.
-func (h *hostNix) Rendered() map[string][]byte {
+func (self *hostNix) Rendered() map[string][]byte {
 	out := map[string][]byte{}
-	for _, rel := range h.paths {
-		out[strings.TrimPrefix(rel, h.dir+"/")] = h.cur[rel]
+	for _, rel := range self.paths {
+		out[strings.TrimPrefix(rel, self.dir+"/")] = self.cur[rel]
 	}
 	return out
 }

@@ -7,14 +7,14 @@ import "errors"
 // It is not shown: the caller says what it started. It is not tied to the
 // run's context, so that an interrupted run can still use it while it puts
 // back what it changed: stop it with Stop, from the flow's cleanup or AtEnd.
-func (c *Ctx) Start(s Spec) (Child, error) {
-	st, ok := c.Runner.(Starter)
+func (self *Ctx) Start(s Spec) (Child, error) {
+	st, ok := self.Runner.(Starter)
 	if !ok {
 		return nil, errors.New("this runner cannot start a command that keeps running")
 	}
 	var hints []func(Result) string
 	for _, w := range watchers {
-		if h := w(c, s); h != nil {
+		if h := w(self, s); h != nil {
 			hints = append(hints, h)
 		}
 	}
@@ -27,7 +27,7 @@ func (c *Ctx) Start(s Spec) (Child, error) {
 		}
 		for _, h := range hints {
 			if msg := h(res); msg != "" {
-				c.UI.Note(msg)
+				self.UI.Note(msg)
 			}
 		}
 	}

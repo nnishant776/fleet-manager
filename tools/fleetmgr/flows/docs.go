@@ -233,17 +233,17 @@ type written struct {
 }
 
 // write writes the files that changed and removes those that are gone.
-func (s *written) write() error {
-	if err := os.MkdirAll(s.dir, 0o755); err != nil {
+func (self *written) write() error {
+	if err := os.MkdirAll(self.dir, 0o755); err != nil {
 		return err
 	}
-	for _, name := range s.changed {
-		if err := os.WriteFile(filepath.Join(s.dir, name), []byte(s.files[name]), 0o644); err != nil {
+	for _, name := range self.changed {
+		if err := os.WriteFile(filepath.Join(self.dir, name), []byte(self.files[name]), 0o644); err != nil {
 			return err
 		}
 	}
-	for _, name := range s.gone {
-		if err := os.Remove(filepath.Join(s.dir, name)); err != nil {
+	for _, name := range self.gone {
+		if err := os.Remove(filepath.Join(self.dir, name)); err != nil {
 			return err
 		}
 	}

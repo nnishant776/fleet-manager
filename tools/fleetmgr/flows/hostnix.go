@@ -145,8 +145,8 @@ func fleetNixFlags() []string {
 
 // file is the current version of a file, parsed; nil when it does not exist
 // (yet).
-func (h *hostNix) file(rel string) (*nixedit.File, error) {
-	src, ok := h.cur[rel]
+func (self *hostNix) file(rel string) (*nixedit.File, error) {
+	src, ok := self.cur[rel]
 	if !ok {
 		return nil, nil
 	}
@@ -159,13 +159,13 @@ type located struct {
 	spot nixedit.Spot
 }
 
-func (l located) String() string { return nixedit.Describe(l.file, l.spot) }
+func (self located) String() string { return nixedit.Describe(self.file, self.spot) }
 
 // find is every spot in the folder for path.
-func (h *hostNix) find(p []string) ([]located, error) {
+func (self *hostNix) find(p []string) ([]located, error) {
 	var out []located
-	for _, rel := range h.paths {
-		f, err := h.file(rel)
+	for _, rel := range self.paths {
+		f, err := self.file(rel)
 		if err != nil {
 			return nil, fmt.Errorf("%s: %w", rel, err)
 		}
@@ -202,17 +202,17 @@ type editReq struct {
 	forced bool
 }
 
-func (r editReq) describe() string {
-	p := nixedit.PathString(r.path)
-	switch r.op {
+func (self editReq) describe() string {
+	p := nixedit.PathString(self.path)
+	switch self.op {
 	case opSet:
-		return p + " = " + oneLine(nixedit.Render(r.value))
+		return p + " = " + oneLine(nixedit.Render(self.value))
 	case opUnset:
 		return p + " unset"
 	case opAdd:
-		return oneLine(nixedit.Render(r.value)) + " added to " + p
+		return oneLine(nixedit.Render(self.value)) + " added to " + p
 	case opRemove:
-		return oneLine(nixedit.Render(r.value)) + " removed from " + p
+		return oneLine(nixedit.Render(self.value)) + " removed from " + p
 	case opDeclare:
 		return p + " declared"
 	case opUndeclare:
@@ -233,36 +233,36 @@ var errConflict = errors.New("conflict")
 // setting, or as a new definition in fileFor's file; a conflict asks
 // whether to override it with lib.mkForce (the override input answers on
 // the command line).
-func (h *hostNix) Change(x *engine.Ctx, r editReq) error {
-	infos, err := h.query(x, r.path)
+func (self *hostNix) Change(x *engine.Ctx, r editReq) error {
+	infos, err := self.query(x, r.path)
 	if err != nil {
 		return err
 	}
-	return h.ChangeKnown(x, r, infos[0])
+	return self.ChangeKnown(x, r, infos[0])
 }
 
 // ChangeKnown is Change, with what evaluating the host says of the option
 // already known.
-func (h *hostNix) ChangeKnown(x *engine.Ctx, r editReq, info optionInfo) error {
+func (self *hostNix) ChangeKnown(x *engine.Ctx, r editReq, info optionInfo) error {
 	if !info.Exists {
-		return fmt.Errorf("%s has no option %s", h.host, nixedit.PathString(r.path))
+		return fmt.Errorf("%s has no option %s", self.host, nixedit.PathString(r.path))
 	}
 	if info.ReadOnly {
 		return fmt.Errorf("%s is read-only: nothing sets it", nixedit.PathString(r.path))
 	}
-	spots, err := h.find(r.path)
+	spots, err := self.find(r.path)
 	if err != nil {
 		return err
 	}
-	return h.decide(x, r, info, spots)
+	return self.decide(x, r, info, spots)
 }
 
-func (h *hostNix) inFolder(file string) bool { return strings.HasPrefix(file, h.dir+"/") }
+func (self *hostNix) inFolder(file string) bool { return strings.HasPrefix(file, self.dir+"/") }
 
-func (h *hostNix) outside(info optionInfo) []string {
+func (self *hostNix) outside(info optionInfo) []string {
 	var out []string
 	for _, f := range info.Files {
-		if !h.inFolder(f) {
+		if !self.inFolder(f) {
 			out = append(out, f)
 		}
 	}
@@ -285,7 +285,7 @@ func conditional(s nixedit.Spot) (string, bool) {
 	return "", false
 }
 
-func (h *hostNix) decide(x *engine.Ctx, r editReq, info optionInfo, spots []located) error {
+func (self *hostNix) decide(x *engine.Ctx, r editReq, info optionInfo, spots []located) error {
 	var exact, opaque []located
 	for _, l := range spots {
 		switch l.spot.Kind {
@@ -304,28 +304,28 @@ func (h *hostNix) decide(x *engine.Ctx, r editReq, info optionInfo, spots []loca
 	switch r.op {
 	case opSet:
 		if len(info.Rest) > 0 {
-			return h.decideSetEntry(x, r, info, exact, opaque)
+			return self.decideSetEntry(x, r, info, exact, opaque)
 		}
-		return h.decideSet(x, r, info, exact, opaque)
+		return self.decideSet(x, r, info, exact, opaque)
 	case opUnset, opUndeclare:
-		return h.decideUnset(x, r, info, exact, opaque)
+		return self.decideUnset(x, r, info, exact, opaque)
 	case opAdd:
-		return h.decideAdd(x, r, info, exact, opaque)
+		return self.decideAdd(x, r, info, exact, opaque)
 	case opRemove:
-		return h.decideRemove(x, r, info, exact, opaque)
+		return self.decideRemove(x, r, info, exact, opaque)
 	case opDeclare:
 		if len(exact) > 0 {
 			x.UI.Skip(nixedit.PathString(r.path) + " is declared already: " + exact[0].String())
 			return nil
 		}
 		if info.Entry {
-			x.UI.Skip(nixedit.PathString(r.path) + " is declared already, outside " + h.dir + ": " + strings.Join(h.outside(info), ", "))
+			x.UI.Skip(nixedit.PathString(r.path) + " is declared already, outside " + self.dir + ": " + strings.Join(self.outside(info), ", "))
 			return nil
 		}
 		if len(opaque) > 0 {
-			return h.conflict(x, r, info, opaque, "it may be declared in a way fleetmgr does not follow")
+			return self.conflict(x, r, info, opaque, "it may be declared in a way fleetmgr does not follow")
 		}
-		return h.insert(r, fileFor(r.path), nixedit.Attrs{})
+		return self.insert(r, fileFor(r.path), nixedit.Attrs{})
 	}
 	return nil
 }
@@ -335,28 +335,28 @@ func (h *hostNix) decide(x *engine.Ctx, r editReq, info optionInfo, spots []loca
 // the folder defines as one plain set is replaced; any other is left to be
 // changed by hand, since a lib.mkForce of one entry would not take the
 // others' place.
-func (h *hostNix) decideSetEntry(x *engine.Ctx, r editReq, info optionInfo, exact, opaque []located) error {
+func (self *hostNix) decideSetEntry(x *engine.Ctx, r editReq, info optionInfo, exact, opaque []located) error {
 	p := nixedit.PathString(r.path)
 	switch {
 	case len(exact) == 0 && len(opaque) == 0 && !info.Entry:
-		return h.insert(r, fileFor(r.path), r.value)
+		return self.insert(r, fileFor(r.path), r.value)
 	case len(exact) == 1 && len(opaque) == 0 && exact[0].spot.Kind == nixedit.Exact && nixedit.IsLiteral(exact[0].spot.Value):
 		l := exact[0]
 		e, err := nixedit.SetValue(l.spot, nixedit.Render(r.value))
 		if err != nil {
 			return err
 		}
-		if changed, err := nixedit.Apply(h.cur[l.file], e); err == nil {
-			if out, err := h.tools.Format(l.file, changed); err == nil && bytes.Equal(out, h.cur[l.file]) {
+		if changed, err := nixedit.Apply(self.cur[l.file], e); err == nil {
+			if out, err := self.tools.Format(l.file, changed); err == nil && bytes.Equal(out, self.cur[l.file]) {
 				x.UI.Skip(p + " is as asked already")
 				return nil
 			}
 		}
-		return h.apply(r, l.file, "", e)
+		return self.apply(r, l.file, "", e)
 	case len(exact) == 0 && len(opaque) == 0:
-		return fmt.Errorf("%s is defined outside %s (%s): change it there", p, h.dir, strings.Join(h.outside(info), ", "))
+		return fmt.Errorf("%s is defined outside %s (%s): change it there", p, self.dir, strings.Join(self.outside(info), ", "))
 	}
-	return fmt.Errorf("%s is defined in a way fleetmgr does not change as a whole:\n%sChange it by hand", p, h.where(info, append(exact, opaque...)))
+	return fmt.Errorf("%s is defined in a way fleetmgr does not change as a whole:\n%sChange it by hand", p, self.where(info, append(exact, opaque...)))
 }
 
 // sameValue says whether the evaluated value is v.
@@ -402,7 +402,7 @@ func normalize(v any) any {
 	return v
 }
 
-func (h *hostNix) decideSet(x *engine.Ctx, r editReq, info optionInfo, exact, opaque []located) error {
+func (self *hostNix) decideSet(x *engine.Ctx, r editReq, info optionInfo, exact, opaque []located) error {
 	if len(exact) == 0 && len(opaque) == 0 && sameValue(info, r.value) {
 		x.UI.Skip(nixedit.PathString(r.path) + " is " + oneLine(nixedit.Render(r.value)) + " already")
 		return nil
@@ -443,20 +443,20 @@ func (h *hostNix) decideSet(x *engine.Ctx, r editReq, info optionInfo, exact, op
 		if cond, ok := conditional(win.spot); ok {
 			note = " (it applies only while " + oneLine(cond) + ")"
 		}
-		return h.apply(r, win.file, note, e)
+		return self.apply(r, win.file, note, e)
 	}
 	if len(exact) == 0 && len(opaque) == 0 {
 		switch {
 		case info.Prio > 100 || !info.Defined:
-			return h.insert(r, fileFor(r.path), r.value)
+			return self.insert(r, fileFor(r.path), r.value)
 		default:
-			return h.conflict(x, r, info, nil, "it is set outside "+h.dir+", where fleetmgr does not change it")
+			return self.conflict(x, r, info, nil, "it is set outside "+self.dir+", where fleetmgr does not change it")
 		}
 	}
-	return h.conflict(x, r, info, append(exact, opaque...), "fleetmgr cannot change it in place")
+	return self.conflict(x, r, info, append(exact, opaque...), "fleetmgr cannot change it in place")
 }
 
-func (h *hostNix) decideUnset(x *engine.Ctx, r editReq, info optionInfo, exact, opaque []located) error {
+func (self *hostNix) decideUnset(x *engine.Ctx, r editReq, info optionInfo, exact, opaque []located) error {
 	if len(opaque) > 0 {
 		var lines []string
 		for _, l := range opaque {
@@ -466,29 +466,29 @@ func (h *hostNix) decideUnset(x *engine.Ctx, r editReq, info optionInfo, exact, 
 	}
 	if len(exact) == 0 {
 		where := ""
-		if out := h.outside(info); len(out) > 0 && (r.op == opUndeclare && info.Entry || r.op == opUnset && info.Prio <= 100) {
-			return fmt.Errorf("%s is set outside %s, in %s: change it there by hand", nixedit.PathString(r.path), h.dir, strings.Join(out, ", "))
+		if out := self.outside(info); len(out) > 0 && (r.op == opUndeclare && info.Entry || r.op == opUnset && info.Prio <= 100) {
+			return fmt.Errorf("%s is set outside %s, in %s: change it there by hand", nixedit.PathString(r.path), self.dir, strings.Join(out, ", "))
 		}
-		x.UI.Skip(nixedit.PathString(r.path) + " is not set in " + h.dir + where)
+		x.UI.Skip(nixedit.PathString(r.path) + " is not set in " + self.dir + where)
 		return nil
 	}
 	byFile := map[string][]nixedit.Edit{}
 	for _, l := range exact {
-		f, err := h.file(l.file)
+		f, err := self.file(l.file)
 		if err != nil {
 			return err
 		}
 		byFile[l.file] = append(byFile[l.file], f.RemoveBinding(l.spot.Binding))
 	}
 	for _, rel := range keysSorted(byFile) {
-		if err := h.apply(r, rel, "", byFile[rel]...); err != nil {
+		if err := self.apply(r, rel, "", byFile[rel]...); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-func (h *hostNix) listValue(info optionInfo) []any {
+func (self *hostNix) listValue(info optionInfo) []any {
 	var items []any
 	if info.HasValue {
 		dec := json.NewDecoder(bytes.NewReader(info.Value))
@@ -508,8 +508,8 @@ func listHas(items []any, v any) bool {
 	return false
 }
 
-func (h *hostNix) decideAdd(x *engine.Ctx, r editReq, info optionInfo, exact, opaque []located) error {
-	items := h.listValue(info)
+func (self *hostNix) decideAdd(x *engine.Ctx, r editReq, info optionInfo, exact, opaque []located) error {
+	items := self.listValue(info)
 	if listHas(items, r.value) {
 		x.UI.Skip(oneLine(nixedit.Render(r.value)) + " is in " + nixedit.PathString(r.path) + " already")
 		return nil
@@ -519,7 +519,7 @@ func (h *hostNix) decideAdd(x *engine.Ctx, r editReq, info optionInfo, exact, op
 		if inner.Kind() != "list_expression" || !nixedit.IsLiteral(inner) || priority(l.spot) != info.Prio {
 			continue
 		}
-		f, err := h.file(l.file)
+		f, err := self.file(l.file)
 		if err != nil {
 			return err
 		}
@@ -531,24 +531,24 @@ func (h *hostNix) decideAdd(x *engine.Ctx, r editReq, info optionInfo, exact, op
 		if cond, ok := conditional(l.spot); ok {
 			note = " (it applies only while " + oneLine(cond) + ")"
 		}
-		return h.apply(r, l.file, note, e)
+		return self.apply(r, l.file, note, e)
 	}
 	switch {
 	case info.Prio == 100 || !info.Defined:
 		// Lists merge: a definition of its own adds the item.
-		return h.insert(r, fileFor(r.path), []any{r.value})
+		return self.insert(r, fileFor(r.path), []any{r.value})
 	case info.Prio > 100:
 		// Only a default: a definition replaces it, so it keeps its items.
 		full := append(append([]any(nil), items...), r.value)
 		r2 := r
-		return h.insertNote(r2, fileFor(r.path), full, " (with the default's items, which a definition of its own replaces)")
+		return self.insertNote(r2, fileFor(r.path), full, " (with the default's items, which a definition of its own replaces)")
 	}
 	full := append(append([]any(nil), items...), r.value)
-	return h.conflictList(x, r, info, append(exact, opaque...), full)
+	return self.conflictList(x, r, info, append(exact, opaque...), full)
 }
 
-func (h *hostNix) decideRemove(x *engine.Ctx, r editReq, info optionInfo, exact, opaque []located) error {
-	items := h.listValue(info)
+func (self *hostNix) decideRemove(x *engine.Ctx, r editReq, info optionInfo, exact, opaque []located) error {
+	items := self.listValue(info)
 	if info.HasValue && !listHas(items, r.value) {
 		x.UI.Skip(oneLine(nixedit.Render(r.value)) + " is not in " + nixedit.PathString(r.path))
 		return nil
@@ -559,7 +559,7 @@ func (h *hostNix) decideRemove(x *engine.Ctx, r editReq, info optionInfo, exact,
 		if inner.Kind() != "list_expression" {
 			continue
 		}
-		f, err := h.file(l.file)
+		f, err := self.file(l.file)
 		if err != nil {
 			return err
 		}
@@ -567,7 +567,7 @@ func (h *hostNix) decideRemove(x *engine.Ctx, r editReq, info optionInfo, exact,
 		if err != nil || len(edits) == 0 {
 			continue
 		}
-		if err := h.apply(r, l.file, "", edits...); err != nil {
+		if err := self.apply(r, l.file, "", edits...); err != nil {
 			return err
 		}
 		removed = true
@@ -582,7 +582,7 @@ func (h *hostNix) decideRemove(x *engine.Ctx, r editReq, info optionInfo, exact,
 			rest = append(rest, it)
 		}
 	}
-	return h.conflictList(x, r, info, append(exact, opaque...), rest)
+	return self.conflictList(x, r, info, append(exact, opaque...), rest)
 }
 
 // decodeLike is a value as nixedit.Decode gives it back, to find it in a list.
@@ -596,47 +596,47 @@ func decodeLike(v any) any {
 
 // conflict explains why a setting cannot be changed in place, and asks
 // whether to override it with lib.mkForce.
-func (h *hostNix) conflict(x *engine.Ctx, r editReq, info optionInfo, spots []located, why string) error {
+func (self *hostNix) conflict(x *engine.Ctx, r editReq, info optionInfo, spots []located, why string) error {
 	if info.Prio <= 50 {
 		return fmt.Errorf("%s: %s, and it is forced already (lib.mkForce or stronger), which a lib.mkForce of fleetmgr's would only clash with.\n%sChange it there by hand",
-			nixedit.PathString(r.path), why, h.where(info, spots))
+			nixedit.PathString(r.path), why, self.where(info, spots))
 	}
-	if !h.agree(x, r, info, spots, why, "") {
-		return fmt.Errorf("%w: %s: %s.\n%sChange it by hand, or run again with --override to write a lib.mkForce", errConflict, nixedit.PathString(r.path), why, h.where(info, spots))
+	if !self.agree(x, r, info, spots, why, "") {
+		return fmt.Errorf("%w: %s: %s.\n%sChange it by hand, or run again with --override to write a lib.mkForce", errConflict, nixedit.PathString(r.path), why, self.where(info, spots))
 	}
-	return h.override(r, r.value)
+	return self.override(r, r.value)
 }
 
-func (h *hostNix) conflictList(x *engine.Ctx, r editReq, info optionInfo, spots []located, full []any) error {
+func (self *hostNix) conflictList(x *engine.Ctx, r editReq, info optionInfo, spots []located, full []any) error {
 	if info.Prio <= 50 {
-		return fmt.Errorf("%s is forced already (lib.mkForce or stronger).\n%sChange it there by hand", nixedit.PathString(r.path), h.where(info, spots))
+		return fmt.Errorf("%s is forced already (lib.mkForce or stronger).\n%sChange it there by hand", nixedit.PathString(r.path), self.where(info, spots))
 	}
 	warn := "The whole list is then fixed at:\n  " + oneLine(nixedit.Render(full)) +
 		"\nItems a module adds to it later are dropped on this host."
-	if !h.agree(x, r, info, spots, "its items come from definitions fleetmgr does not change", warn) {
+	if !self.agree(x, r, info, spots, "its items come from definitions fleetmgr does not change", warn) {
 		return fmt.Errorf("%w: %s: its items come from definitions fleetmgr does not change.\n%sChange it by hand, or run again with --override to write a lib.mkForce of the whole list",
-			errConflict, nixedit.PathString(r.path), h.where(info, spots))
+			errConflict, nixedit.PathString(r.path), self.where(info, spots))
 	}
 	if full == nil {
 		full = []any{}
 	}
-	return h.override(r, full)
+	return self.override(r, full)
 }
 
-func (h *hostNix) where(info optionInfo, spots []located) string {
+func (self *hostNix) where(info optionInfo, spots []located) string {
 	var b strings.Builder
 	for _, l := range spots {
 		b.WriteString("  " + l.String() + "\n")
 	}
-	for _, f := range h.outside(info) {
-		b.WriteString("  " + f + " (outside " + h.dir + ")\n")
+	for _, f := range self.outside(info) {
+		b.WriteString("  " + f + " (outside " + self.dir + ")\n")
 	}
 	return b.String()
 }
 
 // agree asks whether to write a lib.mkForce: yes when --override was given,
 // else on a terminal, defaulting to no; never just because of --yes.
-func (h *hostNix) agree(x *engine.Ctx, r editReq, info optionInfo, spots []located, why, warn string) bool {
+func (self *hostNix) agree(x *engine.Ctx, r editReq, info optionInfo, spots []located, why, warn string) bool {
 	if x.Value("override") == "true" {
 		return true
 	}
@@ -644,8 +644,8 @@ func (h *hostNix) agree(x *engine.Ctx, r editReq, info optionInfo, spots []locat
 	if x.Options.DryRun || !x.CanAsk(q) {
 		return false
 	}
-	text := nixedit.PathString(r.path) + ": " + why + ".\n" + h.where(info, spots) +
-		"An override, lib.mkForce in " + h.overrideFile(r.path) + ", takes its place; the lines above then do nothing."
+	text := nixedit.PathString(r.path) + ": " + why + ".\n" + self.where(info, spots) +
+		"An override, lib.mkForce in " + self.overrideFile(r.path) + ", takes its place; the lines above then do nothing."
 	if warn != "" {
 		text += "\n" + warn
 	}
@@ -656,11 +656,11 @@ func (h *hostNix) agree(x *engine.Ctx, r editReq, info optionInfo, spots []locat
 
 // overrideFile is where an override goes: fileFor's file, unless it defines
 // the setting itself (a second binding there would clash), then custom.nix.
-func (h *hostNix) overrideFile(p []string) string {
+func (self *hostNix) overrideFile(p []string) string {
 	target := fileFor(p)
-	if spots, _ := h.find(p); len(spots) > 0 {
+	if spots, _ := self.find(p); len(spots) > 0 {
 		for _, l := range spots {
-			if l.file == path.Join(h.dir, target) {
+			if l.file == path.Join(self.dir, target) {
 				return "custom.nix"
 			}
 		}
@@ -668,35 +668,35 @@ func (h *hostNix) overrideFile(p []string) string {
 	return target
 }
 
-func (h *hostNix) override(r editReq, v any) error {
-	target := h.overrideFile(r.path)
-	if spots, _ := h.find(r.path); target == "custom.nix" {
+func (self *hostNix) override(r editReq, v any) error {
+	target := self.overrideFile(r.path)
+	if spots, _ := self.find(r.path); target == "custom.nix" {
 		for _, l := range spots {
-			if l.file == path.Join(h.dir, target) {
+			if l.file == path.Join(self.dir, target) {
 				return fmt.Errorf("%s: both %s and custom.nix define it; change it by hand", nixedit.PathString(r.path), fileFor(r.path))
 			}
 		}
 	}
 	r.forced = true
-	return h.insertNote(r, target, nixedit.Override{Value: v}, " (an override, lib.mkForce)")
+	return self.insertNote(r, target, nixedit.Override{Value: v}, " (an override, lib.mkForce)")
 }
 
-func (h *hostNix) insert(r editReq, name string, v any) error {
-	return h.insertNote(r, name, v, "")
+func (self *hostNix) insert(r editReq, name string, v any) error {
+	return self.insertNote(r, name, v, "")
 }
 
 // insertNote adds path = v; to a file of the folder, made when missing.
-func (h *hostNix) insertNote(r editReq, name string, v any, note string) error {
-	rel := path.Join(h.dir, name)
-	if _, ok := h.cur[rel]; !ok {
+func (self *hostNix) insertNote(r editReq, name string, v any, note string) error {
+	rel := path.Join(self.dir, name)
+	if _, ok := self.cur[rel]; !ok {
 		header := ""
 		if f, ok := fileHeaders[name]; ok {
-			header = fmt.Sprintf(f, h.host)
+			header = fmt.Sprintf(f, self.host)
 		}
-		h.cur[rel] = []byte(nixedit.Module(header, nil))
-		h.paths = append(h.paths, rel)
+		self.cur[rel] = []byte(nixedit.Module(header, nil))
+		self.paths = append(self.paths, rel)
 	}
-	f, err := h.file(rel)
+	f, err := self.file(rel)
 	if err != nil {
 		return err
 	}
@@ -715,16 +715,16 @@ func (h *hostNix) insertNote(r editReq, name string, v any, note string) error {
 		return fmt.Errorf("%s: %w", rel, err)
 	}
 	edits = append(edits, e)
-	return h.apply(r, rel, note, edits...)
+	return self.apply(r, rel, note, edits...)
 }
 
 // apply makes edits to one file in memory, and lays it out: first as it
 // was, when nixfmt lays it out differently (that goes in a commit of its
 // own), then changed. Every check of a written file runs here.
-func (h *hostNix) apply(r editReq, rel, note string, edits ...nixedit.Edit) error {
-	src := h.cur[rel]
-	if orig, ok := h.orig[rel]; ok && bytes.Equal(src, orig) {
-		laid, err := h.tools.Format(rel, src)
+func (self *hostNix) apply(r editReq, rel, note string, edits ...nixedit.Edit) error {
+	src := self.cur[rel]
+	if orig, ok := self.orig[rel]; ok && bytes.Equal(src, orig) {
+		laid, err := self.tools.Format(rel, src)
 		if err != nil {
 			return err
 		}
@@ -732,25 +732,25 @@ func (h *hostNix) apply(r editReq, rel, note string, edits ...nixedit.Edit) erro
 			// The edits are against src; laying it out first would move them.
 			// Lay out the original on its own (a commit of its own), and the
 			// changed file in full.
-			checked, err := h.tools.Finish(rel, src)
+			checked, err := self.tools.Finish(rel, src)
 			if err != nil {
 				return err
 			}
-			h.fmtd[rel] = checked
+			self.fmtd[rel] = checked
 		}
 	}
 	changed, err := nixedit.Apply(src, edits...)
 	if err != nil {
 		return err
 	}
-	out, err := h.tools.Finish(rel, changed)
+	out, err := self.tools.Finish(rel, changed)
 	if err != nil {
 		return err
 	}
-	h.cur[rel] = out
+	self.cur[rel] = out
 	r.file = rel
-	h.reqs = append(h.reqs, r)
-	h.notes = append(h.notes, r.describe()+" in "+rel+note)
+	self.reqs = append(self.reqs, r)
+	self.notes = append(self.notes, r.describe()+" in "+rel+note)
 	return nil
 }
 
@@ -773,10 +773,10 @@ func keysSorted[V any](m map[string]V) []string {
 }
 
 // changedFiles are the files that differ from what they were.
-func (h *hostNix) changedFiles() []string {
+func (self *hostNix) changedFiles() []string {
 	var out []string
-	for _, rel := range h.paths {
-		if orig, ok := h.orig[rel]; !ok || !bytes.Equal(orig, h.cur[rel]) {
+	for _, rel := range self.paths {
+		if orig, ok := self.orig[rel]; !ok || !bytes.Equal(orig, self.cur[rel]) {
 			out = append(out, rel)
 		}
 	}
@@ -784,4 +784,4 @@ func (h *hostNix) changedFiles() []string {
 }
 
 // Changed says whether anything is to be written.
-func (h *hostNix) Changed() bool { return len(h.changedFiles()) > 0 }
+func (self *hostNix) Changed() bool { return len(self.changedFiles()) > 0 }

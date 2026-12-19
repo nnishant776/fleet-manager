@@ -30,31 +30,31 @@ type hostStub struct {
 	etag string
 }
 
-func (s *hostStub) Run(ctx context.Context, spec engine.Spec) (engine.Result, error) {
+func (self *hostStub) Run(ctx context.Context, spec engine.Spec) (engine.Result, error) {
 	if spec.Name != "ssh" || len(spec.Args) == 0 {
-		return s.ociStub.Run(ctx, spec)
+		return self.ociStub.Run(ctx, spec)
 	}
 	cmd := spec.Args[len(spec.Args)-1]
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	s.calls = append(s.calls, spec)
+	self.mu.Lock()
+	defer self.mu.Unlock()
+	self.calls = append(self.calls, spec)
 	switch {
 	case cmd == "id -un; hostname":
 		return engine.Result{Stdout: "support\ndesk1\n"}, nil
 	case strings.Contains(cmd, hostInbox+"/.incoming"):
-		s.file = []byte(spec.Stdin)
+		self.file = []byte(spec.Stdin)
 		return engine.Result{}, nil
 	case strings.HasSuffix(cmd, "systemctl start config-auto-update"):
 		return engine.Result{}, nil
 	case cmd == "sudo -n cat "+hostDeliveryRecord:
-		etag := s.etag
+		etag := self.etag
 		if etag == "" {
-			sum := sha256.Sum256(s.file)
+			sum := sha256.Sum256(self.file)
 			etag = hex.EncodeToString(sum[:])
 		}
 		return engine.Result{Stdout: "etag=\"" + etag + "\"\nsource=local\nseq=1\nnot_after=2026-12-16T12:00:00Z\n"}, nil
 	case cmd == "cat /etc/org/revision":
-		return engine.Result{Stdout: s.revision + "\n"}, nil
+		return engine.Result{Stdout: self.revision + "\n"}, nil
 	case strings.Contains(cmd, "journalctl"):
 		return engine.Result{Stdout: "the sync's log\n"}, nil
 	}

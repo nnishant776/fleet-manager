@@ -38,15 +38,15 @@ type Starter interface {
 // StartError is a child that ended before it was ready, with what it said.
 type StartError struct{ Result Result }
 
-func (e *StartError) Error() string {
-	msg := strings.TrimSpace(e.Result.Stderr)
+func (self *StartError) Error() string {
+	msg := strings.TrimSpace(self.Result.Stderr)
 	if i := strings.IndexByte(msg, '\n'); i >= 0 {
 		msg = msg[:i]
 	}
 	if msg == "" {
-		return fmt.Sprintf("it ended with code %d before it was ready", e.Result.Code)
+		return fmt.Sprintf("it ended with code %d before it was ready", self.Result.Code)
 	}
-	return fmt.Sprintf("it ended with code %d before it was ready: %s", e.Result.Code, msg)
+	return fmt.Sprintf("it ended with code %d before it was ready: %s", self.Result.Code, msg)
 }
 
 // ReadyWithin is how long Start waits for a child's Ready path: long enough
@@ -56,7 +56,7 @@ var ReadyWithin = 2 * time.Minute
 // Start starts the command as a child of this process that ends when the
 // process does (childAttrs). With s.Ready set it returns once that path
 // exists, or fails if the child ends first, or ReadyWithin passes.
-func (Exec) Start(s Spec) (Child, error) {
+func (self Exec) Start(s Spec) (Child, error) {
 	cmd := exec.Command(s.Name, s.Args...)
 	cmd.Dir = s.Dir
 	fileEnv, files, err := hiddenFiles(s.HiddenFiles)
@@ -115,29 +115,29 @@ type process struct {
 	done chan struct{}
 }
 
-func (c *process) Pid() int { return c.cmd.Process.Pid }
+func (self *process) Pid() int { return self.cmd.Process.Pid }
 
-func (c *process) Exited() bool {
+func (self *process) Exited() bool {
 	select {
-	case <-c.done:
+	case <-self.done:
 		return true
 	default:
 		return false
 	}
 }
 
-func (c *process) Stop() error {
-	if c.Exited() {
+func (self *process) Stop() error {
+	if self.Exited() {
 		return nil
 	}
-	if err := c.cmd.Process.Signal(syscall.SIGTERM); err != nil && !c.Exited() {
+	if err := self.cmd.Process.Signal(syscall.SIGTERM); err != nil && !self.Exited() {
 		return err
 	}
 	select {
-	case <-c.done:
+	case <-self.done:
 	case <-time.After(5 * time.Second):
-		_ = c.cmd.Process.Kill()
-		<-c.done
+		_ = self.cmd.Process.Kill()
+		<-self.done
 	}
 	return nil
 }
@@ -148,12 +148,12 @@ type capped struct {
 	max int
 }
 
-func (c *capped) Write(p []byte) (int, error) {
-	if room := c.max - c.Len(); room > 0 {
+func (self *capped) Write(p []byte) (int, error) {
+	if room := self.max - self.Len(); room > 0 {
 		if len(p) > room {
-			c.Buffer.Write(p[:room])
+			self.Buffer.Write(p[:room])
 		} else {
-			c.Buffer.Write(p)
+			self.Buffer.Write(p)
 		}
 	}
 	return len(p), nil

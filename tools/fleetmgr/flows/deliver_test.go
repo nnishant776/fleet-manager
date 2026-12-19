@@ -18,9 +18,9 @@ import (
 // runs everything else for real.
 type nixStub struct{ settings string }
 
-func (n nixStub) Run(ctx context.Context, s engine.Spec) (engine.Result, error) {
+func (self nixStub) Run(ctx context.Context, s engine.Spec) (engine.Result, error) {
 	if s.Name == "nix" {
-		return engine.Result{Stdout: n.settings}, nil
+		return engine.Result{Stdout: self.settings}, nil
 	}
 	return engine.Exec{}.Run(ctx, s)
 }
@@ -34,23 +34,23 @@ func needTools(t *testing.T, tools ...string) {
 	}
 }
 
-func (f *dlFixture) openFile(body []byte) map[string]string {
-	f.t.Helper()
-	dir := f.t.TempDir()
+func (self *dlFixture) openFile(body []byte) map[string]string {
+	self.t.Helper()
+	dir := self.t.TempDir()
 	sealed, padded, plain := filepath.Join(dir, "b.age"), filepath.Join(dir, "b.padded"), filepath.Join(dir, "b.bundle")
 	os.WriteFile(sealed, body, 0o600)
-	if out, err := exec.Command("age", "-d", "-i", f.bundleKey, "-o", padded, sealed).CombinedOutput(); err != nil {
-		f.t.Fatalf("desk1's bundle key cannot decrypt it: %v\n%s", err, out)
+	if out, err := exec.Command("age", "-d", "-i", self.bundleKey, "-o", padded, sealed).CombinedOutput(); err != nil {
+		self.t.Fatalf("desk1's bundle key cannot decrypt it: %v\n%s", err, out)
 	}
 	data, _ := os.ReadFile(padded)
 	bundle, err := delivery.Unpad(data)
 	if err != nil {
-		f.t.Fatalf("the padding: %v", err)
+		self.t.Fatalf("the padding: %v", err)
 	}
 	os.WriteFile(plain, bundle, 0o600)
-	f.git("", "init", "-q", "--bare", filepath.Join(dir, "r.git"))
+	self.git("", "init", "-q", "--bare", filepath.Join(dir, "r.git"))
 	refs := map[string]string{}
-	for _, line := range strings.Split(f.git(filepath.Join(dir, "r.git"), "bundle", "list-heads", plain), "\n") {
+	for _, line := range strings.Split(self.git(filepath.Join(dir, "r.git"), "bundle", "list-heads", plain), "\n") {
 		obj, ref, _ := strings.Cut(line, " ")
 		refs[ref] = obj
 	}
@@ -70,9 +70,9 @@ func withStore(t *testing.T, srv *httptest.Server) {
 // exactly desk1's refs, encrypts it to desk1 alone and uploads it, signed;
 type sshStub struct{ last string }
 
-func (s sshStub) Run(ctx context.Context, spec engine.Spec) (engine.Result, error) {
+func (self sshStub) Run(ctx context.Context, spec engine.Spec) (engine.Result, error) {
 	if spec.Name == "ssh" {
-		return engine.Result{Stdout: s.last}, nil
+		return engine.Result{Stdout: self.last}, nil
 	}
 	return engine.Exec{}.Run(ctx, spec)
 }
@@ -81,17 +81,17 @@ func (s sshStub) Run(ctx context.Context, spec engine.Spec) (engine.Result, erro
 
 // padded checks a file's plaintext is padded as deliver pads it: the line,
 // the bundle, then zeros to its Padmé size, at least 64 KiB.
-func (f *dlFixture) padded(body []byte) {
-	f.t.Helper()
-	sealed := filepath.Join(f.t.TempDir(), "b.age")
+func (self *dlFixture) padded(body []byte) {
+	self.t.Helper()
+	sealed := filepath.Join(self.t.TempDir(), "b.age")
 	os.WriteFile(sealed, body, 0o600)
-	plain, err := exec.Command("age", "-d", "-i", f.bundleKey, sealed).Output()
+	plain, err := exec.Command("age", "-d", "-i", self.bundleKey, sealed).Output()
 	if err != nil {
-		f.t.Fatalf("desk1's bundle key cannot decrypt it: %v", err)
+		self.t.Fatalf("desk1's bundle key cannot decrypt it: %v", err)
 	}
 	b, err := delivery.Unpad(plain)
 	if err != nil || int64(len(plain)) != delivery.PaddedSize(int64(len(b))) || len(plain) < delivery.PadFloor {
-		f.t.Errorf("the plaintext is %d bytes for a bundle of %d: %v", len(plain), len(b), err)
+		self.t.Errorf("the plaintext is %d bytes for a bundle of %d: %v", len(plain), len(b), err)
 	}
 }
 

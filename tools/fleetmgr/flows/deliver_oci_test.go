@@ -28,15 +28,15 @@ type ociStub struct {
 	ghFails  bool
 }
 
-func (s ociStub) Run(ctx context.Context, spec engine.Spec) (engine.Result, error) {
+func (self ociStub) Run(ctx context.Context, spec engine.Spec) (engine.Result, error) {
 	switch spec.Name {
 	case "nix":
-		return engine.Result{Stdout: s.settings}, nil
+		return engine.Result{Stdout: self.settings}, nil
 	case "gh":
-		s.mu.Lock()
-		*s.gh = append(*s.gh, spec.Args)
-		s.mu.Unlock()
-		if s.ghFails {
+		self.mu.Lock()
+		*self.gh = append(*self.gh, spec.Args)
+		self.mu.Unlock()
+		if self.ghFails {
 			return engine.Result{Stderr: "HTTP 404: workflow deliver.yml not found"}, errors.New("exit status 1")
 		}
 		return engine.Result{}, nil
@@ -79,25 +79,25 @@ func newOCIRun(t *testing.T) (*dlFixture, *ociRun) {
 	return f, &ociRun{f: f, reg: reg}
 }
 
-func (o *ociRun) deliver(flags map[string]string) error {
-	f := o.f
+func (self *ociRun) deliver(flags map[string]string) error {
+	f := self.f
 	f.t.Helper()
 	f.out.Reset()
-	s := map[string]any{"url": o.reg.Address(), "id": dlID, "windowDays": 14, "secretsUrl": nil}
-	if o.maxBytes > 0 {
-		s["maxBytes"] = o.maxBytes
+	s := map[string]any{"url": self.reg.Address(), "id": dlID, "windowDays": 14, "secretsUrl": nil}
+	if self.maxBytes > 0 {
+		s["maxBytes"] = self.maxBytes
 	}
 	settings, _ := json.Marshal(map[string]any{"desk1": s})
-	if o.leaving {
+	if self.leaving {
 		settings = []byte(`{"desk1":null}`)
-	} else if o.settings != "" {
-		settings = []byte(o.settings)
+	} else if self.settings != "" {
+		settings = []byte(self.settings)
 	}
 	x := f.ctx()
-	stub := ociStub{settings: string(settings), mu: &o.mu, gh: &o.gh, ghFails: o.ghFails}
+	stub := ociStub{settings: string(settings), mu: &self.mu, gh: &self.gh, ghFails: self.ghFails}
 	x.Runner = stub
-	if o.wrap != nil {
-		x.Runner = o.wrap(stub)
+	if self.wrap != nil {
+		x.Runner = self.wrap(stub)
 	}
 	x.LookPath = func(tool string) (string, error) {
 		if tool == "nix" || tool == "gh" {
@@ -118,16 +118,16 @@ func (o *ociRun) deliver(flags map[string]string) error {
 
 // githubOrigin makes the inventory's origin a GitHub address, which git
 // rewrites to the fixture's bare repository.
-func (f *dlFixture) githubOrigin() {
-	f.git(f.inv, "remote", "set-url", "origin", "https://github.com/example-org/inventory")
-	f.git(f.inv, "config", "url."+f.invAddr+".insteadOf", "https://github.com/example-org/inventory")
+func (self *dlFixture) githubOrigin() {
+	self.git(self.inv, "remote", "set-url", "origin", "https://github.com/example-org/inventory")
+	self.git(self.inv, "config", "url."+self.invAddr+".insteadOf", "https://github.com/example-org/inventory")
 }
 
-func (o *ociRun) newest(t *testing.T) ocitest.Version {
+func (self *ociRun) newest(t *testing.T) ocitest.Version {
 	t.Helper()
-	vs := o.reg.Versions(dlID)
+	vs := self.reg.Versions(dlID)
 	if len(vs) == 0 {
-		t.Fatalf("the registry has no version\n%s\n%v", o.f.out, o.reg.Log())
+		t.Fatalf("the registry has no version\n%s\n%v", self.f.out, self.reg.Log())
 	}
 	return vs[len(vs)-1]
 }

@@ -87,8 +87,8 @@ type SignerKey struct {
 	Fingerprint string // SHA256:…, as ssh-keygen -l prints it
 }
 
-func (k SignerKey) String() string {
-	return k.Label + " " + k.Type + " " + k.Fingerprint
+func (self SignerKey) String() string {
+	return self.Label + " " + self.Type + " " + self.Fingerprint
 }
 
 // keyType is the type of a key an allowed_signers line may hold: the classic

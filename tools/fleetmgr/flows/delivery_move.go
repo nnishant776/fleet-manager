@@ -269,17 +269,17 @@ func syncToNewRegistry(x *engine.Ctx) error {
 // configuration its last delivery from its old registry carries. A sync
 // that found no file at the new registry yet is what a switched host's sync
 // finds, and is no gap.
-func (s hostDelivery) moveGaps(host string, tag *delivery.Tag) []string {
+func (self hostDelivery) moveGaps(host string, tag *delivery.Tag) []string {
 	var g []string
 	m := tag.Manifest
-	if s.accepted != m.Config {
-		g = append(g, "its configuration is at "+orNothing(s.accepted)+", not at "+m.Config+", the commit its last delivery names")
+	if self.accepted != m.Config {
+		g = append(g, "its configuration is at "+orNothing(self.accepted)+", not at "+m.Config+", the commit its last delivery names")
 	}
-	if s.acceptedHost != m.Secrets {
-		g = append(g, "its secrets are at "+orNothing(s.acceptedHost)+", not at "+m.Secrets+", the commit its last delivery names")
+	if self.acceptedHost != m.Secrets {
+		g = append(g, "its secrets are at "+orNothing(self.acceptedHost)+", not at "+m.Secrets+", the commit its last delivery names")
 	}
-	if s.notice != "" && s.notice != "delivery-missing" {
-		g = append(g, "its sync has a notice, "+s.notice+", which fleetmgr host check "+host+" shows")
+	if self.notice != "" && self.notice != "delivery-missing" {
+		g = append(g, "its sync has a notice, "+self.notice+", which fleetmgr host check "+host+" shows")
 	}
 	return g
 }

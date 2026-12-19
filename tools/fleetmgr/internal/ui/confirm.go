@@ -25,58 +25,58 @@ type confirmModel struct {
 
 // confirmOpen opens the confirmation for the form's values, and has the
 // plan worked out.
-func (m *menuModel) confirmOpen() tea.Cmd {
-	f := m.form
+func (self *menuModel) confirmOpen() tea.Cmd {
+	f := self.form
 	c := &confirmModel{form: f, answers: f.answers()}
 	c.line = f.form.Line(c.answers)
-	m.confirm = c
+	self.confirm = c
 	id, given, form := f.id, maps.Clone(f.given), f.form
 	return func() tea.Msg { return planMsg{id: id, plan: form.Plan(given)} }
 }
 
-func (m *menuModel) confirmKey(k string) tea.Cmd {
-	c := m.confirm
+func (self *menuModel) confirmKey(k string) tea.Cmd {
+	c := self.confirm
 	switch k {
 	case "ctrl+c", "q":
-		return m.quit()
+		return self.quit()
 	case "esc", "n", "b", "backspace":
-		m.confirm = nil
+		self.confirm = nil
 	case "left", "right", "tab", "shift+tab", "h", "l":
 		c.back = !c.back
 	case "y", "r":
 		c.back = false
-		return m.confirmed()
+		return self.confirmed()
 	case "enter", " ", "space":
 		if c.back {
-			m.confirm = nil
+			self.confirm = nil
 			return nil
 		}
-		return m.confirmed()
+		return self.confirmed()
 	case "up", "k":
 		c.top = max(c.top-1, 0)
 	case "down", "j":
 		c.top++
 	case "pgup", "ctrl+u":
-		c.top = max(c.top-m.height/2, 0)
+		c.top = max(c.top-self.height/2, 0)
 	case "pgdown", "ctrl+d":
-		c.top += m.height / 2
+		c.top += self.height / 2
 	}
 	return nil
 }
 
-func (m *menuModel) confirmed() tea.Cmd {
-	c := m.confirm
-	m.choice = &MenuChoice{Node: c.form.node, Answers: c.answers}
-	m.done = true
+func (self *menuModel) confirmed() tea.Cmd {
+	c := self.confirm
+	self.choice = &MenuChoice{Node: c.form.node, Answers: c.answers}
+	self.done = true
 	return tea.Quit
 }
 
 // confirmLines is what the confirmation says, before its buttons.
-func (m *menuModel) confirmLines(w int) []string {
-	c := m.confirm
+func (self *menuModel) confirmLines(w int) []string {
+	c := self.confirm
 	bold := lipgloss.NewStyle().Bold(true)
 	dim := lipgloss.NewStyle().Foreground(Dim)
-	accent := lipgloss.NewStyle().Foreground(m.look.Accent()).Bold(true)
+	accent := lipgloss.NewStyle().Foreground(self.look.Accent()).Bold(true)
 	hang := func(first, rest, text string) []string {
 		var out []string
 		for n, l := range wrap(text, max(w-ansi.StringWidth(first), 1)) {
@@ -98,7 +98,7 @@ func (m *menuModel) confirmLines(w int) []string {
 	}
 	lines = append(lines, "", " "+bold.Render("Its steps"))
 	if c.plan == nil {
-		return append(lines, dim.Render("   working them out"+m.look.Glyphs().Ellipsis))
+		return append(lines, dim.Render("   working them out"+self.look.Glyphs().Ellipsis))
 	}
 	digits := len(strconv.Itoa(len(c.plan.Steps)))
 	for n, s := range c.plan.Steps {
@@ -123,13 +123,13 @@ func (m *menuModel) confirmLines(w int) []string {
 	return lines
 }
 
-func (m *menuModel) renderConfirm() string {
-	c := m.confirm
+func (self *menuModel) renderConfirm() string {
+	c := self.confirm
 	bold := lipgloss.NewStyle().Bold(true)
 	dim := lipgloss.NewStyle().Foreground(Dim)
-	h := max(m.height-2, 5)
-	iw := max(m.width-2, 1)
-	all := m.confirmLines(iw)
+	h := max(self.height-2, 5)
+	iw := max(self.width-2, 1)
+	all := self.confirmLines(iw)
 	// The buttons stay at the bottom of the panel; what is above scrolls.
 	room := max(h-2-2, 1)
 	c.top = min(c.top, max(len(all)-room, 0))
@@ -139,22 +139,22 @@ func (m *menuModel) renderConfirm() string {
 	}
 	button := func(label string, focused bool) string {
 		if focused {
-			return m.look.Highlight(m.dark()).Render(" " + label + " ")
+			return self.look.Highlight(self.dark()).Render(" " + label + " ")
 		}
 		return "[" + label + "]"
 	}
 	body = append(body, "", "   "+button("Run", !c.back)+"   "+button("Back", c.back))
-	lines := []string{bold.Render(padRight(ansi.Truncate(m.formCrumbs(), m.width, ""), m.width))}
-	lines = append(lines, m.panel("Run "+c.form.node.Label+"?", body, m.width, h, true)...)
+	lines := []string{bold.Render(padRight(ansi.Truncate(self.formCrumbs(), self.width, ""), self.width))}
+	lines = append(lines, self.panel("Run "+c.form.node.Label+"?", body, self.width, h, true)...)
 	act := "enter run"
 	if c.back {
 		act = "enter back"
 	}
-	hints := []hint{{act, 0}, {m.ascii("← →", "left/right") + " choose", 1}, {"y run", 3}, {"esc back", 0}}
+	hints := []hint{{act, 0}, {self.ascii("← →", "left/right") + " choose", 1}, {"y run", 3}, {"esc back", 0}}
 	if len(all) > room {
 		hints = append(hints, hint{"pgup/pgdn scroll", 2})
 	}
 	hints = append(hints, hint{"q quit", 0})
-	lines = append(lines, dim.Render(padRight(m.fitHints(hints), m.width)))
-	return m.finish(lines)
+	lines = append(lines, dim.Render(padRight(self.fitHints(hints), self.width)))
+	return self.finish(lines)
 }

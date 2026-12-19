@@ -12,9 +12,9 @@ import (
 // Files is every page whose links are checked, by path: the book's pages as
 // they will be, the guide's other Markdown files as they are, and the README
 // above the guide. SUMMARY.md is left out: its entries are checked as entries.
-func (b *Book) Files() (map[string]string, error) {
+func (self *Book) Files() (map[string]string, error) {
 	files := map[string]string{}
-	entries, err := os.ReadDir(b.Dir)
+	entries, err := os.ReadDir(self.Dir)
 	if err != nil {
 		return nil, err
 	}
@@ -22,16 +22,16 @@ func (b *Book) Files() (map[string]string, error) {
 		if e.IsDir() || !strings.HasSuffix(e.Name(), ".md") || e.Name() == Summary {
 			continue
 		}
-		text, err := os.ReadFile(filepath.Join(b.Dir, e.Name()))
+		text, err := os.ReadFile(filepath.Join(self.Dir, e.Name()))
 		if err != nil {
 			return nil, err
 		}
-		files[filepath.Join(b.Dir, e.Name())] = string(text)
+		files[filepath.Join(self.Dir, e.Name())] = string(text)
 	}
-	for name, text := range b.Pages {
-		files[filepath.Join(b.Dir, name)] = text
+	for name, text := range self.Pages {
+		files[filepath.Join(self.Dir, name)] = text
 	}
-	readme := filepath.Join(filepath.Dir(b.Dir), "README.md")
+	readme := filepath.Join(filepath.Dir(self.Dir), "README.md")
 	if text, err := os.ReadFile(readme); err == nil {
 		files[readme] = string(text)
 	}

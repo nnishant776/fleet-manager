@@ -295,32 +295,32 @@ func deliverCheckSource(x *engine.Ctx) error {
 }
 
 // refsOf are the refs h's bundle holds, as this run would build it.
-func (r *deliveryRun) refsOf(h *deliveryHost) map[string]string {
+func (self *deliveryRun) refsOf(h *deliveryHost) map[string]string {
 	return delivery.BundleRefs(h.name, h.config, h.secrets, h.tagObj, h.users)
 }
 
 // checkRegistries asks each registry, once, which of its hosts' newest versions
 // hold other content than this run would push.
-func (r *deliveryRun) checkRegistries() error {
-	x := r.x
+func (self *deliveryRun) checkRegistries() error {
+	x := self.x
 	byRegistry := map[string][]*deliveryHost{}
 	var registries []string
-	for _, h := range r.live() {
-		h.contentID = delivery.ContentID(r.refsOf(h), h.recipient)
+	for _, h := range self.live() {
+		h.contentID = delivery.ContentID(self.refsOf(h), h.recipient)
 		if _, ok := byRegistry[h.settings.URL]; !ok {
 			registries = append(registries, h.settings.URL)
 		}
 		byRegistry[h.settings.URL] = append(byRegistry[h.settings.URL], h)
 	}
 	if x.Options.DryRun {
-		for _, h := range r.live() {
+		for _, h := range self.live() {
 			h.outcome, h.reason = "dry", "dry run: the registry is not asked, and nothing is pushed"
 		}
 		x.UI.Skip("dry run: the registries are not asked")
 		return nil
 	}
 	for _, base := range registries {
-		if err := r.checkRegistry(base, byRegistry[base]); err != nil {
+		if err := self.checkRegistry(base, byRegistry[base]); err != nil {
 			return err
 		}
 	}
@@ -329,10 +329,10 @@ func (r *deliveryRun) checkRegistries() error {
 
 // uploadAll builds, encrypts and pushes the bundle of each host that
 // changed.
-func (r *deliveryRun) uploadAll() error {
-	x := r.x
+func (self *deliveryRun) uploadAll() error {
+	x := self.x
 	var hosts []*deliveryHost
-	for _, h := range r.live() {
+	for _, h := range self.live() {
 		if h.upload {
 			hosts = append(hosts, h)
 		}
@@ -342,34 +342,34 @@ func (r *deliveryRun) uploadAll() error {
 		return nil
 	}
 	for _, h := range hosts {
-		body, err := r.build(h)
+		body, err := self.build(h)
 		if err != nil {
 			if x.Context.Err() != nil || errors.Is(err, engine.ErrStopped) {
 				return err
 			}
-			r.fail(h, err)
+			self.fail(h, err)
 			continue
 		}
-		if err := r.pushOCI(h, body); err != nil {
+		if err := self.pushOCI(h, body); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-func (r *deliveryRun) cleanup() {
-	for _, c := range r.cleanups {
+func (self *deliveryRun) cleanup() {
+	for _, c := range self.cleanups {
 		c()
 	}
-	r.cleanups = nil
+	self.cleanups = nil
 }
 
 // build makes h's bundle in a fresh bare repository, with exactly its refs and
 // their full history, checks it, and encrypts it to the host. It returns the
 // encrypted file.
-func (r *deliveryRun) build(h *deliveryHost) ([]byte, error) {
-	x := r.x
-	for _, dir := range []string{r.flake, h.repo} {
+func (self *deliveryRun) build(h *deliveryHost) ([]byte, error) {
+	x := self.x
+	for _, dir := range []string{self.flake, h.repo} {
 		if out, _ := engine.Silently(x, nil, "git", "-C", dir, "rev-parse", "--is-shallow-repository"); out == "true" {
 			return nil, fmt.Errorf("%s is a shallow clone, and a bundle needs the full history: fetch the rest (git -C %s fetch --unshallow)", dir, dir)
 		}
@@ -381,7 +381,7 @@ func (r *deliveryRun) build(h *deliveryHost) ([]byte, error) {
 	defer os.RemoveAll(dir)
 	bare, file := filepath.Join(dir, "scratch.git"), filepath.Join(dir, h.name+".bundle")
 	// The scratch repository fetches from the two by path, from where it is.
-	inventory, err := filepath.Abs(r.flake)
+	inventory, err := filepath.Abs(self.flake)
 	if err != nil {
 		return nil, err
 	}
@@ -400,7 +400,7 @@ func (r *deliveryRun) build(h *deliveryHost) ([]byte, error) {
 	// The manifest this run delivers with, which is origin's unless this run
 	// signed one it could not push (deliver_local.go), under a ref of its own
 	// to fetch from.
-	if _, err := gitRead(r.flake, "update-ref", "refs/fleet/build/"+h.name, h.tagObj).OK("noted the manifest it is built with").Run(x); err != nil {
+	if _, err := gitRead(self.flake, "update-ref", "refs/fleet/build/"+h.name, h.tagObj).OK("noted the manifest it is built with").Run(x); err != nil {
 		return nil, err
 	}
 	if err := fetch(inventory, "refs/remotes/origin/host/"+h.name+":"+delivery.ConfigRef,
@@ -414,7 +414,7 @@ func (r *deliveryRun) build(h *deliveryHost) ([]byte, error) {
 	if err := fetch(secretsRepo, specs...); err != nil {
 		return nil, err
 	}
-	want := r.refsOf(h)
+	want := self.refsOf(h)
 	var names []string
 	for ref := range want {
 		names = append(names, ref)
@@ -444,7 +444,7 @@ func (r *deliveryRun) build(h *deliveryHost) ([]byte, error) {
 	if err := completeBundle(file); err != nil {
 		return nil, err
 	}
-	return r.seal(h, file)
+	return self.seal(h, file)
 }
 
 // seal encrypts the bundle at file to h alone, padded (internal/delivery,
@@ -452,8 +452,8 @@ func (r *deliveryRun) build(h *deliveryHost) ([]byte, error) {
 // to its padded size. When that would make the file larger than the host
 // takes (conf.fleet.delivery.maxBytes), it is sealed without the zeros; when
 // even that is, the host would refuse it, and so does this.
-func (r *deliveryRun) seal(h *deliveryHost, file string) ([]byte, error) {
-	x := r.x
+func (self *deliveryRun) seal(h *deliveryHost, file string) ([]byte, error) {
+	x := self.x
 	limit := h.settings.MaxBytes
 	if limit <= 0 {
 		limit = defaultMaxBytes
@@ -571,11 +571,11 @@ const eightMiB = 8 << 20
 
 // report says, per host, what became of it, and ends the run with 0, 2 for a
 // host skipped, or 1 for one that failed.
-func (r *deliveryRun) report() error {
-	x := r.x
+func (self *deliveryRun) report() error {
+	x := self.x
 	skipped, failed := 0, 0
 	var lines []string
-	for _, h := range r.hosts {
+	for _, h := range self.hosts {
 		switch h.outcome {
 		case "delivered":
 			line := fmt.Sprintf("%s: delivered %d %d", h.name, h.seq, h.size)
@@ -593,7 +593,7 @@ func (r *deliveryRun) report() error {
 			}
 			lines = append(lines, line)
 		case "workflow":
-			line := h.name + ": left to the inventory's workflow, started on " + r.workflowRepo
+			line := h.name + ": left to the inventory's workflow, started on " + self.workflowRepo
 			if h.leaving {
 				line += ", for its last delivery: it moves back to the forge"
 			}
@@ -603,13 +603,13 @@ func (r *deliveryRun) report() error {
 			if h.leaving {
 				line += ", its last: it moves back to the forge"
 			}
-			lines = append(lines, line+r.pendingNote(h))
+			lines = append(lines, line+self.pendingNote(h))
 		case "sent":
 			line := fmt.Sprintf("%s: delivered over SSH %d, and it took it", h.name, h.size)
 			if h.leaving {
 				line += ", its last: it moves back to the forge"
 			}
-			lines = append(lines, line+r.pendingNote(h))
+			lines = append(lines, line+self.pendingNote(h))
 		case "none":
 		case "moved":
 			lines = append(lines, h.name+": moved back to the forge, and its manifest delivery/"+h.name+" is removed")
@@ -632,9 +632,9 @@ func (r *deliveryRun) report() error {
 	}
 	switch {
 	case failed > 0:
-		return fmt.Errorf("%d of %d hosts failed", failed, len(r.hosts))
+		return fmt.Errorf("%d of %d hosts failed", failed, len(self.hosts))
 	case skipped > 0:
-		return &ExitError{Code: 2, Err: fmt.Errorf("%d of %d hosts were skipped", skipped, len(r.hosts))}
+		return &ExitError{Code: 2, Err: fmt.Errorf("%d of %d hosts were skipped", skipped, len(self.hosts))}
 	}
 	return nil
 }
@@ -645,29 +645,29 @@ type ExitError struct {
 	Err  error
 }
 
-func (e *ExitError) Error() string { return e.Err.Error() }
-func (e *ExitError) Unwrap() error { return e.Err }
+func (self *ExitError) Error() string { return self.Err.Error() }
+func (self *ExitError) Unwrap() error { return self.Err }
 
 // ExitCode is the status fleetmgr exits with.
-func (e *ExitError) ExitCode() int { return e.Code }
+func (self *ExitError) ExitCode() int { return self.Code }
 
 // deliverHosts is the whole of deliver from Go, for publish: the manifests,
 // the check, the uploads and the lines, for hosts already chosen.
-func (r *deliveryRun) deliverHosts() error {
-	if err := r.fetchAll(); err != nil {
+func (self *deliveryRun) deliverHosts() error {
+	if err := self.fetchAll(); err != nil {
 		return err
 	}
-	if err := r.manifests(); err != nil {
+	if err := self.manifests(); err != nil {
 		return err
 	}
-	if err := r.checkRegistries(); err != nil {
+	if err := self.checkRegistries(); err != nil {
 		return err
 	}
-	if err := r.uploadAll(); err != nil {
+	if err := self.uploadAll(); err != nil {
 		return err
 	}
-	if err := r.startWorkflow(); err != nil {
+	if err := self.startWorkflow(); err != nil {
 		return err
 	}
-	return r.report()
+	return self.report()
 }

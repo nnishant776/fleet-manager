@@ -23,16 +23,16 @@ type proofHost struct {
 	syncs  *int
 }
 
-func (h proofHost) Run(ctx context.Context, spec engine.Spec) (engine.Result, error) {
+func (self proofHost) Run(ctx context.Context, spec engine.Spec) (engine.Result, error) {
 	if spec.Name != "ssh" {
 		return engine.Exec{}.Run(ctx, spec)
 	}
 	script := spec.Args[len(spec.Args)-1]
 	switch {
 	case strings.Contains(script, "accepted_host="):
-		return engine.Result{Stdout: h.answer(*h.syncs)}, nil
+		return engine.Result{Stdout: self.answer(*self.syncs)}, nil
 	case strings.Contains(script, "systemctl start config-auto-update"):
-		*h.syncs++
+		*self.syncs++
 	}
 	return engine.Result{}, nil
 }
@@ -72,29 +72,29 @@ func newProofRun(t *testing.T) *proofRun {
 	return p
 }
 
-func (p *proofRun) ctx(answer func(int) string) *engine.Ctx {
-	p.f.out.Reset()
-	x := p.f.ctx()
-	x.Runner = proofHost{answer: answer, syncs: &p.syncs}
-	x.Values["flake"], x.Values["host"], x.Values["user"], x.Values["address"] = p.f.inv, "desk1", "support", "desk1"
+func (self *proofRun) ctx(answer func(int) string) *engine.Ctx {
+	self.f.out.Reset()
+	x := self.f.ctx()
+	x.Runner = proofHost{answer: answer, syncs: &self.syncs}
+	x.Values["flake"], x.Values["host"], x.Values["user"], x.Values["address"] = self.f.inv, "desk1", "support", "desk1"
 	return x
 }
 
 // taken is the host's answer once it took the delivery: the registry's file
 // etag, under the manifest, its commits accepted, no notice.
-func (p *proofRun) taken(etag string) string {
-	m := p.tag.Manifest
+func (self *proofRun) taken(etag string) string {
+	m := self.tag.Manifest
 	return "origin=" + deliveryMirror + "\n" +
 		"last.etag=\"" + etag + "\"\nlast.seq=1\nlast.not_after=" + delivery.FormatTime(m.NotAfter) + "\n" +
-		"last.tagger_date=" + delivery.FormatTime(p.tag.Tagger) + "\nlast.format=1\nlast.source=registry\n" +
+		"last.tagger_date=" + delivery.FormatTime(self.tag.Tagger) + "\nlast.format=1\nlast.source=registry\n" +
 		"accepted=" + m.Config + "\naccepted_host=" + m.Secrets + "\nnotice=\n" +
 		"key_file=secrets_deploy_key\nkey_file=config_deploy_key\n"
 }
 
 // onForge is the host's answer before its first delivery: it runs the
 // configuration with the registry, taken from the forge.
-func (p *proofRun) onForge() string {
-	m := p.tag.Manifest
+func (self *proofRun) onForge() string {
+	m := self.tag.Manifest
 	return "origin=ssh://git@forge/srv/inventory.git\naccepted=" + m.Config + "\naccepted_host=" + m.Secrets + "\nnotice=\n" +
 		"key_file=secrets_deploy_key\n"
 }
@@ -165,7 +165,7 @@ func TestTheProofStopsWithTheKeysKept(t *testing.T) {
 
 // laterVersion puts a version of desk1's tag at the registry under a manifest
 // signed at when, with a layer of its own, and returns that layer's digest.
-func (p *proofRun) laterVersion(t *testing.T, when time.Time, seq int64, fill byte) string {
+func (self *proofRun) laterVersion(t *testing.T, when time.Time, seq int64, fill byte) string {
 	t.Helper()
 	digest := hex.EncodeToString(bytes.Repeat([]byte{fill}, 32))
 	layer := delivery.Descriptor{MediaType: delivery.OCILayerType, Digest: "sha256:" + digest, Size: 1 << 16}
@@ -173,7 +173,7 @@ func (p *proofRun) laterVersion(t *testing.T, when time.Time, seq int64, fill by
 	if err != nil {
 		t.Fatal(err)
 	}
-	p.o.reg.Put(dlID, m)
+	self.o.reg.Put(dlID, m)
 	return digest
 }
 

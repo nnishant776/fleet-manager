@@ -52,8 +52,8 @@ func SetValue(s Spot, text string) (Edit, error) {
 // Insert adds path = value; (value already Nix text) to the file: into the
 // deepest plain attribute set that a binding of a part of the path holds, or
 // the module's own set, before its closing brace. nixfmt lays it out after.
-func (f *File) Insert(path []string, valueText string) (Edit, error) {
-	set, rest, err := f.insertionSet(path)
+func (self *File) Insert(path []string, valueText string) (Edit, error) {
+	set, rest, err := self.insertionSet(path)
 	if err != nil {
 		return Edit{}, err
 	}
@@ -64,9 +64,9 @@ func (f *File) Insert(path []string, valueText string) (Edit, error) {
 	at := closing.Start()
 	text := AttrPath(rest) + " = " + valueText + ";\n"
 	// On a line of its own, before the brace, keeping the brace's indentation.
-	ls := lineStart(f.Src, at)
-	if blank(f.Src[ls:at]) {
-		indent := string(f.Src[ls:at])
+	ls := lineStart(self.Src, at)
+	if blank(self.Src[ls:at]) {
+		indent := string(self.Src[ls:at])
 		return Edit{Start: ls, End: ls, Text: indent + "  " + text}, nil
 	}
 	return Edit{Start: at, End: at, Text: " " + strings.TrimRight(text, "\n") + " "}, nil
@@ -74,15 +74,15 @@ func (f *File) Insert(path []string, valueText string) (Edit, error) {
 
 // RemoveBinding deletes a binding: its lines when it has them to itself,
 // and the comment lines directly above it, which describe it.
-func (f *File) RemoveBinding(b Node) Edit {
+func (self *File) RemoveBinding(b Node) Edit {
 	start, end := b.Start(), b.End()
-	ls := lineStart(f.Src, start)
-	le := lineEnd(f.Src, end)
-	if blank(f.Src[ls:start]) && blank(f.Src[end:le]) {
+	ls := lineStart(self.Src, start)
+	le := lineEnd(self.Src, end)
+	if blank(self.Src[ls:start]) && blank(self.Src[end:le]) {
 		start, end = ls, le
 		for start > 0 {
-			prev := lineStart(f.Src, start-1)
-			line := strings.TrimSpace(string(f.Src[prev:start]))
+			prev := lineStart(self.Src, start-1)
+			line := strings.TrimSpace(string(self.Src[prev:start]))
 			if !strings.HasPrefix(line, "#") {
 				break
 			}
@@ -93,16 +93,16 @@ func (f *File) RemoveBinding(b Node) Edit {
 }
 
 // ListAppend adds an item (Nix text) at the end of a list written out.
-func (f *File) ListAppend(list Node, itemText string) (Edit, error) {
+func (self *File) ListAppend(list Node, itemText string) (Edit, error) {
 	list = list.Unparen()
 	if list.Kind() != "list_expression" {
 		return Edit{}, ErrNotEditable
 	}
 	closing := list.Token("]")
 	at := closing.Start()
-	ls := lineStart(f.Src, at)
-	if blank(f.Src[ls:at]) {
-		indent := string(f.Src[ls:at])
+	ls := lineStart(self.Src, at)
+	if blank(self.Src[ls:at]) {
+		indent := string(self.Src[ls:at])
 		return Edit{Start: ls, End: ls, Text: indent + "  " + itemText + "\n"}, nil
 	}
 	return Edit{Start: at, End: at, Text: itemText + " "}, nil
@@ -110,7 +110,7 @@ func (f *File) ListAppend(list Node, itemText string) (Edit, error) {
 
 // ListRemove deletes the list's elements equal to item, with the line each
 // had to itself.
-func (f *File) ListRemove(list Node, item any) ([]Edit, error) {
+func (self *File) ListRemove(list Node, item any) ([]Edit, error) {
 	list = list.Unparen()
 	if list.Kind() != "list_expression" {
 		return nil, ErrNotEditable
@@ -125,10 +125,10 @@ func (f *File) ListRemove(list Node, item any) ([]Edit, error) {
 			continue
 		}
 		start, end := e.Start(), e.End()
-		ls, le := lineStart(f.Src, start), lineEnd(f.Src, end)
-		if blank(f.Src[ls:start]) && blank(f.Src[end:le]) {
+		ls, le := lineStart(self.Src, start), lineEnd(self.Src, end)
+		if blank(self.Src[ls:start]) && blank(self.Src[end:le]) {
 			start, end = ls, le
-		} else if end < len(f.Src) && f.Src[end] == ' ' {
+		} else if end < len(self.Src) && self.Src[end] == ' ' {
 			end++
 		}
 		edits = append(edits, Edit{Start: start, End: end})
@@ -155,8 +155,8 @@ func Describe(file string, s Spot) string {
 // { name, ... }: put before a module that is a plain set. No edit when it
 // has it already, or takes its arguments as one name (args: …), which
 // fleetmgr does not change.
-func (f *File) EnsureArg(name string) (Edit, bool, error) {
-	top := f.Root().Field("expression").Unparen()
+func (self *File) EnsureArg(name string) (Edit, bool, error) {
+	top := self.Root().Field("expression").Unparen()
 	switch top.Kind() {
 	case "function_expression":
 		formals := top.Field("formals")

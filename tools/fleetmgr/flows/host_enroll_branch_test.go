@@ -42,7 +42,7 @@ var errExit = &exitError{}
 
 type exitError struct{}
 
-func (*exitError) Error() string { return "exited with code 128" }
+func (self *exitError) Error() string { return "exited with code 128" }
 
 func TestEnrollChecksTheBranchHoldsEverySecretTheConfigurationDeclares(t *testing.T) {
 	err, fake, out := checkBranch(t, map[string]string{

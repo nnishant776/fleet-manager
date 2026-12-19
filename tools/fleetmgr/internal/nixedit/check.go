@@ -22,9 +22,9 @@ type Tools struct {
 	err  error
 }
 
-func (t *Tools) run(stdin []byte, name string, args ...string) ([]byte, []byte, error) {
-	if t.Run != nil {
-		return t.Run(stdin, name, args...)
+func (self *Tools) run(stdin []byte, name string, args ...string) ([]byte, []byte, error) {
+	if self.Run != nil {
+		return self.Run(stdin, name, args...)
 	}
 	cmd := exec.Command(name, args...)
 	cmd.Stdin = bytes.NewReader(stdin)
@@ -36,15 +36,15 @@ func (t *Tools) run(stdin []byte, name string, args ...string) ([]byte, []byte, 
 
 // scratch is one private directory, the same for every check of a run, so
 // that relative paths in two versions of a file resolve alike.
-func (t *Tools) scratch() (string, error) {
-	t.once.Do(func() { t.dir, t.err = os.MkdirTemp("", "fleetmgr-nix-") })
-	return t.dir, t.err
+func (self *Tools) scratch() (string, error) {
+	self.once.Do(func() { self.dir, self.err = os.MkdirTemp("", "fleetmgr-nix-") })
+	return self.dir, self.err
 }
 
 // Close removes the scratch directory.
-func (t *Tools) Close() {
-	if t.dir != "" {
-		_ = os.RemoveAll(t.dir)
+func (self *Tools) Close() {
+	if self.dir != "" {
+		_ = os.RemoveAll(self.dir)
 	}
 }
 
@@ -54,13 +54,13 @@ type NixError struct {
 	Message string
 }
 
-func (e *NixError) Error() string {
-	return e.File + ": Nix cannot read it: " + e.Message
+func (self *NixError) Error() string {
+	return self.File + ": Nix cannot read it: " + self.Message
 }
 
 // nixParse is Nix's reading of src, in the scratch directory.
-func (t *Tools) nixParse(name string, src []byte) (string, error) {
-	dir, err := t.scratch()
+func (self *Tools) nixParse(name string, src []byte) (string, error) {
+	dir, err := self.scratch()
 	if err != nil {
 		return "", err
 	}
@@ -68,7 +68,7 @@ func (t *Tools) nixParse(name string, src []byte) (string, error) {
 	if err := os.WriteFile(p, src, 0o600); err != nil {
 		return "", err
 	}
-	out, errb, err := t.run(nil, "nix-instantiate", "--parse", p)
+	out, errb, err := self.run(nil, "nix-instantiate", "--parse", p)
 	if err != nil {
 		return "", &NixError{File: name, Message: nixMessage(errb, err)}
 	}
@@ -84,8 +84,8 @@ func nixMessage(stderr []byte, err error) string {
 }
 
 // Format is src as nixfmt lays it out.
-func (t *Tools) Format(name string, src []byte) ([]byte, error) {
-	out, errb, err := t.run(src, "nixfmt", "--filename", name)
+func (self *Tools) Format(name string, src []byte) ([]byte, error) {
+	out, errb, err := self.run(src, "nixfmt", "--filename", name)
 	if err != nil {
 		return nil, fmt.Errorf("%s: nixfmt: %s", name, nixMessage(errb, err))
 	}
@@ -101,8 +101,8 @@ func (t *Tools) Format(name string, src []byte) ([]byte, error) {
 //   - every path literal must be one Nix reads as a path (a//b is not).
 //
 // A disagreement is a refusal: a parser mistake cannot become a wrong edit.
-func (t *Tools) Read(name string, src []byte) (*File, error) {
-	want, err := t.nixParse(name, src)
+func (self *Tools) Read(name string, src []byte) (*File, error) {
+	want, err := self.nixParse(name, src)
 	if err != nil {
 		return nil, err
 	}
@@ -110,7 +110,7 @@ func (t *Tools) Read(name string, src []byte) (*File, error) {
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w; change it by hand", name, err)
 	}
-	if err := t.agree(name, f, want); err != nil {
+	if err := self.agree(name, f, want); err != nil {
 		return nil, err
 	}
 	return f, nil
@@ -119,11 +119,11 @@ func (t *Tools) Read(name string, src []byte) (*File, error) {
 // ErrDisagree is fleetmgr's parser reading a file differently from Nix.
 var ErrDisagree = errors.New("fleetmgr's parser and Nix read it differently")
 
-func (t *Tools) agree(name string, f *File, want string) error {
+func (self *Tools) agree(name string, f *File, want string) error {
 	if bad, ok := badPath(f.Root()); ok {
 		return fmt.Errorf("%s:%d: %w (the path %s); change it by hand", name, bad.Line(), ErrDisagree, bad.Text())
 	}
-	got, err := t.nixParse(name, Bracket(f))
+	got, err := self.nixParse(name, Bracket(f))
 	if err != nil || got != want {
 		return fmt.Errorf("%s: %w; change it by hand", name, ErrDisagree)
 	}
@@ -260,20 +260,20 @@ func lastToken(n Node) (int, bool) {
 //     changed no meaning;
 //   - laying it out again changes nothing;
 //   - fleetmgr's parser still agrees with Nix on it.
-func (t *Tools) Finish(name string, changed []byte) ([]byte, error) {
-	want, err := t.nixParse(name, changed)
+func (self *Tools) Finish(name string, changed []byte) ([]byte, error) {
+	want, err := self.nixParse(name, changed)
 	if err != nil {
 		return nil, fmt.Errorf("the change would break the file: %w", err)
 	}
-	out, err := t.Format(name, changed)
+	out, err := self.Format(name, changed)
 	if err != nil {
 		return nil, err
 	}
-	got, err := t.nixParse(name, out)
+	got, err := self.nixParse(name, out)
 	if err != nil || got != want {
 		return nil, fmt.Errorf("%s: nixfmt changed what the file means; nothing is written", name)
 	}
-	again, err := t.Format(name, out)
+	again, err := self.Format(name, out)
 	if err != nil {
 		return nil, err
 	}
@@ -284,7 +284,7 @@ func (t *Tools) Finish(name string, changed []byte) ([]byte, error) {
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w after the change", name, err)
 	}
-	if err := t.agree(name, f, got); err != nil {
+	if err := self.agree(name, f, got); err != nil {
 		return nil, err
 	}
 	return out, nil

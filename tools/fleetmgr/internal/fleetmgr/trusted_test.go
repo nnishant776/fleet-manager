@@ -38,26 +38,26 @@ func newGitRepo(t *testing.T) *gitRepo {
 	return g
 }
 
-func (g *gitRepo) git(args ...string) string {
-	g.t.Helper()
-	cmd := exec.Command("git", append([]string{"-C", g.dir, "-c", "user.name=t", "-c", "user.email=t@test",
+func (self *gitRepo) git(args ...string) string {
+	self.t.Helper()
+	cmd := exec.Command("git", append([]string{"-C", self.dir, "-c", "user.name=t", "-c", "user.email=t@test",
 		"-c", "commit.gpgsign=false", "-c", "protocol.file.allow=always"}, args...)...)
 	out, err := cmd.CombinedOutput()
 	if err != nil {
-		g.t.Fatalf("git %s: %v\n%s", strings.Join(args, " "), err, out)
+		self.t.Fatalf("git %s: %v\n%s", strings.Join(args, " "), err, out)
 	}
 	return strings.TrimSpace(string(out))
 }
 
 // commit adds a commit on the current branch and returns it.
-func (g *gitRepo) commit(msg string) string {
-	g.t.Helper()
-	g.git("commit", "-q", "--allow-empty", "-m", msg)
-	return g.git("rev-parse", "HEAD")
+func (self *gitRepo) commit(msg string) string {
+	self.t.Helper()
+	self.git("commit", "-q", "--allow-empty", "-m", msg)
+	return self.git("rev-parse", "HEAD")
 }
 
-func (g *gitRepo) check(branch, tip string) error {
-	return CheckTrusted(g.x, g.dir, testOrigin, branch, tip)
+func (self *gitRepo) check(branch, tip string) error {
+	return CheckTrusted(self.x, self.dir, testOrigin, branch, tip)
 }
 
 func record(t *testing.T, branch string) string {

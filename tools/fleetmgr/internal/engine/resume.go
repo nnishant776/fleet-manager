@@ -59,8 +59,8 @@ type Unfinished struct {
 }
 
 // Forget drops what the run kept; one already gone is forgotten too.
-func (u Unfinished) Forget() error {
-	if err := os.Remove(u.path); err != nil && !errors.Is(err, os.ErrNotExist) {
+func (self Unfinished) Forget() error {
+	if err := os.Remove(self.path); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return err
 	}
 	return nil
@@ -83,25 +83,25 @@ func runFile(flow []string, subject string) (string, error) {
 
 // subject is the value of the flow's first argument, which tells its runs
 // apart: the host of fleetmgr host adopt.
-func (f *Flow) subject(values map[string]string) string {
-	if len(f.Args) == 0 {
+func (self *Flow) subject(values map[string]string) string {
+	if len(self.Args) == 0 {
 		return ""
 	}
-	v, _, _ := strings.Cut(values[f.Args[0]], "\n")
+	v, _, _ := strings.Cut(values[self.Args[0]], "\n")
 	return v
 }
 
 // answer notes a value the person gave, from a flag or a prompt, for the
 // line that goes on and the kept answers. Secrets and standard input are
 // left out.
-func (c *Ctx) answer(in Input, value string) {
+func (self *Ctx) answer(in Input, value string) {
 	if in.Secret || value == "-" {
 		return
 	}
-	if c.answers == nil {
-		c.answers = map[string]string{}
+	if self.answers == nil {
+		self.answers = map[string]string{}
 	}
-	c.answers[in.Name] = value
+	self.answers[in.Name] = value
 }
 
 // KeepAnswer sets one of the flow's inputs to a value the run found itself,
@@ -109,12 +109,12 @@ func (c *Ctx) answer(in Input, value string) {
 // so that a run that stops after this point carries on from it instead of
 // doing again what it has done. fleetmgr host reboot keeps the boot id it is
 // waiting to see go, once the host is rebooting. Never for a secret.
-func (c *Ctx) KeepAnswer(name, value string) {
-	c.Values[name] = value
-	if c.answers == nil {
-		c.answers = map[string]string{}
+func (self *Ctx) KeepAnswer(name, value string) {
+	self.Values[name] = value
+	if self.answers == nil {
+		self.answers = map[string]string{}
 	}
-	c.answers[name] = value
+	self.answers[name] = value
 }
 
 // GoOnLine is the command line that runs the flow again with the answers
@@ -226,22 +226,22 @@ func ListUnfinished(now time.Time) []Unfinished {
 // same subject, when there is one, and the person wants them: asked on a
 // terminal, or with --resume. Flags given now win over them. --forget drops
 // them instead.
-func (c *Ctx) offerUnfinished(f *Flow) error {
-	subject := f.subject(c.flags)
+func (self *Ctx) offerUnfinished(f *Flow) error {
+	subject := f.subject(self.flags)
 	path, err := runFile(f.Path, subject)
 	if err != nil {
 		return nil
 	}
-	if c.Options.Forget {
+	if self.Options.Forget {
 		if err := os.Remove(path); err == nil {
-			c.UI.Note("Forgot the answers kept from an earlier run.")
+			self.UI.Note("Forgot the answers kept from an earlier run.")
 		}
 		return nil
 	}
 	u, err := loadUnfinished(path, time.Now())
 	if errors.Is(err, os.ErrNotExist) {
-		if c.Options.Resume {
-			c.UI.Note("No earlier run of this to go on from: running it afresh.")
+		if self.Options.Resume {
+			self.UI.Note("No earlier run of this to go on from: running it afresh.")
 		}
 		return nil
 	}
@@ -254,33 +254,33 @@ func (c *Ctx) offerUnfinished(f *Flow) error {
 	// Kept answers are for running the same thing again without typing it
 	// again. A run given flags of its own is a new one: an answer it leaves out
 	// is left out on purpose, so nothing kept fills it in unless asked.
-	if !c.Options.Resume && givesFlags(f, c.flags) {
-		c.UI.Note(what + "\nThis run gives flags of its own, so they are not used: --resume adds them, --forget drops them.")
+	if !self.Options.Resume && givesFlags(f, self.flags) {
+		self.UI.Note(what + "\nThis run gives flags of its own, so they are not used: --resume adds them, --forget drops them.")
 		return nil
 	}
-	use := c.Options.Resume
+	use := self.Options.Resume
 	if !use {
-		if !c.UI.Interactive() {
-			c.UI.Note(what + "\n--resume takes them, --forget drops them.")
+		if !self.UI.Interactive() {
+			self.UI.Note(what + "\n--resume takes them, --forget drops them.")
 			return nil
 		}
-		c.UI.Note(what)
-		if use, err = c.UI.Confirm("Go on with these answers?", true); err != nil {
+		self.UI.Note(what)
+		if use, err = self.UI.Confirm("Go on with these answers?", true); err != nil {
 			return err
 		}
 	}
 	if !use {
 		return nil
 	}
-	if c.flags == nil {
-		c.flags = map[string]string{}
+	if self.flags == nil {
+		self.flags = map[string]string{}
 	}
 	for k, v := range u.Answers {
-		if _, given := c.flags[k]; !given {
-			c.flags[k] = v
+		if _, given := self.flags[k]; !given {
+			self.flags[k] = v
 		}
 	}
-	c.UI.OK("going on with the answers the run of " + u.When.Local().Format("2006-01-02 15:04") + " kept; flags given now win over them")
+	self.UI.OK("going on with the answers the run of " + u.When.Local().Format("2006-01-02 15:04") + " kept; flags given now win over them")
 	return nil
 }
 
@@ -297,37 +297,37 @@ func givesFlags(f *Flow, flags map[string]string) bool {
 
 // endRun keeps the answers of a run that stopped before its end and prints
 // the line that goes on; a run that finished drops what was kept for it.
-func (c *Ctx) endRun(f *Flow, err error) {
-	if !c.Resumable || c.total == 0 {
+func (self *Ctx) endRun(f *Flow, err error) {
+	if !self.Resumable || self.total == 0 {
 		// Nothing to go on from: a run that stopped before its first step
 		// says itself what it needs.
 		return
 	}
-	path, perr := runFile(f.Path, f.subject(c.Values))
+	path, perr := runFile(f.Path, f.subject(self.Values))
 	if err == nil {
 		if perr == nil {
 			_ = os.Remove(path)
 		}
 		return
 	}
-	if len(c.answers) == 0 {
+	if len(self.answers) == 0 {
 		return
 	}
-	c.UI.Blank()
+	self.UI.Blank()
 	// A run that agreed to every change goes on the same way.
-	opts := c.Options
-	opts.Yes = c.AgreesToAll()
-	c.UI.Text("To go on from here, run:\n  " + GoOnLine(f, c.answers, opts))
-	if c.Options.DryRun || perr != nil {
+	opts := self.Options
+	opts.Yes = self.AgreesToAll()
+	self.UI.Text("To go on from here, run:\n  " + GoOnLine(f, self.answers, opts))
+	if self.Options.DryRun || perr != nil {
 		return
 	}
-	u := Unfinished{Flow: strings.Join(f.Path, " "), Subject: f.subject(c.Values), When: time.Now(),
-		Outcome: outcomeOf(err), Answers: c.answers}
+	u := Unfinished{Flow: strings.Join(f.Path, " "), Subject: f.subject(self.Values), When: time.Now(),
+		Outcome: outcomeOf(err), Answers: self.answers}
 	var se *StepError
 	if errors.As(err, &se) {
-		u.Step, u.Of, u.Title = se.N, c.total, se.Title
+		u.Step, u.Of, u.Title = se.N, self.total, se.Title
 	}
 	if serr := saveUnfinished(path, u); serr == nil {
-		c.UI.Text("These answers are kept too: running it again offers them, --forget drops them.")
+		self.UI.Text("These answers are kept too: running it again offers them, --forget drops them.")
 	}
 }

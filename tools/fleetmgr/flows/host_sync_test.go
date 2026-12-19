@@ -31,42 +31,42 @@ type fakeHosts struct {
 	logRead  []string          // hosts whose journal was read
 }
 
-func (f *fakeHosts) respond(s engine.Spec) (engine.Result, error) {
+func (self *fakeHosts) respond(s engine.Spec) (engine.Result, error) {
 	switch s.Name {
 	case "nix":
 		a := strings.Join(s.Args, " ")
 		switch {
 		case strings.Contains(a, "repo.url"):
-			return engine.Result{Stdout: f.url}, nil
+			return engine.Result{Stdout: self.url}, nil
 		case strings.Contains(a, "repo.ref"):
-			return engine.Result{Stdout: f.ref}, nil
+			return engine.Result{Stdout: self.ref}, nil
 		}
 	case "git":
 		if strings.Contains(strings.Join(s.Args, " "), "rev-parse refs/remotes/origin/") {
-			return engine.Result{Stdout: f.tip + "\n"}, nil
+			return engine.Result{Stdout: self.tip + "\n"}, nil
 		}
 	case "ssh":
 		login := s.Args[len(s.Args)-2]
 		host := login[strings.Index(login, "@")+1:]
 		script := s.Args[len(s.Args)-1]
-		if f.down[host] {
+		if self.down[host] {
 			return engine.Result{Code: 255, Stderr: "ssh: connect to host " + host + " port 22: Connection refused\n"}, errors.New("exited with code 255")
 		}
-		rev := f.running[host]
+		rev := self.running[host]
 		switch {
 		case script == "cat /etc/org/revision":
 			return engine.Result{Stdout: rev + "\n"}, nil
 		case strings.Contains(script, "systemctl start config-auto-update"):
-			f.synced = append(f.synced, host)
-			if f.unitFail[host] {
+			self.synced = append(self.synced, host)
+			if self.unitFail[host] {
 				return engine.Result{Code: 1, Stderr: "Job for config-auto-update.service failed.\n"}, errors.New("exited with code 1")
 			}
-			if to, ok := f.becomes[host]; ok {
-				f.running[host] = to
+			if to, ok := self.becomes[host]; ok {
+				self.running[host] = to
 			}
 			return engine.Result{}, nil
 		case strings.Contains(script, "journalctl -u config-auto-update"):
-			f.logRead = append(f.logRead, host)
+			self.logRead = append(self.logRead, host)
 			return engine.Result{Stdout: "fetch: commit abc is not signed by a key you trust\n"}, nil
 		case strings.Contains(script, "id -un"):
 			return engine.Result{Stdout: "support\n" + host + "\n"}, nil

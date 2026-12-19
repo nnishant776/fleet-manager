@@ -21,7 +21,7 @@ type fakeForm struct {
 	plans      int
 }
 
-func (f *fakeForm) Fields() []Field {
+func (self *fakeForm) Fields() []Field {
 	return []Field{
 		{Name: "flake", Flag: "--flake", Prompt: "Configuration flake", Help: "A checkout or a flake reference", Kind: ChooseField, Other: "Another: a checkout", Required: true, Always: true},
 		{Name: "host", Flag: "-H, --host", Prompt: "Which host?", Help: "A host of the configuration", Required: true},
@@ -34,12 +34,12 @@ func (f *fakeForm) Fields() []Field {
 	}
 }
 
-func (f *fakeForm) Start() map[string]string { return f.start }
+func (self *fakeForm) Start() map[string]string { return self.start }
 
-func (f *fakeForm) Work(given map[string]string) []FieldState {
-	f.works++
+func (self *fakeForm) Work(given map[string]string) []FieldState {
+	self.works++
 	var out []FieldState
-	for _, fd := range f.Fields() {
+	for _, fd := range self.Fields() {
 		st := FieldState{Prompt: fd.Prompt, Help: fd.Help}
 		switch fd.Name {
 		case "flake":
@@ -61,7 +61,7 @@ func (f *fakeForm) Work(given map[string]string) []FieldState {
 		if !ok {
 			v = st.Default
 		}
-		if err := f.Check(fd.Name, v); err != nil {
+		if err := self.Check(fd.Name, v); err != nil {
 			st.Err = err.Error()
 		}
 		out = append(out, st)
@@ -71,8 +71,8 @@ func (f *fakeForm) Work(given map[string]string) []FieldState {
 
 var hostName = regexp.MustCompile(`^[a-z0-9-]+$`)
 
-func (f *fakeForm) Check(name, v string) error {
-	for _, fd := range f.Fields() {
+func (self *fakeForm) Check(name, v string) error {
+	for _, fd := range self.Fields() {
 		if fd.Name == name && fd.Required && v == "" {
 			return errors.New(name + " must not be empty")
 		}
@@ -83,16 +83,16 @@ func (f *fakeForm) Check(name, v string) error {
 	return nil
 }
 
-func (f *fakeForm) Choices(string, map[string]string) ([]string, error) {
-	return f.choices, f.choicesErr
+func (self *fakeForm) Choices(string, map[string]string) ([]string, error) {
+	return self.choices, self.choicesErr
 }
 
-func (f *fakeForm) Line(answers map[string]string) string {
+func (self *fakeForm) Line(answers map[string]string) string {
 	words := []string{"fleetmgr", "host", "check"}
 	if h, ok := answers["host"]; ok {
 		words = append(words, h)
 	}
-	for _, fd := range f.Fields() {
+	for _, fd := range self.Fields() {
 		v, ok := answers[fd.Name]
 		switch {
 		case !ok || fd.Name == "host":
@@ -114,8 +114,8 @@ func (f *fakeForm) Line(answers map[string]string) string {
 	return strings.Join(words, " ")
 }
 
-func (f *fakeForm) Plan(given map[string]string) Plan {
-	f.plans++
+func (self *fakeForm) Plan(given map[string]string) Plan {
+	self.plans++
 	p := Plan{Steps: []string{"Reach " + given["host"], "Read its state"},
 		Note: "Each step shows its command, and asks before it changes anything."}
 	if given["kind"] == "software" {

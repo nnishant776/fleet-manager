@@ -29,13 +29,13 @@ type Spot struct {
 }
 
 // Line is the spot's first line.
-func (s Spot) Line() int { return s.Binding.Line() }
+func (self Spot) Line() int { return self.Binding.Line() }
 
 // root is where a module's settings are: the body of a module function and
 // its lets; in a module that has options or config, the settings are under
 // config, so the paths looked for there start with it (prefix).
-func (f *File) root() (n Node, under []Wrapper, prefix []string) {
-	n = f.Root().Field("expression")
+func (self *File) root() (n Node, under []Wrapper, prefix []string) {
+	n = self.Root().Field("expression")
 	for {
 		n = n.Unparen()
 		switch n.Kind() {
@@ -71,17 +71,17 @@ func (f *File) root() (n Node, under []Wrapper, prefix []string) {
 // lib functions mkIf, mkMerge, mkDefault, mkForce, mkOverride, mkBefore,
 // mkAfter and mkOrder; anything else that could hold the path is an Opaque
 // spot.
-func (f *File) Find(path []string) []Spot {
-	root, under, pre := f.root()
+func (self *File) Find(path []string) []Spot {
+	root, under, pre := self.root()
 	if !root.Valid() {
 		return nil
 	}
 	var out []Spot
-	f.walk(root, append(append([]string(nil), pre...), path...), under, Node{}, &out)
+	self.walk(root, append(append([]string(nil), pre...), path...), under, Node{}, &out)
 	return out
 }
 
-func (f *File) walk(n Node, path []string, under []Wrapper, binding Node, out *[]Spot) {
+func (self *File) walk(n Node, path []string, under []Wrapper, binding Node, out *[]Spot) {
 	n = n.Unparen()
 	opaque := func() {
 		b := binding
@@ -93,13 +93,13 @@ func (f *File) walk(n Node, path []string, under []Wrapper, binding Node, out *[
 	switch n.Kind() {
 	case "attrset_expression", "rec_attrset_expression":
 		for _, b := range bindings(n) {
-			f.walkBinding(b, path, under, out)
+			self.walkBinding(b, path, under, out)
 		}
 	case "let_expression":
-		f.walk(n.Field("body"), path, under, binding, out)
+		self.walk(n.Field("body"), path, under, binding, out)
 	case "with_expression":
 		w := Wrapper{Name: "with", Node: n, Arg: n.Field("environment").Text()}
-		f.walk(n.Field("body"), path, append(copyW(under), w), binding, out)
+		self.walk(n.Field("body"), path, append(copyW(under), w), binding, out)
 	case "apply_expression":
 		w, inner, ok := wrapped(n)
 		if !ok {
@@ -114,17 +114,17 @@ func (f *File) walk(n Node, path []string, under []Wrapper, binding Node, out *[
 				return
 			}
 			for _, e := range list.Fields("element") {
-				f.walk(e, path, u, binding, out)
+				self.walk(e, path, u, binding, out)
 			}
 			return
 		}
-		f.walk(inner, path, u, binding, out)
+		self.walk(inner, path, u, binding, out)
 	default:
 		opaque()
 	}
 }
 
-func (f *File) walkBinding(b Node, path []string, under []Wrapper, out *[]Spot) {
+func (self *File) walkBinding(b Node, path []string, under []Wrapper, out *[]Spot) {
 	switch b.Kind() {
 	case "inherit", "inherit_from":
 		for _, a := range b.Field("attrs").Fields("attr") {
@@ -159,7 +159,7 @@ func (f *File) walkBinding(b Node, path []string, under []Wrapper, out *[]Spot) 
 	case len(names) > len(path):
 		*out = append(*out, Spot{Kind: Inside, Binding: b, Value: v, Under: copyW(under)})
 	default:
-		f.walk(v, path[len(names):], under, b, out)
+		self.walk(v, path[len(names):], under, b, out)
 	}
 }
 
@@ -167,8 +167,8 @@ func copyW(ws []Wrapper) []Wrapper { return append([]Wrapper(nil), ws...) }
 
 // Imports are the paths a module imports by a literal path, as written
 // (./previous/configuration.nix): those the scan of a host's folder follows.
-func (f *File) Imports() []string {
-	root := f.Root().Field("expression")
+func (self *File) Imports() []string {
+	root := self.Root().Field("expression")
 	for {
 		root = root.Unparen()
 		if root.Kind() == "function_expression" || root.Kind() == "let_expression" || root.Kind() == "with_expression" {
@@ -210,8 +210,8 @@ var ErrNoPlace = errors.New("its settings are not a plain attribute set fleetmgr
 // insertionSet is the attribute set a binding of path goes into: the
 // deepest plain set, from the module's own, that a binding of a part of the
 // path holds; with the part of the path still to write in it.
-func (f *File) insertionSet(path []string) (set Node, rest []string, err error) {
-	root, _, pre := f.root()
+func (self *File) insertionSet(path []string) (set Node, rest []string, err error) {
+	root, _, pre := self.root()
 	root = root.Unparen()
 	if root.Kind() != "attrset_expression" {
 		return Node{}, nil, ErrNoPlace

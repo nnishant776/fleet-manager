@@ -46,13 +46,13 @@ type Spec struct {
 }
 
 // String renders the command the way a person would type it.
-func (s Spec) String() string {
+func (self Spec) String() string {
 	var b strings.Builder
-	for _, e := range s.Env {
+	for _, e := range self.Env {
 		b.WriteString(Quote(e) + " ")
 	}
-	b.WriteString(Quote(s.Name))
-	for _, a := range s.Args {
+	b.WriteString(Quote(self.Name))
+	for _, a := range self.Args {
 		b.WriteString(" " + Quote(a))
 	}
 	return b.String()
@@ -77,10 +77,10 @@ type Exec struct {
 	SelfEnv string
 }
 
-func (e Exec) Run(ctx context.Context, s Spec) (Result, error) {
+func (self Exec) Run(ctx context.Context, s Spec) (Result, error) {
 	name := s.Name
-	self := e.Self != "" && name == e.Self
-	if self {
+	runsSelf := self.Self != "" && name == self.Self
+	if runsSelf {
 		if exe, err := os.Executable(); err == nil {
 			name = exe
 		}
@@ -98,11 +98,11 @@ func (e Exec) Run(ctx context.Context, s Spec) (Result, error) {
 	}
 	defer closeAll(files)
 	cmd.ExtraFiles = files
-	if len(s.Env) > 0 || len(s.Hidden) > 0 || len(fileEnv) > 0 || self {
+	if len(s.Env) > 0 || len(s.Hidden) > 0 || len(fileEnv) > 0 || runsSelf {
 		cmd.Env = append(append(append(os.Environ(), s.Env...), s.Hidden...), fileEnv...)
 	}
-	if self && e.SelfEnv != "" {
-		cmd.Env = append(cmd.Env, e.SelfEnv+"=1")
+	if runsSelf && self.SelfEnv != "" {
+		cmd.Env = append(cmd.Env, self.SelfEnv+"=1")
 	}
 	var out, errOut bytes.Buffer
 	if s.Interactive {

@@ -61,22 +61,22 @@ func newFlowForm(ctx context.Context, f *engine.Flow, opts engine.Options, start
 
 // quiet is a context to work values out in: nothing it says is shown, and
 // it asks nothing.
-func (ff *flowForm) quiet() *engine.Ctx {
+func (self *flowForm) quiet() *engine.Ctx {
 	return &engine.Ctx{
-		Context:  ff.ctx,
+		Context:  self.ctx,
 		UI:       ui.NewWith(io.Discard, nil),
-		Runner:   ff.runner,
-		Options:  engine.Options{Menu: true, DryRun: ff.opts.DryRun},
+		Runner:   self.runner,
+		Options:  engine.Options{Menu: true, DryRun: self.opts.DryRun},
 		Values:   map[string]string{},
 		Stdin:    strings.NewReader(""),
 		LookPath: exec.LookPath,
 	}
 }
 
-func (ff *flowForm) Fields() []ui.Field {
-	x := ff.quiet()
+func (self *flowForm) Fields() []ui.Field {
+	x := self.quiet()
 	var out []ui.Field
-	for _, in := range ff.flow.Inputs {
+	for _, in := range self.flow.Inputs {
 		if in.Secret {
 			continue
 		}
@@ -113,12 +113,12 @@ func flagName(in engine.Input) string {
 
 // Start is what the screen opens with: the values given, and the switches
 // fleetmgr itself was given.
-func (ff *flowForm) Start() map[string]string {
-	given := maps.Clone(ff.start)
+func (self *flowForm) Start() map[string]string {
+	given := maps.Clone(self.start)
 	if given == nil {
 		given = map[string]string{}
 	}
-	for name, on := range map[string]bool{"dry-run": ff.opts.DryRun, "yes": ff.opts.Yes, "verbose": ff.opts.Verbose} {
+	for name, on := range map[string]bool{"dry-run": self.opts.DryRun, "yes": self.opts.Yes, "verbose": self.opts.Verbose} {
 		if on {
 			given[name] = "true"
 		}
@@ -126,11 +126,11 @@ func (ff *flowForm) Start() map[string]string {
 	return given
 }
 
-func (ff *flowForm) Work(given map[string]string) []ui.FieldState {
-	ff.mu.Lock()
-	defer ff.mu.Unlock()
-	states := ff.pass(ff.quiet(), given, "")
-	fields := ff.Fields()
+func (self *flowForm) Work(given map[string]string) []ui.FieldState {
+	self.mu.Lock()
+	defer self.mu.Unlock()
+	states := self.pass(self.quiet(), given, "")
+	fields := self.Fields()
 	out := make([]ui.FieldState, len(fields))
 	for i, fd := range fields {
 		if st, ok := states[fd.Name]; ok {
@@ -145,13 +145,13 @@ func (ff *flowForm) Work(given map[string]string) []ui.FieldState {
 // pass works out the inputs in order, as a run resolves them, up to the one
 // named stop if it is given: whether each applies, its default, and whether
 // its value will do. The values go into x as a run's would.
-func (ff *flowForm) pass(x *engine.Ctx, given map[string]string, stop string) map[string]ui.FieldState {
+func (self *flowForm) pass(x *engine.Ctx, given map[string]string, stop string) map[string]ui.FieldState {
 	states := map[string]ui.FieldState{}
-	for _, in := range ff.flow.Inputs {
+	for _, in := range self.flow.Inputs {
 		if in.Name == stop {
 			break
 		}
-		if in.Skip != nil && ff.remember(x, "skip "+in.Name, func() memoEntry { return memoEntry{b: in.Skip(x)} }).b {
+		if in.Skip != nil && self.remember(x, "skip "+in.Name, func() memoEntry { return memoEntry{b: in.Skip(x)} }).b {
 			states[in.Name] = ui.FieldState{Hidden: true}
 			continue
 		}
@@ -164,7 +164,7 @@ func (ff *flowForm) pass(x *engine.Ctx, given map[string]string, stop string) ma
 		v, isGiven := given[in.Name]
 		var defErr error
 		if in.Default != nil {
-			e := ff.remember(x, "default "+in.Name, func() memoEntry {
+			e := self.remember(x, "default "+in.Name, func() memoEntry {
 				d, err := in.Default(x)
 				return memoEntry{s: d, err: err}
 			})
@@ -181,7 +181,7 @@ func (ff *flowForm) pass(x *engine.Ctx, given map[string]string, stop string) ma
 			err = fmt.Errorf("its default could not be worked out: %w", defErr)
 		}
 		if err == nil && in.Resolve != nil {
-			e := ff.remember(x, "resolve "+in.Name+"="+v, func() memoEntry {
+			e := self.remember(x, "resolve "+in.Name+"="+v, func() memoEntry {
 				r, err := in.Resolve(x, v)
 				return memoEntry{s: r, err: err}
 			})
@@ -203,21 +203,21 @@ func (ff *flowForm) pass(x *engine.Ctx, given map[string]string, stop string) ma
 // Plan is what a run with the values given would do: the titles of its
 // steps, as the run will show them, leaving out those it hides; and the
 // secrets it will ask for.
-func (ff *flowForm) Plan(given map[string]string) ui.Plan {
-	ff.mu.Lock()
-	defer ff.mu.Unlock()
-	x := ff.quiet()
+func (self *flowForm) Plan(given map[string]string) ui.Plan {
+	self.mu.Lock()
+	defer self.mu.Unlock()
+	x := self.quiet()
 	_, opts := splitAnswers(given)
 	x.Options.DryRun, x.Options.Yes, x.Options.Verbose = opts.DryRun, opts.Yes, opts.Verbose
-	states := ff.pass(x, given, "")
+	states := self.pass(x, given, "")
 	var p ui.Plan
-	for _, in := range ff.flow.Inputs {
+	for _, in := range self.flow.Inputs {
 		if in.Secret && !in.Optional && !states[in.Name].Hidden {
 			p.Asks = append(p.Asks, engine.FillIn(x.Values, in.Prompt))
 		}
 	}
-	for i, s := range ff.flow.Steps {
-		if s.Hide != nil && ff.remember(x, fmt.Sprintf("hide %d", i), func() memoEntry { return memoEntry{b: s.Hide(x)} }).b {
+	for i, s := range self.flow.Steps {
+		if s.Hide != nil && self.remember(x, fmt.Sprintf("hide %d", i), func() memoEntry { return memoEntry{b: s.Hide(x)} }).b {
 			continue
 		}
 		p.Steps = append(p.Steps, engine.FillIn(x.Values, s.Title))
@@ -226,8 +226,8 @@ func (ff *flowForm) Plan(given map[string]string) ui.Plan {
 	return p
 }
 
-func (ff *flowForm) input(name string) (engine.Input, bool) {
-	for _, in := range ff.flow.Inputs {
+func (self *flowForm) input(name string) (engine.Input, bool) {
+	for _, in := range self.flow.Inputs {
 		if in.Name == name {
 			return in, true
 		}
@@ -235,8 +235,8 @@ func (ff *flowForm) input(name string) (engine.Input, bool) {
 	return engine.Input{}, false
 }
 
-func (ff *flowForm) Check(name, value string) error {
-	in, ok := ff.input(name)
+func (self *flowForm) Check(name, value string) error {
+	in, ok := self.input(name)
 	if !ok {
 		return nil
 	}
@@ -246,16 +246,16 @@ func (ff *flowForm) Check(name, value string) error {
 // Choices are what a prompt for the input would offer, worked out from the
 // values before it; with a row for a value typed instead, the default comes
 // first when it is not among them.
-func (ff *flowForm) Choices(name string, given map[string]string) ([]string, error) {
-	ff.mu.Lock()
-	defer ff.mu.Unlock()
-	in, ok := ff.input(name)
+func (self *flowForm) Choices(name string, given map[string]string) ([]string, error) {
+	self.mu.Lock()
+	defer self.mu.Unlock()
+	in, ok := self.input(name)
 	if !ok || in.Choices == nil {
 		return nil, nil
 	}
-	x := ff.quiet()
-	ff.pass(x, given, name)
-	e := ff.remember(x, "choices "+name, func() memoEntry {
+	x := self.quiet()
+	self.pass(x, given, name)
+	e := self.remember(x, "choices "+name, func() memoEntry {
 		list, err := in.Choices(x)
 		return memoEntry{list: list, err: err}
 	})
@@ -264,7 +264,7 @@ func (ff *flowForm) Choices(name string, given map[string]string) ([]string, err
 	}
 	options := slices.Clone(e.list)
 	if in.Other != "" && in.Default != nil {
-		d := ff.remember(x, "default "+in.Name, func() memoEntry {
+		d := self.remember(x, "default "+in.Name, func() memoEntry {
 			d, err := in.Default(x)
 			return memoEntry{s: d, err: err}
 		})
@@ -277,9 +277,9 @@ func (ff *flowForm) Choices(name string, given map[string]string) ([]string, err
 
 // Line is the command a person would type for the answers: the arguments,
 // then the flags, then the switches every command takes.
-func (ff *flowForm) Line(answers map[string]string) string {
+func (self *flowForm) Line(answers map[string]string) string {
 	flags, opts := splitAnswers(answers)
-	return engine.GoOnLine(ff.flow, flags, opts)
+	return engine.GoOnLine(self.flow, flags, opts)
 }
 
 // splitAnswers parts the answers into the flow's flags and the switches
@@ -317,9 +317,9 @@ type memoEntry struct {
 // a default that runs nix eval, for instance, runs again only when a value
 // before it changes, not when one after it does. A panic in it is an error,
 // so that a bad default cannot take the screen down.
-func (ff *flowForm) remember(x *engine.Ctx, what string, work func() memoEntry) memoEntry {
+func (self *flowForm) remember(x *engine.Ctx, what string, work func() memoEntry) memoEntry {
 	key := what + "\x00" + snapshot(x.Values)
-	if e, ok := ff.memo[key]; ok {
+	if e, ok := self.memo[key]; ok {
 		maps.Copy(x.Values, e.set)
 		return e
 	}
@@ -339,7 +339,7 @@ func (ff *flowForm) remember(x *engine.Ctx, what string, work func() memoEntry) 
 			e.set[k] = v
 		}
 	}
-	ff.memo[key] = e
+	self.memo[key] = e
 	return e
 }
 

@@ -331,20 +331,20 @@ func syncToForge(x *engine.Ctx) error {
 
 // forgeGaps says what does not hold yet of a host that has moved to the
 // forge: none once it fetches from there.
-func (s hostDelivery) forgeGaps(host, url string, tag *delivery.Tag) []string {
+func (self hostDelivery) forgeGaps(host, url string, tag *delivery.Tag) []string {
 	var g []string
 	m := tag.Manifest
-	if s.origin != url {
-		g = append(g, "/etc/nixos fetches from "+orNothing(s.origin)+", not from the forge, "+url)
+	if self.origin != url {
+		g = append(g, "/etc/nixos fetches from "+orNothing(self.origin)+", not from the forge, "+url)
 	}
-	if s.accepted != m.Config {
-		g = append(g, "its configuration is at "+orNothing(s.accepted)+", not at "+m.Config+", the commit its last delivery names")
+	if self.accepted != m.Config {
+		g = append(g, "its configuration is at "+orNothing(self.accepted)+", not at "+m.Config+", the commit its last delivery names")
 	}
-	if s.acceptedHost != m.Secrets {
-		g = append(g, "its secrets are at "+orNothing(s.acceptedHost)+", not at "+m.Secrets+", the commit its last delivery names")
+	if self.acceptedHost != m.Secrets {
+		g = append(g, "its secrets are at "+orNothing(self.acceptedHost)+", not at "+m.Secrets+", the commit its last delivery names")
 	}
-	if s.notice != "" {
-		g = append(g, "its sync has a notice, "+s.notice+", which fleetmgr host check "+host+" shows")
+	if self.notice != "" {
+		g = append(g, "its sync has a notice, "+self.notice+", which fleetmgr host check "+host+" shows")
 	}
 	return g
 }

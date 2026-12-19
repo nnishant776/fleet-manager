@@ -32,9 +32,9 @@ type userRepo struct {
 
 // recovery are the recovery recipients the files name: both, while a move is in
 // progress.
-func (r *userRepo) recovery() []string {
-	if r.previous != "" {
-		return []string{"age1recoveryrecipient", r.previous}
+func (self *userRepo) recovery() []string {
+	if self.previous != "" {
+		return []string{"age1recoveryrecipient", self.previous}
 	}
 	return []string{"age1recoveryrecipient"}
 }
@@ -43,27 +43,27 @@ func userEnrollDoc(user, recipient, key string) string {
 	return "version: 1\nuser: " + user + "\nage_recipient: " + recipient + "\nsigning_key: " + key + "\n"
 }
 
-func (r *userRepo) respond(s engine.Spec) (engine.Result, error) {
+func (self *userRepo) respond(s engine.Spec) (engine.Result, error) {
 	args := strings.Join(s.Args, " ")
 	switch s.Name {
 	case "sops":
 		switch {
 		case s.Args[0] == "-d": // the identity a host's file lists alice with
-			return engine.Result{Stdout: r.listed[ownerOf(s.Stdin)]}, nil
+			return engine.Result{Stdout: self.listed[ownerOf(s.Stdin)]}, nil
 		case s.Args[0] == "rotate" && s.Dir != "":
-			rotateFile(s, r.badEncrypt)
+			rotateFile(s, self.badEncrypt)
 		}
 		return engine.Result{Stdout: "ENCRYPTED"}, nil
 	case "git":
 		switch {
 		case strings.HasPrefix(args, "for-each-ref"):
 			var refs []string
-			for _, h := range r.hosts {
+			for _, h := range self.hosts {
 				refs = append(refs, "refs/heads/host/"+h)
 			}
 			return engine.Result{Stdout: strings.Join(refs, "\n")}, nil
 		case (strings.Contains(args, "rev-parse --verify -q refs/heads/user/") && !strings.HasSuffix(args, "^{commit}")):
-			if !r.userBranch {
+			if !self.userBranch {
 				return engine.Result{Code: 1}, errors.New("exit 1")
 			}
 		case (strings.Contains(args, "rev-parse --verify -q refs/remotes/origin/user/") && !strings.HasSuffix(args, "^{commit}")):
@@ -73,27 +73,27 @@ func (r *userRepo) respond(s engine.Spec) (engine.Result, error) {
 			ref, path, _ := strings.Cut(ref, ":")
 			if strings.HasPrefix(ref, "refs/heads/user/") {
 				h := strings.TrimSuffix(strings.TrimPrefix(path, "users/alice/"), ".yaml")
-				if !r.userFiles[h] {
+				if !self.userFiles[h] {
 					return engine.Result{Code: 1}, errors.New("exit 1")
 				}
-			} else if !r.hostFile[strings.TrimSuffix(strings.TrimPrefix(path, "users/alice/"), ".yaml")] {
+			} else if !self.hostFile[strings.TrimSuffix(strings.TrimPrefix(path, "users/alice/"), ".yaml")] {
 				return engine.Result{Code: 1}, errors.New("exit 1")
 			}
 		case s.Args[0] == "show" && strings.HasSuffix(args, ":enroll"):
-			return engine.Result{Stdout: r.enroll}, nil
+			return engine.Result{Stdout: self.enroll}, nil
 		case s.Args[0] == "show" && strings.Contains(args, ":hosts/"):
 			host := strings.TrimSuffix(args[strings.Index(args, ":hosts/")+len(":hosts/"):], ".yaml")
 			var keys []string
-			if _, ok := r.listed[host]; ok {
+			if _, ok := self.listed[host]; ok {
 				keys = append(keys, "users/alice")
 			}
-			return engine.Result{Stdout: sopsFile(host, keys, append([]string{"age1hostrecipient"}, r.recovery()...)...)}, nil
+			return engine.Result{Stdout: sopsFile(host, keys, append([]string{"age1hostrecipient"}, self.recovery()...)...)}, nil
 		case s.Args[0] == "show" && strings.Contains(args, "refs/heads/user/"):
 			// alice's file on her branch: to the host, to her and to the recovery recipient
-			return engine.Result{Stdout: sopsFile("alice", []string{"password"}, append([]string{"age1hostrecipient", aliceAge}, r.recovery()...)...)}, nil
+			return engine.Result{Stdout: sopsFile("alice", []string{"password"}, append([]string{"age1hostrecipient", aliceAge}, self.recovery()...)...)}, nil
 		case s.Args[0] == "show":
 			// her file as the host's branch holds it, before she is enrolled: to the host and the recovery recipient
-			return engine.Result{Stdout: sopsFile("alice", []string{"password"}, append([]string{"age1hostrecipient"}, r.recovery()...)...)}, nil
+			return engine.Result{Stdout: sopsFile("alice", []string{"password"}, append([]string{"age1hostrecipient"}, self.recovery()...)...)}, nil
 		}
 	}
 	return engine.Result{}, nil

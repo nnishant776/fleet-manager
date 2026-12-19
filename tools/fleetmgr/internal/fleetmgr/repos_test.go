@@ -181,53 +181,53 @@ func newForge(t *testing.T) *forge {
 	return f
 }
 
-func (f *forge) run(dir string, args ...string) string {
-	f.t.Helper()
+func (self *forge) run(dir string, args ...string) string {
+	self.t.Helper()
 	if dir != "" {
 		args = append([]string{"-C", dir}, args...)
 	}
 	cmd := exec.Command("git", args...)
 	out, err := cmd.CombinedOutput()
 	if err != nil {
-		f.t.Fatalf("git %s: %v\n%s", strings.Join(args, " "), err, out)
+		self.t.Fatalf("git %s: %v\n%s", strings.Join(args, " "), err, out)
 	}
 	return strings.TrimSpace(string(out))
 }
 
 // git runs git in dir, signing as the test key.
-func (f *forge) git(dir string, args ...string) string {
-	f.t.Helper()
-	cfg := []string{"-c", "user.name=t", "-c", "user.email=t@test", "-c", "gpg.format=ssh", "-c", "user.signingKey=" + f.key + ".pub",
+func (self *forge) git(dir string, args ...string) string {
+	self.t.Helper()
+	cfg := []string{"-c", "user.name=t", "-c", "user.email=t@test", "-c", "gpg.format=ssh", "-c", "user.signingKey=" + self.key + ".pub",
 		"-c", "commit.gpgsign=true"}
-	return f.run("", append(append([]string{"-C", dir}, cfg...), args...)...)
+	return self.run("", append(append([]string{"-C", dir}, cfg...), args...)...)
 }
 
 // commit adds a signed commit to work's main and returns it.
-func (f *forge) commit(msg string) string {
-	f.t.Helper()
-	f.git(f.work, "commit", "-q", "--allow-empty", "-m", msg)
-	return f.git(f.work, "rev-parse", "HEAD")
+func (self *forge) commit(msg string) string {
+	self.t.Helper()
+	self.git(self.work, "commit", "-q", "--allow-empty", "-m", msg)
+	return self.git(self.work, "rev-parse", "HEAD")
 }
 
-func (f *forge) unsigned(msg string) string {
-	f.t.Helper()
-	f.git(f.work, "-c", "commit.gpgsign=false", "commit", "-q", "--allow-empty", "-m", msg)
-	return f.git(f.work, "rev-parse", "HEAD")
+func (self *forge) unsigned(msg string) string {
+	self.t.Helper()
+	self.git(self.work, "-c", "commit.gpgsign=false", "commit", "-q", "--allow-empty", "-m", msg)
+	return self.git(self.work, "rev-parse", "HEAD")
 }
 
-func (f *forge) sync() error { return SyncClone(f.x, f.clone) }
+func (self *forge) sync() error { return SyncClone(self.x, self.clone) }
 
-func (f *forge) head() string { return f.git(f.clone, "rev-parse", "HEAD") }
+func (self *forge) head() string { return self.git(self.clone, "rev-parse", "HEAD") }
 
-func (f *forge) detached() bool {
-	return exec.Command("git", "-C", f.clone, "symbolic-ref", "-q", "HEAD").Run() != nil
+func (self *forge) detached() bool {
+	return exec.Command("git", "-C", self.clone, "symbolic-ref", "-q", "HEAD").Run() != nil
 }
 
-func (f *forge) record(branch string) string {
-	f.t.Helper()
-	r, err := ReadTrusted(f.address, branch)
+func (self *forge) record(branch string) string {
+	self.t.Helper()
+	r, err := ReadTrusted(self.address, branch)
 	if err != nil {
-		f.t.Fatal(err)
+		self.t.Fatal(err)
 	}
 	return r
 }

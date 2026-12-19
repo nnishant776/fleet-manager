@@ -8,12 +8,12 @@ import (
 
 // Pause asks for nothing but a decision to go on: an empty line is back; q or
 // quit is not. Anything else is taken as back.
-func (u *UI) Pause(prompt string) (back bool, err error) {
-	if !u.tty {
+func (self *UI) Pause(prompt string) (back bool, err error) {
+	if !self.tty {
 		return false, ErrNoTerminal
 	}
-	_, _ = lipgloss.Fprint(u.out, u.dim.Render(prompt)+" ")
-	line, err := u.readLine()
+	_, _ = lipgloss.Fprint(self.out, self.dim.Render(prompt)+" ")
+	line, err := self.readLine()
 	if err != nil {
 		return false, err
 	}

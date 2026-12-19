@@ -155,16 +155,16 @@ type end struct {
 // for its length, such as shared SSH connections. A key registered already
 // stays as it is. Outside a run nothing is registered, and AtEnd says so by
 // returning false, so that the caller keeps nothing open.
-func (c *Ctx) AtEnd(key string, f func(*Ctx)) bool {
-	if !c.running {
+func (self *Ctx) AtEnd(key string, f func(*Ctx)) bool {
+	if !self.running {
 		return false
 	}
-	for _, e := range c.ends {
+	for _, e := range self.ends {
 		if e.key == key {
 			return true
 		}
 	}
-	c.ends = append(c.ends, end{key, f})
+	self.ends = append(self.ends, end{key, f})
 	return true
 }
 
@@ -183,8 +183,8 @@ type HiddenEnv struct {
 
 // hiddenFor is the hidden environment the command name gets, and the hidden
 // files, each KEY=content.
-func (c *Ctx) hiddenFor(name string) (env, files []string) {
-	for _, h := range c.Hidden {
+func (self *Ctx) hiddenFor(name string) (env, files []string) {
+	for _, h := range self.Hidden {
 		if !slices.Contains(h.To, filepath.Base(name)) {
 			continue
 		}
@@ -198,25 +198,25 @@ func (c *Ctx) hiddenFor(name string) (env, files []string) {
 }
 
 // Value returns an input's value, or a value a step captured.
-func (c *Ctx) Value(name string) string { return c.Values[name] }
+func (self *Ctx) Value(name string) string { return self.Values[name] }
 
 // Say shows text with its {{.name}} placeholders filled in, from Go code.
-func (c *Ctx) Say(s string) {
-	if t, err := c.Expand(s); err == nil {
+func (self *Ctx) Say(s string) {
+	if t, err := self.Expand(s); err == nil {
 		s = t
 	}
-	c.UI.Text(s)
+	self.UI.Text(s)
 }
 
 // Expand fills {{.name}} placeholders from the values.
-func (c *Ctx) Expand(s string) (string, error) {
+func (self *Ctx) Expand(s string) (string, error) {
 	if !strings.Contains(s, "{{") {
 		return s, nil
 	}
 	// Input names may have hyphens, like their flags (--from-host), which
 	// text/template does not accept after a dot.
 	for _, m := range hyphenated.FindAllStringSubmatch(s, -1) {
-		if _, ok := c.Values[m[1]]; !ok {
+		if _, ok := self.Values[m[1]]; !ok {
 			return "", fmt.Errorf("template: no value named %q", m[1])
 		}
 	}
@@ -226,7 +226,7 @@ func (c *Ctx) Expand(s string) (string, error) {
 		return "", err
 	}
 	var b strings.Builder
-	if err := t.Execute(&b, c.Values); err != nil {
+	if err := t.Execute(&b, self.Values); err != nil {
 		return "", err
 	}
 	return b.String(), nil
@@ -528,26 +528,26 @@ func ask(c *Ctx, in Input, def string) (string, error) {
 // Check says whether v will do as the input's value: true or false for a
 // switch, given unless optional, and each value one of OneOf and matching
 // Pattern.
-func (in Input) Check(v string) error {
-	if in.Bool && v != "" && v != "true" && v != "false" {
-		return fmt.Errorf("%s must be true or false, not %q", in.Name, v)
+func (self Input) Check(v string) error {
+	if self.Bool && v != "" && v != "true" && v != "false" {
+		return fmt.Errorf("%s must be true or false, not %q", self.Name, v)
 	}
 	if v == "" {
-		if in.Optional {
+		if self.Optional {
 			return nil
 		}
-		return fmt.Errorf("%s must not be empty", in.Name)
+		return fmt.Errorf("%s must not be empty", self.Name)
 	}
 	values := []string{v}
-	if in.Many {
+	if self.Many {
 		values = strings.Split(v, "\n")
 	}
 	for _, v := range values {
-		if len(in.OneOf) > 0 && !slices.Contains(in.OneOf, v) {
-			return fmt.Errorf("%s: %q is not one of %s", in.Name, v, strings.Join(in.OneOf, ", "))
+		if len(self.OneOf) > 0 && !slices.Contains(self.OneOf, v) {
+			return fmt.Errorf("%s: %q is not one of %s", self.Name, v, strings.Join(self.OneOf, ", "))
 		}
-		if in.Pattern != "" && !regexp.MustCompile(in.Pattern).MatchString(v) {
-			return fmt.Errorf("%s: %q does not match %s", in.Name, v, in.Pattern)
+		if self.Pattern != "" && !regexp.MustCompile(self.Pattern).MatchString(v) {
+			return fmt.Errorf("%s: %q does not match %s", self.Name, v, self.Pattern)
 		}
 	}
 	return nil
@@ -576,13 +576,13 @@ type StepError struct {
 	Err   error
 }
 
-func (e *StepError) Error() string {
-	if errors.Is(e.Err, ErrInterrupted) {
-		return fmt.Sprintf("interrupted at step %d, %s", e.N, e.Title)
+func (self *StepError) Error() string {
+	if errors.Is(self.Err, ErrInterrupted) {
+		return fmt.Sprintf("interrupted at step %d, %s", self.N, self.Title)
 	}
-	return fmt.Sprintf("stopped at step %d, %s", e.N, e.Title)
+	return fmt.Sprintf("stopped at step %d, %s", self.N, self.Title)
 }
-func (e *StepError) Unwrap() error { return e.Err }
+func (self *StepError) Unwrap() error { return self.Err }
 
 // hyphenated matches {{.a-b}}, a value whose name has a hyphen.
 var hyphenated = regexp.MustCompile(`\{\{\s*\.([A-Za-z0-9_]+(?:-[A-Za-z0-9_]+)+)\s*\}\}`)

@@ -75,23 +75,23 @@ func ParseTime(s string) (time.Time, error) {
 }
 
 // Check says what is wrong with a manifest's fields, if anything.
-func (m Manifest) Check() error {
+func (self Manifest) Check() error {
 	switch {
-	case !ValidHost(m.Host):
-		return fmt.Errorf("host %q is not a host's name", m.Host)
-	case !ValidID(m.ID):
-		return fmt.Errorf("id %q is not 32 hex digits", m.ID)
-	case !validRegistry(m.Store):
-		return fmt.Errorf("registry %q is not an oci:// address on one line", m.Store)
-	case !ValidCommit(m.Config):
-		return fmt.Errorf("config %q is not a commit", m.Config)
-	case !ValidCommit(m.Secrets):
-		return fmt.Errorf("secrets %q is not a commit", m.Secrets)
-	case m.NotAfter.IsZero():
+	case !ValidHost(self.Host):
+		return fmt.Errorf("host %q is not a host's name", self.Host)
+	case !ValidID(self.ID):
+		return fmt.Errorf("id %q is not 32 hex digits", self.ID)
+	case !validRegistry(self.Store):
+		return fmt.Errorf("registry %q is not an oci:// address on one line", self.Store)
+	case !ValidCommit(self.Config):
+		return fmt.Errorf("config %q is not a commit", self.Config)
+	case !ValidCommit(self.Secrets):
+		return fmt.Errorf("secrets %q is not a commit", self.Secrets)
+	case self.NotAfter.IsZero():
 		return errors.New("not-after is not set")
 	}
 	seen := map[string]bool{}
-	for _, u := range m.Users {
+	for _, u := range self.Users {
 		switch {
 		case !ValidHost(u.User):
 			return fmt.Errorf("user %q is not a user's name", u.User)
@@ -117,21 +117,21 @@ func validRegistry(s string) bool {
 
 // Text is the manifest as the tag's message: exactly the fields, one per
 // line, in their order, each line ending in LF, nothing before or after.
-func (m Manifest) Text() (string, error) {
-	if err := m.Check(); err != nil {
+func (self Manifest) Text() (string, error) {
+	if err := self.Check(); err != nil {
 		return "", err
 	}
 	var b strings.Builder
 	fmt.Fprintf(&b, "format: %d\n", Format)
-	fmt.Fprintf(&b, "host: %s\n", m.Host)
-	fmt.Fprintf(&b, "id: %s\n", m.ID)
-	fmt.Fprintf(&b, "store: %s\n", m.Store)
-	fmt.Fprintf(&b, "config: %s\n", m.Config)
-	fmt.Fprintf(&b, "secrets: %s\n", m.Secrets)
-	for _, u := range m.Users {
+	fmt.Fprintf(&b, "host: %s\n", self.Host)
+	fmt.Fprintf(&b, "id: %s\n", self.ID)
+	fmt.Fprintf(&b, "store: %s\n", self.Store)
+	fmt.Fprintf(&b, "config: %s\n", self.Config)
+	fmt.Fprintf(&b, "secrets: %s\n", self.Secrets)
+	for _, u := range self.Users {
 		fmt.Fprintf(&b, "user: %s %s\n", u.User, u.Commit)
 	}
-	fmt.Fprintf(&b, "not-after: %s\n", FormatTime(m.NotAfter))
+	fmt.Fprintf(&b, "not-after: %s\n", FormatTime(self.NotAfter))
 	return b.String(), nil
 }
 
@@ -274,4 +274,6 @@ func Window(days int) time.Duration { return time.Duration(days) * 24 * time.Hou
 
 // TooLong says whether a manifest's not-after is more than twice the window
 // after its tagger date, which hosts refuse.
-func (t Tag) TooLong(window time.Duration) bool { return t.Manifest.NotAfter.Sub(t.Tagger) > 2*window }
+func (self Tag) TooLong(window time.Duration) bool {
+	return self.Manifest.NotAfter.Sub(self.Tagger) > 2*window
+}

@@ -88,9 +88,9 @@ func sharedOf(x *engine.Ctx, make bool) *shared {
 
 // socket is where the connection to dest listens: a short name, so that
 // the path fits.
-func (s *shared) socket(dest string) string {
+func (self *shared) socket(dest string) string {
 	sum := sha256.Sum256([]byte(dest))
-	return filepath.Join(s.dir, hex.EncodeToString(sum[:8]))
+	return filepath.Join(self.dir, hex.EncodeToString(sum[:8]))
 }
 
 // controlPath fills in a login's ControlPath, before the login is shown.

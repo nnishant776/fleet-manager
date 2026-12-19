@@ -87,9 +87,9 @@ func NewWith(out io.Writer, in *os.File) *UI { return newUI(App{}, out, in) }
 
 // WithApp names the program for a UI that NewWith, NewScripted or NewFancy
 // made, as tests make them; its look stays as it is.
-func (u *UI) WithApp(app App) *UI {
-	u.app = app
-	return u
+func (self *UI) WithApp(app App) *UI {
+	self.app = app
+	return self
 }
 
 func newUI(app App, out io.Writer, in *os.File) *UI {
@@ -118,156 +118,156 @@ func NewScripted(out io.Writer, in io.Reader) *UI {
 }
 
 // Interactive reports whether prompts can be shown.
-func (u *UI) Interactive() bool { return u.tty }
+func (self *UI) Interactive() bool { return self.tty }
 
-func (u *UI) println(s string) {
-	if u.raw {
-		_, _ = fmt.Fprintln(u.out, s)
+func (self *UI) println(s string) {
+	if self.raw {
+		_, _ = fmt.Fprintln(self.out, s)
 		return
 	}
-	_, _ = lipgloss.Fprintln(u.out, s)
+	_, _ = lipgloss.Fprintln(self.out, s)
 }
 
 // Header starts a command: "NAME · <title>", the App's name. On a terminal it is a bar across
 // the width with the tags (such as "dry run") on the right; otherwise the tags
 // are left out.
-func (u *UI) Header(title string, tags ...string) {
-	u.title0, u.tags = title, tags
-	u.started = u.now()
-	u.steps, u.open = nil, false
-	if !u.fancy {
-		u.println(u.title.Render(u.app.title("·", title)))
-		u.println("")
+func (self *UI) Header(title string, tags ...string) {
+	self.title0, self.tags = title, tags
+	self.started = self.now()
+	self.steps, self.open = nil, false
+	if !self.fancy {
+		self.println(self.title.Render(self.app.title("·", title)))
+		self.println("")
 		return
 	}
-	w := u.termWidth()
-	left := " " + u.app.title("·", title)
+	w := self.termWidth()
+	left := " " + self.app.title("·", title)
 	right := ""
 	if len(tags) > 0 {
 		right = strings.Join(tags, " · ") + " "
 	}
 	if ansi.StringWidth(left)+ansi.StringWidth(right)+1 > w {
-		left = ansi.Truncate(left, max(w-ansi.StringWidth(right)-1, 0), u.look.Glyphs().Ellipsis)
+		left = ansi.Truncate(left, max(w-ansi.StringWidth(right)-1, 0), self.look.Glyphs().Ellipsis)
 	}
 	gap := max(w-ansi.StringWidth(left)-ansi.StringWidth(right), 0)
 	fg := lipgloss.BrightWhite
-	if u.look.Console {
+	if self.look.Console {
 		fg = lipgloss.Black
 	}
-	bar := lipgloss.NewStyle().Bold(true).Foreground(fg).Background(u.look.Accent())
-	u.println(bar.Render(left + strings.Repeat(" ", gap) + right))
-	u.println("")
+	bar := lipgloss.NewStyle().Bold(true).Foreground(fg).Background(self.look.Accent())
+	self.println(bar.Render(left + strings.Repeat(" ", gap) + right))
+	self.println("")
 }
 
 // Step starts step n of total.
-func (u *UI) Step(n, total int, title, why string) {
-	u.recordStep(n, total, title)
-	if u.fancy {
-		badge := lipgloss.NewStyle().Bold(true).Foreground(u.look.Accent()).Render(fmt.Sprintf(" %d/%d ", n, total))
-		u.println(badge + " " + u.title.Render(title))
+func (self *UI) Step(n, total int, title, why string) {
+	self.recordStep(n, total, title)
+	if self.fancy {
+		badge := lipgloss.NewStyle().Bold(true).Foreground(self.look.Accent()).Render(fmt.Sprintf(" %d/%d ", n, total))
+		self.println(badge + " " + self.title.Render(title))
 	} else {
 		label := fmt.Sprintf("[%d/%d]", n, total)
-		u.println(u.step.Render(label) + " " + u.title.Render(title))
+		self.println(self.step.Render(label) + " " + self.title.Render(title))
 	}
 	if why != "" {
 		for _, line := range wrap(why, 72) {
-			u.println(Indent + line)
+			self.println(Indent + line)
 		}
 	}
 }
 
 // Command shows a command exactly as it will run.
-func (u *UI) Command(cmd string) {
-	if u.fancy {
-		u.println(Indent + lipgloss.NewStyle().Foreground(u.look.Accent()).Render("$") + " " + u.dim.Render(cmd))
+func (self *UI) Command(cmd string) {
+	if self.fancy {
+		self.println(Indent + lipgloss.NewStyle().Foreground(self.look.Accent()).Render("$") + " " + self.dim.Render(cmd))
 		return
 	}
-	u.println(Indent + u.dim.Render("$ "+cmd))
+	self.println(Indent + self.dim.Render("$ "+cmd))
 }
 
 // Output shows what a command printed, indented and dimmed. Only the last
 // max lines are shown when max > 0; the rest are counted.
-func (u *UI) Output(text string, max int) {
+func (self *UI) Output(text string, max int) {
 	text = strings.TrimRight(text, "\n")
 	if text == "" {
 		return
 	}
-	g := u.look.Glyphs()
+	g := self.look.Glyphs()
 	lines := strings.Split(text, "\n")
 	if max > 0 && len(lines) > max {
 		ell := "…"
-		if u.fancy {
+		if self.fancy {
 			ell = g.Ellipsis
 		}
 		cut := fmt.Sprintf("%s %d earlier lines", ell, len(lines)-max)
-		if u.app.FullOutput != "" {
-			cut += " (" + u.app.FullOutput + " shows them)"
+		if self.app.FullOutput != "" {
+			cut += " (" + self.app.FullOutput + " shows them)"
 		}
-		u.println(Indent + u.dim.Render(cut))
+		self.println(Indent + self.dim.Render(cut))
 		lines = lines[len(lines)-max:]
 	}
 	for _, l := range lines {
-		if u.fancy {
-			u.println(Indent + u.dim.Render(g.Gutter) + " " + u.dim.Render(l))
+		if self.fancy {
+			self.println(Indent + self.dim.Render(g.Gutter) + " " + self.dim.Render(l))
 			continue
 		}
-		u.println(Indent + "  " + u.dim.Render(l))
+		self.println(Indent + "  " + self.dim.Render(l))
 	}
 }
 
 // glyph is the tier's glyph on a terminal, and the rich one otherwise.
-func (u *UI) glyph(pick func(Glyphs) string) string {
-	if u.fancy {
-		return pick(u.look.Glyphs())
+func (self *UI) glyph(pick func(Glyphs) string) string {
+	if self.fancy {
+		return pick(self.look.Glyphs())
 	}
 	return pick(Look{}.Glyphs())
 }
 
 // OK, Fail, Skip and Note end a step or report a check.
-func (u *UI) OK(msg string) {
-	u.println(Indent + u.good.Render(u.glyph(func(g Glyphs) string { return g.Ok })+" "+msg))
+func (self *UI) OK(msg string) {
+	self.println(Indent + self.good.Render(self.glyph(func(g Glyphs) string { return g.Ok })+" "+msg))
 }
-func (u *UI) Fail(msg string) {
-	u.println(Indent + u.bad.Render(u.glyph(func(g Glyphs) string { return g.Fail })+" "+msg))
+func (self *UI) Fail(msg string) {
+	self.println(Indent + self.bad.Render(self.glyph(func(g Glyphs) string { return g.Fail })+" "+msg))
 }
-func (u *UI) Skip(msg string) {
-	u.println(Indent + u.dim.Render(u.glyph(func(g Glyphs) string { return g.Skip })+" "+msg))
+func (self *UI) Skip(msg string) {
+	self.println(Indent + self.dim.Render(self.glyph(func(g Glyphs) string { return g.Skip })+" "+msg))
 }
-func (u *UI) Note(msg string) {
+func (self *UI) Note(msg string) {
 	for i, line := range wrap(msg, 72) {
-		if u.fancy {
+		if self.fancy {
 			if i == 0 {
-				line = u.look.Glyphs().Note + " " + line
+				line = self.look.Glyphs().Note + " " + line
 			} else {
 				line = "  " + line
 			}
 		}
-		u.println(Indent + u.warn.Render(line))
+		self.println(Indent + self.warn.Render(line))
 	}
 }
 
 // Text prints plain lines under the current step, such as a snippet to copy.
-func (u *UI) Text(s string) {
+func (self *UI) Text(s string) {
 	for _, l := range strings.Split(strings.TrimRight(s, "\n"), "\n") {
-		u.println(Indent + "  " + l)
+		self.println(Indent + "  " + l)
 	}
 }
 
 // Blank separates steps.
-func (u *UI) Blank() { u.println("") }
+func (self *UI) Blank() { self.println("") }
 
 // Confirm asks a yes/no question on one line, the way the steps show it:
 // "Run it? [Y/n]".
-func (u *UI) Confirm(question string, def bool) (bool, error) {
-	if !u.tty {
+func (self *UI) Confirm(question string, def bool) (bool, error) {
+	if !self.tty {
 		return false, ErrNoTerminal
 	}
 	hint := "[Y/n]"
 	if !def {
 		hint = "[y/N]"
 	}
-	_, _ = lipgloss.Fprint(u.out, Indent+question+" "+u.dim.Render(hint)+" ")
-	line, err := u.readLine()
+	_, _ = lipgloss.Fprint(self.out, Indent+question+" "+self.dim.Render(hint)+" ")
+	line, err := self.readLine()
 	if err != nil {
 		return false, err
 	}
@@ -284,14 +284,14 @@ func (u *UI) Confirm(question string, def bool) (bool, error) {
 // readLine reads one line the person types. It reads in the background, so
 // that an interrupted run does not wait for Enter. The reader left behind
 // ends with the process.
-func (u *UI) readLine() (string, error) {
+func (self *UI) readLine() (string, error) {
 	type answer struct {
 		line string
 		err  error
 	}
 	answers := make(chan answer, 1)
 	go func() {
-		line, err := u.reader.ReadString('\n')
+		line, err := self.reader.ReadString('\n')
 		answers <- answer{line, err}
 	}()
 	select {
@@ -300,20 +300,20 @@ func (u *UI) readLine() (string, error) {
 			return "", a.err
 		}
 		return a.line, nil
-	case <-u.ctx.Done():
-		u.println("")
+	case <-self.ctx.Done():
+		self.println("")
 		return "", ErrCancelled
 	}
 }
 
 // Typed asks the person to type want, exactly, to confirm something that
 // should not be a mere yes: it returns whether they did.
-func (u *UI) Typed(question, want string) (bool, error) {
-	if !u.tty {
+func (self *UI) Typed(question, want string) (bool, error) {
+	if !self.tty {
 		return false, ErrNoTerminal
 	}
-	_, _ = lipgloss.Fprint(u.out, Indent+question+" "+u.dim.Render("(type "+want+")")+" ")
-	line, err := u.readLine()
+	_, _ = lipgloss.Fprint(self.out, Indent+question+" "+self.dim.Render("(type "+want+")")+" ")
+	line, err := self.readLine()
 	if err != nil {
 		return false, err
 	}
@@ -321,8 +321,8 @@ func (u *UI) Typed(question, want string) (bool, error) {
 }
 
 // Input asks for a line of text.
-func (u *UI) Input(title, help, def string, validate func(string) error) (string, error) {
-	if !u.tty {
+func (self *UI) Input(title, help, def string, validate func(string) error) (string, error) {
+	if !self.tty {
 		return "", ErrNoTerminal
 	}
 	value := def
@@ -330,12 +330,12 @@ func (u *UI) Input(title, help, def string, validate func(string) error) (string
 	if validate != nil {
 		field = field.Validate(validate)
 	}
-	return value, u.run(field)
+	return value, self.run(field)
 }
 
 // Secret asks for a value without showing it.
-func (u *UI) Secret(title, help string, validate func(string) error) (string, error) {
-	if !u.tty {
+func (self *UI) Secret(title, help string, validate func(string) error) (string, error) {
+	if !self.tty {
 		return "", ErrNoTerminal
 	}
 	var value string
@@ -343,12 +343,12 @@ func (u *UI) Secret(title, help string, validate func(string) error) (string, er
 	if validate != nil {
 		field = field.Validate(validate)
 	}
-	return value, u.run(field)
+	return value, self.run(field)
 }
 
 // Choose asks for one of options.
-func (u *UI) Choose(title, help string, options []string) (string, error) {
-	if !u.tty {
+func (self *UI) Choose(title, help string, options []string) (string, error) {
+	if !self.tty {
 		return "", ErrNoTerminal
 	}
 	var value string
@@ -359,7 +359,7 @@ func (u *UI) Choose(title, help string, options []string) (string, error) {
 	}
 	field := huh.NewSelect[string]().Title(title).Description(help).
 		Options(opts...).Value(&value)
-	return value, u.run(field)
+	return value, self.run(field)
 }
 
 // other is the value of Pick's last row, which no option can be.
@@ -368,13 +368,13 @@ const other = "\x00other"
 // Pick asks for one of options, starting on def, or for a value typed
 // instead: the last row, labelled otherLabel, asks for it. A scripted UI
 // reads a line: empty for def, else the value.
-func (u *UI) Pick(title, help string, options []string, def, otherLabel string, validate func(string) error) (string, error) {
-	if !u.tty {
+func (self *UI) Pick(title, help string, options []string, def, otherLabel string, validate func(string) error) (string, error) {
+	if !self.tty {
 		return "", ErrNoTerminal
 	}
-	if u.in == nil {
-		_, _ = lipgloss.Fprint(u.out, Indent+title+" "+u.dim.Render("["+def+"]")+" ")
-		line, err := u.readLine()
+	if self.in == nil {
+		_, _ = lipgloss.Fprint(self.out, Indent+title+" "+self.dim.Render("["+def+"]")+" ")
+		line, err := self.readLine()
 		if err != nil {
 			return "", err
 		}
@@ -398,25 +398,25 @@ func (u *UI) Pick(title, help string, options []string, def, otherLabel string, 
 	opts[len(options)] = huh.NewOption(labels[len(options)], other)
 	field := huh.NewSelect[string]().Title(title).Description(help).
 		Options(opts...).Value(&value)
-	if err := u.run(field); err != nil {
+	if err := self.run(field); err != nil {
 		return "", err
 	}
 	if value != other {
 		return value, nil
 	}
-	return u.Input(title, help, "", validate)
+	return self.Input(title, help, "", validate)
 }
 
-func (u *UI) run(field huh.Field) error { return u.form(field, false) }
+func (self *UI) run(field huh.Field) error { return self.form(field, false) }
 
-func (u *UI) form(field huh.Field, help bool) error {
+func (self *UI) form(field huh.Field, help bool) error {
 	err := huh.NewForm(huh.NewGroup(field)).
-		WithTheme(huh.ThemeFunc(u.theme)).
+		WithTheme(huh.ThemeFunc(self.theme)).
 		WithShowHelp(help).
-		WithInput(u.in).
-		WithOutput(u.out).
-		RunWithContext(u.ctx)
-	if errors.Is(err, huh.ErrUserAborted) || u.ctx.Err() != nil {
+		WithInput(self.in).
+		WithOutput(self.out).
+		RunWithContext(self.ctx)
+	if errors.Is(err, huh.ErrUserAborted) || self.ctx.Err() != nil {
 		return ErrCancelled
 	}
 	return err
@@ -438,15 +438,15 @@ func padded(labels []string) []string {
 
 // theme is huh's base theme without its focus border, in the palette above,
 // with a bar across the highlighted row of a list (Look.Highlight).
-func (u *UI) theme(answeredDark bool) *huh.Styles {
-	dark := u.look.Dark(answeredDark)
+func (self *UI) theme(answeredDark bool) *huh.Styles {
+	dark := self.look.Dark(answeredDark)
 	t := huh.ThemeBase(dark)
 	t.Focused.Base = lipgloss.NewStyle().PaddingLeft(len(Indent))
 	t.Focused.Card = t.Focused.Base
 	t.Focused.Title = lipgloss.NewStyle().Bold(true)
 	t.Focused.Description = lipgloss.NewStyle().Foreground(Dim)
-	t.Focused.SelectSelector = lipgloss.NewStyle().Foreground(Accent).SetString(u.look.Selector())
-	t.Focused.SelectedOption = u.look.Highlight(dark).Padding(0, 1)
+	t.Focused.SelectSelector = lipgloss.NewStyle().Foreground(Accent).SetString(self.look.Selector())
+	t.Focused.SelectedOption = self.look.Highlight(dark).Padding(0, 1)
 	t.Focused.UnselectedOption = lipgloss.NewStyle().Padding(0, 1)
 	t.Focused.ErrorIndicator = lipgloss.NewStyle().Foreground(Bad).SetString(" *")
 	t.Focused.ErrorMessage = lipgloss.NewStyle().Foreground(Bad)
@@ -459,8 +459,8 @@ func (u *UI) theme(answeredDark bool) *huh.Styles {
 // returns the function that stops it, which may be called more than once: a
 // caller may stop it early, before it says something, and again on its way
 // out.
-func (u *UI) Spinner(label string) func() {
-	if !u.tty {
+func (self *UI) Spinner(label string) func() {
+	if !self.tty {
 		return func() {}
 	}
 	frames := []string{"⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"}
@@ -479,10 +479,10 @@ func (u *UI) Spinner(label string) func() {
 		for i := 0; ; i++ {
 			select {
 			case <-done:
-				_, _ = fmt.Fprint(u.out, "\r\033[K")
+				_, _ = fmt.Fprint(self.out, "\r\033[K")
 				return
 			case <-time.After(100 * time.Millisecond):
-				_, _ = lipgloss.Fprint(u.out, "\r"+Indent+u.dim.Render(fmt.Sprintf("%s %s (%ds)", frames[i%len(frames)], label, int(time.Since(start).Seconds()))))
+				_, _ = lipgloss.Fprint(self.out, "\r"+Indent+self.dim.Render(fmt.Sprintf("%s %s (%ds)", frames[i%len(frames)], label, int(time.Since(start).Seconds()))))
 			}
 		}
 	}()
@@ -516,16 +516,16 @@ func wrap(s string, width int) []string {
 // Using shows the values a command runs with, once, under its header: what
 // was given and what was assumed, so that a flag can change it. Each is a
 // name and a value.
-func (u *UI) Using(values [][2]string) {
-	if u.fancy {
+func (self *UI) Using(values [][2]string) {
+	if self.fancy {
 		width := 0
 		for _, v := range values {
 			width = max(width, ansi.StringWidth(v[0]))
 		}
 		for _, v := range values {
-			u.println("  " + u.dim.Render(v[0]+strings.Repeat(" ", width-ansi.StringWidth(v[0]))) + "  " + v[1])
+			self.println("  " + self.dim.Render(v[0]+strings.Repeat(" ", width-ansi.StringWidth(v[0]))) + "  " + v[1])
 		}
-		u.println("")
+		self.println("")
 		return
 	}
 	// Lines break between values, never inside one.
@@ -536,29 +536,29 @@ func (u *UI) Using(values [][2]string) {
 		case line == "":
 			line = v
 		case len([]rune(line))+3+len([]rune(v)) > 76:
-			u.println("  " + u.dim.Render(line))
+			self.println("  " + self.dim.Render(line))
 			line = v
 		default:
 			line += " · " + v
 		}
 	}
 	if line != "" {
-		u.println("  " + u.dim.Render(line))
+		self.println("  " + self.dim.Render(line))
 	}
-	u.println("")
+	self.println("")
 }
 
 // Bind makes the prompts give up, with ErrCancelled, when ctx is done: when
 // the run is interrupted while a question waits for an answer.
-func (u *UI) Bind(ctx context.Context) { u.ctx = ctx }
+func (self *UI) Bind(ctx context.Context) { self.ctx = ctx }
 
 // Section is a heading outside the numbered steps, such as the one a run
 // that does not finish shows over what it puts back.
-func (u *UI) Section(label, title, why string) {
-	u.println(u.warn.Render(label) + " " + u.title.Render(title))
+func (self *UI) Section(label, title, why string) {
+	self.println(self.warn.Render(label) + " " + self.title.Render(title))
 	if why != "" {
 		for _, line := range wrap(why, 72) {
-			u.println(Indent + line)
+			self.println(Indent + line)
 		}
 	}
 }

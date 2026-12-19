@@ -62,7 +62,7 @@ func newImportEnv(t *testing.T) *importEnv {
 	return e
 }
 
-func (e *importEnv) respond(s engine.Spec) (engine.Result, error) {
+func (self *importEnv) respond(s engine.Spec) (engine.Result, error) {
 	args := strings.Join(s.Args, " ")
 	ok := func(out string) (engine.Result, error) { return engine.Result{Stdout: out}, nil }
 	switch s.Name {
@@ -70,14 +70,14 @@ func (e *importEnv) respond(s engine.Spec) (engine.Result, error) {
 		if strings.Contains(args, `archive "$2" -- "$3"`) {
 			// The files of the commit under the path, into the folder.
 			rel, dest := s.Args[len(s.Args)-2], s.Args[len(s.Args)-1]
-			for p, text := range e.fmFiles {
+			for p, text := range self.fmFiles {
 				if p == rel || strings.HasPrefix(p, rel+"/") {
 					full := filepath.Join(dest, filepath.FromSlash(p))
 					if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
-						e.t.Fatal(err)
+						self.t.Fatal(err)
 					}
 					if err := os.WriteFile(full, []byte(text), 0o644); err != nil {
-						e.t.Fatal(err)
+						self.t.Fatal(err)
 					}
 				}
 			}
@@ -88,9 +88,9 @@ func (e *importEnv) respond(s engine.Spec) (engine.Result, error) {
 		case strings.Contains(args, "#fleetLayout"):
 			return ok(`{"hostBranches":true,"hosts":"config/hosts","users":"config/users","shared":[]}`)
 		case strings.Contains(args, "git+file://") && strings.Contains(args, "conf.secrets.repo.url"):
-			return ok(e.secrets)
+			return ok(self.secrets)
 		case strings.Contains(args, "git+file://"):
-			return ok(e.accounts)
+			return ok(self.accounts)
 		case strings.Contains(args, "c.config.conf.fleet.repo.url) cs"):
 			return ok(`{"alpha":"ssh://git@forge/inventory.git"}`)
 		case strings.Contains(args, "attrNames c.config.conf.users.accounts"):
@@ -103,10 +103,10 @@ func (e *importEnv) respond(s engine.Spec) (engine.Result, error) {
 		case strings.Contains(args, "toplevel.drvPath) cs"):
 			return ok(`{"alpha":"/nix/store/a.drv","mini":"/nix/store/m.drv"}`)
 		case strings.Contains(args, "conf.fleet.repo.url"):
-			if e.repoURL != "" {
-				return ok(`"` + e.repoURL + `"`)
+			if self.repoURL != "" {
+				return ok(`"` + self.repoURL + `"`)
 			}
-			data, err := os.ReadFile(filepath.Join(e.inv, "config", "hosts", "mini", "default.nix"))
+			data, err := os.ReadFile(filepath.Join(self.inv, "config", "hosts", "mini", "default.nix"))
 			if err != nil {
 				return engine.Result{Stderr: "not copied"}, err
 			}
@@ -117,7 +117,7 @@ func (e *importEnv) respond(s engine.Spec) (engine.Result, error) {
 			}
 			return ok("null")
 		case strings.Contains(args, "conf.fleet.repo.ref"):
-			return ok(`"` + e.ref + `"`)
+			return ok(`"` + self.ref + `"`)
 		case strings.Contains(args, "allowedSignersFile"):
 			return ok(impKey)
 		case strings.Contains(args, "conf.secrets.repo.url"):
@@ -125,60 +125,60 @@ func (e *importEnv) respond(s engine.Spec) (engine.Result, error) {
 		case strings.Contains(args, "path:"):
 			return ok("/nix/store/mini-branch.drv")
 		}
-		e.t.Fatalf("unexpected nix: %s", s)
+		self.t.Fatalf("unexpected nix: %s", s)
 	case "git":
 		switch {
-		case strings.Contains(args, "-C "+e.fm+" remote get-url origin"):
+		case strings.Contains(args, "-C "+self.fm+" remote get-url origin"):
 			return ok(fleetmgr.UpstreamURL + "\n")
-		case strings.Contains(args, "-C "+e.fm+" rev-parse --verify -q HEAD^{commit}"):
+		case strings.Contains(args, "-C "+self.fm+" rev-parse --verify -q HEAD^{commit}"):
 			return ok(impFM + "\n")
-		case strings.Contains(args, "-C "+e.fm+" rev-parse --verify -q refs/remotes/origin/main^{commit}"):
+		case strings.Contains(args, "-C "+self.fm+" rev-parse --verify -q refs/remotes/origin/main^{commit}"):
 			return ok(impFM + "\n")
-		case strings.Contains(args, "-C "+e.fm+" ls-tree"):
+		case strings.Contains(args, "-C "+self.fm+" ls-tree"):
 			switch {
 			case strings.HasSuffix(args, "-- hosts/mini"):
 				return ok("hosts/mini\n")
 			case strings.HasSuffix(args, "-- hosts/"):
 				return ok("hosts/mini\nhosts/other\n")
 			}
-			for u := range e.users {
+			for u := range self.users {
 				if strings.HasSuffix(args, "-- users/"+u) {
 					return ok("users/" + u + "\n")
 				}
 			}
 			return ok("")
-		case strings.Contains(args, "-C "+e.fm+" grep"):
+		case strings.Contains(args, "-C "+self.fm+" grep"):
 			return ok(impFM + ":hosts/other/default.nix\n")
-		case strings.Contains(args, "-C "+e.inv+" rev-parse --verify -q HEAD^{commit}"):
-			if e.committed {
+		case strings.Contains(args, "-C "+self.inv+" rev-parse --verify -q HEAD^{commit}"):
+			if self.committed {
 				return ok(impNew + "\n")
 			}
 			return ok(impHead + "\n")
-		case strings.Contains(args, "-C "+e.inv+" rev-parse --verify -q refs/remotes/origin/main^{commit}"):
+		case strings.Contains(args, "-C "+self.inv+" rev-parse --verify -q refs/remotes/origin/main^{commit}"):
 			return ok(impHead + "\n")
-		case strings.Contains(args, "-C "+e.inv+" rev-parse HEAD"):
+		case strings.Contains(args, "-C "+self.inv+" rev-parse HEAD"):
 			return ok(impNew + "\n")
-		case strings.Contains(args, "-C "+e.inv+" branch -r --contains"):
+		case strings.Contains(args, "-C "+self.inv+" branch -r --contains"):
 			return ok("origin/main\n")
-		case strings.Contains(args, "-C "+e.inv+" show "+impNew+":flake.lock"):
+		case strings.Contains(args, "-C "+self.inv+" show "+impNew+":flake.lock"):
 			return ok("")
 		case strings.HasSuffix(args, "write-tree"):
 			return ok("tree-mini\n")
 		case strings.Contains(args, " commit-tree "):
 			return ok(impBranc + "\n")
-		case strings.Contains(args, "-C "+e.inv+" commit "):
-			e.committed = true
+		case strings.Contains(args, "-C "+self.inv+" commit "):
+			self.committed = true
 		}
 	}
 	return engine.Result{}, nil
 }
 
-func (e *importEnv) run(flags map[string]string, mutate func(*engine.Ctx)) (error, *engine.Fake, string) {
-	x, fake, out := newFakeCtx(e.respond)
+func (self *importEnv) run(flags map[string]string, mutate func(*engine.Ctx)) (error, *engine.Fake, string) {
+	x, fake, out := newFakeCtx(self.respond)
 	if mutate != nil {
 		mutate(x)
 	}
-	flags["flake"], flags["host"], flags["from"] = e.inv, "mini", e.fm
+	flags["flake"], flags["host"], flags["from"] = self.inv, "mini", self.fm
 	err := engine.RunWith(x, InventoryImport, flags)
 	return err, fake, out.String()
 }

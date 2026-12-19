@@ -52,7 +52,7 @@ func newRecoveryWorld(t *testing.T) *recoveryWorld {
 	return w
 }
 
-func (w *recoveryWorld) recovery() string { return filepath.Join(w.dir, "recovery.age") }
+func (self *recoveryWorld) recovery() string { return filepath.Join(self.dir, "recovery.age") }
 
 // opened is what age -d prints of an identity file.
 func opened(path string) string {
@@ -72,12 +72,12 @@ func recipientOfIdentity(identity string) string {
 	return "age1someoneelse"
 }
 
-func (w *recoveryWorld) respond(s engine.Spec) (engine.Result, error) {
+func (self *recoveryWorld) respond(s engine.Spec) (engine.Result, error) {
 	args := strings.Join(s.Args, " ")
 	switch s.Name {
 	case "age-keygen":
 		if slices.Contains(s.Args, "-pq") {
-			return engine.Result{Stdout: w.keygen}, nil
+			return engine.Result{Stdout: self.keygen}, nil
 		}
 		return engine.Result{Stdout: recipientOfIdentity(s.Stdin) + "\n"}, nil
 	case "age":
@@ -94,22 +94,22 @@ func (w *recoveryWorld) respond(s engine.Spec) (engine.Result, error) {
 	case "sops":
 		if len(s.Args) > 3 && s.Args[0] == "rotate" {
 			f := s.Args[len(s.Args)-1]
-			rs := w.files[w.current][f]
+			rs := self.files[self.current][f]
 			switch s.Args[2] {
 			case "--add-age":
 				rs = append(rs, s.Args[3])
 			case "--rm-age":
 				rs = slices.DeleteFunc(slices.Clone(rs), func(r string) bool { return r == s.Args[3] })
 			}
-			w.files[w.current][f] = rs
+			self.files[self.current][f] = rs
 		}
 	case "git":
 		switch {
 		case strings.Contains(args, "for-each-ref"):
 			var refs []string
-			for b := range w.files {
+			for b := range self.files {
 				refs = append(refs, "refs/remotes/origin/"+b)
-				if w.local[b] {
+				if self.local[b] {
 					refs = append(refs, "refs/heads/"+b)
 				}
 			}
@@ -120,29 +120,29 @@ func (w *recoveryWorld) respond(s engine.Spec) (engine.Result, error) {
 		case strings.Contains(args, "ls-tree -r --name-only"):
 			ref := s.Args[slices.Index(s.Args, "--name-only")+1]
 			var names []string
-			for f := range w.files[branchName(ref)] {
+			for f := range self.files[branchName(ref)] {
 				names = append(names, f)
 			}
 			slices.Sort(names)
 			return engine.Result{Stdout: strings.Join(names, "\n") + "\n"}, nil
 		case len(s.Args) > 0 && s.Args[len(s.Args)-2] == "show":
 			ref, path, _ := strings.Cut(s.Args[len(s.Args)-1], ":")
-			rs, ok := w.files[branchName(ref)][path]
+			rs, ok := self.files[branchName(ref)][path]
 			if !ok {
 				break
 			}
 			return engine.Result{Stdout: sopsFile(path, []string{"secret"}, rs...)}, nil
 		case strings.Contains(args, "worktree add"):
-			for b := range w.files {
+			for b := range self.files {
 				if slices.Contains(s.Args, b) {
-					w.current = b
+					self.current = b
 				}
 			}
 		case strings.Contains(args, "commit -q -m"):
-			w.local[w.current] = true
+			self.local[self.current] = true
 		case strings.Contains(args, "push --atomic origin"):
 			for _, b := range s.Args[3:] {
-				delete(w.local, b)
+				delete(self.local, b)
 			}
 		}
 	}
@@ -156,10 +156,10 @@ func branchName(ref string) string {
 	return strings.TrimPrefix(ref, "refs/remotes/origin/")
 }
 
-func (w *recoveryWorld) run(t *testing.T, f *engine.Flow, flags map[string]string) (error, *engine.Fake, string) {
+func (self *recoveryWorld) run(t *testing.T, f *engine.Flow, flags map[string]string) (error, *engine.Fake, string) {
 	t.Helper()
-	x, fake, out := newFakeCtx(w.respond)
-	all := map[string]string{"repo": t.TempDir(), "recovery": w.recovery()}
+	x, fake, out := newFakeCtx(self.respond)
+	all := map[string]string{"repo": t.TempDir(), "recovery": self.recovery()}
 	for k, v := range flags {
 		all[k] = v
 	}

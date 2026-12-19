@@ -13,11 +13,11 @@ import (
 )
 
 // otherKey makes a second signing key; its allowed_signers line is returned.
-func (w *repoWorld) otherKey(name string) (key, line string) {
-	w.t.Helper()
-	key = filepath.Join(w.root, name)
+func (self *repoWorld) otherKey(name string) (key, line string) {
+	self.t.Helper()
+	key = filepath.Join(self.root, name)
 	if out, err := exec.Command("ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-C", name+"@test", "-f", key).CombinedOutput(); err != nil {
-		w.t.Fatalf("ssh-keygen: %v\n%s", err, out)
+		self.t.Fatalf("ssh-keygen: %v\n%s", err, out)
 	}
 	data, _ := os.ReadFile(key + ".pub")
 	f := strings.Fields(string(data))
@@ -25,35 +25,35 @@ func (w *repoWorld) otherKey(name string) (key, line string) {
 }
 
 // gitAs is w.git, signing with the given key, or not at all when it is "".
-func (w *repoWorld) gitAs(key, dir string, args ...string) string {
-	w.t.Helper()
+func (self *repoWorld) gitAs(key, dir string, args ...string) string {
+	self.t.Helper()
 	cfg := []string{"-C", dir, "-c", "user.name=t", "-c", "user.email=t@test"}
 	if key != "" {
 		cfg = append(cfg, "-c", "gpg.format=ssh", "-c", "user.signingKey="+key+".pub", "-c", "commit.gpgsign=true")
 	}
 	out, err := exec.Command("git", append(cfg, args...)...).CombinedOutput()
 	if err != nil {
-		w.t.Fatalf("git %s: %v\n%s", strings.Join(args, " "), err, out)
+		self.t.Fatalf("git %s: %v\n%s", strings.Join(args, " "), err, out)
 	}
 	return strings.TrimSpace(string(out))
 }
 
 // push commits on a branch of the work folder, signed by key, and pushes it.
-func (w *repoWorld) push(key, work, branch, subject string) string {
-	w.t.Helper()
-	w.git(work, "switch", "-q", branch)
-	w.gitAs(key, work, "commit", "-q", "--allow-empty", "-m", subject)
-	w.git(work, "push", "-q", "-f", "origin", branch)
-	tip := w.git(work, "rev-parse", "HEAD")
-	w.git(work, "switch", "-q", "main")
+func (self *repoWorld) push(key, work, branch, subject string) string {
+	self.t.Helper()
+	self.git(work, "switch", "-q", branch)
+	self.gitAs(key, work, "commit", "-q", "--allow-empty", "-m", subject)
+	self.git(work, "push", "-q", "-f", "origin", branch)
+	tip := self.git(work, "rev-parse", "HEAD")
+	self.git(work, "switch", "-q", "main")
 	return tip
 }
 
 // sync runs fleetmgr repo sync; typed is what a person at a terminal types.
-func (w *repoWorld) sync(opts engine.Options, typed, names, rewrite string) error {
-	x := w.ctx(opts)
+func (self *repoWorld) sync(opts engine.Options, typed, names, rewrite string) error {
+	x := self.ctx(opts)
 	if typed != "" {
-		x.UI = ui.NewScripted(w.out, strings.NewReader(typed))
+		x.UI = ui.NewScripted(self.out, strings.NewReader(typed))
 	}
 	return engine.RunWith(x, RepoSync, map[string]string{"name": names, "accept-rewrite": rewrite})
 }

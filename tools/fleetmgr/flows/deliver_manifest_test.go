@@ -143,72 +143,72 @@ func newDLFixture(t *testing.T) *dlFixture {
 	return f
 }
 
-func (f *dlFixture) git(dir string, args ...string) string {
-	f.t.Helper()
+func (self *dlFixture) git(dir string, args ...string) string {
+	self.t.Helper()
 	if dir != "" {
 		args = append([]string{"-C", dir}, args...)
 	}
 	out, err := exec.Command("git", args...).CombinedOutput()
 	if err != nil {
-		f.t.Fatalf("git %s: %v\n%s", strings.Join(args, " "), err, out)
+		self.t.Fatalf("git %s: %v\n%s", strings.Join(args, " "), err, out)
 	}
 	return strings.TrimSpace(string(out))
 }
 
-func (f *dlFixture) write(dir, rel, text string) {
-	f.t.Helper()
+func (self *dlFixture) write(dir, rel, text string) {
+	self.t.Helper()
 	p := filepath.Join(dir, rel)
 	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
-		f.t.Fatal(err)
+		self.t.Fatal(err)
 	}
 	if err := os.WriteFile(p, []byte(text), 0o644); err != nil {
-		f.t.Fatal(err)
+		self.t.Fatal(err)
 	}
 }
 
 // commitOn adds a signed commit to a branch of a checkout, on top of origin's,
 // and pushes it.
-func (f *dlFixture) commitOn(dir, branch, msg string) string {
-	f.t.Helper()
-	f.git(dir, "fetch", "-q", "origin")
-	f.git(dir, "checkout", "-q", "-B", branch, "refs/remotes/origin/"+branch)
-	f.git(dir, "commit", "-q", "--allow-empty", "-m", msg)
-	f.git(dir, "push", "-q", "origin", branch)
-	c := f.git(dir, "rev-parse", "HEAD")
-	f.git(dir, "checkout", "-q", "-f", "main")
+func (self *dlFixture) commitOn(dir, branch, msg string) string {
+	self.t.Helper()
+	self.git(dir, "fetch", "-q", "origin")
+	self.git(dir, "checkout", "-q", "-B", branch, "refs/remotes/origin/"+branch)
+	self.git(dir, "commit", "-q", "--allow-empty", "-m", msg)
+	self.git(dir, "push", "-q", "origin", branch)
+	c := self.git(dir, "rev-parse", "HEAD")
+	self.git(dir, "checkout", "-q", "-f", "main")
 	return c
 }
 
-func (f *dlFixture) ctx() *engine.Ctx {
-	return &engine.Ctx{Context: context.Background(), UI: ui.NewWith(f.out, nil), Runner: engine.Exec{},
+func (self *dlFixture) ctx() *engine.Ctx {
+	return &engine.Ctx{Context: context.Background(), UI: ui.NewWith(self.out, nil), Runner: engine.Exec{},
 		Options: engine.Options{Yes: true}, Values: map[string]string{}, LookPath: exec.LookPath}
 }
 
 // run makes the manifests, as the maintainer, or as CI.
-func (f *dlFixture) run(ci, renew bool) *deliveryHost {
-	f.t.Helper()
-	f.out.Reset()
-	r := &deliveryRun{x: f.ctx(), flake: f.inv, origin: f.invAddr, signers: f.signers, repo: f.sec, ci: ci, renew: renew, now: f.now}
-	r.addHosts(f.settings, []string{"desk1"}, false)
+func (self *dlFixture) run(ci, renew bool) *deliveryHost {
+	self.t.Helper()
+	self.out.Reset()
+	r := &deliveryRun{x: self.ctx(), flake: self.inv, origin: self.invAddr, signers: self.signers, repo: self.sec, ci: ci, renew: renew, now: self.now}
+	r.addHosts(self.settings, []string{"desk1"}, false)
 	if err := r.makeManifests(); err != nil {
-		f.t.Fatalf("%v\n%s", err, f.out)
+		self.t.Fatalf("%v\n%s", err, self.out)
 	}
-	f.lastRun = r
+	self.lastRun = r
 	return r.hosts[0]
 }
 
 // originTag is origin's delivery/desk1, read.
-func (f *dlFixture) originTag() (string, delivery.Tag) {
-	f.t.Helper()
-	obj := f.git(f.invOrigin, "rev-parse", "refs/tags/delivery/desk1")
-	tag, err := delivery.ParseTag(f.git(f.invOrigin, "cat-file", "tag", obj) + "\n")
+func (self *dlFixture) originTag() (string, delivery.Tag) {
+	self.t.Helper()
+	obj := self.git(self.invOrigin, "rev-parse", "refs/tags/delivery/desk1")
+	tag, err := delivery.ParseTag(self.git(self.invOrigin, "cat-file", "tag", obj) + "\n")
 	if err != nil {
-		f.t.Fatal(err)
+		self.t.Fatal(err)
 	}
 	return obj, tag
 }
 
-func (f *dlFixture) tip(dir, ref string) string { return f.git(dir, "rev-parse", ref) }
+func (self *dlFixture) tip(dir, ref string) string { return self.git(dir, "rev-parse", ref) }
 
 // The maintainer's first run signs a manifest that names the tips, the users
 // in the order the host's file lists them, and a window from the signing
@@ -379,13 +379,13 @@ func TestDeliverySettingsLeaveOutHostsWithoutAStore(t *testing.T) {
 }
 
 // setEnroll replaces the enrollment record of desk1 on origin.
-func (f *dlFixture) setEnroll(doc string) {
-	f.t.Helper()
-	f.git(f.sec, "checkout", "-q", "host/desk1")
-	f.write(f.sec, "enroll", doc)
-	f.git(f.sec, "commit", "-q", "-am", "record")
-	f.git(f.sec, "push", "-q", "origin", "host/desk1")
-	f.git(f.sec, "checkout", "-q", "-f", "main")
+func (self *dlFixture) setEnroll(doc string) {
+	self.t.Helper()
+	self.git(self.sec, "checkout", "-q", "host/desk1")
+	self.write(self.sec, "enroll", doc)
+	self.git(self.sec, "commit", "-q", "-am", "record")
+	self.git(self.sec, "push", "-q", "origin", "host/desk1")
+	self.git(self.sec, "checkout", "-q", "-f", "main")
 }
 
 // A host whose enrollment record names no bundle key is skipped, with the

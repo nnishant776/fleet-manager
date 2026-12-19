@@ -42,8 +42,8 @@ type rekeyWorld struct {
 }
 
 // applied is what the host's sync records it last started with.
-func (w *rekeyWorld) applied() string {
-	if (w.phase == "synced" || w.phase == "done") && !w.unapplied {
+func (self *rekeyWorld) applied() string {
+	if (self.phase == "synced" || self.phase == "done") && !self.unapplied {
 		return "snapshots/b\n"
 	}
 	return "snapshots/a\n"
@@ -57,25 +57,25 @@ func bundleLine(b string) string {
 	return "\nbundle_recipient: " + b
 }
 
-func (w *rekeyWorld) enroll() string {
+func (self *rekeyWorld) enroll() string {
 	return "version: 1\nhost: pi1\ncreated: 2026-12-12T00:00:00Z\nage_recipient: " + rekeyNew +
-		bundleLine(w.hostBundle) +
+		bundleLine(self.hostBundle) +
 		"\nsecrets_deploy_pubkey: " + rekeyDeploy + "\nconfig_deploy_pubkey: " + rekeyConfig + "\n"
 }
 
-func (w *rekeyWorld) status() string {
+func (self *rekeyWorld) status() string {
 	files := func(all, first string) string {
-		if w.brokenFile {
+		if self.brokenFile {
 			all, first = "fail", "fail"
 		}
 		return "file hosts/pi1.yaml all=" + all + " first=" + first + "\nfile users/support/pi1.yaml all=ok first=" + first + "\n"
 	}
-	switch w.phase {
+	switch self.phase {
 	case "pending":
 		return "move pending\nkey post-quantum\nrecipient " + rekeyNew + "\nold " + rekeyOld + "\nsnapshot a\n" + files("ok", "fail")
 	case "synced":
 		kept := ""
-		if w.keptOld {
+		if self.keptOld {
 			kept = "kept a first=fail\n"
 		}
 		return "move pending\nkey post-quantum\nrecipient " + rekeyNew + "\nold " + rekeyOld + "\nsnapshot b\n" + files("ok", "ok") + kept
@@ -85,46 +85,46 @@ func (w *rekeyWorld) status() string {
 	return "move none\nkey classic\nrecipient " + rekeyOld + "\nsnapshot a\n" + files("ok", "ok")
 }
 
-func (w *rekeyWorld) recipients() []string {
-	if w.branchNew {
+func (self *rekeyWorld) recipients() []string {
+	if self.branchNew {
 		return []string{rekeyNew, rekeyRecovery}
 	}
 	return []string{rekeyOld, rekeyRecovery}
 }
 
-func (w *rekeyWorld) respond(s engine.Spec) (engine.Result, error) {
+func (self *rekeyWorld) respond(s engine.Spec) (engine.Result, error) {
 	args := strings.Join(s.Args, " ")
 	switch s.Name {
 	case "ssh":
 		script := s.Args[len(s.Args)-1]
 		switch {
 		case strings.Contains(script, "rekey --state") && strings.HasSuffix(script, " --status"):
-			return engine.Result{Stdout: w.status()}, nil
+			return engine.Result{Stdout: self.status()}, nil
 		case strings.Contains(script, "rekey --state") && strings.HasSuffix(script, " --finish"):
-			if w.phase != "synced" || w.keptOld {
+			if self.phase != "synced" || self.keptOld {
 				return engine.Result{Code: 17, Stderr: "fleetmgr-secrets-sync: these files do not open with the new key alone"}, errors.New("exit status 17")
 			}
-			w.phase = "done"
+			self.phase = "done"
 			return engine.Result{}, nil
 		case strings.Contains(script, "fleetmgr-secrets-sync rekey --state"):
-			if w.phase == "classic" || w.phase == "" {
-				w.phase = "pending"
+			if self.phase == "classic" || self.phase == "" {
+				self.phase = "pending"
 			}
-			sum := sha256.Sum256([]byte(w.enroll()))
-			if w.badHash {
+			sum := sha256.Sum256([]byte(self.enroll()))
+			if self.badHash {
 				sum = sha256.Sum256([]byte("something else"))
 			}
 			return engine.Result{Stdout: hex.EncodeToString(sum[:]) + "\n"}, nil
 		case strings.Contains(script, "cat /var/lib/fleet/pi1.enroll"):
-			return engine.Result{Stdout: w.enroll()}, nil
+			return engine.Result{Stdout: self.enroll()}, nil
 		case strings.Contains(script, "cat /var/lib/fleet-sync/secrets-applied"):
-			return engine.Result{Stdout: w.applied()}, nil
+			return engine.Result{Stdout: self.applied()}, nil
 		case strings.Contains(script, "systemctl start config-auto-update"):
 			switch {
-			case w.phase == "pending" && w.branchNew && w.pushed && !w.notSynced:
-				w.phase, w.keptOld = "synced", true
-			case w.phase == "synced" && !w.holdsOld && !w.unapplied:
-				w.keptOld = false
+			case self.phase == "pending" && self.branchNew && self.pushed && !self.notSynced:
+				self.phase, self.keptOld = "synced", true
+			case self.phase == "synced" && !self.holdsOld && !self.unapplied:
+				self.keptOld = false
 			}
 			return engine.Result{}, nil
 		case strings.Contains(script, "sudo -n id -u"):
@@ -135,31 +135,31 @@ func (w *rekeyWorld) respond(s engine.Spec) (engine.Result, error) {
 		switch {
 		case s.Args[0] == "show" && strings.HasSuffix(args, ":enroll"):
 			deploy := rekeyDeploy
-			if w.deployChanged {
+			if self.deployChanged {
 				deploy = strings.Replace(rekeyDeploy, "AAAAIAaJ", "AAAAIAzz", 1)
 			}
-			return engine.Result{Stdout: "version: 1\nhost: pi1\nage_recipient: " + rekeyOld + bundleLine(w.branchBundle) + "\nsecrets_deploy_pubkey: " + deploy + "\nconfig_deploy_pubkey: " + rekeyConfig + "\n"}, nil
+			return engine.Result{Stdout: "version: 1\nhost: pi1\nage_recipient: " + rekeyOld + bundleLine(self.branchBundle) + "\nsecrets_deploy_pubkey: " + deploy + "\nconfig_deploy_pubkey: " + rekeyConfig + "\n"}, nil
 		case s.Args[0] == "show" && strings.HasSuffix(args, ".yaml"):
-			return engine.Result{Stdout: sopsFile("pi1", []string{"wifi"}, w.recipients()...)}, nil
+			return engine.Result{Stdout: sopsFile("pi1", []string{"wifi"}, self.recipients()...)}, nil
 		case strings.HasPrefix(args, "ls-tree -r --name-only"):
 			return engine.Result{Stdout: "enroll\nhosts/pi1.yaml\nusers/support/pi1.yaml\n"}, nil
 		case strings.HasPrefix(args, "worktree add"):
 			dir := s.Args[3]
 			for _, f := range []string{"hosts/pi1.yaml", "users/support/pi1.yaml"} {
 				_ = os.MkdirAll(filepath.Dir(filepath.Join(dir, f)), 0o755)
-				_ = os.WriteFile(filepath.Join(dir, f), []byte(sopsFile("pi1", []string{"wifi"}, w.recipients()...)), 0o644)
+				_ = os.WriteFile(filepath.Join(dir, f), []byte(sopsFile("pi1", []string{"wifi"}, self.recipients()...)), 0o644)
 			}
 		case s.Args[0] == "commit" && strings.Contains(args, "host-rekey: pi1"):
-			w.branchNew = true
+			self.branchNew = true
 		case strings.Contains(args, "rev-list --count refs/remotes/origin/host/pi1..refs/heads/host/pi1"):
-			if w.branchNew && !w.pushed {
+			if self.branchNew && !self.pushed {
 				return engine.Result{Stdout: "1\n"}, nil
 			}
 			return engine.Result{Stdout: "0\n"}, nil
 		case strings.Contains(args, "rev-parse --verify -q refs/heads/user/"), strings.Contains(args, "rev-parse --verify -q refs/remotes/origin/user/"):
 			return engine.Result{Code: 1}, errors.New("exit status 1")
 		case strings.HasPrefix(args, "push origin host/pi1"):
-			w.pushed = true
+			self.pushed = true
 		}
 	case "sops":
 		if s.Args[0] == "rotate" && s.Dir != "" {

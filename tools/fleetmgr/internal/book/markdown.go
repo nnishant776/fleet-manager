@@ -31,18 +31,18 @@ type fence struct{ open string }
 
 // code says whether the line is code: a fence's own line or one between
 // fences.
-func (f *fence) code(line string) bool {
+func (self *fence) code(line string) bool {
 	t := strings.TrimLeft(line, " \t")
 	run := fenceRun(t)
-	if f.open == "" {
+	if self.open == "" {
 		if run != "" {
-			f.open = run
+			self.open = run
 			return true
 		}
 		return false
 	}
-	if run != "" && run[0] == f.open[0] && len(run) >= len(f.open) && strings.TrimSpace(t[len(run):]) == "" {
-		f.open = ""
+	if run != "" && run[0] == self.open[0] && len(run) >= len(self.open) && strings.TrimSpace(t[len(run):]) == "" {
+		self.open = ""
 	}
 	return true
 }

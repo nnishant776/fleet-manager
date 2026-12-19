@@ -132,28 +132,28 @@ func isSGR(seq string, parser *ansi.Parser) bool {
 }
 
 // cell makes a cell holding text, drawn in the pen's look.
-func (s pen) cell(text string, p Palette) cell {
+func (self pen) cell(text string, p Palette) cell {
 	fg, bg := lower(p.Foreground), lower(p.Background)
-	if s.fg != "" {
-		fg = s.fg
+	if self.fg != "" {
+		fg = self.fg
 	}
-	if s.bg != "" {
-		bg = s.bg
+	if self.bg != "" {
+		bg = self.bg
 	}
-	if s.reverse {
+	if self.reverse {
 		fg, bg = bg, fg
 	}
-	if s.faint {
+	if self.faint {
 		fg = mix(fg, bg)
 	}
-	return cell{text: text, fg: fg, bg: bg, bold: s.bold, italic: s.italic, under: s.under,
+	return cell{text: text, fg: fg, bg: bg, bold: self.bold, italic: self.italic, under: self.under,
 		visible: strings.TrimSpace(text) != "", hasBlank: bg != lower(p.Background)}
 }
 
 // apply changes the pen as the SGR parameters say.
-func (s *pen) apply(params ansi.Params, p Palette) {
+func (self *pen) apply(params ansi.Params, p Palette) {
 	if len(params) == 0 {
-		*s = pen{}
+		*self = pen{}
 		return
 	}
 	for i := 0; i < len(params); i++ {
@@ -167,37 +167,37 @@ func (s *pen) apply(params ansi.Params, p Palette) {
 		i += len(sub)
 		switch {
 		case code == 0:
-			*s = pen{}
+			*self = pen{}
 		case code == 1:
-			s.bold = true
+			self.bold = true
 		case code == 2:
-			s.faint = true
+			self.faint = true
 		case code == 3:
-			s.italic = true
+			self.italic = true
 		case code == 4:
-			s.under = len(sub) == 0 || sub[0] != 0
+			self.under = len(sub) == 0 || sub[0] != 0
 		case code == 7:
-			s.reverse = true
+			self.reverse = true
 		case code == 22:
-			s.bold, s.faint = false, false
+			self.bold, self.faint = false, false
 		case code == 23:
-			s.italic = false
+			self.italic = false
 		case code == 24:
-			s.under = false
+			self.under = false
 		case code == 27:
-			s.reverse = false
+			self.reverse = false
 		case code >= 30 && code <= 37:
-			s.fg = lower(p.ANSI[code-30])
+			self.fg = lower(p.ANSI[code-30])
 		case code >= 90 && code <= 97:
-			s.fg = lower(p.ANSI[code-90+8])
+			self.fg = lower(p.ANSI[code-90+8])
 		case code >= 40 && code <= 47:
-			s.bg = lower(p.ANSI[code-40])
+			self.bg = lower(p.ANSI[code-40])
 		case code >= 100 && code <= 107:
-			s.bg = lower(p.ANSI[code-100+8])
+			self.bg = lower(p.ANSI[code-100+8])
 		case code == 39:
-			s.fg = ""
+			self.fg = ""
 		case code == 49:
-			s.bg = ""
+			self.bg = ""
 		case code == 38 || code == 48:
 			args := sub
 			if len(args) == 0 { // the semicolon form takes the next parameters
@@ -206,9 +206,9 @@ func (s *pen) apply(params ansi.Params, p Palette) {
 			}
 			if c, ok := colour(args, p); ok {
 				if code == 38 {
-					s.fg = c
+					self.fg = c
 				} else {
-					s.bg = c
+					self.bg = c
 				}
 			}
 		}

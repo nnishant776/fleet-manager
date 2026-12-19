@@ -12,22 +12,22 @@ type Fake struct {
 	Started []*FakeChild // see Start
 }
 
-func (f *Fake) Run(ctx context.Context, s Spec) (Result, error) {
+func (self *Fake) Run(ctx context.Context, s Spec) (Result, error) {
 	// As exec does: a cancelled context starts nothing.
 	if err := ctx.Err(); err != nil {
 		return Result{Code: -1}, err
 	}
-	f.Ran = append(f.Ran, s)
-	if f.Respond == nil {
+	self.Ran = append(self.Ran, s)
+	if self.Respond == nil {
 		return Result{}, nil
 	}
-	return f.Respond(s)
+	return self.Respond(s)
 }
 
 // Commands lists what the fake ran, one string per command.
-func (f *Fake) Commands() []string {
-	out := make([]string, len(f.Ran))
-	for i, s := range f.Ran {
+func (self *Fake) Commands() []string {
+	out := make([]string, len(self.Ran))
+	for i, s := range self.Ran {
 		out[i] = s.String()
 	}
 	return out
@@ -35,15 +35,15 @@ func (f *Fake) Commands() []string {
 
 // Start records the child like a command, answers with Respond, and returns
 // a fake child, pid 4242 for the first, whose Stop is recorded as kill PID.
-func (f *Fake) Start(s Spec) (Child, error) {
-	f.Ran = append(f.Ran, s)
-	if f.Respond != nil {
-		if res, err := f.Respond(s); err != nil {
+func (self *Fake) Start(s Spec) (Child, error) {
+	self.Ran = append(self.Ran, s)
+	if self.Respond != nil {
+		if res, err := self.Respond(s); err != nil {
 			return nil, &StartError{res}
 		}
 	}
-	c := &FakeChild{pid: 4242 + len(f.Started), fake: f}
-	f.Started = append(f.Started, c)
+	c := &FakeChild{pid: 4242 + len(self.Started), fake: self}
+	self.Started = append(self.Started, c)
 	return c, nil
 }
 
@@ -55,12 +55,12 @@ type FakeChild struct {
 	Stopped bool
 }
 
-func (c *FakeChild) Pid() int     { return c.pid }
-func (c *FakeChild) Exited() bool { return c.Ended || c.Stopped }
-func (c *FakeChild) Stop() error {
-	if !c.Exited() {
-		c.fake.Ran = append(c.fake.Ran, Spec{Name: "kill", Args: []string{strconv.Itoa(c.pid)}})
+func (self *FakeChild) Pid() int     { return self.pid }
+func (self *FakeChild) Exited() bool { return self.Ended || self.Stopped }
+func (self *FakeChild) Stop() error {
+	if !self.Exited() {
+		self.fake.Ran = append(self.fake.Ran, Spec{Name: "kill", Args: []string{strconv.Itoa(self.pid)}})
 	}
-	c.Stopped = true
+	self.Stopped = true
 	return nil
 }

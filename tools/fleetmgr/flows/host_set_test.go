@@ -30,21 +30,21 @@ func newHostSetEnv(t *testing.T, def string, info func(conf, def string) optionI
 	return e
 }
 
-func (e *hostSetEnv) dir() string { return filepath.Join(e.inv, "config", "hosts", "laptop1") }
+func (self *hostSetEnv) dir() string { return filepath.Join(self.inv, "config", "hosts", "laptop1") }
 
-func (e *hostSetEnv) read(name string) string {
-	b, _ := os.ReadFile(filepath.Join(e.dir(), name))
+func (self *hostSetEnv) read(name string) string {
+	b, _ := os.ReadFile(filepath.Join(self.dir(), name))
 	return string(b)
 }
 
-func (e *hostSetEnv) respond(s engine.Spec) (engine.Result, error) {
+func (self *hostSetEnv) respond(s engine.Spec) (engine.Result, error) {
 	args := strings.Join(s.Args, " ")
 	ok := func(out string) (engine.Result, error) { return engine.Result{Stdout: out}, nil }
 	switch s.Name {
 	case "nix":
 		switch {
 		case strings.Contains(args, ".options --apply"):
-			info := e.info(e.read("conf.nix"), e.read("default.nix"))
+			info := self.info(self.read("conf.nix"), self.read("default.nix"))
 			for i, f := range info.Files {
 				if !strings.HasPrefix(f, "/") {
 					info.Files[i] = testStore + "/" + f
@@ -69,24 +69,24 @@ func (e *hostSetEnv) respond(s engine.Spec) (engine.Result, error) {
 		}
 	case "git":
 		switch {
-		case strings.Contains(args, "-C "+e.inv+" rev-list --count refs/remotes/origin/main..HEAD"):
-			if e.committed {
+		case strings.Contains(args, "-C "+self.inv+" rev-list --count refs/remotes/origin/main..HEAD"):
+			if self.committed {
 				return ok("1")
 			}
 			return ok("0")
-		case strings.Contains(args, "-C "+e.inv+" ls-files -- config/hosts/laptop1"):
+		case strings.Contains(args, "-C "+self.inv+" ls-files -- config/hosts/laptop1"):
 			return ok("config/hosts/laptop1/default.nix\n")
 		case strings.HasPrefix(args, "diff --no-index"):
 			return ok("")
 		}
 	}
-	return e.importEnv.respond(s)
+	return self.importEnv.respond(s)
 }
 
-func (e *hostSetEnv) run(flags map[string]string) (error, *engine.Fake, string) {
-	e.t.Helper()
-	x, fake, out := newFakeCtx(e.respond)
-	flags["flake"], flags["host"] = e.inv, "laptop1"
+func (self *hostSetEnv) run(flags map[string]string) (error, *engine.Fake, string) {
+	self.t.Helper()
+	x, fake, out := newFakeCtx(self.respond)
+	flags["flake"], flags["host"] = self.inv, "laptop1"
 	err := engine.RunWith(x, HostSet, flags)
 	return err, fake, out.String()
 }

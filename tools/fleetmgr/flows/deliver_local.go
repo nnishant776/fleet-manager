@@ -38,7 +38,7 @@ const (
 
 // oci says whether the run goes through the registries: --protocol oci, or a
 // run started from Go without a protocol, as publish's.
-func (r *deliveryRun) oci() bool { return r.protocol == "" || r.protocol == "oci" }
+func (self *deliveryRun) oci() bool { return self.protocol == "" || self.protocol == "oci" }
 
 // overRegistry is when, only for a run through the registries.
 func overRegistry(when func(*engine.Ctx) (bool, string)) func(*engine.Ctx) (bool, string) {
@@ -61,31 +61,31 @@ func byProtocol(p string, when func(*engine.Ctx) (bool, string)) func(*engine.Ct
 }
 
 // writeFiles builds each host's file and writes it to --out as <id>.age.
-func (r *deliveryRun) writeFiles() error {
-	x := r.x
+func (self *deliveryRun) writeFiles() error {
+	x := self.x
 	if x.Options.DryRun {
-		for _, h := range r.live() {
-			h.outcome, h.reason = "dry", "dry run: its file would be built and written to "+r.out
+		for _, h := range self.live() {
+			h.outcome, h.reason = "dry", "dry run: its file would be built and written to "+self.out
 		}
 		x.UI.Skip("dry run: nothing is built or written")
 		return nil
 	}
-	if info, err := os.Stat(r.out); err != nil || !info.IsDir() {
-		return fmt.Errorf("--out %s is not a directory", r.out)
+	if info, err := os.Stat(self.out); err != nil || !info.IsDir() {
+		return fmt.Errorf("--out %s is not a directory", self.out)
 	}
-	for _, h := range r.live() {
-		body, err := r.build(h)
+	for _, h := range self.live() {
+		body, err := self.build(h)
 		if err == nil {
-			err = fsx.WriteFile(filepath.Join(r.out, h.settings.ID+".age"), body, 0o600)
+			err = fsx.WriteFile(filepath.Join(self.out, h.settings.ID+".age"), body, 0o600)
 		}
 		if err != nil {
 			if x.Context.Err() != nil || errors.Is(err, engine.ErrStopped) {
 				return err
 			}
-			r.fail(h, err)
+			self.fail(h, err)
 			continue
 		}
-		h.outcome, h.path, h.size = "written", filepath.Join(r.out, h.settings.ID+".age"), int64(len(body))
+		h.outcome, h.path, h.size = "written", filepath.Join(self.out, h.settings.ID+".age"), int64(len(body))
 		x.UI.OK(fmt.Sprintf("%s: wrote %s, %d bytes", h.name, h.path, h.size))
 	}
 	return nil
@@ -93,25 +93,25 @@ func (r *deliveryRun) writeFiles() error {
 
 // sendAll builds each host's file, sends it into the host's inbox, and has
 // the host take it. A host that fails does not stop the others.
-func (r *deliveryRun) sendAll() error {
-	x := r.x
+func (self *deliveryRun) sendAll() error {
+	x := self.x
 	if x.Options.DryRun {
-		for _, h := range r.live() {
+		for _, h := range self.live() {
 			h.outcome, h.reason = "dry", "dry run: its file would be built and sent to it over SSH"
 		}
 		x.UI.Skip("dry run: nothing is built or sent")
 		return nil
 	}
-	for _, h := range r.live() {
-		body, err := r.build(h)
+	for _, h := range self.live() {
+		body, err := self.build(h)
 		if err == nil {
-			err = r.send(h, body)
+			err = self.send(h, body)
 		}
 		if err != nil {
 			if x.Context.Err() != nil || errors.Is(err, engine.ErrStopped) {
 				return err
 			}
-			r.fail(h, err)
+			self.fail(h, err)
 			continue
 		}
 		h.outcome, h.size = "sent", int64(len(body))
@@ -121,8 +121,8 @@ func (r *deliveryRun) sendAll() error {
 
 // send copies body into h's inbox as support, starts its sync, and checks
 // that the host took this file and runs the configuration it names.
-func (r *deliveryRun) send(h *deliveryHost, body []byte) error {
-	x := r.x
+func (self *deliveryRun) send(h *deliveryHost, body []byte) error {
+	x := self.x
 	// The host's values are the flow's own for the length of the send, as
 	// for publish --sync.
 	saved := map[string]string{}
@@ -190,22 +190,22 @@ func (r *deliveryRun) send(h *deliveryHost, body []byte) error {
 // this run builds on. Pushed, it is origin's; if it still cannot be pushed,
 // a run through the registries stops for the host, since CI would build on
 // the older one, and a run over SSH or to a file goes on with it.
-func (r *deliveryRun) readPending(h *deliveryHost) {
-	x, ref := r.x, "refs/fleet/pending/"+h.name
-	obj, err := engine.Silently(x, nil, "git", "-C", r.flake, "rev-parse", "-q", "--verify", ref)
+func (self *deliveryRun) readPending(h *deliveryHost) {
+	x, ref := self.x, "refs/fleet/pending/"+h.name
+	obj, err := engine.Silently(x, nil, "git", "-C", self.flake, "rev-parse", "-q", "--verify", ref)
 	if err != nil || obj == "" {
 		return
 	}
 	drop := func() {
-		_, _ = gitRead(r.flake, "update-ref", "-d", ref).OK("dropped " + ref).Run(x)
+		_, _ = gitRead(self.flake, "update-ref", "-d", ref).OK("dropped " + ref).Run(x)
 	}
 	origin := h.tag
-	err = r.checkTag(h, ref)
+	err = self.checkTag(h, ref)
 	pending := h.tag
 	h.tag = origin
 	if err != nil {
-		r.fail(h, fmt.Errorf("the manifest an earlier run signed and could not push, %s, does not check: %w. "+
-			"Look at it with git -C %s cat-file tag %s; to drop it, git -C %s update-ref -d %s", ref, err, r.flake, ref, r.flake, ref))
+		self.fail(h, fmt.Errorf("the manifest an earlier run signed and could not push, %s, does not check: %w. "+
+			"Look at it with git -C %s cat-file tag %s; to drop it, git -C %s update-ref -d %s", ref, err, self.flake, ref, self.flake, ref))
 		return
 	}
 	if h.old != nil && !pending.Tagger.After(h.old.Tagger) {
@@ -216,21 +216,21 @@ func (r *deliveryRun) readPending(h *deliveryHost) {
 	tag := delivery.TagPrefix + h.name
 	if x.Options.DryRun {
 		x.UI.Skip("dry run: " + tag + ", signed " + delivery.FormatTime(pending.Tagger) + " by an earlier run, would be pushed to origin")
-	} else if _, err := engine.Cmd("git", "-C", r.flake, "push", "--force-with-lease=refs/tags/"+tag+":"+h.oldObj, "origin",
+	} else if _, err := engine.Cmd("git", "-C", self.flake, "push", "--force-with-lease=refs/tags/"+tag+":"+h.oldObj, "origin",
 		obj+":refs/tags/"+tag).OK("pushed " + tag + ", which an earlier run signed and could not push").Run(x); err != nil {
 		if x.Context.Err() != nil {
 			return
 		}
-		if r.oci() {
-			r.fail(h, fmt.Errorf("could not push %s, which an earlier run signed and delivered without the registry: %w. "+
+		if self.oci() {
+			self.fail(h, fmt.Errorf("could not push %s, which an earlier run signed and delivered without the registry: %w. "+
 				"CI would build on the older one on origin, so this host waits until it can be pushed", tag, err))
 			return
 		}
 		x.UI.Note(h.name + ": " + tag + ", which an earlier run signed, still cannot be pushed to origin: this run builds on it, and it stays pending.")
 		h.pending = true
 	} else {
-		if _, err := gitRead(r.flake, "update-ref", "refs/fleet/delivery/"+h.name, obj).OK("noted it as origin's").Run(x); err != nil {
-			r.fail(h, err)
+		if _, err := gitRead(self.flake, "update-ref", "refs/fleet/delivery/"+h.name, obj).OK("noted it as origin's").Run(x); err != nil {
+			self.fail(h, err)
 			return
 		}
 		drop()
@@ -241,9 +241,9 @@ func (r *deliveryRun) readPending(h *deliveryHost) {
 // keepPending is sign's way out when origin cannot take the manifest just
 // signed, with --protocol ssh or file: the host gets it all the same, and the
 // next host deliver pushes it.
-func (r *deliveryRun) keepPending(h *deliveryHost, obj string, pushErr error) error {
-	x := r.x
-	if _, err := gitRead(r.flake, "update-ref", "refs/fleet/pending/"+h.name, obj).OK("kept it as pending").Run(x); err != nil {
+func (self *deliveryRun) keepPending(h *deliveryHost, obj string, pushErr error) error {
+	x := self.x
+	if _, err := gitRead(self.flake, "update-ref", "refs/fleet/pending/"+h.name, obj).OK("kept it as pending").Run(x); err != nil {
 		return err
 	}
 	x.UI.Note(fmt.Sprintf("%s: could not push delivery/%s to origin (%v). It is delivered all the same, "+
@@ -253,7 +253,7 @@ func (r *deliveryRun) keepPending(h *deliveryHost, obj string, pushErr error) er
 }
 
 // pendingNote is what a host's line adds when its manifest is not on origin.
-func (r *deliveryRun) pendingNote(h *deliveryHost) string {
+func (self *deliveryRun) pendingNote(h *deliveryHost) string {
 	if !h.pending {
 		return ""
 	}

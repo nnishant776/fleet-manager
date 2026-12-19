@@ -142,13 +142,13 @@ const signersPath = "fleet/allowed_signers"
 
 // unitOf is the folder that moves as a whole and holds p: the host's, or a
 // user's that comes along. "" for anything else.
-func (r relocation) unitOf(p string) string {
-	if underPath(p, "hosts/"+r.Host) {
-		return "hosts/" + r.Host
+func (self relocation) unitOf(p string) string {
+	if underPath(p, "hosts/"+self.Host) {
+		return "hosts/" + self.Host
 	}
 	if rest, ok := strings.CutPrefix(p, "users/"); ok {
 		u, _, _ := strings.Cut(rest, "/")
-		if r.Users[u] {
+		if self.Users[u] {
 			return "users/" + u
 		}
 	}
@@ -159,14 +159,14 @@ func underPath(p, dir string) bool { return p == dir || strings.HasPrefix(p, dir
 
 // newPlace is the path in the inventory of a path in fleet-manager's tree
 // that moves; ok is false for one that does not.
-func (r relocation) newPlace(p string) (string, bool) {
-	switch unit := r.unitOf(p); {
+func (self relocation) newPlace(p string) (string, bool) {
+	switch unit := self.unitOf(p); {
 	case p == signersPath:
 		return signersPath, true
 	case strings.HasPrefix(unit, "hosts/"):
-		return path.Join(r.HostsDir, r.Host) + strings.TrimPrefix(p, unit), true
-	case strings.HasPrefix(unit, "users/") && r.UsersDir != "":
-		return path.Join(r.UsersDir, strings.TrimPrefix(unit, "users/")) + strings.TrimPrefix(p, unit), true
+		return path.Join(self.HostsDir, self.Host) + strings.TrimPrefix(p, unit), true
+	case strings.HasPrefix(unit, "users/") && self.UsersDir != "":
+		return path.Join(self.UsersDir, strings.TrimPrefix(unit, "users/")) + strings.TrimPrefix(p, unit), true
 	}
 	return "", false
 }

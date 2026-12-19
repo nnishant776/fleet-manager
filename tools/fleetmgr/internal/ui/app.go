@@ -18,9 +18,9 @@ type App struct {
 }
 
 // title is a header's text: the program's name, then the title.
-func (a App) title(sep, title string) string {
-	if a.Name == "" {
+func (self App) title(sep, title string) string {
+	if self.Name == "" {
 		return title
 	}
-	return a.Name + " " + sep + " " + title
+	return self.Name + " " + sep + " " + title
 }

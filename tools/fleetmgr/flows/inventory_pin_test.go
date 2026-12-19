@@ -72,85 +72,85 @@ func newPinEnv(t *testing.T, lockURL string) *pinEnv {
 }
 
 // withFleetManager names fleet-manager's clone and makes its folder.
-func (e *pinEnv) withFleetManager() {
+func (self *pinEnv) withFleetManager() {
 	id, _ := fleetmgr.RepoID(fleetmgr.UpstreamURL)
 	if err := fleetmgr.SetName("fleet-manager", id); err != nil {
-		e.t.Fatal(err)
+		self.t.Fatal(err)
 	}
 	dir, err := fleetmgr.ClonePathOfID(id)
 	if err != nil {
-		e.t.Fatal(err)
+		self.t.Fatal(err)
 	}
 	if err := os.MkdirAll(dir, 0o755); err != nil {
-		e.t.Fatal(err)
+		self.t.Fatal(err)
 	}
-	e.fm = dir
+	self.fm = dir
 }
 
-func (e *pinEnv) respond(s engine.Spec) (engine.Result, error) {
+func (self *pinEnv) respond(s engine.Spec) (engine.Result, error) {
 	args := strings.Join(s.Args, " ")
 	fail := engine.Result{Code: 1}
 	switch {
 	case s.Name == "nix" && len(s.Args) > 1 && s.Args[0] == "flake":
-		e.locked = true
+		self.locked = true
 	case s.Name == "nix" && strings.Contains(args, "darwinConfigurations"):
 		return engine.Result{Stderr: "error: flake does not provide attribute 'darwinConfigurations'"}, errors.New("exited with code 1")
 	case s.Name == "nix" && strings.Contains(args, "nixosConfigurations"):
-		if e.locked && e.lockFails {
+		if self.locked && self.lockFails {
 			return engine.Result{Stderr: "error: host nas does not evaluate"}, errors.New("exited with code 1")
 		}
-		if e.locked {
+		if self.locked {
 			return engine.Result{Stdout: `{"nas":"/nix/store/nas-2.drv","pi":"/nix/store/pi-1.drv"}`}, nil
 		}
 		return engine.Result{Stdout: `{"nas":"/nix/store/nas-1.drv","pi":"/nix/store/pi-1.drv"}`}, nil
 	case s.Name != "git":
 		return engine.Result{}, nil
-	case strings.HasPrefix(args, "-C "+e.flake+" status"):
-		if e.dirty {
+	case strings.HasPrefix(args, "-C "+self.flake+" status"):
+		if self.dirty {
 			return engine.Result{Stdout: " M flake.nix\n"}, nil
 		}
-	case strings.HasSuffix(args, "-C "+e.flake+" rev-parse --verify -q HEAD^{commit}"):
-		if e.committed {
+	case strings.HasSuffix(args, "-C "+self.flake+" rev-parse --verify -q HEAD^{commit}"):
+		if self.committed {
 			return engine.Result{Stdout: pinDone + "\n"}, nil
 		}
 		return engine.Result{Stdout: pinHead + "\n"}, nil
-	case strings.HasSuffix(args, "-C "+e.flake+" rev-parse --verify -q refs/remotes/origin/main^{commit}"):
-		if e.headSame {
+	case strings.HasSuffix(args, "-C "+self.flake+" rev-parse --verify -q refs/remotes/origin/main^{commit}"):
+		if self.headSame {
 			return engine.Result{Stdout: pinHead + "\n"}, nil
 		}
 		return engine.Result{Stdout: pinNew + "\n"}, nil
-	case strings.HasPrefix(args, "-C "+e.fm+" remote get-url origin"):
+	case strings.HasPrefix(args, "-C "+self.fm+" remote get-url origin"):
 		return engine.Result{Stdout: fleetmgr.UpstreamURL + "\n"}, nil
-	case strings.HasPrefix(args, "-C "+e.fm+" rev-parse --verify -q refs/remotes/origin/main^{commit}"):
+	case strings.HasPrefix(args, "-C "+self.fm+" rev-parse --verify -q refs/remotes/origin/main^{commit}"):
 		return engine.Result{Stdout: pinNew + "\n"}, nil
 	case strings.Contains(args, "merge-base --is-ancestor"):
 		f := strings.Fields(args)
-		if e.ancestors[f[len(f)-2]+" "+f[len(f)-1]] {
+		if self.ancestors[f[len(f)-2]+" "+f[len(f)-1]] {
 			return engine.Result{}, nil
 		}
 		return fail, errors.New("exited with code 1")
 	case strings.Contains(args, " merge-base "):
 		return engine.Result{Stdout: pinBase + "\n"}, nil
 	case strings.Contains(args, " verify-commit "):
-		if e.untrusted[s.Args[len(s.Args)-1]] {
+		if self.untrusted[s.Args[len(s.Args)-1]] {
 			return fail, errors.New("exited with code 1")
 		}
 	case strings.Contains(args, " log ") && strings.Contains(args, "%G?"):
-		return engine.Result{Stdout: e.sigs[s.Args[len(s.Args)-1]]}, nil
+		return engine.Result{Stdout: self.sigs[s.Args[len(s.Args)-1]]}, nil
 	case strings.Contains(args, " log "):
-		return engine.Result{Stdout: e.log[s.Args[len(s.Args)-1]]}, nil
+		return engine.Result{Stdout: self.log[s.Args[len(s.Args)-1]]}, nil
 	case strings.Contains(args, " commit "):
-		e.committed = true
+		self.committed = true
 	case strings.Contains(args, " push "):
-		e.pushedAt = pinDone
+		self.pushedAt = pinDone
 	}
 	return engine.Result{}, nil
 }
 
-func (e *pinEnv) run(flags map[string]string, yes bool) (error, *engine.Fake, string) {
-	x, fake, out := newFakeCtx(e.respond)
+func (self *pinEnv) run(flags map[string]string, yes bool) (error, *engine.Fake, string) {
+	x, fake, out := newFakeCtx(self.respond)
 	x.Options.Yes = yes
-	flags["flake"] = e.flake
+	flags["flake"] = self.flake
 	err := engine.RunWith(x, InventoryPin, flags)
 	return err, fake, out.String()
 }
@@ -538,7 +538,7 @@ func newFMFake() *fmFake {
 		mergeBase: "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"}
 }
 
-func (f *fmFake) respond(s engine.Spec) (engine.Result, error) {
+func (self *fmFake) respond(s engine.Spec) (engine.Result, error) {
 	args := strings.Join(s.Args, " ")
 	fail := func() (engine.Result, error) { return engine.Result{Code: 1}, errors.New("exited with code 1") }
 	switch {
@@ -546,30 +546,30 @@ func (f *fmFake) respond(s engine.Spec) (engine.Result, error) {
 	case strings.Contains(args, "rev-parse --verify -q "):
 		ref := strings.TrimSuffix(s.Args[len(s.Args)-1], "^{commit}")
 		switch {
-		case f.missing[ref]:
+		case self.missing[ref]:
 			return fail()
 		case ref == fmMain:
 			return engine.Result{Stdout: fmTip + "\n"}, nil
 		}
 	case strings.Contains(args, "merge-base --is-ancestor"):
-		if !f.ancestors[s.Args[len(s.Args)-2]+" "+s.Args[len(s.Args)-1]] {
+		if !self.ancestors[s.Args[len(s.Args)-2]+" "+s.Args[len(s.Args)-1]] {
 			return fail()
 		}
 	case strings.Contains(args, " merge-base "):
-		return engine.Result{Stdout: f.mergeBase + "\n"}, nil
+		return engine.Result{Stdout: self.mergeBase + "\n"}, nil
 	case strings.Contains(args, " verify-commit "):
-		if f.untrusted[s.Args[len(s.Args)-1]] {
+		if self.untrusted[s.Args[len(s.Args)-1]] {
 			return fail()
 		}
 	case strings.Contains(args, " log "):
 		rng := s.Args[len(s.Args)-1]
-		f.logged = append(f.logged, rng)
-		return engine.Result{Stdout: f.sigs[rng]}, nil
+		self.logged = append(self.logged, rng)
+		return engine.Result{Stdout: self.sigs[rng]}, nil
 	}
 	return engine.Result{}, nil
 }
 
-func (f *fmFake) verify(t *testing.T, rec, pin, base string) (error, string) {
+func (self *fmFake) verify(t *testing.T, rec, pin, base string) (error, string) {
 	t.Helper()
 	trustCopies(t, fleetmgr.UpstreamURL)
 	t.Setenv("XDG_DATA_HOME", t.TempDir())
@@ -578,7 +578,7 @@ func (f *fmFake) verify(t *testing.T, rec, pin, base string) (error, string) {
 			t.Fatal(err)
 		}
 	}
-	x, _, out := newFakeCtx(f.respond)
+	x, _, out := newFakeCtx(self.respond)
 	defer releaseFleetManagerHistory(x)
 	err := verifyFleetManagerPin(x, pin, base)
 	return err, flat(out.String())
@@ -777,7 +777,7 @@ func TestVerifyFleetManagerPinWithRealGit(t *testing.T) {
 // publishingEnv answers what the steps of publish ask besides what the pin
 // does: an inventory of two hosts, nas and pi, that has no branches yet and
 // whose main, once pushed, pins pin.
-func (e *pinEnv) publishing(pin string, sliceFails bool) func(engine.Spec) (engine.Result, error) {
+func (self *pinEnv) publishing(pin string, sliceFails bool) func(engine.Spec) (engine.Result, error) {
 	return func(s engine.Spec) (engine.Result, error) {
 		args := strings.Join(s.Args, " ")
 		switch {
@@ -795,8 +795,8 @@ func (e *pinEnv) publishing(pin string, sliceFails bool) func(engine.Spec) (engi
 				return engine.Result{Code: 1, Stderr: "error: attribute 'x' missing"}, errors.New("exited with code 1")
 			}
 		case s.Name != "git":
-		case strings.HasSuffix(args, "-C "+e.flake+" rev-parse HEAD"):
-			if e.committed {
+		case strings.HasSuffix(args, "-C "+self.flake+" rev-parse HEAD"):
+			if self.committed {
 				return engine.Result{Stdout: pinDone + "\n"}, nil
 			}
 			return engine.Result{Stdout: pinHead + "\n"}, nil
@@ -812,14 +812,14 @@ func (e *pinEnv) publishing(pin string, sliceFails bool) func(engine.Spec) (engi
 			}
 			return engine.Result{Stdout: "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\n"}, nil
 		}
-		return e.respond(s)
+		return self.respond(s)
 	}
 }
 
 // runPublishing runs pin with --publish, as far as the fake goes.
-func (e *pinEnv) runPublishing(flags map[string]string, pin string, sliceFails bool) (error, *engine.Fake, string) {
-	x, fake, out := newFakeCtx(e.publishing(pin, sliceFails))
-	flags["flake"], flags["publish"] = e.flake, "true"
+func (self *pinEnv) runPublishing(flags map[string]string, pin string, sliceFails bool) (error, *engine.Fake, string) {
+	x, fake, out := newFakeCtx(self.publishing(pin, sliceFails))
+	flags["flake"], flags["publish"] = self.flake, "true"
 	err := engine.RunWith(x, InventoryPin, flags)
 	return err, fake, out.String()
 }

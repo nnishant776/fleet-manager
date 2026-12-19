@@ -76,24 +76,24 @@ const queryExpr = `o: let
 in map info paths`
 
 // query evaluates the host once for every path.
-func (h *hostNix) query(x *engine.Ctx, paths ...[]string) ([]optionInfo, error) {
+func (self *hostNix) query(x *engine.Ctx, paths ...[]string) ([]optionInfo, error) {
 	js, _ := json.Marshal(paths)
 	expr := fmt.Sprintf(queryExpr, nixedit.String(string(js)))
-	res, err := fleetmgr.Nix("eval", "--json", h.flake+"#"+h.attr+"."+h.host+".options", "--apply", expr).
+	res, err := fleetmgr.Nix("eval", "--json", self.flake+"#"+self.attr+"."+self.host+".options", "--apply", expr).
 		ReadOnly().Quiet().Run(x)
 	if err != nil {
-		return nil, nixFailed("evaluating "+h.host, res, err)
+		return nil, nixFailed("evaluating "+self.host, res, err)
 	}
 	var out []optionInfo
 	dec := json.NewDecoder(bytes.NewReader([]byte(res.Stdout)))
 	dec.UseNumber()
 	if err := dec.Decode(&out); err != nil {
-		return nil, fmt.Errorf("evaluating %s: %w", h.host, err)
+		return nil, fmt.Errorf("evaluating %s: %w", self.host, err)
 	}
 	if len(out) != len(paths) {
-		return nil, fmt.Errorf("evaluating %s: %d answers for %d options", h.host, len(out), len(paths))
+		return nil, fmt.Errorf("evaluating %s: %d answers for %d options", self.host, len(out), len(paths))
 	}
-	src, err := h.sourcePath(x)
+	src, err := self.sourcePath(x)
 	if err != nil {
 		return nil, err
 	}
@@ -107,16 +107,16 @@ func (h *hostNix) query(x *engine.Ctx, paths ...[]string) ([]optionInfo, error) 
 
 // sourcePath is the store path Nix copies the checkout to, which the files
 // of the definitions are under.
-func (h *hostNix) sourcePath(x *engine.Ctx) (string, error) {
-	res, err := fleetmgr.Nix("flake", "metadata", "--json", h.flake).ReadOnly().Quiet().Run(x)
+func (self *hostNix) sourcePath(x *engine.Ctx) (string, error) {
+	res, err := fleetmgr.Nix("flake", "metadata", "--json", self.flake).ReadOnly().Quiet().Run(x)
 	if err != nil {
-		return "", nixFailed("reading "+h.flake, res, err)
+		return "", nixFailed("reading "+self.flake, res, err)
 	}
 	var m struct {
 		Path string `json:"path"`
 	}
 	if err := json.Unmarshal([]byte(res.Stdout), &m); err != nil || m.Path == "" {
-		return "", fmt.Errorf("reading %s: no store path in its metadata", h.flake)
+		return "", fmt.Errorf("reading %s: no store path in its metadata", self.flake)
 	}
 	return m.Path, nil
 }
@@ -149,15 +149,15 @@ in walk [ "conf" ] o.conf`
 
 // settableOptions are the conf.* paths fleetmgr host set can write on the
 // host, as Nix writes them.
-func (h *hostNix) settableOptions(x *engine.Ctx) ([]string, error) {
-	res, err := fleetmgr.Nix("eval", "--json", h.flake+"#"+h.attr+"."+h.host+".options", "--apply", optionsExpr).
+func (self *hostNix) settableOptions(x *engine.Ctx) ([]string, error) {
+	res, err := fleetmgr.Nix("eval", "--json", self.flake+"#"+self.attr+"."+self.host+".options", "--apply", optionsExpr).
 		ReadOnly().Quiet().Run(x)
 	if err != nil {
-		return nil, nixFailed("listing "+h.host+"'s options", res, err)
+		return nil, nixFailed("listing "+self.host+"'s options", res, err)
 	}
 	var paths [][]string
 	if err := json.Unmarshal([]byte(res.Stdout), &paths); err != nil {
-		return nil, fmt.Errorf("listing %s's options: %w", h.host, err)
+		return nil, fmt.Errorf("listing %s's options: %w", self.host, err)
 	}
 	out := make([]string, len(paths))
 	for i, p := range paths {
@@ -188,28 +188,28 @@ const accessExpr = `c: {
   delivery = c.conf.fleet.delivery.url or null;
 }`
 
-func (h *hostNix) access(x *engine.Ctx) (accessFacts, error) {
+func (self *hostNix) access(x *engine.Ctx) (accessFacts, error) {
 	var a accessFacts
-	res, err := fleetmgr.Nix("eval", "--json", h.flake+"#"+h.attr+"."+h.host+".config", "--apply", accessExpr).
+	res, err := fleetmgr.Nix("eval", "--json", self.flake+"#"+self.attr+"."+self.host+".config", "--apply", accessExpr).
 		ReadOnly().Quiet().Run(x)
 	if err != nil {
-		return a, nixFailed("evaluating "+h.host, res, err)
+		return a, nixFailed("evaluating "+self.host, res, err)
 	}
 	if err := json.Unmarshal([]byte(res.Stdout), &a); err != nil {
-		return a, fmt.Errorf("evaluating %s: %w", h.host, err)
+		return a, fmt.Errorf("evaluating %s: %w", self.host, err)
 	}
 	return a, nil
 }
 
 // drvPath evaluates the whole host: a host that evaluates builds.
-func (h *hostNix) drvPath(x *engine.Ctx) error {
-	attr := h.flake + "#" + h.attr + "." + h.host + ".config.system.build.toplevel.drvPath"
-	if h.attr == "darwinConfigurations" {
-		attr = h.flake + "#" + h.attr + "." + h.host + ".system.drvPath"
+func (self *hostNix) drvPath(x *engine.Ctx) error {
+	attr := self.flake + "#" + self.attr + "." + self.host + ".config.system.build.toplevel.drvPath"
+	if self.attr == "darwinConfigurations" {
+		attr = self.flake + "#" + self.attr + "." + self.host + ".system.drvPath"
 	}
-	res, err := fleetmgr.Nix("eval", "--raw", attr).ReadOnly().Quiet().OK(h.host + " evaluates").Run(x)
+	res, err := fleetmgr.Nix("eval", "--raw", attr).ReadOnly().Quiet().OK(self.host + " evaluates").Run(x)
 	if err != nil {
-		return nixFailed(h.host+" does not evaluate", res, err)
+		return nixFailed(self.host+" does not evaluate", res, err)
 	}
 	return nil
 }

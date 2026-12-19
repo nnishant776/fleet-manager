@@ -21,15 +21,15 @@ type Attrs []Entry
 
 // Set appends a binding; key is the path's names, such as "hardware", "disk"
 // for hardware.disk = ….
-func (a *Attrs) Set(value any, key ...string) *Attrs {
-	*a = append(*a, Entry{Key: key, Value: value})
-	return a
+func (self *Attrs) Set(value any, key ...string) *Attrs {
+	*self = append(*self, Entry{Key: key, Value: value})
+	return self
 }
 
 // Note appends a binding with a comment above it.
-func (a *Attrs) Note(comment string, value any, key ...string) *Attrs {
-	*a = append(*a, Entry{Key: key, Value: value, Comment: comment})
-	return a
+func (self *Attrs) Note(comment string, value any, key ...string) *Attrs {
+	*self = append(*self, Entry{Key: key, Value: value, Comment: comment})
+	return self
 }
 
 // Raw is Nix text written as it is: an expression the renderer does not

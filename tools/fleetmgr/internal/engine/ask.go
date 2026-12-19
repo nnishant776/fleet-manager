@@ -32,13 +32,13 @@ type Question struct {
 // CanAsk is whether a person can answer q now: on a terminal, and not under
 // --yes when q SkipWithYes. A step that says something before it asks, or
 // asks several things, checks it first.
-func (c *Ctx) CanAsk(q Question) bool {
-	return c.UI.Interactive() && !(q.SkipWithYes && c.AgreesToAll())
+func (self *Ctx) CanAsk(q Question) bool {
+	return self.UI.Interactive() && !(q.SkipWithYes && self.AgreesToAll())
 }
 
 // Ask asks q for a value.
-func (c *Ctx) Ask(q Question) (string, error) {
-	if !c.CanAsk(q) {
+func (self *Ctx) Ask(q Question) (string, error) {
+	if !self.CanAsk(q) {
 		if q.Otherwise != "" {
 			return "", errors.New(q.Otherwise)
 		}
@@ -46,44 +46,44 @@ func (c *Ctx) Ask(q Question) (string, error) {
 	}
 	switch {
 	case q.Choices != nil:
-		return c.UI.Choose(q.Prompt, q.Help, q.Choices)
+		return self.UI.Choose(q.Prompt, q.Help, q.Choices)
 	case q.Secret:
-		return c.UI.Secret(q.Prompt, q.Help, q.Check)
+		return self.UI.Secret(q.Prompt, q.Help, q.Check)
 	default:
-		return c.UI.Input(q.Prompt, q.Help, q.Default, q.Check)
+		return self.UI.Input(q.Prompt, q.Help, q.Default, q.Check)
 	}
 }
 
 // Agree asks q for yes or no, or for its Word to be typed.
-func (c *Ctx) Agree(q Question) (bool, error) {
-	if !c.CanAsk(q) {
+func (self *Ctx) Agree(q Question) (bool, error) {
+	if !self.CanAsk(q) {
 		if q.Otherwise != "" {
 			return false, errors.New(q.Otherwise)
 		}
 		return q.Default == "yes", nil
 	}
 	if q.Word != "" {
-		return c.UI.Typed(q.Prompt, q.Word)
+		return self.UI.Typed(q.Prompt, q.Word)
 	}
-	return c.UI.Confirm(q.Prompt, q.Default == "yes")
+	return self.UI.Confirm(q.Prompt, q.Default == "yes")
 }
 
 // Approve asks before a change that Go code makes itself, such as writing a
 // file, the way a command step asks "Run it?". It returns false without
 // asking in a dry run, after saying so, and true without asking when the run
 // agrees to every change.
-func (c *Ctx) Approve(question string) (bool, error) {
-	if c.Options.DryRun {
-		c.UI.Skip("dry run: not done")
+func (self *Ctx) Approve(question string) (bool, error) {
+	if self.Options.DryRun {
+		self.UI.Skip("dry run: not done")
 		return false, nil
 	}
-	if c.AgreesToAll() {
+	if self.AgreesToAll() {
 		return true, nil
 	}
-	if !c.UI.Interactive() {
+	if !self.UI.Interactive() {
 		return false, errors.New("this step changes things: run on a terminal to be asked, or give --yes")
 	}
-	ok, err := c.UI.Confirm(question, true)
+	ok, err := self.UI.Confirm(question, true)
 	if err != nil {
 		return false, err
 	}
@@ -95,20 +95,20 @@ func (c *Ctx) Approve(question string) (bool, error) {
 
 // ApproveAll asks question once for everything do changes: the commands it
 // runs are not asked about again.
-func (c *Ctx) ApproveAll(question string, do func() error) error {
-	ok, err := c.Approve(question)
+func (self *Ctx) ApproveAll(question string, do func() error) error {
+	ok, err := self.Approve(question)
 	if err != nil || !ok {
 		return err
 	}
-	defer func(was bool) { c.agreed = was }(c.agreed)
-	c.agreed = true
+	defer func(was bool) { self.agreed = was }(self.agreed)
+	self.agreed = true
 	return do()
 }
 
 // AgreeToAll makes the rest of the run take every change without asking, as
 // --yes does: for a run that a job makes, not a person.
-func (c *Ctx) AgreeToAll() { c.agreed = true }
+func (self *Ctx) AgreeToAll() { self.agreed = true }
 
 // AgreesToAll is whether the run takes every change without asking: under
 // --yes, or once it agreed to all (AgreeToAll, ApproveAll).
-func (c *Ctx) AgreesToAll() bool { return c.Options.Yes || c.agreed }
+func (self *Ctx) AgreesToAll() bool { return self.Options.Yes || self.agreed }

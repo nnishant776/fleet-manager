@@ -22,9 +22,9 @@ type partReal struct {
 	ran     []engine.Spec
 }
 
-func (p *partReal) Run(ctx context.Context, s engine.Spec) (engine.Result, error) {
-	p.ran = append(p.ran, s)
-	if res, err, ok := p.respond(s); ok {
+func (self *partReal) Run(ctx context.Context, s engine.Spec) (engine.Result, error) {
+	self.ran = append(self.ran, s)
+	if res, err, ok := self.respond(s); ok {
 		return res, err
 	}
 	return engine.Exec{}.Run(ctx, s)
@@ -77,12 +77,12 @@ func newSigningWorld(t *testing.T) *signingWorld {
 	return w
 }
 
-func (w *signingWorld) copyPath(address string) string {
+func (self *signingWorld) copyPath(address string) string {
 	p, _ := fleetmgr.SignersCopy(address)
 	return p
 }
 
-func (w *signingWorld) respond(s engine.Spec) (engine.Result, error, bool) {
+func (self *signingWorld) respond(s engine.Spec) (engine.Result, error, bool) {
 	args := strings.Join(s.Args, " ")
 	switch s.Name {
 	case "nix":
@@ -90,9 +90,9 @@ func (w *signingWorld) respond(s engine.Spec) (engine.Result, error, bool) {
 		case strings.Contains(args, "#fleetLayout"):
 			return engine.Result{Stdout: `{"hostBranches":false,"hosts":"hosts","users":null,"shared":[]}`}, nil, true
 		case strings.Contains(args, "conf.fleet.signing.allowedSignersFile"):
-			data, _ := os.ReadFile(filepath.Join(w.inv, "fleet", "allowed_signers"))
+			data, _ := os.ReadFile(filepath.Join(self.inv, "fleet", "allowed_signers"))
 			f := string(data)
-			if v, ok := w.hostFile["nas"]; ok {
+			if v, ok := self.hostFile["nas"]; ok {
 				f = v
 			}
 			js, _ := json.Marshal(map[string]*string{"nas": &f, "mac": nil})
@@ -105,7 +105,7 @@ func (w *signingWorld) respond(s engine.Spec) (engine.Result, error, bool) {
 		return engine.Result{Code: 1, Stderr: "unexpected nix " + args}, errors.New("exited with code 1"), true
 	case "ssh":
 		if strings.HasSuffix(args, "cat /etc/org/revision") {
-			for h, rev := range w.running {
+			for h, rev := range self.running {
 				if strings.Contains(args, "support@"+h+" ") {
 					return engine.Result{Stdout: rev + "\n"}, nil, true
 				}
@@ -119,9 +119,9 @@ func (w *signingWorld) respond(s engine.Spec) (engine.Result, error, bool) {
 	return engine.Result{}, nil, false
 }
 
-func (w *signingWorld) run(f *engine.Flow, flags map[string]string) error {
-	w.out.Reset()
-	x := &engine.Ctx{Context: context.Background(), UI: ui.NewWith(w.out, nil), Runner: w.runner, Options: engine.Options{Yes: true},
+func (self *signingWorld) run(f *engine.Flow, flags map[string]string) error {
+	self.out.Reset()
+	x := &engine.Ctx{Context: context.Background(), UI: ui.NewWith(self.out, nil), Runner: self.runner, Options: engine.Options{Yes: true},
 		Values: map[string]string{}, Stdin: strings.NewReader(""),
 		LookPath: func(t string) (string, error) {
 			switch t {
@@ -138,8 +138,8 @@ func (w *signingWorld) run(f *engine.Flow, flags map[string]string) error {
 
 // originFile is a file as origin's ref has it, in the repository work
 // fetches from.
-func (w *signingWorld) originFile(work, ref, file string) string {
-	w.git(work, "fetch", "-q", "origin")
+func (self *signingWorld) originFile(work, ref, file string) string {
+	self.git(work, "fetch", "-q", "origin")
 	out, err := exec.Command("git", "-C", work, "show", "refs/remotes/origin/"+ref+":"+file).CombinedOutput()
 	if err != nil {
 		return ""
@@ -147,17 +147,17 @@ func (w *signingWorld) originFile(work, ref, file string) string {
 	return string(out)
 }
 
-func (w *signingWorld) newPub() string {
-	b, _ := os.ReadFile(w.newKey + ".pub")
+func (self *signingWorld) newPub() string {
+	b, _ := os.ReadFile(self.newKey + ".pub")
 	return strings.Join(strings.Fields(string(b))[:2], " ")
 }
 
-func (w *signingWorld) add(extra map[string]string) error {
-	flags := map[string]string{"flake": w.inv, "key": w.newKey, "kind": "software", "label": "new@test", "fleet-manager": w.fm}
+func (self *signingWorld) add(extra map[string]string) error {
+	flags := map[string]string{"flake": self.inv, "key": self.newKey, "kind": "software", "label": "new@test", "fleet-manager": self.fm}
 	for k, v := range extra {
 		flags[k] = v
 	}
-	return w.run(SigningKeyAdd, flags)
+	return self.run(SigningKeyAdd, flags)
 }
 
 // add puts the key in the inventory's list, signed by the current key, and
@@ -272,22 +272,22 @@ func TestSigningKeygenNamesTheKeyForSigning(t *testing.T) {
 
 // mergeFleetManager merges add's branch into fleet-manager's main on its
 // origin, and takes the change into your copy, as repo sync would.
-func (w *signingWorld) mergeFleetManager(t *testing.T) {
+func (self *signingWorld) mergeFleetManager(t *testing.T) {
 	t.Helper()
-	branch := signersBranch(true, fingerprintOf(t, w.newKey+".pub"))
-	w.git(w.fm, "fetch", "-q", "origin")
-	w.git(w.fm, "push", "-q", "origin", "refs/remotes/origin/"+branch+":refs/heads/main")
-	if err := fleetmgr.WriteSignersCopy(w.copyPath(w.fmAddr), []byte(w.originFile(w.fm, "main", "fleet/allowed_signers"))); err != nil {
+	branch := signersBranch(true, fingerprintOf(t, self.newKey+".pub"))
+	self.git(self.fm, "fetch", "-q", "origin")
+	self.git(self.fm, "push", "-q", "origin", "refs/remotes/origin/"+branch+":refs/heads/main")
+	if err := fleetmgr.WriteSignersCopy(self.copyPath(self.fmAddr), []byte(self.originFile(self.fm, "main", "fleet/allowed_signers"))); err != nil {
 		t.Fatal(err)
 	}
 }
 
-func (w *signingWorld) use(extra map[string]string) error {
-	flags := map[string]string{"flake": w.inv, "key": w.newKey, "fleet-manager": w.fm}
+func (self *signingWorld) use(extra map[string]string) error {
+	flags := map[string]string{"flake": self.inv, "key": self.newKey, "fleet-manager": self.fm}
 	for k, v := range extra {
 		flags[k] = v
 	}
-	return w.run(SigningKeyUse, flags)
+	return self.run(SigningKeyUse, flags)
 }
 
 func signingKeyIn(t *testing.T, dir string) string {
@@ -414,12 +414,12 @@ func TestSetupKeepsASigningKeyWithOnlyItsPublicHalf(t *testing.T) {
 	}
 }
 
-func (w *signingWorld) remove(key string, extra map[string]string) error {
-	flags := map[string]string{"flake": w.inv, "key": key, "fleet-manager": w.fm}
+func (self *signingWorld) remove(key string, extra map[string]string) error {
+	flags := map[string]string{"flake": self.inv, "key": key, "fleet-manager": self.fm}
 	for k, v := range extra {
 		flags[k] = v
 	}
-	return w.run(SigningKeyRemove, flags)
+	return self.run(SigningKeyRemove, flags)
 }
 
 // remove refuses the key a checkout signs with; after the switch it takes

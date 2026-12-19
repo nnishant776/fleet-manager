@@ -15,53 +15,53 @@ package engine
 //
 // What its inputs are given is not an answer of the running flow, so it goes
 // neither into the line that goes on nor into the answers kept for a rerun.
-func (c *Ctx) RunSteps(inputs []Input, flags map[string]string, steps []Step) error {
+func (self *Ctx) RunSteps(inputs []Input, flags map[string]string, steps []Step) error {
 	type saved struct {
 		value string
 		had   bool
 	}
 	before := map[string]saved{}
 	for _, in := range inputs {
-		v, had := c.Values[in.Name]
+		v, had := self.Values[in.Name]
 		before[in.Name] = saved{v, had}
 	}
-	outer, answers := c.flags, c.answers
-	c.flags, c.answers = flags, nil
+	outer, answers := self.flags, self.answers
+	self.flags, self.answers = flags, nil
 	defer func() {
-		c.flags, c.answers = outer, answers
+		self.flags, self.answers = outer, answers
 		for name, s := range before {
 			if s.had {
-				c.Values[name] = s.value
+				self.Values[name] = s.value
 			} else {
-				delete(c.Values, name)
+				delete(self.Values, name)
 			}
 		}
 	}()
 	for _, in := range inputs {
-		if err := resolve(c, in); err != nil {
+		if err := resolve(self, in); err != nil {
 			return err
 		}
 	}
 	for _, s := range steps {
-		if s.Hide != nil && s.Hide(c) {
+		if s.Hide != nil && s.Hide(self) {
 			continue
 		}
-		title, err := c.Expand(s.Title)
+		title, err := self.Expand(s.Title)
 		if err != nil {
 			return err
 		}
-		why, err := c.Expand(s.Why)
+		why, err := self.Expand(s.Why)
 		if err != nil {
 			return err
 		}
-		c.UI.Section("·", title, why)
+		self.UI.Section("·", title, why)
 		if s.When != nil {
-			if ok, reason := s.When(c); !ok {
-				c.UI.Skip("skipped: " + reason)
+			if ok, reason := s.When(self); !ok {
+				self.UI.Skip("skipped: " + reason)
 				continue
 			}
 		}
-		if err := s.Do.run(c); err != nil {
+		if err := s.Do.run(self); err != nil {
 			return err
 		}
 	}

@@ -44,13 +44,13 @@ func newRepoWorld(t *testing.T) *repoWorld {
 	return w
 }
 
-func (w *repoWorld) git(dir string, args ...string) string {
-	w.t.Helper()
+func (self *repoWorld) git(dir string, args ...string) string {
+	self.t.Helper()
 	cfg := []string{"-C", dir, "-c", "user.name=t", "-c", "user.email=t@test", "-c", "gpg.format=ssh",
-		"-c", "user.signingKey=" + w.key + ".pub", "-c", "commit.gpgsign=true"}
+		"-c", "user.signingKey=" + self.key + ".pub", "-c", "commit.gpgsign=true"}
 	out, err := exec.Command("git", append(cfg, args...)...).CombinedOutput()
 	if err != nil {
-		w.t.Fatalf("git %s: %v\n%s", strings.Join(args, " "), err, out)
+		self.t.Fatalf("git %s: %v\n%s", strings.Join(args, " "), err, out)
 	}
 	return strings.TrimSpace(string(out))
 }
@@ -58,43 +58,43 @@ func (w *repoWorld) git(dir string, args ...string) string {
 // origin makes a bare repository called name, with a work repository beside
 // it; main holds a commit (with fleet/allowed_signers when withSigners) and
 // host/nas another. It returns the address and the work folder.
-func (w *repoWorld) origin(name string, withSigners bool) (address, work string) {
-	w.t.Helper()
-	bare := filepath.Join(w.root, name, name+".git")
-	work = filepath.Join(w.root, name, "work")
+func (self *repoWorld) origin(name string, withSigners bool) (address, work string) {
+	self.t.Helper()
+	bare := filepath.Join(self.root, name, name+".git")
+	work = filepath.Join(self.root, name, "work")
 	if out, err := exec.Command("git", "init", "-q", "--bare", "-b", "main", bare).CombinedOutput(); err != nil {
-		w.t.Fatalf("%v\n%s", err, out)
+		self.t.Fatalf("%v\n%s", err, out)
 	}
 	if out, err := exec.Command("git", "init", "-q", "-b", "main", work).CombinedOutput(); err != nil {
-		w.t.Fatalf("%v\n%s", err, out)
+		self.t.Fatalf("%v\n%s", err, out)
 	}
 	address = "file://" + bare
-	w.git(work, "remote", "add", "origin", address)
+	self.git(work, "remote", "add", "origin", address)
 	if withSigners {
 		_ = os.MkdirAll(filepath.Join(work, "fleet"), 0o755)
-		_ = os.WriteFile(filepath.Join(work, "fleet", "allowed_signers"), []byte(w.pub), 0o644)
-		w.git(work, "add", "fleet/allowed_signers")
+		_ = os.WriteFile(filepath.Join(work, "fleet", "allowed_signers"), []byte(self.pub), 0o644)
+		self.git(work, "add", "fleet/allowed_signers")
 	}
-	w.git(work, "commit", "-q", "--allow-empty", "-m", "main")
-	w.git(work, "switch", "-q", "-c", "host/nas")
-	w.git(work, "commit", "-q", "--allow-empty", "-m", "nas")
-	w.git(work, "switch", "-q", "main")
-	w.git(work, "push", "-q", "origin", "main", "host/nas")
+	self.git(work, "commit", "-q", "--allow-empty", "-m", "main")
+	self.git(work, "switch", "-q", "-c", "host/nas")
+	self.git(work, "commit", "-q", "--allow-empty", "-m", "nas")
+	self.git(work, "switch", "-q", "main")
+	self.git(work, "push", "-q", "origin", "main", "host/nas")
 	return address, work
 }
 
-func (w *repoWorld) ctx(opts engine.Options) *engine.Ctx {
-	w.out.Reset()
-	return &engine.Ctx{Context: context.Background(), UI: ui.NewWith(w.out, nil), Runner: engine.Exec{}, Options: opts,
+func (self *repoWorld) ctx(opts engine.Options) *engine.Ctx {
+	self.out.Reset()
+	return &engine.Ctx{Context: context.Background(), UI: ui.NewWith(self.out, nil), Runner: engine.Exec{}, Options: opts,
 		Values: map[string]string{}, Stdin: strings.NewReader(""), LookPath: exec.LookPath}
 }
 
-func (w *repoWorld) add(address string, extra map[string]string) error {
-	flags := map[string]string{"url": address, "signing-key": w.key, "git-name": "Tester", "git-email": "tester@example.org"}
+func (self *repoWorld) add(address string, extra map[string]string) error {
+	flags := map[string]string{"url": address, "signing-key": self.key, "git-name": "Tester", "git-email": "tester@example.org"}
 	for k, v := range extra {
 		flags[k] = v
 	}
-	return engine.RunWith(w.ctx(engine.Options{Yes: true}), RepoAdd, flags)
+	return engine.RunWith(self.ctx(engine.Options{Yes: true}), RepoAdd, flags)
 }
 
 func gitOut(t *testing.T, dir string, args ...string) string {
