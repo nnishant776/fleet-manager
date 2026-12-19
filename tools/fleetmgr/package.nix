@@ -31,7 +31,7 @@ let
       fileset = lib.fileset.unions [
         ./go.mod
         ./go.sum
-        ./main.go
+        ./cmd
         ./flows
         ./runbooks
         ./internal

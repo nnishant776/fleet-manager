@@ -101,7 +101,7 @@ jobs:
           for target in linux/amd64 linux/arm64 darwin/amd64 darwin/arm64; do
             GOOS="${target%/*}" GOARCH="${target#*/}" go build -trimpath \
               -ldflags "-s -w -X main.version=$version" \
-              -o "../../dist/fleetmgr-${target%/*}-${target#*/}" .
+              -o "../../dist/fleetmgr-${target%/*}-${target#*/}" ./cmd/fleetmgr
           done
           cd ../../dist
           sha256sum fleetmgr-* > SHA256SUMS

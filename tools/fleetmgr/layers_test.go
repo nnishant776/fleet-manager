@@ -1,4 +1,4 @@
-package main
+package fleetmgr
 
 import (
 	"go/parser"
@@ -49,7 +49,7 @@ var layers = map[string]int{
 	"internal/fleetmgr": 3,
 	"internal/secrets":  4,
 	"flows":             5,
-	".":                 6,
+	"cmd/fleetmgr":      6,
 }
 
 // The packages' own files, not their tests, keep to the layers: a test may

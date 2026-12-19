@@ -1,4 +1,4 @@
-package main
+package fleetmgr
 
 import (
 	"go/ast"
