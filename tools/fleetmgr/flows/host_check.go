@@ -230,7 +230,7 @@ var deliveryHints = map[string]string{
 	"stale":            "Renew the host's manifest: fleetmgr host deliver --renew.",
 	"time":             "The host's clock is not synchronized, or is wrong: see timedatectl on the host.",
 	"delivery-behind":  "The registry serves an older file than the host took; deliver the host again.",
-	"delivery-missing": "The registry has no file for the host's id: deliver the host; where the inventory's workflow pushes the file, it comes a few minutes after the manifest.",
+	"delivery-missing": "The registry has no file for the host's id: deliver the host; when your run has no credentials for the registry, the inventory's workflow pushes it a few minutes after the manifest.",
 	"delivery-refused": "Its newest file at the registry failed the host's checks: see journalctl -u config-auto-update -u fleetmgr-delivery-fetch on the host, and deliver it again.",
 }
 
