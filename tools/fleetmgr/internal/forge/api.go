@@ -79,15 +79,21 @@ func (self *APIError) Error() string {
 	return s
 }
 
-// call makes one request to the repository's path elems, with query: body,
-// when not nil, is sent as JSON, and a 2xx answer is decoded into out, when
-// not nil.
-func (self API) call(ctx context.Context, method string, repo Repo, query url.Values, body, out any, elems ...string) error {
+// repoPath is the path of the repository's elems under the API, every element
+// escaped.
+func repoPath(repo Repo, elems ...string) []string {
+	return append([]string{"repos", url.PathEscape(repo.Owner), url.PathEscape(repo.Name)}, elems...)
+}
+
+// call makes one request to path, escaped elements under the API, with query:
+// body, when not nil, is sent as JSON, and a 2xx answer is decoded into out,
+// when not nil.
+func (self API) call(ctx context.Context, method string, path []string, query url.Values, body, out any) error {
 	u, err := self.base()
 	if err != nil {
 		return err
 	}
-	u = u.JoinPath(append([]string{"repos", url.PathEscape(repo.Owner), url.PathEscape(repo.Name)}, elems...)...)
+	u = u.JoinPath(path...)
 	u.RawQuery = query.Encode()
 	target := u.String()
 	what := method + " " + target
@@ -169,7 +175,7 @@ func (self API) DeployKeys(ctx context.Context, repo Repo) ([]DeployKey, error) 
 	for page := 1; ; page++ {
 		var keys []DeployKey
 		query := url.Values{size: {strconv.Itoa(pageSize)}, "page": {strconv.Itoa(page)}}
-		if err := self.call(ctx, http.MethodGet, repo, query, nil, &keys, "keys"); err != nil {
+		if err := self.call(ctx, http.MethodGet, repoPath(repo, "keys"), query, nil, &keys); err != nil {
 			return nil, err
 		}
 		all = append(all, keys...)
@@ -182,19 +188,19 @@ func (self API) DeployKeys(ctx context.Context, repo Repo) ([]DeployKey, error) 
 // AddDeployKey adds key, read-only, titled title.
 func (self API) AddDeployKey(ctx context.Context, repo Repo, title, key string) error {
 	body := map[string]any{"title": title, "key": key, "read_only": true}
-	return self.call(ctx, http.MethodPost, repo, nil, body, nil, "keys")
+	return self.call(ctx, http.MethodPost, repoPath(repo, "keys"), nil, body, nil)
 }
 
 // DeleteDeployKey deletes the deploy key with the id.
 func (self API) DeleteDeployKey(ctx context.Context, repo Repo, id int64) error {
-	return self.call(ctx, http.MethodDelete, repo, nil, nil, nil, "keys", strconv.FormatInt(id, 10))
+	return self.call(ctx, http.MethodDelete, repoPath(repo, "keys", strconv.FormatInt(id, 10)), nil, nil, nil)
 }
 
 // DispatchWorkflow starts the workflow on ref. A Gitea or Forgejo too old to
 // start one answers 404.
 func (self API) DispatchWorkflow(ctx context.Context, repo Repo, workflow, ref string) error {
-	err := self.call(ctx, http.MethodPost, repo, nil, map[string]any{"ref": ref}, nil,
-		"actions", "workflows", url.PathEscape(workflow), "dispatches")
+	err := self.call(ctx, http.MethodPost, repoPath(repo, "actions", "workflows", url.PathEscape(workflow), "dispatches"),
+		nil, map[string]any{"ref": ref}, nil)
 	if e, ok := errors.AsType[*APIError](err); ok && e.Status == http.StatusNotFound && self.Gitea {
 		return fmt.Errorf("%w (a forge older than Gitea 1.23 or Forgejo 10 cannot start a workflow through its API)", err)
 	}
@@ -204,5 +210,5 @@ func (self API) DispatchWorkflow(ctx context.Context, repo Repo, workflow, ref s
 // OpenPullRequest opens a pull request from head to base.
 func (self API) OpenPullRequest(ctx context.Context, repo Repo, base, head, title, body string) error {
 	req := map[string]any{"base": base, "head": head, "title": title, "body": body}
-	return self.call(ctx, http.MethodPost, repo, nil, req, nil, "pulls")
+	return self.call(ctx, http.MethodPost, repoPath(repo, "pulls"), nil, req, nil)
 }
