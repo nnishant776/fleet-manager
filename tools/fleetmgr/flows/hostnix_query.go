@@ -197,9 +197,6 @@ func (self *hostNix) access(x *engine.Ctx) (accessFacts, error) {
 // drvPath evaluates the whole host: a host that evaluates builds.
 func (self *hostNix) drvPath(x *engine.Ctx) error {
 	attr := self.flake + "#" + self.attr + "." + self.host + ".config.system.build.toplevel.drvPath"
-	if self.attr == "darwinConfigurations" {
-		attr = self.flake + "#" + self.attr + "." + self.host + ".system.drvPath"
-	}
 	res, err := fleetmgr.Nix("eval", "--raw", attr).ReadOnly().Quiet().OK(self.host + " evaluates").Run(x)
 	if err != nil {
 		return nixFailed(self.host+" does not evaluate", res, err)
