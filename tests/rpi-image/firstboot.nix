@@ -149,9 +149,14 @@ pkgs.testers.runNixOSTest {
             "ip -4 -o addr show wlan1 | awk '{print $4}' | cut -d/ -f1"
         ).strip()
         machine.succeed("install -m 600 ${sshKey}/id_ed25519 /tmp/key")
-        machine.succeed(
-            "ssh -i /tmp/key -o BatchMode=yes -o StrictHostKeyChecking=no"
-            f" nixos@{ip} true"
+        # Each try is bounded, and tried again for up to two minutes: on a
+        # busy runner sshd can be slow to answer the first connection over the
+        # new Wi-Fi link, and a try that stalls would otherwise hang the test.
+        machine.wait_until_succeeds(
+            "timeout 30 ssh -i /tmp/key -o BatchMode=yes -o StrictHostKeyChecking=no"
+            " -o ConnectTimeout=10 -o ServerAliveInterval=5 -o ServerAliveCountMax=2"
+            f" nixos@{ip} true",
+            timeout=120,
         )
   '';
 }
