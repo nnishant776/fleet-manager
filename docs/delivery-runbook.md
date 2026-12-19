@@ -1,7 +1,7 @@
 # 14. Delivery runbook
 
 <!-- book:top — written by `fleetmgr docs` from SUMMARY.md and the headings; do not edit -->
-[← 13. Secrets runbooks](secrets-runbooks.md) · [Contents](README.md) · [Appendix A. Configuration reference →](configuration.md)
+[← 13. Secrets runbooks](secrets-runbooks.md) · [Contents](README.md) · [15. How fleetmgr is built →](fleetmgr-architecture.md)
 <!-- /book:top -->
 
 How to set up delivery from start to end, and to run it afterwards: the
@@ -995,5 +995,5 @@ The registry's refusals, the host's notices and their reasons are each listed in
 <!-- book:bottom -->
 ---
 
-[← 13. Secrets runbooks](secrets-runbooks.md) · [Contents](README.md) · [Appendix A. Configuration reference →](configuration.md)
+[← 13. Secrets runbooks](secrets-runbooks.md) · [Contents](README.md) · [15. How fleetmgr is built →](fleetmgr-architecture.md)
 <!-- /book:bottom -->

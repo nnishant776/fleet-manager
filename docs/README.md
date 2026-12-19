@@ -202,6 +202,31 @@ written from the command itself.
   - [A host without a bundle key](delivery-runbook.md#a-host-without-a-bundle-key)
   - [When something is wrong](delivery-runbook.md#when-something-is-wrong)
 
+### Part IV. Working on fleetmgr
+
+- [15. How fleetmgr is built](fleetmgr-architecture.md)
+  - [Where it lives](fleetmgr-architecture.md#where-it-lives)
+  - [How it is built](fleetmgr-architecture.md#how-it-is-built)
+  - [The layers](fleetmgr-architecture.md#the-layers)
+  - [The rules the design keeps](fleetmgr-architecture.md#the-rules-the-design-keeps)
+  - [Where to look](fleetmgr-architecture.md#where-to-look)
+- [16. How a flow runs](fleetmgr-flows.md)
+  - [What a flow is made of](fleetmgr-flows.md#what-a-flow-is-made-of)
+  - [Values and templates](fleetmgr-flows.md#values-and-templates)
+  - [A run, step by step](fleetmgr-flows.md#a-run-step-by-step)
+  - [The dry run, --yes and questions](fleetmgr-flows.md#the-dry-run---yes-and-questions)
+  - [When a run stops](fleetmgr-flows.md#when-a-run-stops)
+  - [Flows inside flows](fleetmgr-flows.md#flows-inside-flows)
+  - [What runs beside the steps](fleetmgr-flows.md#what-runs-beside-the-steps)
+  - [What shows a flow](fleetmgr-flows.md#what-shows-a-flow)
+- [17. Changing fleetmgr](fleetmgr-changing.md)
+  - [Adding a command](fleetmgr-changing.md#adding-a-command)
+  - [A command's texts](fleetmgr-changing.md#a-commands-texts)
+  - [Adding a package](fleetmgr-changing.md#adding-a-package)
+  - [Adding a library](fleetmgr-changing.md#adding-a-library)
+  - [The code's conventions](fleetmgr-changing.md#the-codes-conventions)
+  - [Checking a change](fleetmgr-changing.md#checking-a-change)
+
 ### Appendices
 
 - [Appendix A. Configuration reference](configuration.md)

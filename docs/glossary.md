@@ -9,7 +9,7 @@ definition goes to where it is explained. The [Index](index.md) lists every
 place a term is mentioned.
 
 <!-- book:sections -->
-In this chapter: [A](#a) · [B](#b) · [C](#c) · [D](#d) · [E](#e) · [F](#f) · [H](#h) · [I](#i) · [L](#l) · [M](#m) · [O](#o) · [P](#p) · [R](#r) · [S](#s) · [T](#t) · [U](#u) · [W](#w)
+In this chapter: [A](#a) · [B](#b) · [C](#c) · [D](#d) · [E](#e) · [F](#f) · [G](#g) · [H](#h) · [I](#i) · [L](#l) · [M](#m) · [O](#o) · [P](#p) · [R](#r) · [S](#s) · [T](#t) · [U](#u) · [W](#w)
 <!-- /book:sections -->
 
 ## A
@@ -128,6 +128,9 @@ In this chapter: [A](#a) · [B](#b) · [C](#c) · [D](#d) · [E](#e) · [F](#f) 
 - **floor**: In a manifest, the commit of a user's branch that the maintainer saw
   when signing. A host takes that user's branch at the floor or after it. See
   [The manifest](delivery.md#the-manifest).
+- **flow**: A `fleetmgr` command as the code declares it: its inputs and its
+  steps, which the engine runs. See
+  [What a flow is made of](fleetmgr-flows.md#what-a-flow-is-made-of).
 - **forge**: The service the repositories live on: GitHub, or a Gitea or a
   Forgejo the inventory declares in `lib.mkFleet`. fleetmgr asks it through
   its HTTP API, with the token in `FLEETMGR_FORGE_TOKEN`. See
@@ -137,6 +140,16 @@ In this chapter: [A](#a) · [B](#b) · [C](#c) · [D](#d) · [E](#e) · [F](#f) 
   commits it took: the end and the time of signing of its manifest, and the ETag
   and version of its file. It is the file `last`. See
   [The host's files](delivery-internals.md#the-hosts-files).
+- **frontend**: What a `fleetmgr` run speaks and asks through,
+  `report.Frontend`; the terminal UI is one. See
+  [A run speaks through a frontend](fleetmgr-architecture.md#a-run-speaks-through-a-frontend).
+
+## G
+
+- **gate**: The rule every command of a `fleetmgr` run passes: a change is shown
+  and not run in a dry run, and asked about first in a live run, unless
+  `--yes`; a command that only reads runs at once. See
+  [Every command passes the run's gate](fleetmgr-architecture.md#every-command-passes-the-runs-gate).
 
 ## H
 
@@ -172,6 +185,9 @@ In this chapter: [A](#a) · [B](#b) · [C](#c) · [D](#d) · [E](#e) · [F](#f) 
 - **last delivery**: The one delivery a host gets after its definition stops setting
   `conf.fleet.delivery.url`, which carries the change that moves it back to the
   forge. See [The move back to the forge](delivery-internals.md#the-move-back-to-the-forge).
+- **layer**: One of the levels `fleetmgr`'s packages are in: a package imports
+  only from the layers below its own. See
+  [The layers](fleetmgr-architecture.md#the-layers).
 - **`lib.mkFleet`**: The function that builds a fleet's systems, homes and apps
   from its host folders. See [Setting one up](private-fleet.md#setting-one-up).
 
@@ -245,6 +261,8 @@ In this chapter: [A](#a) · [B](#b) · [C](#c) · [D](#d) · [E](#e) · [F](#f) 
 - **stage two**: The part of a delivery that root does: it checks the bundle and its
   manifest, and only then fills the mirrors. See
   [Stage two](delivery-internals.md#stage-two).
+- **step**: One numbered part of a flow: its title, why it runs, and what it
+  does. See [What a flow is made of](fleetmgr-flows.md#what-a-flow-is-made-of).
 - **support account**: `support`, the maintainer's account on a fleet host,
   logged in to with keys only. See
   [Reaching a host](how-it-works.md#reaching-a-host).
@@ -269,6 +287,9 @@ In this chapter: [A](#a) · [B](#b) · [C](#c) · [D](#d) · [E](#e) · [F](#f) 
 
 ## U
 
+- **unfinished run**: A `fleetmgr` run that did not reach its end. Its answers
+  are kept for 14 days, to go on from. See
+  [A run that stops](fleetmgr.md#a-run-that-stops).
 - **user branch**: `user/<name>`, a user's own branch in the secrets
   repository, which the hosts that list them read. See
   [Users with a branch of their own](secrets.md#users-with-a-branch-of-their-own).

@@ -25,6 +25,12 @@
 - [Secrets runbooks](secrets-runbooks.md)
 - [Delivery runbook](delivery-runbook.md)
 
+# Part IV. Working on fleetmgr
+
+- [How fleetmgr is built](fleetmgr-architecture.md)
+- [How a flow runs](fleetmgr-flows.md)
+- [Changing fleetmgr](fleetmgr-changing.md)
+
 # Appendices
 
 [Configuration reference](configuration.md)

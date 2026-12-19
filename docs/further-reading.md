@@ -136,10 +136,24 @@ In this chapter:
 
 - [Using artifact attestations](https://docs.github.com/en/actions/security-for-github-actions/using-artifact-attestations/using-artifact-attestations-to-establish-provenance-for-builds),
   for `gh attestation verify` on a release.
+- The libraries it is built on: [Cobra](https://github.com/spf13/cobra) and
+  [Fang](https://github.com/charmbracelet/fang), the command line;
+  [Bubble Tea](https://github.com/charmbracelet/bubbletea),
+  [Huh](https://github.com/charmbracelet/huh) and
+  [Lip Gloss](https://github.com/charmbracelet/lipgloss), the terminal UI;
+  [gotreesitter](https://github.com/odvcencio/gotreesitter) with
+  [tree-sitter-nix](https://github.com/nix-community/tree-sitter-nix), the Nix
+  parser; and [oras-go](https://github.com/oras-project/oras-go), the
+  registry client.
+- The [OCI distribution specification](https://github.com/opencontainers/distribution-spec/blob/main/spec.md),
+  the API a delivery registry speaks.
 - In the code: [`tools/fleetmgr/`](../tools/fleetmgr/); each command is a flow in
   [`tools/fleetmgr/flows/`](../tools/fleetmgr/flows/), and its runbook in
   [`tools/fleetmgr/runbooks/`](../tools/fleetmgr/runbooks/README.md) is written from
-  it.
+  it; [`internal/engine/`](../tools/fleetmgr/internal/engine/), which runs
+  every flow; and [`layers_test.go`](../tools/fleetmgr/layers_test.go), the
+  packages' layers. Part IV, from
+  [How fleetmgr is built](fleetmgr-architecture.md), walks through them.
 
 ## Configuration reference
 

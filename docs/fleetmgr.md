@@ -14,7 +14,9 @@ This chapter covers installing it, a first run from the menu, the menu in
 full, running it without prompts, what
 a run that stops leaves behind, using a key on a security key, and how the
 installer gets it. Each command has a page of its own in the
-[runbooks](../tools/fleetmgr/runbooks/README.md).
+[runbooks](../tools/fleetmgr/runbooks/README.md). How the tool is built, how
+a command runs inside it, and how to change it are in Part IV, from
+[How fleetmgr is built](fleetmgr-architecture.md).
 
 <!-- book:sections -->
 In this chapter:

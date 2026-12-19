@@ -1,7 +1,7 @@
 # Appendix A. Configuration reference
 
 <!-- book:top — written by `fleetmgr docs` from SUMMARY.md and the headings; do not edit -->
-[← 14. Delivery runbook](delivery-runbook.md) · [Contents](README.md) · [Appendix B. Things to know →](things-to-know.md)
+[← 17. Changing fleetmgr](fleetmgr-changing.md) · [Contents](README.md) · [Appendix B. Things to know →](things-to-know.md)
 <!-- /book:top -->
 
 Every `conf.*` option, by concern, to look things up in. The explanations are
@@ -323,5 +323,5 @@ How the secrets work is in [Secrets](secrets.md), and what to do in [Secrets run
 <!-- book:bottom -->
 ---
 
-[← 14. Delivery runbook](delivery-runbook.md) · [Contents](README.md) · [Appendix B. Things to know →](things-to-know.md)
+[← 17. Changing fleetmgr](fleetmgr-changing.md) · [Contents](README.md) · [Appendix B. Things to know →](things-to-know.md)
 <!-- /book:bottom -->
