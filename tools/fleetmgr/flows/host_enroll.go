@@ -379,8 +379,16 @@ id support >/dev/null 2>&1 && echo has_support=true || echo has_support=false`).
 	return nil
 }
 
+// hostEnroll is what host enroll's steps find for the steps after them, in
+// the run: the commit the host switches to, and the identity the host is
+// already enrolled with.
+type hostEnroll struct {
+	switchRev    string
+	enrolledWith string
+}
+
 // chooseSwitch settles what the host switches to, as switch_ref, and as
-// switch_rev the commit when it is main's, checked here.
+// switchRev (hostEnroll) the commit when it is main's, checked here.
 func chooseSwitch(x *engine.Ctx) error {
 	ref := x.Value("switch-to")
 	evalFlake := "{{.switch_ref}}"
@@ -401,7 +409,7 @@ func chooseSwitch(x *engine.Ctx) error {
 			return err
 		}
 		ref = flakeAt(x.Value("config_url"), x.Value("config_ref"), x.Value("inv"))
-		x.Values["switch_rev"], x.Values["installer_rev"] = x.Value("inv"), x.Value("fm")
+		engine.State[hostEnroll](x).switchRev, x.Values["installer_rev"] = x.Value("inv"), x.Value("fm")
 		// Read from the checkout here, the same files at that commit, rather
 		// than fetched over SSH.
 		evalFlake = "{{.flake}}"
@@ -413,12 +421,10 @@ func chooseSwitch(x *engine.Ctx) error {
 		// Fetched with git, so what the host builds is that commit's tree: a
 		// github: tarball is not checked against the commit it is named for.
 		ref = "git+" + fleetmgr.UpstreamURL + "?rev=" + rev
-		x.Values["switch_rev"], x.Values["installer_rev"] = rev, rev
+		engine.State[hostEnroll](x).switchRev, x.Values["installer_rev"] = rev, rev
 	}
 	x.Values["switch_ref"] = ref
 	x.Values["eval_flake"] = evalFlake
-	// For the host's shell: a git+https reference has a ? in it.
-	x.Values["switch_target"] = engine.Quote(ref + "#" + x.Value("host"))
 	res, err := engine.Cmd("nix", "eval", "--raw", evalFlake+"#nixosConfigurations.{{.host}}.config.conf.secrets.repo.url").
 		ReadOnly().Quiet().OK("its configuration there sets conf.secrets.repo.url").Run(x)
 	if err != nil {
@@ -637,7 +643,7 @@ func remakeEtcNixos(x *engine.Ctx) error {
 	}
 	head := lines[len(lines)-1]
 	x.Values["origin"], x.Values["has_checkout"] = x.Value("config_url"), "true"
-	switch rev := x.Value("switch_rev"); {
+	switch rev := engine.State[hostEnroll](x).switchRev; {
 	case rev == "":
 	case head == rev:
 		x.UI.OK("it is at " + head + ", the commit the host was switched to")
@@ -665,7 +671,6 @@ func signedUpstreamMain(x *engine.Ctx) (string, error) {
 		}
 		return "", err
 	}
-	x.Values["upstream_rev"] = rev
 	if err := verifyPinIn(x, dir, signers, rev, ""); err != nil {
 		return "", fmt.Errorf("not switching %s to main's newest commit: %w", x.Value("host"), err)
 	}
@@ -698,7 +703,6 @@ func copyEnrollmentWith(x *engine.Ctx, on func(string) *engine.Command) error {
 	path := filepath.Join(x.Value("repo"), x.Value("host")+".enroll")
 	x.Values["from"] = path
 	x.Values["enroll-sha256"] = remote
-	x.Values["enroll_doc"] = doc
 	e, err := enrollment.Parse(doc)
 	if err != nil {
 		return fmt.Errorf("from the host: %w", err)
@@ -769,7 +773,7 @@ func enrolledWithThisIdentity(x *engine.Ctx) (bool, string) {
 	previous, _ := secrets.ReadPreviousRecoveryRecipient()
 	for _, r := range recipients {
 		if r != recovery && (previous == "" || r != previous) {
-			x.Values["enrolled_with"] = r
+			engine.State[hostEnroll](x).enrolledWith = r
 			break
 		}
 	}
@@ -777,7 +781,7 @@ func enrolledWithThisIdentity(x *engine.Ctx) (bool, string) {
 }
 
 func runHostEnroll(x *engine.Ctx) error {
-	if other := x.Value("enrolled_with"); other != "" {
+	if other := engine.State[hostEnroll](x).enrolledWith; other != "" {
 		return fmt.Errorf("%s is enrolled with another identity (%s…); if it was reinstalled, run fleetmgr secrets host-rekey %s --from %s --enroll-sha256 '%s'",
 			x.Value("host"), other[:12], x.Value("host"), x.Value("from"), x.Value("enroll-sha256"))
 	}
