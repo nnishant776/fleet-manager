@@ -35,7 +35,7 @@ var HostSync = &engine.Flow{
 		{
 			Title: "See what it runs and what is published",
 			Why:   "The sync should take the host to the newest commit of the branch it tracks; the host's revision now, and that commit, are what the check afterwards compares.",
-			Do:    engine.Func(seeWhatIsPublished),
+			Do:    engine.Func(engine.Method((*hostSync).seeWhatIsPublished)),
 		},
 		{
 			Title: "Sync it",
@@ -45,12 +45,20 @@ var HostSync = &engine.Flow{
 		{
 			Title: "Check what it runs now",
 			Why:   "After the sync the host should run the commit the branch was at.",
-			Do:    engine.Func(checkAfterSync),
+			Do:    engine.Func(engine.Method((*hostSync).checkAfterSync)),
 		},
 		hostConfigStep,
 		hostSecretsStep,
 		hostHealthStep,
 	},
+}
+
+// hostSync is what a run of host sync finds before the sync, for the check
+// after it.
+type hostSync struct {
+	running  string // the revision the host runs before the sync
+	ref      string // the branch the host tracks
+	expected string // the newest commit of that branch, "" when not known
 }
 
 // hostRevision is the revision the host runs.
@@ -66,12 +74,12 @@ func hostRevision(x *engine.Ctx) (string, error) {
 	return rev, nil
 }
 
-func seeWhatIsPublished(x *engine.Ctx) error {
+func (self *hostSync) seeWhatIsPublished(x *engine.Ctx) error {
 	running, err := hostRevision(x)
 	if err != nil {
 		return err
 	}
-	x.Values["running_rev"] = running
+	self.running = running
 	res, err := fleetmgr.Nix("eval", "--raw", "{{.flake}}#nixosConfigurations.{{.host}}.config.conf.fleet.repo.url").RunQuiet(x)
 	if err != nil {
 		return fmt.Errorf("reading %s's repository from the configuration: %w", x.Value("host"), err)
@@ -84,9 +92,9 @@ func seeWhatIsPublished(x *engine.Ctx) error {
 		return fmt.Errorf("reading the branch %s tracks from the configuration: %w", x.Value("host"), err)
 	}
 	ref := strings.TrimSpace(res.Stdout)
-	x.Values["repo_ref"] = ref
+	self.ref = ref
 	expected := publishedTip(x, ref)
-	x.Values["expected_rev"] = expected
+	self.expected = expected
 	if expected == "" {
 		x.UI.OK(x.Value("host") + " runs " + gitrepo.Short(running) + "; the newest commit of " + ref + " is not known: the sync applies any new secrets and checks the rest")
 		return nil
@@ -148,9 +156,8 @@ func showSyncLog(x *engine.Ctx) {
 	}
 }
 
-func checkAfterSync(x *engine.Ctx) error {
-	ref := x.Value("repo_ref")
-	return checkRunning(x, x.Value("running_rev"), x.Value("expected_rev"), "the newest commit of "+ref)
+func (self *hostSync) checkAfterSync(x *engine.Ctx) error {
+	return checkRunning(x, self.running, self.expected, "the newest commit of "+self.ref)
 }
 
 // checkRunning reads the host's revision and compares it with the commit it
