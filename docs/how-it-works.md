@@ -620,9 +620,10 @@ from outside:
    commit if the host lacks the tool, copies the enrollment file back and
    compares its SHA-256.
 4. It enrolls the host in the secrets, pushes, and registers the deploy keys it has
-   read-only on the forge, then checks that they are read-only: with `gh` on
-   GitHub, through the API of a Gitea or a Forgejo the inventory declares, or
-   on the forge's web page. A host set up for deliveries has none, and the
+   read-only on the forge, then checks that they are read-only: through the
+   forge's API, GitHub's or that of a Gitea or a Forgejo the inventory
+   declares, with the token in `FLEETMGR_FORGE_TOKEN`, or on the forge's web
+   page. A host set up for deliveries has none, and the
    step says so.
 5. It checks that the configuration fits the machine as it is, and that the
    host's branch holds every secret the configuration declares.

@@ -72,7 +72,7 @@ var HostEnroll = &engine.Flow{
 		"once it is proven to take its deliveries: /etc/nixos fetches from its delivery mirror, it took the delivery its manifest\n" +
 		"names (and the registry's newest file), its syncs took that delivery's commits, and its sync has no notice. At\n" +
 		"ghcr.io this waits up to 20 minutes for the workflow's file, then syncs the host once. Then, once you confirm, the\n" +
-		"keys are deleted on the forge (with gh, or on the web page) and on the host,\n" +
+		"keys are deleted on the forge (through its API, or on the web page) and on the host,\n" +
 		"its record is updated and pushed, and the host is delivered again. Until the proof holds, the keys stay, and the run\n" +
 		"stops: run it again later.\n" +
 		"\n" +
@@ -113,7 +113,7 @@ var HostEnroll = &engine.Flow{
 			Help:     "A flake reference; defaults to the newest commit of " + fleetmgr.Upstream + "'s main, once it is signed by a key in the checkout's fleet/allowed_signers",
 			Optional: true, Default: func(*engine.Ctx) (string, error) { return "", nil }},
 		{Name: "register-with", Prompt: "Command that registers the deploy key",
-			Help:     "Run with the public key on stdin, instead of gh, the forge's API or the web page; for scripts",
+			Help:     "Run with the public key on stdin, instead of the forge's API or the web page; for scripts",
 			Optional: true, Default: func(*engine.Ctx) (string, error) { return "", nil }},
 		deregisterWithInput,
 		{Name: "sync", Prompt: "Sync the host at the end and check it?",
@@ -836,7 +836,7 @@ func registerConfigKey(x *engine.Ctx) error {
 }
 
 // registerKey adds the public key in the value keyValue to the GitHub
-// repository at remote as a read-only deploy key, with gh, or has the person
+// repository at remote as a read-only deploy key, through the forge's API, or has the person
 // add it on the web page; what names the repository in what is said.
 func registerKey(x *engine.Ctx, keyValue, remote, what string) error {
 	key := x.Value(keyValue)
@@ -881,11 +881,11 @@ func registerKey(x *engine.Ctx, keyValue, remote, what string) error {
 	}
 	for _, k := range keys {
 		if k.Key == body && k.ReadOnly {
-			x.UI.OK("GitHub has it read-only, as " + k.Title)
+			x.UI.OK("the forge has it read-only, as " + k.Title)
 			return nil
 		}
 	}
-	return errors.New("GitHub does not list the key as read-only")
+	return errors.New("the forge does not list the key as read-only")
 }
 
 // fitsScript runs on the host with: whether the configuration boots with

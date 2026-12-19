@@ -6,11 +6,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
-	"sync"
 	"testing"
 	"time"
 
@@ -19,45 +19,36 @@ import (
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/engine"
 )
 
-// ociStub answers deliver's question of nix, the hosts' settings, and stands
-// in for gh, noting each call; it runs everything else for real.
+// dispatchCall is the request that starts the inventory's workflow.
+const dispatchCall = "POST /repos/example-org/inventory/actions/workflows/deliver.yml/dispatches"
+
+// ociStub answers deliver's question of nix, the hosts' settings; it runs
+// everything else for real.
 type ociStub struct {
 	settings string
-	mu       *sync.Mutex
-	gh       *[][]string
-	ghFails  bool
 }
 
 func (self ociStub) Run(ctx context.Context, spec engine.Spec) (engine.Result, error) {
 	switch spec.Name {
 	case "nix":
 		return engine.Result{Stdout: self.settings}, nil
-	case "gh":
-		self.mu.Lock()
-		*self.gh = append(*self.gh, spec.Args)
-		self.mu.Unlock()
-		if self.ghFails {
-			return engine.Result{Stderr: "HTTP 404: workflow deliver.yml not found"}, errors.New("exit status 1")
-		}
-		return engine.Result{}, nil
 	}
 	return engine.Exec{}.Run(ctx, spec)
 }
 
 // ociRun is deliver against a registry stand-in: its address, the
-// settings' maxBytes (0 for none given), and what gh was asked.
+// settings' maxBytes (0 for none given), and GitHub's API, which records what
+// it was asked.
 type ociRun struct {
 	f        *dlFixture
 	reg      *ocitest.Registry
 	maxBytes int64
 	settings string // the settings nix answers, when not the registry's host
-	gh       [][]string
-	ghFails  bool
+	gh       *fakeGitHub
 	// leaving: the host's definition no longer sets conf.fleet.delivery.url.
 	leaving bool
 	// wrap, when set, makes the runner of a run from the stub deliver would use.
 	wrap func(ociStub) engine.Runner
-	mu   sync.Mutex
 }
 
 func newOCIRun(t *testing.T) (*dlFixture, *ociRun) {
@@ -76,7 +67,7 @@ func newOCIRun(t *testing.T) (*dlFixture, *ociRun) {
 	for _, k := range []string{"FLEETMGR_REGISTRY_USERNAME", "FLEETMGR_REGISTRY_PASSWORD", "GITHUB_ACTOR", "GITHUB_TOKEN"} {
 		t.Setenv(k, "")
 	}
-	return f, &ociRun{f: f, reg: reg}
+	return f, &ociRun{f: f, reg: reg, gh: newFakeGitHub(t)}
 }
 
 func (self *ociRun) deliver(flags map[string]string) error {
@@ -94,13 +85,13 @@ func (self *ociRun) deliver(flags map[string]string) error {
 		settings = []byte(self.settings)
 	}
 	x := f.ctx()
-	stub := ociStub{settings: string(settings), mu: &self.mu, gh: &self.gh, ghFails: self.ghFails}
+	stub := ociStub{settings: string(settings)}
 	x.Runner = stub
 	if self.wrap != nil {
 		x.Runner = self.wrap(stub)
 	}
 	x.LookPath = func(tool string) (string, error) {
-		if tool == "nix" || tool == "gh" {
+		if tool == "nix" {
 			return "/stub/" + tool, nil
 		}
 		return exec.LookPath(tool)
@@ -196,8 +187,8 @@ func TestTheWorkflowPushesForTheMaintainer(t *testing.T) {
 	if err := o.deliver(map[string]string{"host": "desk1", "yes": "true"}); err != nil {
 		t.Fatalf("%v\n%s\n%v", err, f.out, o.reg.Log())
 	}
-	if len(o.gh) != 1 || strings.Join(o.gh[0], " ") != "workflow run deliver.yml --repo example-org/inventory --ref main" {
-		t.Errorf("gh was asked %v", o.gh)
+	if got := o.gh.Calls(); len(got) != 1 || got[0] != dispatchCall {
+		t.Errorf("the forge was asked %v", got)
 	}
 	if !strings.Contains(flat(f.out.String()), "desk1: left to the inventory's workflow, started on example-org/inventory") {
 		t.Errorf("does not say the workflow pushes:\n%s", f.out)
@@ -236,8 +227,8 @@ func TestTheWorkflowPushesForTheMaintainer(t *testing.T) {
 	if !errors.As(err, &exit) || exit.Code != 2 || len(o.reg.Versions(dlID)) != 2 {
 		t.Errorf("CI with the manifest behind: %v\n%s", err, f.out)
 	}
-	if strings.Contains(f.out.String(), "ghs_job_token_2") || len(o.gh) != 1 {
-		t.Errorf("CI showed its token, or ran gh:\n%s\n%v", f.out, o.gh)
+	if strings.Contains(f.out.String(), "ghs_job_token_2") || len(o.gh.Calls()) != 1 {
+		t.Errorf("CI showed its token, or asked the forge:\n%s\n%v", f.out, o.gh.Calls())
 	}
 }
 
@@ -292,9 +283,9 @@ func TestDeliverPushesToAnOpenRegistryWithoutCredentials(t *testing.T) {
 		t.Fatalf("%v\n%s", err, f.out)
 	}
 	v := o.newest(t)
-	if v.Seq != 2 || v.Identity != "anonymous" || len(o.gh) != 0 ||
+	if v.Seq != 2 || v.Identity != "anonymous" || len(o.gh.Calls()) != 0 ||
 		!strings.Contains(f.out.String(), fmt.Sprintf("desk1: delivered 2 %d", v.Size)) {
-		t.Errorf("version %+v, gh %v:\n%s", v, o.gh, f.out)
+		t.Errorf("version %+v, forge %v:\n%s", v, o.gh.Calls(), f.out)
 	}
 	var doc struct {
 		Annotations map[string]string `json:"annotations"`
@@ -311,23 +302,40 @@ func TestDeliverPushesToAnOpenRegistryWithoutCredentials(t *testing.T) {
 	}
 }
 
-// Without a GitHub origin, or when gh fails, the workflow is not started:
-// the host is skipped (exit 2), with the command to run.
+// Without a GitHub origin, or when the forge's API fails, the workflow is not
+// started: the host is skipped (exit 2), with the page to start it on.
 func TestTheWorkflowNotStartedSkipsTheHost(t *testing.T) {
 	f, o := newOCIRun(t)
 	err := o.deliver(map[string]string{"host": "desk1", "yes": "true"})
 	var exit *ExitError
-	if !errors.As(err, &exit) || exit.Code != 2 || len(o.gh) != 0 ||
+	if !errors.As(err, &exit) || exit.Code != 2 || len(o.gh.Calls()) != 0 ||
 		!strings.Contains(flat(f.out.String()), "is not a repository on github.com, where the workflow runs") {
-		t.Errorf("an origin not on GitHub: %v %v\n%s", err, o.gh, f.out)
+		t.Errorf("an origin not on GitHub: %v %v\n%s", err, o.gh.Calls(), f.out)
 	}
 	f.githubOrigin()
-	o.ghFails = true
+	o.gh.Fail = http.StatusNotFound
 	f.commitOn(f.sec, "user/alice", "alice's change")
 	err = o.deliver(map[string]string{"host": "desk1", "yes": "true"})
-	if !errors.As(err, &exit) || exit.Code != 2 || len(o.gh) != 1 ||
-		!strings.Contains(flat(f.out.String()), "run gh workflow run deliver.yml --repo example-org/inventory --ref main") {
-		t.Errorf("gh failing: %v %v\n%s", err, o.gh, f.out)
+	if !errors.As(err, &exit) || exit.Code != 2 || len(o.gh.Calls()) != 1 ||
+		!strings.Contains(flat(f.out.String()), "was not started: ") ||
+		!strings.Contains(flat(f.out.String()), "start it on https://github.com/example-org/inventory/actions/workflows/deliver.yml") {
+		t.Errorf("the dispatch failing: %v %v\n%s", err, o.gh.Calls(), f.out)
+	}
+}
+
+// Without a token in FLEETMGR_FORGE_TOKEN the workflow is not started and the
+// forge is not called: the host is skipped (exit 2), with the page to start
+// it on.
+func TestTheWorkflowWithoutATokenSkipsTheHost(t *testing.T) {
+	f, o := newOCIRun(t)
+	t.Setenv("FLEETMGR_FORGE_TOKEN", "")
+	f.githubOrigin()
+	err := o.deliver(map[string]string{"host": "desk1", "yes": "true"})
+	var exit *ExitError
+	if !errors.As(err, &exit) || exit.Code != 2 || len(o.gh.Calls()) != 0 ||
+		!strings.Contains(flat(f.out.String()), "no token in FLEETMGR_FORGE_TOKEN") ||
+		!strings.Contains(flat(f.out.String()), "or start it on https://github.com/example-org/inventory/actions/workflows/deliver.yml") {
+		t.Errorf("no token: %v %v\n%s", err, o.gh.Calls(), f.out)
 	}
 }
 

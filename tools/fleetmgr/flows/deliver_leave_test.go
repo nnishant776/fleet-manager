@@ -109,9 +109,9 @@ func leavingOnARegistry(t *testing.T) (*dlFixture, *ociRun) {
 	if err := o.deliver(map[string]string{"all": "true", "yes": "true"}); err != nil {
 		t.Fatalf("%v\n%s\n%v", err, f.out, o.reg.Log())
 	}
-	if len(o.gh) != 1 || len(o.reg.Versions(dlID)) != 1 ||
+	if len(o.gh.Calls()) != 1 || len(o.reg.Versions(dlID)) != 1 ||
 		!strings.Contains(flat(f.out.String()), "desk1: left to the inventory's workflow, started on example-org/inventory, for its last delivery") {
-		t.Fatalf("the maintainer's run:\n%s\n%v", f.out, o.gh)
+		t.Fatalf("the maintainer's run:\n%s\n%v", f.out, o.gh.Calls())
 	}
 	return f, o
 }
@@ -141,8 +141,8 @@ func TestCIPushesALeavingHostsLastDelivery(t *testing.T) {
 	if tag, _ := f.originTag(); tag != tag1 {
 		t.Error("CI changed delivery/desk1 on origin")
 	}
-	if len(o.gh) != 1 {
-		t.Errorf("gh ran again: %v", o.gh)
+	if len(o.gh.Calls()) != 1 {
+		t.Errorf("the forge was asked again: %v", o.gh.Calls())
 	}
 }
 

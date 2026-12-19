@@ -83,13 +83,23 @@ forge = {
   fleet-manager carries, and takes no `sshHostKeys`.
 - **What fleetmgr asks it.** fleetmgr registers and deletes deploy keys, and
   opens the pull request of a change to fleet-manager's signers file, on the
-  forge. It asks GitHub with `gh`. It asks a repository on the host of the
-  declared Gitea or Forgejo through the forge's API, with the token in
-  `FLEETMGR_FORGE_TOKEN`: one of an account that administers the
-  repositories, with the scope `write:repository`. The token is sent to the
-  declared `https://` address only, never to an address the forge redirects
-  to, and never shown. With no token, fleetmgr shows what to do by hand
-  instead, as it does for any forge it cannot ask.
+  forge; on GitHub it also starts the inventory's deliver workflow. It asks
+  the forge's HTTP API: GitHub's, at `https://api.github.com`, for a
+  repository on `github.com`, and the declared Gitea's or Forgejo's, under
+  `<url>/api/v1`, for a repository on its host. Both take the token in
+  `FLEETMGR_FORGE_TOKEN`, which you set; fleetmgr reads it from nowhere else.
+  - On GitHub, `export FLEETMGR_FORGE_TOKEN=$(gh auth token)` gives it the
+    login of `gh`, whose `repo` scope covers every call. A fine-grained token
+    needs, on the repositories, Administration, Actions and Pull requests
+    with write access, and Metadata with read access.
+  - On a Gitea or a Forgejo, the token is one of an account that administers
+    the repositories, with the scope `write:repository`.
+
+  The token is sent to the API's `https://` address only, never to an
+  address the forge redirects to, and never shown. A call that changes
+  something goes through the run's confirmation as a command does, and is not
+  made in a dry run. With no token, fleetmgr says so, and shows what to do by
+  hand instead, as it does for any forge it cannot ask.
 - **What it refuses.** A `kind` other than `github` or `gitea`, a gitea with
   no `url` or with one that is not `https://host[/path]`, a github `url`
   other than `https://github.com`, `sshHostKeys` on a github, any other
@@ -162,8 +172,8 @@ conf.fleet.repo.url = "git@github.com:example-org/inventory.git";
 
 The key has to be a read-only deploy key of the private repository.
 `fleetmgr host enroll <host> --flake <checkout>` registers it on the forge,
-with `gh` on GitHub or through the API of a declared Gitea or Forgejo (see
-`forge` above).
+through the forge's API (see `forge` above), or has you add it on the forge's
+web page.
 
 ## Each host gets only its own files
 

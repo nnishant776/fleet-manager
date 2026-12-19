@@ -1,6 +1,6 @@
 // Package forge speaks of the forge that hosts the fleet's repositories:
-// GitHub, or a Gitea or Forgejo of your own. Here, a repository's address
-// read the same however it is written.
+// GitHub, or a Gitea or Forgejo of your own: a repository's address, read the
+// same however it is written, and the forge's HTTP API.
 package forge
 
 import (

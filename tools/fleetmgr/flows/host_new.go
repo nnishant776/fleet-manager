@@ -104,7 +104,7 @@ var HostNew = &engine.Flow{
 		{Name: "keys", Prompt: "Accounts' login keys", Many: true, Optional: true, Pattern: `^[a-z][a-z0-9-]*=.+$`,
 			Help: "An account's login keys, as name=file: the SSH public keys, one per line; given once per account"},
 		{Name: "register-with", Prompt: "Command that registers the deploy keys", Optional: true,
-			Help: "Run with each public key on stdin, instead of gh, the forge's API or the web page; for scripts"},
+			Help: "Run with each public key on stdin, instead of the forge's API or the web page; for scripts"},
 	},
 	Needs: []string{"git", "nix", "sops", "age", "ssh-keygen", "mkpasswd"},
 	Steps: joinSteps([]engine.Step{cloneSync, signersCheck}, newHostPart1, installPrepSteps(true), newHostPart2),

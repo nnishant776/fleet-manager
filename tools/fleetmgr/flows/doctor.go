@@ -35,7 +35,6 @@ var Tools = []Tool{
 	{Name: "nix", Package: "nix", For: "reading the configuration"},
 	{Name: "nixfmt", Package: "nixfmt", For: "laying out the Nix files it writes"},
 	{Name: "fido2-token", Package: "libfido2", Optional: true, For: "checking a security key has a PIN before a key is made on it"},
-	{Name: "gh", Package: "gh", Optional: true, For: "adding deploy keys; without it fleetmgr shows the web steps"},
 }
 
 // Doctor reports which of the tools are on PATH, and what it can tell about

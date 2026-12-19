@@ -51,7 +51,7 @@ In this chapter:
 
 | Part | Keys | Tokens | State |
 |---|---|---|---|
-| The maintainer's machine | The signing key, in the agent, so a hardware key works. It signs commits and tags in the namespace `git`. The hosts' age and bundle recipients, which are public, read from each host's `enroll` file. No host's identity | Your `gh` login, which starts the workflow; and `FLEETMGR_REGISTRY_USERNAME` and `FLEETMGR_REGISTRY_PASSWORD`, for a registry of your own | The tools' own clones of the inventory and the secrets repository. In the inventory clone, `refs/fleet/delivery/<host>` holds the manifest each host has on origin. The trusted copy of `fleet/allowed_signers` |
+| The maintainer's machine | The signing key, in the agent, so a hardware key works. It signs commits and tags in the namespace `git`. The hosts' age and bundle recipients, which are public, read from each host's `enroll` file. No host's identity | The token in `FLEETMGR_FORGE_TOKEN`, which starts the workflow through GitHub's API; and `FLEETMGR_REGISTRY_USERNAME` and `FLEETMGR_REGISTRY_PASSWORD`, for a registry of your own | The tools' own clones of the inventory and the secrets repository. In the inventory clone, `refs/fleet/delivery/<host>` holds the manifest each host has on origin. The trusted copy of `fleet/allowed_signers` |
 | The CI job | The secrets repository's read-only deploy key, the secret `SECRETS_DEPLOY_KEY`: a repository secret on GitHub's free plan, where a private repository has no environments, or a secret of the Actions environment `delivery`, which only `main` may use, where environments are available | The job's own `GITHUB_TOKEN`, with `contents: read` and `packages: write`, which reads the inventory, pushes to the package, and dies with the job | The runner, which is gone after the run |
 | The registry | None | The package is public, so it holds no secret for reads. The workflow's token pushes with the Write role, never Admin | The versions in the package. They are ciphertext |
 | A delivery host | Its age identity, `<conf.secrets.statePath>/age.key`, which is `/var/lib/fleet/age.key` by default, and its bundle key, `bundle.key` beside it. Its deploy keys, if it has any, which it does not use to sync | None | `/var/lib/fleet-sync/delivery/`, and the records of the syncs |
@@ -790,16 +790,18 @@ other library. In CI it runs as `host deliver --ci` in the inventory's workflow.
   pushes the tags to the inventory's origin, and starts the workflow, and says
   so. It never needs a registry token. With `FLEETMGR_REGISTRY_*` set it
   uploads itself. That is for a registry of your own.
-  Starting the workflow runs `gh workflow run deliver.yml --repo
-  <owner>/<name> --ref main`, with your `gh` login, on the inventory's origin,
-  which must be on `github.com`. The workflow checks out `main` on origin, so
+  Starting the workflow is a call to GitHub's API,
+  `POST /repos/<owner>/<name>/actions/workflows/deliver.yml/dispatches` with
+  the ref `main`, with the token in `FLEETMGR_FORGE_TOKEN`, on the inventory's
+  origin, which must be on `github.com`. The workflow checks out `main` on origin, so
   it works from what is pushed there. A host whose push is left to the
   workflow ends with a line that says so and names the repository, counts as
-  done for the exit status (0), and the run says to follow it with `gh run
-  list --workflow deliver.yml --repo <owner>/<name>`. Without `gh`, or when it
-  fails, each such host is skipped with `its bundle is the inventory's
-  workflow's to push, and it was not started: <why>; run gh workflow run
-  deliver.yml --repo <owner>/<name> --ref main`, and the run exits 2. In CI,
+  done for the exit status (0), and the run says to follow it on the
+  workflow's page, `https://github.com/<owner>/<name>/actions/workflows/deliver.yml`.
+  Without the token, or when the call fails, each such host is skipped with
+  `its bundle is the inventory's workflow's to push, and it was not started:
+  <why>; start it on <page>` (`; or start it on <page>` after the missing
+  token), and the run exits 2. In CI,
   with no credentials for a registry, the host fails with `no credentials to
   push to <registry>: the inventory's workflow passes GITHUB_TOKEN, with
   packages: write, for ghcr.io; for another registry, set
@@ -1644,8 +1646,8 @@ host's next sync's, and `host check` shows it.
 
 The removal then lists the keys by fingerprint, asks, and goes in an order in
 which a run that stops can be repeated: each key's registration on the forge
-first (`gh repo deploy-key delete` or the declared forge's API, found by
-the key itself, or the forge's page), since that ends the key's access; then
+first (through the forge's API, found by the key itself, or the forge's
+page), since that ends the key's access; then
 the key files on the host; then `init` without `--deploy-keys`, whose
 enrollment file names no deploy keys, copied and checked on both ends; then the record, `host-enroll: <host>, its
 deploy keys removed`, pushed; and last `host deliver`, since the host's
@@ -1694,7 +1696,7 @@ shows the notice with its hint.
 |---|---|
 | `desk1: delivered 3 66317` | Version 3 was uploaded, 66,317 bytes. A host that moves back to the forge adds `, its last: it moves back to the forge` |
 | `desk1: unchanged` | The registry has this content already. A leaving host adds `, its last delivery: it moves back to the forge` |
-| `desk1: left to the inventory's workflow, started on example-org/inventory` | The registry asked for credentials this run does not have, and the workflow was started to push the bundle. The push is not done yet: `gh run list --workflow deliver.yml` shows whether it was. A host moving back to the forge adds `, for its last delivery: it moves back to the forge` |
+| `desk1: left to the inventory's workflow, started on example-org/inventory` | The registry asked for credentials this run does not have, and the workflow was started to push the bundle. The push is not done yet: the workflow's page shows whether it was. A host moving back to the forge adds `, for its last delivery: it moves back to the forge` |
 | `desk1: skipped: <reason>` | Not delivered, for a reason `host deliver` decided on, or one that went wrong |
 | `desk1: moved back to the forge, and its manifest delivery/desk1 is removed` | The last delivery ran its window |
 | `desk1: delivered over SSH 66317, and it took it` | `--protocol ssh`: the file, 66,317 bytes, went into the host's inbox, the host's sync ran, and its freshness record names that file |
@@ -1726,9 +1728,9 @@ The reason after `skipped:` says which of these it is:
 | `origin's delivery/<h> changed since this run fetched it: run this again` | Someone signed a manifest meanwhile |
 | `asking <registry>: …`, `pushing to <registry>: …` | The registry's answer, as under "What a refusal at the registry means". The registry's own errors read `<METHOD> <url>: the registry answered <status> <text>: <detail>` |
 | `its registry holds version <n>, under a manifest signed at <time>, newer than this one's <time>; hosts would refuse this one` | A registry holds a version under a newer manifest than this one. The next `host deliver` signs a new one |
-| `its bundle is the inventory's workflow's to push, and it was not started: <why>; run gh workflow run deliver.yml --repo <owner>/<name> --ref main` | `gh` is missing or failed, or the inventory's origin is not on `github.com`. Run the command |
+| `its bundle is the inventory's workflow's to push, and it was not started: <why>; start it on https://github.com/<owner>/<name>/actions/workflows/deliver.yml` | GitHub refused the call to start the workflow, with its answer as `<why>`. Start it there with **Run workflow** on `main`, or fix what the answer names |
 | `asking <registry>: the tag <id> at <address> holds something that is not a fleetmgr delivery: …` | The tag holds something `host deliver` did not push |
-| `its bundle is the inventory's workflow's to push, and it was not started: gh is not installed; run gh workflow run deliver.yml --repo <owner>/<name> --ref main` | The same skip, when `gh` is not on the machine |
+| `its bundle is the inventory's workflow's to push, and it was not started: no token in FLEETMGR_FORGE_TOKEN (for GitHub: export FLEETMGR_FORGE_TOKEN=$(gh auth token)); or start it on https://github.com/<owner>/<name>/actions/workflows/deliver.yml` | The same skip, when `FLEETMGR_FORGE_TOKEN` is not set. Set it and run again, or start the workflow on its page |
 | `its bundle is the inventory's workflow's to push, and it was not started: the inventory's origin, <origin>, is not a repository on github.com, where the workflow runs; set FLEETMGR_REGISTRY_USERNAME and FLEETMGR_REGISTRY_PASSWORD to push from here` | The same skip, when the origin is not on `github.com` |
 | `no credentials to push to <registry>: the inventory's workflow passes GITHUB_TOKEN, with packages: write, for ghcr.io; for another registry, set FLEETMGR_REGISTRY_USERNAME and FLEETMGR_REGISTRY_PASSWORD (<cause>)` | CI only. The registry is not `ghcr.io`, and no `FLEETMGR_REGISTRY_USERNAME` and `FLEETMGR_REGISTRY_PASSWORD` were given. A failure, not a skip: exit 1 |
 | `pushing to <registry>: …` | The registry refused the push |

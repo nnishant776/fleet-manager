@@ -52,8 +52,9 @@ var HostDeliver = &engine.Flow{
 		"FLEETMGR_REGISTRY_USERNAME and FLEETMGR_REGISTRY_PASSWORD elsewhere. Your host deliver signs\n" +
 		"and pushes the manifests as always, then pushes the bundles itself, with FLEETMGR_REGISTRY_*\n" +
 		"when set; when the registry asks for credentials it does not have, as GitHub's does, it\n" +
-		"starts the inventory's workflow (gh workflow run deliver.yml), which pushes them with its own\n" +
-		"token, and says so: you need no registry token.\n\n" +
+		"starts the inventory's workflow, deliver.yml, through GitHub's API with the token in\n" +
+		"FLEETMGR_FORGE_TOKEN (export FLEETMGR_FORGE_TOKEN=$(gh auth token)), and the workflow\n" +
+		"pushes them with its own token, and says so: you need no registry token.\n\n" +
 		"A host whose definition no longer sets conf.fleet.delivery.url, but which has a manifest, is\n" +
 		"moving back to the forge: the commit that unsets it reaches it only in a delivery. Your host deliver\n" +
 		"(--all, or the host named) makes it a last one, with the registry and the id of its manifest, which it\n" +

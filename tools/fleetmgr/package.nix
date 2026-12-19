@@ -16,7 +16,6 @@
   sops,
   age,
   mkpasswd,
-  gh,
   nixfmt,
   libfido2,
   nix,
@@ -77,7 +76,6 @@ let
     sops
     age
     mkpasswd
-    gh
     nixfmt
     libfido2
   ];

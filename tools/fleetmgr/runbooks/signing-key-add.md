@@ -13,9 +13,10 @@ Ed25519). It adds the key to the inventory's list, beside the keys there, checks
 every host reads that list, and commits, signed with your current key. It pushes the
 commit, publishes every host's branch, and updates your own copy of the inventory's keys.
 With --fleet-manager it also adds the key to fleet-manager's list, in a commit on top of
-its main pushed to a branch of its own, and opens a pull request for you to merge (with gh,
-when it is set up); nothing is pushed to fleet-manager's main. Your current key keeps
-signing until fleetmgr signing-key use, which waits until every host runs the new list.
+its main pushed to a branch of its own, and opens a pull request for you to merge (through
+the forge's API, with FLEETMGR_FORGE_TOKEN set); nothing is pushed to fleet-manager's main.
+Your current key keeps signing until fleetmgr signing-key use, which waits until every host
+runs the new list.
 A hardware key is loaded into your agent by you (ssh-add -K), and its handle file is
 deleted once your agent holds it: fleetmgr never loads a key into your agent.
 

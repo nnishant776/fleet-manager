@@ -2,7 +2,8 @@
 # the distribution API fleetmgr host deliver speaks, for one repository, checking
 # each push as a fleetmgr delivery. It poses as ghcr.io and
 # registry.example.org: fleetmgr reaches it as it reaches any https:// host,
-# through HTTPS_PROXY, and it answers CONNECT for those two names alone,
+# through HTTPS_PROXY, and it answers CONNECT for those two names alone (and for
+# api.github.com, below),
 # then serves TLS on the tunnel with a certificate for them that the check
 # trusts. Over the tunnel:
 # - a Bearer challenge on every request without a token it issued, naming
@@ -20,6 +21,14 @@
 # ({tag: [{seq, layer, content_id, manifest_time, identity, size,
 # annotations}]}), and logs every request, one line each, never a token or a
 # password.
+# It also poses as api.github.com, for the one call fleetmgr makes of GitHub's
+# API when it starts the inventory's workflow, and serves that name nothing
+# else (no registry path, and every other request a 404):
+# - POST /repos/example-org/inventory/actions/workflows/deliver.yml/dispatches,
+#   with "Authorization: Bearer test-token" (401 otherwise) and the JSON body
+#   {"ref": "main"} (422 otherwise), answered 204, and logged as the line
+#   POST api.github.com /repos/example-org/inventory/actions/workflows/deliver.yml/dispatches {"ref": "main"}
+#   once the request is accepted, never with the token.
 #
 # python3 deliver-registry.py CERT KEY PORTFILE LOGFILE DIR REPOSITORY USER:PASSWORD:IDENTITY...
 import base64
@@ -41,7 +50,9 @@ for spec in sys.argv[7:]:
     users[name] = (password, identity)
 log = open(logfile, "a", buffering=1)
 lock = threading.Lock()
-HOSTS = ("ghcr.io", "registry.example.org")
+GITHUB = "api.github.com"
+HOSTS = ("ghcr.io", "registry.example.org", GITHUB)
+DISPATCH = "/repos/example-org/inventory/actions/workflows/deliver.yml/dispatches"
 MANIFEST = "application/vnd.oci.image.manifest.v1+json"
 EMPTY = "application/vnd.oci.empty.v1+json"
 LAYER = "application/vnd.fleetmgr.delivery.v1.age"
@@ -100,6 +111,9 @@ class Registry(BaseHTTPRequestHandler):
         host = (self.headers.get("Host") or "").split(":")[0]
         path, _, query = self.path.partition("?")
         auth = self.headers.get("Authorization", "")
+        if host == GITHUB:
+            with lock:
+                return self.github(path, auth)
         log.write("%s %s%s\n" % (self.command, path, " [authorized]" if auth else ""))
         with lock:
             try:
@@ -107,6 +121,22 @@ class Registry(BaseHTTPRequestHandler):
             except Refused as r:
                 body = json.dumps({"errors": [{"code": r.code, "message": r.code.lower()}]}).encode()
                 self.reply(r.status, body, Content_Type="application/json", **r.headers)
+
+    def github(self, path, auth):
+        data = self.body()
+        log.write("%s %s %s\n" % (self.command, GITHUB, path))
+        if self.command != "POST" or path != DISPATCH:
+            return self.reply(404, b'{"message": "Not Found"}', Content_Type="application/json")
+        if auth != "Bearer test-token":
+            return self.reply(401, b'{"message": "Bad credentials"}', Content_Type="application/json")
+        try:
+            doc = json.loads(data)
+        except ValueError:
+            doc = None
+        if doc != {"ref": "main"}:
+            return self.reply(422, b'{"message": "Validation Failed"}', Content_Type="application/json")
+        log.write("%s %s %s %s\n" % (self.command, GITHUB, path, json.dumps(doc)))
+        self.reply(204)
 
     def body(self):
         n = int(self.headers.get("Content-Length") or 0)

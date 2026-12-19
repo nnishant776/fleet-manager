@@ -135,7 +135,7 @@ sequenceDiagram
     participant S as Registry
     participant H as desk1
     M->>M: fleetmgr host deliver: sign desk1's manifest, build its bundle, encrypt it to desk1's bundle key
-    M->>CI: gh workflow run deliver.yml, or your own run pushes, to a registry of your own
+    M->>CI: start deliver.yml through GitHub's API, or your own run pushes, to a registry of your own
     CI->>S: push the file, tagged with desk1's id
     Note over CI: a user pushed to their branch of the secrets
     CI->>CI: build the bundle with the manifest as it is, sign nothing
@@ -301,16 +301,17 @@ file is not downloaded. The steps are in
 No registry credential is stored anywhere, and none is on a host.
 `fleetmgr host deliver` signs the manifests and pushes their tags to the inventory.
 When the registry asks for credentials that the run does not have, as
-`ghcr.io` does, it then starts the workflow (`gh workflow run deliver.yml`),
-which uploads.
+`ghcr.io` does, it then starts the workflow, `deliver.yml`, through GitHub's
+API, which uploads.
 
-Starting the workflow needs `gh`, logged in with the right to run the
-inventory's workflows, and an origin of the inventory on `github.com`. Without
-it, the host is skipped, and the run says the command to run by hand. The
-workflow works from `main` on origin, so push first. The run then ends with a
-line that says the host was left to the workflow, and with exit status 0: the
-push is not done yet. `gh run list --workflow deliver.yml` shows whether it
-was.
+Starting the workflow needs the token in `FLEETMGR_FORGE_TOKEN`, with the
+right to run the inventory's workflows, and an origin of the inventory on
+`github.com`. `export FLEETMGR_FORGE_TOKEN=$(gh auth token)` gives it `gh`'s
+login. Without them, the host is skipped, and the run says why and names the
+workflow's page, where **Run workflow** starts it by hand. The workflow works
+from `main` on origin, so push first. The run then ends with a line that says
+the host was left to the workflow, and with exit status 0: the push is not
+done yet. The workflow's page shows whether it was.
 
 To an open registry, or with a user name and password in
 `FLEETMGR_REGISTRY_USERNAME` and `FLEETMGR_REGISTRY_PASSWORD`, `host deliver`

@@ -49,7 +49,7 @@ A host that takes deliveries and still has deploy keys, from the time it fetched
 once it is proven to take its deliveries: /etc/nixos fetches from its delivery mirror, it took the delivery its manifest
 names (and the registry's newest file), its syncs took that delivery's commits, and its sync has no notice. At
 ghcr.io this waits up to 20 minutes for the workflow's file, then syncs the host once. Then, once you confirm, the
-keys are deleted on the forge (with gh, or on the web page) and on the host,
+keys are deleted on the forge (through its API, or on the web page) and on the host,
 its record is updated and pushed, and the host is delivered again. Until the proof holds, the keys stay, and the run
 stops: run it again later.
 
@@ -85,8 +85,8 @@ fleetmgr host enroll pi1 --key ~/.ssh/admin_key --repo ~/Projects/secrets
 | `--delivery-id` | The host's id at its registry, 32 hexadecimal digits; by default a new random one |
 | `--forge` | The last resort: the host fetches its configuration and secrets from the forge, with deploy keys made and registered for it, instead of from a registry. With host enroll, a host that takes deliveries moves back: its conf.fleet.delivery is taken out of the inventory, and one last delivery moves it |
 | `--switch-to` | A flake reference; defaults to the newest commit of github:nnishant776/fleet-manager's main, once it is signed by a key in the checkout's fleet/allowed_signers |
-| `--register-with` | Run with the public key on stdin, instead of gh, the forge's API or the web page; for scripts |
-| `--deregister-with` | Run with each public key on stdin, instead of gh, the forge's API or the web page, when a host that takes deliveries loses its deploy keys; for scripts |
+| `--register-with` | Run with the public key on stdin, instead of the forge's API or the web page; for scripts |
+| `--deregister-with` | Run with each public key on stdin, instead of the forge's API or the web page, when a host that takes deliveries loses its deploy keys; for scripts |
 | `--sync` | Sync the host at the end and run fleetmgr host check (default true) |
 
 Every command also takes `--dry-run` (show every step and command; look, but

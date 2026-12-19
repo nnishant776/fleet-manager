@@ -28,7 +28,7 @@ import (
 // deregisterWithInput is --deregister-with, the counterpart of
 // --register-with, for host enroll and host adopt.
 var deregisterWithInput = engine.Input{Name: "deregister-with", Prompt: "Command that deletes a deploy key on the forge", Optional: true,
-	Help:    "Run with each public key on stdin, instead of gh, the forge's API or the web page, when a host that takes deliveries loses its deploy keys; for scripts",
+	Help:    "Run with each public key on stdin, instead of the forge's API or the web page, when a host that takes deliveries loses its deploy keys; for scripts",
 	Default: func(*engine.Ctx) (string, error) { return "", nil }}
 
 // How long the proof waits for the registry's file, and how often it asks;
@@ -475,7 +475,7 @@ func removeDeployKeys(x *engine.Ctx) error {
 }
 
 // deregisterKey deletes a deploy key on the forge: with --deregister-with,
-// with gh, matched by the key itself, or on the web page.
+// through the forge's API, matched by the key itself, or on the web page.
 func deregisterKey(x *engine.Ctx, k removableKey) error {
 	x.Values["key_line"] = k.key
 	if cmd := x.Value("deregister-with"); cmd != "" {
@@ -517,7 +517,7 @@ func deregisterKey(x *engine.Ctx, k removableKey) error {
 		return err
 	}
 	if slices.ContainsFunc(keys, func(d forge.DeployKey) bool { return d.Key == body }) {
-		return errors.New("GitHub still lists the key on " + repo.Slug())
+		return errors.New("the forge still lists the key on " + repo.Slug())
 	}
 	return nil
 }

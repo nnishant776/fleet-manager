@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/hex"
+	"fmt"
 	"os/exec"
 	"path/filepath"
 	"slices"
@@ -13,6 +14,7 @@ import (
 
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/delivery"
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/engine"
+	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/forge"
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/ui"
 )
 
@@ -261,7 +263,7 @@ const (
 )
 
 // removalHost answers like pi with both keys, whose init then writes doc.
-func removalHost(doc, origin string, gh func(engine.Spec) (engine.Result, error)) func(engine.Spec) (engine.Result, error) {
+func removalHost(doc, origin string) func(engine.Spec) (engine.Result, error) {
 	return func(s engine.Spec) (engine.Result, error) {
 		last := ""
 		if len(s.Args) > 0 {
@@ -274,8 +276,6 @@ func removalHost(doc, origin string, gh func(engine.Spec) (engine.Result, error)
 			return engine.Result{Stdout: doc + sumOf(doc) + "  /var/lib/fleet/pi.enroll\n"}, nil
 		case s.Name == "git" && strings.Contains(strings.Join(s.Args, " "), "remote get-url origin"):
 			return engine.Result{Stdout: origin}, nil
-		case s.Name == "gh" && gh != nil:
-			return gh(s)
 		}
 		return engine.Result{}, nil
 	}
@@ -300,7 +300,7 @@ func removalCtx(t *testing.T, respond func(engine.Spec) (engine.Result, error), 
 // The removal deletes both registrations first, then the files, then makes
 // the enrollment file again without them, copies it and checks it.
 func TestTheRemovalDeregistersThenDeletesThenEnrollsAgain(t *testing.T) {
-	x, fake, out := removalCtx(t, removalHost(removalKeyless, "ssh://git@forge/srv/secrets.git\n", nil),
+	x, fake, out := removalCtx(t, removalHost(removalKeyless, "ssh://git@forge/srv/secrets.git\n"),
 		map[string]string{"deregister-with": "cat >> /forge/removed"})
 	if err := removeDeployKeys(x); err != nil {
 		t.Fatalf("%v\n%s", err, out)
@@ -337,40 +337,26 @@ func TestTheRemovalDeregistersThenDeletesThenEnrollsAgain(t *testing.T) {
 	}
 }
 
-// With gh, each key is found by its body on its repository and deleted by
-// its id, and GitHub is asked again that it is gone.
-func TestTheRemovalDeletesTheKeysWithGh(t *testing.T) {
-	listed := map[string]bool{"example-org/secrets": true, "example-org/inventory": true}
-	ids := map[string]string{"example-org/secrets": "7", "example-org/inventory": "9"}
-	keys := map[string]string{"example-org/secrets": removalSecretsKey, "example-org/inventory": removalConfigKey}
-	gh := func(s engine.Spec) (engine.Result, error) {
-		a := strings.Join(s.Args, " ")
-		for slug := range listed {
-			switch {
-			case a == "api repos/"+slug+"/keys":
-				if !listed[slug] {
-					return engine.Result{Stdout: "[]"}, nil
-				}
-				return engine.Result{Stdout: `[{"id":` + ids[slug] + `,"title":"pi","key":"` + keyBody(keys[slug]) + `","read_only":true}]`}, nil
-			case a == "repo deploy-key delete "+ids[slug]+" --repo "+slug:
-				listed[slug] = false
-			}
-		}
-		return engine.Result{}, nil
-	}
-	x, fake, out := removalCtx(t, removalHost(removalKeyless, "git@github.com:example-org/secrets.git\n", gh),
+// With the forge's API, each key is found by its body on its repository and
+// deleted by its id, and the forge is asked again that it is gone.
+func TestTheRemovalDeletesTheKeysThroughTheForge(t *testing.T) {
+	gh := newFakeGitHub(t)
+	secretsID := gh.AddKey("example-org/secrets", forge.DeployKey{Title: "pi", Key: keyBody(removalSecretsKey), ReadOnly: true})
+	configID := gh.AddKey("example-org/inventory", forge.DeployKey{Title: "pi", Key: keyBody(removalConfigKey), ReadOnly: true})
+	x, _, out := removalCtx(t, removalHost(removalKeyless, "git@github.com:example-org/secrets.git\n"),
 		map[string]string{"config_url": "git@github.com:example-org/inventory.git"})
 	if err := removeDeployKeys(x); err != nil {
 		t.Fatalf("%v\n%s", err, out)
 	}
-	cmds := strings.Join(fake.Commands(), "\n")
-	for _, want := range []string{"gh repo deploy-key delete 7 --repo example-org/secrets", "gh repo deploy-key delete 9 --repo example-org/inventory"} {
-		if !strings.Contains(cmds, want) {
-			t.Errorf("did not run %q:\n%s", want, cmds)
+	calls := strings.Join(gh.Calls(), "\n")
+	for _, want := range []string{fmt.Sprintf("DELETE /repos/example-org/secrets/keys/%d", secretsID),
+		fmt.Sprintf("DELETE /repos/example-org/inventory/keys/%d", configID)} {
+		if strings.Count(calls, want) != 1 {
+			t.Errorf("did not call %q once:\n%s", want, calls)
 		}
 	}
-	if listed["example-org/secrets"] || listed["example-org/inventory"] || x.Value("keys_removed") != "true" {
-		t.Errorf("listed %v, keys_removed %q\n%s", listed, x.Value("keys_removed"), out)
+	if len(gh.Keys("example-org/secrets")) != 0 || len(gh.Keys("example-org/inventory")) != 0 || x.Value("keys_removed") != "true" {
+		t.Errorf("left %v and %v, keys_removed %q\n%s", gh.Keys("example-org/secrets"), gh.Keys("example-org/inventory"), x.Value("keys_removed"), out)
 	}
 }
 
@@ -378,7 +364,7 @@ func TestTheRemovalDeletesTheKeysWithGh(t *testing.T) {
 // removal before the record changes.
 func TestTheRemovalStopsWhenTheFileStillNamesKeys(t *testing.T) {
 	doc := removalKeyless + "secrets_deploy_pubkey: " + removalSecretsKey + "\n"
-	x, _, out := removalCtx(t, removalHost(doc, "ssh://git@forge/srv/secrets.git\n", nil), map[string]string{"deregister-with": "true"})
+	x, _, out := removalCtx(t, removalHost(doc, "ssh://git@forge/srv/secrets.git\n"), map[string]string{"deregister-with": "true"})
 	err := removeDeployKeys(x)
 	if err == nil || !strings.Contains(err.Error(), "still names deploy keys") {
 		t.Fatalf("err = %v\n%s", err, out)

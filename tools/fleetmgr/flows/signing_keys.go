@@ -128,9 +128,10 @@ var SigningKeyAdd = &engine.Flow{
 		"every host reads that list, and commits, signed with your current key. It pushes the\n" +
 		"commit, publishes every host's branch, and updates your own copy of the inventory's keys.\n" +
 		"With --fleet-manager it also adds the key to fleet-manager's list, in a commit on top of\n" +
-		"its main pushed to a branch of its own, and opens a pull request for you to merge (with gh,\n" +
-		"when it is set up); nothing is pushed to fleet-manager's main. Your current key keeps\n" +
-		"signing until fleetmgr signing-key use, which waits until every host runs the new list.\n" +
+		"its main pushed to a branch of its own, and opens a pull request for you to merge (through\n" +
+		"the forge's API, with FLEETMGR_FORGE_TOKEN set); nothing is pushed to fleet-manager's main.\n" +
+		"Your current key keeps signing until fleetmgr signing-key use, which waits until every host\n" +
+		"runs the new list.\n" +
 		"A hardware key is loaded into your agent by you (ssh-add -K), and its handle file is\n" +
 		"deleted once your agent holds it: fleetmgr never loads a key into your agent.",
 	Example: "  fleetmgr signing-key add --key ~/.ssh/fleet_signing_yubikey --kind hardware --flake inventory --fleet-manager ~/src/fleet-manager\n" +

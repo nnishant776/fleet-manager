@@ -44,10 +44,12 @@ In this chapter:
 
 - **A registry:** a public package on `ghcr.io`, set up in
   [The GHCR package](#the-ghcr-package), or a registry of your own.
-- **`gh`, for a registry like `ghcr.io`.** Your run starts the inventory's
-  workflow with it, so `gh` has to be installed and logged in with the right to
-  run the inventory's workflows. Without it, the hosts at such a registry are
-  skipped, and the run says the command to run by hand.
+- **A forge token, for a registry like `ghcr.io`.** Your run starts the
+  inventory's workflow through GitHub's API, with the token in
+  `FLEETMGR_FORGE_TOKEN`, which needs the right to run the inventory's
+  workflows: `export FLEETMGR_FORGE_TOKEN=$(gh auth token)` gives it `gh`'s
+  login. Without it, the hosts at such a registry are skipped, and the run
+  names the workflow's page, where you start it by hand.
 - **An inventory with host branches.** A host's file holds its own branch,
   `host/<name>`, so `hostBranches = true` in `lib.mkFleet`, as in
   [A private fleet](private-fleet.md). The runner of the workflow below
@@ -258,18 +260,20 @@ commit. What it does:
 
 You do not wait for the schedule: `fleetmgr host deliver`
 signs the manifests and pushes their tags. If the registry asks for
-credentials it does not have, as `ghcr.io` does, it starts the workflow itself
-with `gh workflow run deliver.yml`, and the workflow does the upload. So the
+credentials it does not have, as `ghcr.io` does, it starts the workflow,
+`deliver.yml`, itself through GitHub's API, and the workflow does the upload. So the
 workflow runs every 3 hours, and when your `fleetmgr host deliver` starts it. It
 pushes each delivery host's bundle that changed: after a user's push, or under
-a manifest you just signed, first versions included. This needs `gh`, as under
+a manifest you just signed, first versions included. This needs the token, as under
 [Before you start](#before-you-start). The workflow works from `main` on
 origin, so push first. For each such host the run prints
 `desk1: left to the inventory's workflow, started on example-org/inventory`
 and exits 0: the push is not done yet.
-`gh run list --workflow deliver.yml --repo example-org/inventory` shows whether
-it was. If `gh` is missing or fails, the host is skipped, the run exits with
-status 2, and it says the command to run by hand. At an open registry, or with
+The workflow's page,
+`https://github.com/example-org/inventory/actions/workflows/deliver.yml`,
+shows whether it was. Without the token, or when GitHub refuses the call, the
+host is skipped, the run exits with status 2, and it says why and names that
+page, where **Run workflow** on `main` starts it by hand. At an open registry, or with
 `FLEETMGR_REGISTRY_USERNAME` and `FLEETMGR_REGISTRY_PASSWORD` set, `host deliver`
 uploads itself.
 
@@ -469,10 +473,10 @@ The step `Remove desk1's deploy keys` lists the keys by fingerprint and asks
 first, unless `--yes` is given. Then, in this order:
 
 1. it deletes each key where it is registered: on the secrets repository, and
-   on the configuration repository when the host reaches it over SSH. With
-   `gh`, it finds the key by the key itself, deletes it with `gh repo
-   deploy-key delete <id> --repo <owner/repo>`, and checks it is gone. Without
-   `gh`, it names the repository and the key's fingerprint, for you to delete
+   on the configuration repository when the host reaches it over SSH. Through
+   the forge's API, with the token in `FLEETMGR_FORGE_TOKEN`, it finds the key
+   by the key itself, deletes it by its id, and checks it is gone. Without the
+   token, it names the repository and the key's fingerprint, for you to delete
    it under Settings → Deploy keys, and waits for you. This is what ends the
    keys' access;
 2. it deletes `/var/lib/fleet/secrets_deploy_key` and `config_deploy_key`, and
@@ -636,8 +640,8 @@ at their next sync.
 A user timer on your machine is one way to run it. It needs the signing key
 to be in an agent that the timer can reach, so it does not suit a key that
 asks for a touch or a passphrase; set a calendar reminder instead. At
-`ghcr.io` the run also needs `gh`'s login, which the timer must be able to
-find; if it cannot, each host is skipped, with exit status 2.
+`ghcr.io` the run also needs the token in `FLEETMGR_FORGE_TOKEN`, which the
+timer must set; without it, each host is skipped, with exit status 2.
 
 ```ini
 # ~/.config/systemd/user/fleetmgr-renew.service
@@ -741,8 +745,8 @@ order:
    of its own, `host-enroll: desk1, its deploy keys added` (with a new bundle
    key at the same time: `host-enroll: desk1, its bundle key, and its deploy
    keys added`), and pushes it.
-4. It registers both keys read-only, as for any host on the forge: with `gh`
-   or the declared forge's API, on the web page, or with `--register-with`.
+4. It registers both keys read-only, as for any host on the forge: through the
+   forge's API, on the web page, or with `--register-with`.
 5. In the step "Take desk1's registry out of the inventory" it removes
    `conf.fleet.delivery` from the host's folder in the inventory. `delivery.nix`
    (the file `host enroll` writes) is deleted when it sets nothing else. In

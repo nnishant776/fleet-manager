@@ -26,9 +26,10 @@
 #   before the key existed) is skipped with a line saying so;
 # - desk1 comes back: the maintainer without credentials signs a manifest for
 #   a new secrets commit, finds the registry wants credentials, and starts
-#   the inventory's workflow (a stub gh), which CI then is, pushing the next
-#   version. Each version is exactly the artifact, its annotations
-#   content-id, manifest-time and seq.
+#   the inventory's workflow (a request the registry stand-in answers as
+#   api.github.com), which CI then is, pushing the next version.
+#   Each version is exactly the artifact, its annotations content-id,
+#   manifest-time and seq.
 # Every file is checked as a host takes it: the padding (deliver-unpad.py),
 # then the bundle.
 # Run it with `nix build .#checks.x86_64-linux.fleet-deliver`.
@@ -87,11 +88,12 @@ pkgs.runCommand "fleet-deliver"
       "$(age-keygen -y alice.key)" "$(cut -d' ' -f1,2 alice.sign.pub)" > alice.uenroll
 
     # The id desk1 delivers through, and the registry it delivers to, posing
-    # as ghcr.io: reached through HTTPS_PROXY, which it answers for ghcr.io
-    # and registry.example.org alone.
+    # as ghcr.io: reached through HTTPS_PROXY, which it answers for ghcr.io,
+    # registry.example.org and api.github.com alone (the last for the workflow
+    # dispatch).
     ID=0123456789abcdef0123456789abcdef
     openssl req -x509 -newkey rsa:2048 -nodes -keyout registry.key -out registry.crt -days 2 \
-      -subj /CN=ghcr.io -addext "subjectAltName=DNS:ghcr.io,DNS:registry.example.org" 2> /dev/null
+      -subj /CN=ghcr.io -addext "subjectAltName=DNS:ghcr.io,DNS:registry.example.org,DNS:api.github.com" 2> /dev/null
     mkdir registry
     python3 ${./deliver-registry.py} registry.crt registry.key registry.port registry.log registry example-org/fleet-delivery \
       maintainer:maintainer-password:maintainer ci-bot:ghs-test-job-token:ci 2> registry.err &
@@ -100,7 +102,7 @@ pkgs.runCommand "fleet-deliver"
     timeout 30 sh -c 'until [ -s registry.port ]; do sleep 0.2; done' || { echo "the registry did not start"; cat registry.err; exit 1; }
     RPROXY=http://127.0.0.1:$(cat registry.port)
     REG=oci://ghcr.io/example-org/fleet-delivery
-    export SSL_CERT_FILE=$PWD/registry.crt STORE_URL=$REG GH_LOG=$PWD/gh.log
+    export SSL_CERT_FILE=$PWD/registry.crt STORE_URL=$REG
     # Everything reaches the registry through its proxy, as the maintainer
     # unless ci says otherwise.
     export HTTPS_PROXY=$RPROXY FLEETMGR_REGISTRY_USERNAME=maintainer FLEETMGR_REGISTRY_PASSWORD=maintainer-password
@@ -126,12 +128,6 @@ pkgs.runCommand "fleet-deliver"
     esac
     EOF
     chmod +x bin/nix
-    # gh notes what it was asked: the workflow is CI's run below.
-    cat > bin/gh <<'EOF'
-    #!/bin/sh
-    echo "$*" >> "$GH_LOG"
-    EOF
-    chmod +x bin/gh
     # fleetmgr reads desk1's folder with nix-instantiate --parse.
     ln -s ${pkgs.nix}/bin/nix-instantiate bin/nix-instantiate
     export NIX_STATE_DIR=$PWD/nix-state
@@ -318,12 +314,13 @@ pkgs.runCommand "fleet-deliver"
     git -C inv config url."file://$PWD/origin.git".insteadOf https://github.com/example-org/inventory
     (cd secrets && git fetch -q origin && git checkout -q -B host/desk1 origin/host/desk1 && git commit -q --allow-empty -m "another change" \
       && git push -q origin host/desk1 && git checkout -q main)
-    # The package puts its own gh first on PATH; here the stub must answer, so
-    # the unwrapped fleetmgr runs with the package's tools behind the stub.
-    FLEETMGR_REGISTRY_USERNAME= FLEETMGR_REGISTRY_PASSWORD= PATH=$PWD/bin:${pkgs.lib.makeBinPath fleetmgr.tools}:$PATH ${fleetmgr.static}/bin/fleetmgr host deliver desk1 --flake inv --repo secrets --yes > out12 2>&1 || { cat out12; exit 1; }
+    # The workflow is started through GitHub's API, which the registry
+    # stand-in answers as api.github.com, with the token it knows.
+    FLEETMGR_REGISTRY_USERNAME= FLEETMGR_REGISTRY_PASSWORD= FLEETMGR_FORGE_TOKEN=test-token fleetmgr host deliver desk1 --flake inv --repo secrets --yes > out12 2>&1 || { cat out12; exit 1; }
     grep -qE "^ *desk1: left to the inventory's workflow, started on example-org/inventory$" out12 \
       || { echo "deliver does not say the workflow pushes"; cat out12; exit 1; }
-    [ "$(cat gh.log)" = "workflow run deliver.yml --repo example-org/inventory --ref main" ] || { echo "gh was asked:"; cat gh.log; exit 1; }
+    [ "$(grep -cxF 'POST api.github.com /repos/example-org/inventory/actions/workflows/deliver.yml/dispatches {"ref": "main"}' registry.log)" = 1 ] \
+      || { echo "the registry did not see exactly one dispatch of deliver.yml on main"; grep api.github.com registry.log; exit 1; }
     [ "$(versions)" = 4 ] || { echo "pushed without credentials"; exit 1; }
     manifest delivery/desk1 | grep -qx "store: $REG" || { echo "the manifest does not name the registry"; manifest delivery/desk1; exit 1; }
     manifest delivery/desk1 | grep -qx "secrets: $(rev secrets-origin.git host/desk1)" \

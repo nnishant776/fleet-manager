@@ -1,7 +1,6 @@
 package engine
 
 import (
-	"context"
 	"errors"
 	"fmt"
 	"slices"
@@ -476,50 +475,6 @@ func (self *Ctx) showOutput(res Result, err error, quiet, secret bool) {
 		shown = res.Stderr
 	}
 	self.UI.Output(shown, max)
-}
-
-// StepRunner runs a library's commands as a step runs its own: the gate
-// shows the line and has a change approved, a spinner turns while it runs,
-// and what it printed is shown, unless the Spec is Quiet or Silent. What the
-// run keeps hidden for the command is passed to it. A change in a dry run is
-// said to be skipped, and comes back as run.ErrNotRun. The ✓ line is the
-// caller's, who knows what was done.
-func (self *Ctx) StepRunner() run.Runner { return stepRunner{self} }
-
-type stepRunner struct{ x *Ctx }
-
-func (self stepRunner) Run(ctx context.Context, s Spec) (Result, error) {
-	x := self.x
-	// What the run keeps hidden for this command goes with it, as with a
-	// step's own.
-	hidden, files := x.hiddenFor(s.Name)
-	s.Hidden, s.HiddenFiles = append(slices.Clip(s.Hidden), hidden...), append(slices.Clip(s.HiddenFiles), files...)
-	if err := x.Admit(s); err != nil {
-		return Result{}, err
-	}
-	var hints []func(Result) string
-	for _, w := range watchers {
-		if h := w(x, s); h != nil {
-			hints = append(hints, h)
-		}
-	}
-	stop := func() {}
-	if !s.Interactive && !s.Prompts && !s.Silent {
-		stop = x.UI.Spinner(s.Name)
-	}
-	res, err := x.Runner.Run(ctx, s)
-	stop()
-	if !s.Silent {
-		x.showOutput(res, err, s.Quiet, false)
-	}
-	if err != nil && ctx.Err() == nil {
-		for _, h := range hints {
-			if msg := h(res); msg != "" {
-				x.UI.Note(msg)
-			}
-		}
-	}
-	return res, err
 }
 
 // Admit has s through the run's gate for a library that does the work

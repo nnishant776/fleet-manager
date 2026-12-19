@@ -6,8 +6,8 @@
 # addresses, as a private inventory's and its secrets can; git reaches them over
 # a stand-in for ssh that runs the git command on this machine, and
 # fleet-manager's address is rewritten to a local repository. The deploy keys
-# are registered by the real gh, pointed at a stand-in for GitHub's API
-# (host-new-github.py), an HTTPS server on this machine. The checks:
+# are registered by fleetmgr itself, through GitHub's API, a stand-in for which
+# (host-new-github.py) answers as api.github.com through HTTPS_PROXY. The checks:
 # - with no --forge, and no registry in the inventory's lib.mkFleet, the run
 #   stops before it writes anything, naming deliveryUrl and --forge;
 # - the rest runs with --forge, in an inventory whose lib.mkFleet sets
@@ -25,9 +25,9 @@
 #   bob's password hash, each encrypted to desk1 and to the recovery
 #   recipient; it is pushed and signed. This run is on a pseudo-terminal that
 #   expect plays, as a person would: it types bob's password when asked for it,
-#   and again when asked to repeat it, and the hash verifies it. gh registered
-#   the host's deploy key on the secrets repository and its configuration key
-#   on the inventory, each read-only and titled desk1, and no other key;
+#   and again when asked to repeat it, and the hash verifies it. fleetmgr
+#   registered the host's deploy key on the secrets repository and its
+#   configuration key on the inventory, each read-only and titled desk1, and no other key;
 # - the same command again, off a terminal, with --keys, support's keys and
 #   all, does not ask for bob's password again, finds the keys registered
 #   already and posts none, changes no branch in any repository, and nor does
@@ -57,7 +57,6 @@ pkgs.runCommand "fleet-host-new"
       jq
       perl
       expect
-      gh
       python3
       openssl
     ];
@@ -196,22 +195,21 @@ pkgs.runCommand "fleet-host-new"
     ssh-keygen -q -t ed25519 -N "" -C alice@laptop -f alice-key
     cp alice-key.pub alice-keys.pub
 
-    # A stand-in for GitHub's API, for the real gh to register the deploy keys
-    # with: an HTTPS server on this machine, with a certificate of its own that gh
-    # is told to trust, and gh told to take it for its GitHub Enterprise host
-    # (https://localhost:PORT/api/v3/), signed in with a token the stand-in knows.
-    # It keeps each repository's keys in github-keys.json, and logs every request.
+    # A stand-in for GitHub's API, for fleetmgr to register the deploy keys with:
+    # it poses as api.github.com, which fleetmgr reaches through HTTPS_PROXY (the
+    # stand-in answers CONNECT for that name alone), with a certificate of its own
+    # that SSL_CERT_FILE has fleetmgr trust, and a token it knows. It keeps each
+    # repository's keys in github-keys.json, and logs every request.
     openssl req -x509 -newkey rsa:2048 -nodes -keyout github.key -out github.crt -days 2 \
-      -subj /CN=localhost -addext "subjectAltName=DNS:localhost,IP:127.0.0.1" 2> /dev/null
+      -subj /CN=api.github.com -addext "subjectAltName=DNS:api.github.com" 2> /dev/null
     python3 ${./host-new-github.py} github.crt github.key github.port github-requests.log github-keys.json \
       example-org/inventory example-org/secrets 2> github.err &
     github=$!
     trap 'rc=$?; [ $rc = 0 ] || { echo "== what the GitHub stand-in saw:"; cat github-requests.log github.err; }; kill $github 2> /dev/null || true' EXIT
     timeout 30 sh -c 'until [ -s github.port ]; do sleep 0.2; done' || { echo "the GitHub stand-in did not start"; cat github.err; exit 1; }
-    export GH_HOST=localhost:$(cat github.port) GH_ENTERPRISE_TOKEN=test-token SSL_CERT_FILE=$PWD/github.crt
-    export GH_CONFIG_DIR=$PWD/gh-config GH_NO_UPDATE_NOTIFIER=1 GH_PROMPT_DISABLED=1
-    # How many keys gh has posted, by the stand-in's log.
-    posts() { grep -c "^POST /api/v3/repos/[^/]*/[^/]*/keys " github-requests.log || true; }
+    export HTTPS_PROXY=http://127.0.0.1:$(cat github.port) FLEETMGR_FORGE_TOKEN=test-token SSL_CERT_FILE=$PWD/github.crt
+    # How many keys fleetmgr has posted, by the stand-in's log.
+    posts() { grep -c "^POST /repos/[^/]*/[^/]*/keys " github-requests.log || true; }
 
     # Every answer as a flag, but bob's password.
     answers=(--flake inv --repo secrets --yes
@@ -322,7 +320,7 @@ pkgs.runCommand "fleet-host-new"
       || { echo "bob's stored hash does not verify the password he typed"; exit 1; }
     sops -d --output-type json out/users/bob/desk1.yaml | jq -e 'has("authorized_keys") | not' > /dev/null \
       || { echo "bob got keys though --keys gave him none"; exit 1; }
-    # gh registered each key on its own repository, read-only, titled desk1: the
+    # fleetmgr registered each key on its own repository, read-only, titled desk1: the
     # secrets repository has the host's deploy key, and the inventory its
     # configuration key.
     registered() { # registered REPOSITORY KEYFILE
@@ -332,7 +330,7 @@ pkgs.runCommand "fleet-host-new"
     }
     registered example-org/secrets idstate/secrets_deploy_key.pub
     registered example-org/inventory idstate/config_deploy_key.pub
-    [ "$(posts)" = 2 ] || { echo "gh posted other than the two keys"; exit 1; }
+    [ "$(posts)" = 2 ] || { echo "fleetmgr posted other than the two keys"; exit 1; }
 
     # Later runs change nothing.
     mkdir before

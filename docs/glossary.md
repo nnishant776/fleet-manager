@@ -129,7 +129,8 @@ In this chapter: [A](#a) · [B](#b) · [C](#c) · [D](#d) · [E](#e) · [F](#f) 
   when signing. A host takes that user's branch at the floor or after it. See
   [The manifest](delivery.md#the-manifest).
 - **forge**: The service the repositories live on: GitHub, or a Gitea or a
-  Forgejo the inventory declares in `lib.mkFleet`. See
+  Forgejo the inventory declares in `lib.mkFleet`. fleetmgr asks it through
+  its HTTP API, with the token in `FLEETMGR_FORGE_TOKEN`. See
   [The pieces](how-it-works.md#the-pieces) and [Setting one
   up](private-fleet.md#setting-one-up).
 - **freshness record**: What a delivery host keeps of the last delivery whose

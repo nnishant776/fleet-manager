@@ -82,14 +82,14 @@ func TestDeliverRefusesMisuseBeforeAnythingHappens(t *testing.T) {
 			t.Errorf("%s: origin got a delivery tag %s", name, out)
 		}
 	}
-	if len(o.reg.Log()) != 0 || len(o.gh) != 0 {
-		t.Errorf("registry %v, gh %v", o.reg.Log(), o.gh)
+	if len(o.reg.Log()) != 0 || len(o.gh.Calls()) != 0 {
+		t.Errorf("registry %v, forge %v", o.reg.Log(), o.gh.Calls())
 	}
 }
 
 // With --protocol file the host's file is written to --out as <id>.age,
 // readable by its owner alone: padded, opening with desk1's bundle key to
-// exactly its refs, with origin's manifest. No registry is asked, nor gh.
+// exactly its refs, with origin's manifest. No registry is asked, nor the forge.
 func TestDeliverWritesTheFile(t *testing.T) {
 	f, o := newOCIRun(t)
 	out := t.TempDir()
@@ -112,8 +112,8 @@ func TestDeliverWritesTheFile(t *testing.T) {
 	if line := fmt.Sprintf("desk1: written %s %d", path, len(body)); !strings.Contains(flat(f.out.String()), line) {
 		t.Errorf("no %q:\n%s", line, f.out)
 	}
-	if len(o.reg.Log()) != 0 || len(o.gh) != 0 {
-		t.Errorf("registry %v, gh %v", o.reg.Log(), o.gh)
+	if len(o.reg.Log()) != 0 || len(o.gh.Calls()) != 0 {
+		t.Errorf("registry %v, forge %v", o.reg.Log(), o.gh.Calls())
 	}
 }
 

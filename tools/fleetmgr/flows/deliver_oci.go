@@ -8,14 +8,15 @@ package flows
 // FLEETMGR_REGISTRY_USERNAME and FLEETMGR_REGISTRY_PASSWORD set (a LAN
 // registry); a run without credentials to a registry that asks for none.
 // When the registry asks for credentials the maintainer's run does not
-// have, as GitHub's does, it starts the inventory's workflow with gh, which
-// pushes; the manifests are signed and pushed as always first. Credentials
-// come from the environment only, never from Docker's configuration or a
-// helper, and are never shown.
+// have, as GitHub's does, it starts the inventory's workflow through GitHub's
+// API, which pushes; the manifests are signed and pushed as always first.
+// Credentials come from the environment only, never from Docker's
+// configuration or a helper, and are never shown.
 
 import (
 	"errors"
 	"fmt"
+	"net/url"
 	"os"
 	"strconv"
 	"strings"
@@ -188,7 +189,8 @@ var deliverWorkflowStep = engine.Step{
 	Title: "Start the inventory's deliver workflow",
 	Why: "For hosts whose oci:// registry asked for credentials this run does not have, as GitHub's does: the inventory's workflow, " + deliverWorkflow +
 		", runs fleetmgr host deliver --ci on main with its own GITHUB_TOKEN, and pushes their bundles under the manifests just pushed. " +
-		"It is started with your gh login on the inventory's origin. With FLEETMGR_REGISTRY_USERNAME and FLEETMGR_REGISTRY_PASSWORD set, " +
+		"It is started through GitHub's API, on the inventory's origin, with the token in FLEETMGR_FORGE_TOKEN " +
+		"(export FLEETMGR_FORGE_TOKEN=$(gh auth token)). With FLEETMGR_REGISTRY_USERNAME and FLEETMGR_REGISTRY_PASSWORD set, " +
 		"host deliver pushes itself, and this is not needed.",
 	When: func(x *engine.Ctx) (bool, string) {
 		for _, h := range runOf(x).live() {
@@ -201,9 +203,9 @@ var deliverWorkflowStep = engine.Step{
 	Do: engine.Func(func(x *engine.Ctx) error { return runOf(x).startWorkflow() }),
 }
 
-// startWorkflow runs gh workflow run deliver.yml on the inventory's origin,
-// once, for the hosts that wait for it. When it cannot, they are skipped,
-// with the command to run by hand.
+// startWorkflow starts deliver.yml on main through the API of the
+// inventory's origin, GitHub's, once, for the hosts that wait for it. When
+// it cannot, they are skipped, with the workflow's page to start it on.
 func (self *deliveryRun) startWorkflow() error {
 	x := self.x
 	var hosts []*deliveryHost
@@ -227,29 +229,27 @@ func (self *deliveryRun) startWorkflow() error {
 		leave(err.Error() + "; set FLEETMGR_REGISTRY_USERNAME and FLEETMGR_REGISTRY_PASSWORD to push from here")
 		return nil
 	}
-	repo := gh.Slug()
-	by := "gh workflow run " + deliverWorkflow + " --repo " + repo + " --ref main"
-	if _, err := x.LookPath("gh"); err != nil {
-		leave("gh is not installed; run " + by)
+	page := (&url.URL{Scheme: "https", Host: forge.GitHub}).JoinPath(gh.Owner, gh.Name, "actions", "workflows", deliverWorkflow).String()
+	f := forgeOf(x, gh)
+	if err := f.Ready(x.Context); err != nil {
+		leave(err.Error() + "; or start it on " + page)
 		return nil
 	}
-	f := forgeOf(x, gh)
 	if err := f.DispatchWorkflow(x.Context, gh, deliverWorkflow, "main"); errors.Is(err, run.ErrNotRun) {
 		return nil
 	} else if err != nil {
 		if errors.Is(err, engine.ErrStopped) || x.Context.Err() != nil {
 			return err
 		}
-		leave(err.Error() + "; run " + by)
+		leave(err.Error() + "; start it on " + page)
 		return nil
 	}
-	x.UI.OK("started " + deliverWorkflow + " on " + repo)
-	self.workflowRepo = repo
+	x.UI.OK("started " + deliverWorkflow + " on " + gh.Slug())
+	self.workflowRepo = gh.Slug()
 	for _, h := range hosts {
 		h.outcome = "workflow"
 	}
-	x.UI.OK("the workflow pushes the bundles of " + strings.Join(names, ", ") + " with its own token; see what became of each with: gh run list --workflow " +
-		deliverWorkflow + " --repo " + repo)
+	x.UI.OK("the workflow pushes the bundles of " + strings.Join(names, ", ") + " with its own token; see what became of each on " + page)
 	return nil
 }
 

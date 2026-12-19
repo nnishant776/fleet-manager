@@ -23,8 +23,9 @@ CI pushes with GITHUB_ACTOR and GITHUB_TOKEN to ghcr.io, or with
 FLEETMGR_REGISTRY_USERNAME and FLEETMGR_REGISTRY_PASSWORD elsewhere. Your host deliver signs
 and pushes the manifests as always, then pushes the bundles itself, with FLEETMGR_REGISTRY_*
 when set; when the registry asks for credentials it does not have, as GitHub's does, it
-starts the inventory's workflow (gh workflow run deliver.yml), which pushes them with its own
-token, and says so: you need no registry token.
+starts the inventory's workflow, deliver.yml, through GitHub's API with the token in
+FLEETMGR_FORGE_TOKEN (export FLEETMGR_FORGE_TOKEN=$(gh auth token)), and the workflow
+pushes them with its own token, and says so: you need no registry token.
 
 A host whose definition no longer sets conf.fleet.delivery.url, but which has a manifest, is
 moving back to the forge: the commit that unsets it reaches it only in a delivery. Your host deliver
@@ -105,7 +106,7 @@ A value that is neither given nor has a default is asked for on a terminal.
 
 10. **Build and encrypt each host's file, and send it to the host over SSH.** As for the registry, built and encrypted to the host's bundle key alone. As support, with no agent forwarded: the file goes into the host's inbox, /var/lib/fleet-sync/delivery/inbox, which only root can write to, and the host's sync is started. It reads the file with no network, checks it as it checks a download, and removes it. The run then reads the host's freshness record, to see that it took this file, and what it runs.
 
-11. **Start the inventory's deliver workflow.** For hosts whose oci:// registry asked for credentials this run does not have, as GitHub's does: the inventory's workflow, deliver.yml, runs fleetmgr host deliver --ci on main with its own GITHUB_TOKEN, and pushes their bundles under the manifests just pushed. It is started with your gh login on the inventory's origin. With FLEETMGR_REGISTRY_USERNAME and FLEETMGR_REGISTRY_PASSWORD set, host deliver pushes itself, and this is not needed.
+11. **Start the inventory's deliver workflow.** For hosts whose oci:// registry asked for credentials this run does not have, as GitHub's does: the inventory's workflow, deliver.yml, runs fleetmgr host deliver --ci on main with its own GITHUB_TOKEN, and pushes their bundles under the manifests just pushed. It is started through GitHub's API, on the inventory's origin, with the token in FLEETMGR_FORGE_TOKEN (export FLEETMGR_FORGE_TOKEN=$(gh auth token)). With FLEETMGR_REGISTRY_USERNAME and FLEETMGR_REGISTRY_PASSWORD set, host deliver pushes itself, and this is not needed.
 
 12. **Report.** One line per host: delivered \<seq> \<size>, unchanged, left to the inventory's workflow, started on \<owner>/\<name>, delivered over SSH \<size>, written \<path> \<size>, or skipped: \<reason>.
 

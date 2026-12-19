@@ -114,7 +114,7 @@ func (self *signingWorld) respond(s engine.Spec) (engine.Result, error, bool) {
 			return engine.Result{Code: 255, Stderr: "ssh: connect to host: No route to host"}, errors.New("exited with code 255"), true
 		}
 		return engine.Result{}, nil, true
-	case "gh", "ssh-add":
+	case "ssh-add":
 		return engine.Result{Code: 1}, errors.New("exited with code 1"), true
 	}
 	return engine.Result{}, nil, false
@@ -126,8 +126,6 @@ func (self *signingWorld) run(f *engine.Flow, flags map[string]string) error {
 		Values: map[string]string{}, Stdin: strings.NewReader(""),
 		LookPath: func(t string) (string, error) {
 			switch t {
-			case "gh":
-				return "", errors.New("not found")
 			case "nix", "ssh":
 				// partReal answers them, so they need not be installed.
 				return "/stub/" + t, nil
