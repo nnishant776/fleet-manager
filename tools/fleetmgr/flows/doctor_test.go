@@ -7,11 +7,13 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/engine"
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/fleetmgr"
+	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/report"
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/ui"
 )
 
@@ -162,5 +164,65 @@ func TestPINState(t *testing.T) {
 		if got := fleetmgr.PINState(info); got != want {
 			t.Errorf("PINState(%q) = %q, want %q", info, got, want)
 		}
+	}
+}
+
+func TestToolFindings(t *testing.T) {
+	tools := []Tool{
+		{Name: "git", Package: "git", For: "both repositories"},
+		{Name: "gh", Package: "gh", Optional: true, For: "adding deploy keys"},
+		{Name: "sops", Package: "sops", For: "encrypting secrets"},
+	}
+	found := toolFindings(tools, func(name string) (string, error) {
+		if name == "git" {
+			return "/fake/bin/git", nil
+		}
+		return "", errors.New("not found")
+	})
+	want := []report.Finding{
+		report.OK("git  /fake/bin/git"),
+		report.Skip("gh   not found (optional: adding deploy keys); nix shell nixpkgs#gh"),
+		report.Fail("sops not found (encrypting secrets); nix shell nixpkgs#sops"),
+	}
+	if !slices.Equal(found, want) {
+		t.Fatalf("findings:\n%q\nwant:\n%q", found, want)
+	}
+}
+
+// What doctor says of what it read, on any machine: here one that is not
+// Linux, so no device is looked for, with an agent holding two keys.
+func TestSecurityKeyFindingsOffLinux(t *testing.T) {
+	s := securityKeys{sshKeyTypes: "sk-ssh-ed25519@openssh.com\n", goos: "darwin", agent: true,
+		agentKeys: "sk-ssh-ed25519@openssh.com AAAA a\nsk-ecdsa-sha2-nistp256@openssh.com BBBB b\n"}
+	want := []report.Finding{
+		report.OK("ssh can use keys on a security key"),
+		report.Skip("can't look for a plugged-in security key on darwin"),
+		report.OK("your agent holds 2 keys on a security key"),
+	}
+	if got := s.findings(); !slices.Equal(got, want) {
+		t.Fatalf("findings:\n%q\nwant:\n%q", got, want)
+	}
+	if n := report.Failures(s.findings()); n != 0 {
+		t.Fatalf("%d findings fail", n)
+	}
+}
+
+func TestSecurityKeyFindingsPINs(t *testing.T) {
+	s := securityKeys{sshQueryFailed: true, goos: "linux", devices: []string{"/dev/hidraw3", "/dev/hidraw4", "/dev/hidraw5"},
+		fido2Token: true, pins: []pinRead{
+			{device: "/dev/hidraw3", info: strings.Replace(tokenInfo, "%s", "clientPin", 1)},
+			{device: "/dev/hidraw4", failed: true},
+			{device: "/dev/hidraw5", info: "options: rk\n"},
+		}}
+	want := []report.Finding{
+		report.Skip("can't tell whether ssh can use keys on a security key: ssh -Q key failed"),
+		report.OK("a security key is plugged in: /dev/hidraw3, /dev/hidraw4, /dev/hidraw5"),
+		report.OK("the PIN of /dev/hidraw3 is set"),
+		report.Skip("can't tell whether the PIN of /dev/hidraw4 is set: fido2-token could not read it"),
+		report.Skip("/dev/hidraw5 says nothing of a PIN"),
+		report.Skip("no agent: SSH_AUTH_SOCK is not set"),
+	}
+	if got := s.findings(); !slices.Equal(got, want) {
+		t.Fatalf("findings:\n%q\nwant:\n%q", got, want)
 	}
 }

@@ -4,12 +4,12 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"os/exec"
 	"runtime"
 	"strings"
 
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/engine"
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/fleetmgr"
+	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/report"
 )
 
 // Tool is a program fleetmgr runs, and where to get it.
@@ -56,24 +56,9 @@ var Doctor = &engine.Flow{
 			Title: "Tools on PATH",
 			Why:   "fleetmgr shows and runs the same commands you could type, so it needs these programs.",
 			Do: engine.Func(func(x *engine.Ctx) error {
-				missing := 0
-				width := 0
-				for _, t := range Tools {
-					width = max(width, len(t.Name))
-				}
-				for _, t := range Tools {
-					path, err := exec.LookPath(t.Name)
-					switch {
-					case err == nil:
-						x.UI.OK(fmt.Sprintf("%-*s %s", width, t.Name, path))
-					case t.Optional:
-						x.UI.Skip(fmt.Sprintf("%-*s not found (optional: %s); nix shell nixpkgs#%s", width, t.Name, t.For, t.Package))
-					default:
-						missing++
-						x.UI.Fail(fmt.Sprintf("%-*s not found (%s); nix shell nixpkgs#%s", width, t.Name, t.For, t.Package))
-					}
-				}
-				if missing > 0 {
+				found := toolFindings(Tools, x.LookPath)
+				report.Show(x.UI, found...)
+				if report.Failures(found) > 0 {
 					return errors.New("required tools are missing")
 				}
 				return nil
@@ -88,56 +73,127 @@ var Doctor = &engine.Flow{
 	},
 }
 
+// toolFindings are what doctor says of each tool: where it is on PATH, or
+// the package to get it from. A missing tool that is not optional fails.
+func toolFindings(tools []Tool, lookPath func(string) (string, error)) []report.Finding {
+	width := 0
+	for _, t := range tools {
+		width = max(width, len(t.Name))
+	}
+	var found []report.Finding
+	for _, t := range tools {
+		path, err := lookPath(t.Name)
+		switch {
+		case err == nil:
+			found = append(found, report.OK(fmt.Sprintf("%-*s %s", width, t.Name, path)))
+		case t.Optional:
+			found = append(found, report.Skip(fmt.Sprintf("%-*s not found (optional: %s); nix shell nixpkgs#%s", width, t.Name, t.For, t.Package)))
+		default:
+			found = append(found, report.Fail(fmt.Sprintf("%-*s not found (%s); nix shell nixpkgs#%s", width, t.Name, t.For, t.Package)))
+		}
+	}
+	return found
+}
+
 // checkSecurityKeys says what it can tell about security keys on this
 // machine, and never fails.
 func checkSecurityKeys(x *engine.Ctx) error {
-	if q, err := engine.Silently(x, nil, "ssh", "-Q", "key"); err != nil {
-		x.UI.Skip("can't tell whether ssh can use keys on a security key: ssh -Q key failed")
-	} else if fleetmgr.CanUseSecurityKeys(q) {
-		x.UI.OK("ssh can use keys on a security key")
-	} else {
-		x.UI.Skip("this ssh can't use keys on a security key: it was built without FIDO2")
+	report.Show(x.UI, readSecurityKeys(x).findings()...)
+	return nil
+}
+
+// securityKeys is what doctor reads of this machine's security keys.
+type securityKeys struct {
+	sshKeyTypes    string // what ssh -Q key prints
+	sshQueryFailed bool
+	goos           string
+	devices        []string // the FIDO devices plugged in; looked for on Linux only
+	fido2Token     bool     // fido2-token is on PATH
+	pins           []pinRead
+	agent          bool   // SSH_AUTH_SOCK is set
+	agentKeys      string // what ssh-add -L prints
+}
+
+// pinRead is what fido2-token -I says of a device.
+type pinRead struct {
+	device string
+	info   string
+	failed bool
+}
+
+// readSecurityKeys reads what securityKeys holds, running only commands
+// that change nothing.
+func readSecurityKeys(x *engine.Ctx) securityKeys {
+	var s securityKeys
+	q, err := engine.Silently(x, nil, "ssh", "-Q", "key")
+	s.sshKeyTypes, s.sshQueryFailed = q, err != nil
+	s.goos = runtime.GOOS
+	if s.goos == "linux" {
+		s.devices = fleetmgr.SecurityKeys()
+	}
+	_, err = x.LookPath("fido2-token")
+	s.fido2Token = err == nil
+	if s.fido2Token {
+		for _, dev := range s.devices {
+			info, err := engine.Silently(x, nil, "fido2-token", "-I", dev)
+			s.pins = append(s.pins, pinRead{device: dev, info: info, failed: err != nil})
+		}
+	}
+	s.agent = os.Getenv("SSH_AUTH_SOCK") != ""
+	if s.agent {
+		s.agentKeys, _ = engine.Silently(x, nil, "ssh-add", "-L")
+	}
+	return s
+}
+
+// findings are what doctor says of what it read. None fails: a machine
+// without a security key is fine.
+func (self securityKeys) findings() []report.Finding {
+	var found []report.Finding
+	switch {
+	case self.sshQueryFailed:
+		found = append(found, report.Skip("can't tell whether ssh can use keys on a security key: ssh -Q key failed"))
+	case fleetmgr.CanUseSecurityKeys(self.sshKeyTypes):
+		found = append(found, report.OK("ssh can use keys on a security key"))
+	default:
+		found = append(found, report.Skip("this ssh can't use keys on a security key: it was built without FIDO2"))
 	}
 
-	var devs []string
-	if runtime.GOOS != "linux" {
-		x.UI.Skip("can't look for a plugged-in security key on " + runtime.GOOS)
-	} else if devs = fleetmgr.SecurityKeys(); len(devs) == 0 {
-		x.UI.Skip("no security key is plugged in")
-	} else {
-		x.UI.OK("a security key is plugged in: " + strings.Join(devs, ", "))
+	switch {
+	case self.goos != "linux":
+		found = append(found, report.Skip("can't look for a plugged-in security key on "+self.goos))
+	case len(self.devices) == 0:
+		found = append(found, report.Skip("no security key is plugged in"))
+	default:
+		found = append(found, report.OK("a security key is plugged in: "+strings.Join(self.devices, ", ")))
 	}
 
-	if _, err := x.LookPath("fido2-token"); len(devs) > 0 && err != nil {
-		x.UI.Skip("can't tell whether its PIN is set: fido2-token (nixpkgs#libfido2) is not on PATH")
-		devs = nil
+	if len(self.devices) > 0 && !self.fido2Token {
+		found = append(found, report.Skip("can't tell whether its PIN is set: fido2-token (nixpkgs#libfido2) is not on PATH"))
 	}
-	for _, dev := range devs {
-		info, err := engine.Silently(x, nil, "fido2-token", "-I", dev)
-		switch state := fleetmgr.PINState(info); {
-		case err != nil:
-			x.UI.Skip("can't tell whether the PIN of " + dev + " is set: fido2-token could not read it")
+	for _, p := range self.pins {
+		switch state := fleetmgr.PINState(p.info); {
+		case p.failed:
+			found = append(found, report.Skip("can't tell whether the PIN of "+p.device+" is set: fido2-token could not read it"))
 		case state == "set":
-			x.UI.OK("the PIN of " + dev + " is set")
+			found = append(found, report.OK("the PIN of "+p.device+" is set"))
 		case state == "not set":
-			x.UI.Note("The PIN of " + dev + " is not set. Set one before you make a key on it: ykman fido access change-pin, or fido2-token -S " + dev + ".")
+			found = append(found, report.Note("The PIN of "+p.device+" is not set. Set one before you make a key on it: ykman fido access change-pin, or fido2-token -S "+p.device+"."))
 		default:
-			x.UI.Skip(dev + " says nothing of a PIN")
+			found = append(found, report.Skip(p.device+" says nothing of a PIN"))
 		}
 	}
 
-	if os.Getenv("SSH_AUTH_SOCK") == "" {
-		x.UI.Skip("no agent: SSH_AUTH_SOCK is not set")
-		return nil
+	if !self.agent {
+		return append(found, report.Skip("no agent: SSH_AUTH_SOCK is not set"))
 	}
-	keys, _ := engine.Silently(x, nil, "ssh-add", "-L")
-	switch n := fleetmgr.HeldOnSecurityKeys(keys); n {
+	switch n := fleetmgr.HeldOnSecurityKeys(self.agentKeys); n {
 	case 0:
-		x.UI.Skip("your agent holds no key on a security key; ssh-add -K loads them, with -t and a time if you want a limit")
+		found = append(found, report.Skip("your agent holds no key on a security key; ssh-add -K loads them, with -t and a time if you want a limit"))
 	case 1:
-		x.UI.OK("your agent holds 1 key on a security key")
+		found = append(found, report.OK("your agent holds 1 key on a security key"))
 	default:
-		x.UI.OK(fmt.Sprintf("your agent holds %d keys on a security key", n))
+		found = append(found, report.OK(fmt.Sprintf("your agent holds %d keys on a security key", n)))
 	}
-	return nil
+	return found
 }
