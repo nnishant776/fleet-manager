@@ -1046,3 +1046,42 @@ func TestInventoryPinPublishSyncAddsTheSyncStep(t *testing.T) {
 		t.Errorf("did not say what the publish steps look at:\n%s", out)
 	}
 }
+
+// A pin to an older commit that changes no host: what the steps found
+// (inventoryPin) gives the commit its text, with no commits brought and no
+// host that changes.
+func TestInventoryPinThatChangesNoHostSaysSoInItsCommit(t *testing.T) {
+	e := newPinEnv(t, fleetmgr.UpstreamURL)
+	e.withFleetManager()
+	e.ancestors = map[string]bool{pinNew + " " + pinOld: true}
+	e.log[pinNew+".."+pinOld] = "ccccccc 2026-10-20 feat(nas): leaves\n"
+	orig := e.respond
+	x, fake, out := newFakeCtx(func(s engine.Spec) (engine.Result, error) {
+		if s.Name == "nix" && strings.Contains(strings.Join(s.Args, " "), "nixosConfigurations") {
+			return engine.Result{Stdout: `{"nas":"/nix/store/nas-1.drv","pi":"/nix/store/pi-1.drv"}`}, nil
+		}
+		return orig(s)
+	})
+	x.Options.Yes = true
+	if err := engine.RunWith(x, InventoryPin, map[string]string{"flake": e.flake}); err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	for _, want := range []string{"nas: stays the same", "pi: stays the same"} {
+		if !strings.Contains(out.String(), want) {
+			t.Errorf("output lacks %q:\n%s", want, out)
+		}
+	}
+	var commit string
+	for _, s := range fake.Ran {
+		if strings.Contains(s.String(), " commit ") {
+			commit = strings.Join(s.Args, "\n")
+		}
+	}
+	want := "From " + gitrepo.Short(pinOld) + " to " + gitrepo.Short(pinNew) + ": 0 commits. No host changes."
+	if !strings.Contains(commit, want) {
+		t.Errorf("the commit lacks %q:\n%s", want, commit)
+	}
+	if strings.Contains(commit, "Hosts that change") {
+		t.Errorf("the commit names hosts that change:\n%s", commit)
+	}
+}

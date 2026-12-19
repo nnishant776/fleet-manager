@@ -18,7 +18,8 @@ func secretInfo(conf, def string) optionInfo {
 }
 
 // runSecretInInventory stores wifi/home for laptop1, with the inventory
-// given, and the secrets.nix and default.nix the folder has after.
+// given (unless flags gives inventory, empty for none), and the secrets.nix
+// and default.nix the folder has after.
 func runSecretInInventory(t *testing.T, def string, flags map[string]string) (*hostSetEnv, error, *engine.Fake, string) {
 	t.Helper()
 	var e *hostSetEnv
@@ -47,7 +48,10 @@ func runSecretInInventory(t *testing.T, def string, flags map[string]string) (*h
 		return e.respond(s)
 	})
 	x.Stdin = strings.NewReader("the passphrase")
-	flags["repo"], flags["recovery"], flags["host"], flags["name"], flags["inventory"] = t.TempDir(), "", "laptop1", "wifi/home", e.inv
+	flags["repo"], flags["recovery"], flags["host"], flags["name"] = t.TempDir(), "", "laptop1", "wifi/home"
+	if _, given := flags["inventory"]; !given {
+		flags["inventory"] = e.inv
+	}
 	if flags["remove"] != "true" {
 		flags["value-stdin"] = "true"
 	}
@@ -107,4 +111,45 @@ func TestHostSecretRemoveTakesOnlyTheDeclarationOut(t *testing.T) {
 		}
 	}
 	inOrder(t, fake, "commit -q -m 'feat(hosts): laptop1, no longer declare the secret wifi/home'", "push origin HEAD:refs/heads/main")
+}
+
+// Removing a declaration the folder does not have stops before anything is
+// written: what the search found (hostSecret) says there is none.
+func TestHostSecretRemoveOfAnUndeclaredSecretStops(t *testing.T) {
+	e, err, fake, out := runSecretInInventory(t, setDefault, map[string]string{"remove": "true"})
+	if err == nil || !strings.Contains(flat(out), "there is nothing to remove") {
+		t.Fatalf("err = %v\n%s", err, out)
+	}
+	if e.read("default.nix") != setDefault {
+		t.Error("changed the folder")
+	}
+	for _, c := range fake.Commands() {
+		if strings.HasPrefix(c, "sops ") || strings.Contains(c, "-C "+e.inv+" commit") || strings.Contains(c, "HEAD:refs/heads/main") {
+			t.Errorf("wrote something: %s", c)
+		}
+	}
+}
+
+// Without an inventory the host is not looked for: nothing is declared in
+// one, and the line to declare it is shown instead.
+func TestHostSecretWithoutAnInventoryShowsTheLineToDeclareIt(t *testing.T) {
+	t.Setenv("FLEETMGR_FLAKE", "")
+	e, err, fake, out := runSecretInInventory(t, setDefault, map[string]string{"inventory": ""})
+	if err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	for _, want := range []string{"no inventory to write to", `sops.secrets."wifi/home" = { };`} {
+		if !strings.Contains(flat(out), want) {
+			t.Errorf("output lacks %q:\n%s", want, out)
+		}
+	}
+	if strings.Contains(flat(out), "declared in the inventory above") {
+		t.Errorf("says it was declared in the inventory:\n%s", out)
+	}
+	for _, c := range fake.Commands() {
+		if strings.Contains(c, "-C "+e.inv+" ") {
+			t.Errorf("touched the inventory: %s", c)
+		}
+	}
+	inOrder(t, fake, `sops set --value-stdin hosts/laptop1.yaml '["wifi"]["home"]'`)
 }
