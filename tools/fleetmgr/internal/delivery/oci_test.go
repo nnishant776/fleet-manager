@@ -95,19 +95,6 @@ func TestOCIManifestIsExactlyTheArtifact(t *testing.T) {
 	}
 }
 
-func TestParseChallenges(t *testing.T) {
-	got := parseChallenges([]string{
-		`Bearer realm="https://ghcr.io/token",service="ghcr.io",scope="repository:example-org/x:pull"`,
-		`Basic realm="a \"quoted\" realm", Bearer realm=https://r.example.org/t`,
-	})
-	if len(got) != 3 || got[0].scheme != "bearer" || got[0].params["realm"] != "https://ghcr.io/token" ||
-		got[0].params["service"] != "ghcr.io" || got[0].params["scope"] != "repository:example-org/x:pull" ||
-		got[1].scheme != "basic" || got[1].params["realm"] != `a "quoted" realm` ||
-		got[2].scheme != "bearer" || got[2].params["realm"] != "https://r.example.org/t" {
-		t.Errorf("%+v", got)
-	}
-}
-
 func newPusher(t *testing.T, reg *ocitest.Registry, creds *Credentials) *Registry {
 	t.Helper()
 	c, err := NewRegistry(reg.Srv.Client(), reg.Address(), creds)
@@ -253,16 +240,16 @@ func TestTheClientRefuses(t *testing.T) {
 		}, "is not https:// on 127.0.0.1"},
 		"an http:// realm": {func(r *ocitest.Registry) {
 			r.Realm = strings.Replace(r.Srv.URL, "https://", "http://", 1) + "/token"
-		}, "is not https:// on 127.0.0.1"},
+		}, "uses http"},
 		"an upload Location on another host": {func(r *ocitest.Registry) {
 			r.Location = func(own string) string { return "https://localhost:" + strings.Split(r.Host(), ":")[1] + own }
-		}, "not on 127.0.0.1"},
+		}, "on a different host than the registry"},
 		"an upload Location over http": {func(r *ocitest.Registry) {
 			r.Location = func(own string) string { return "http://" + r.Host() + own }
-		}, "not on 127.0.0.1"},
+		}, "downgrades scheme from https"},
 		"an upload Location on another port": {func(r *ocitest.Registry) {
 			r.Location = func(own string) string { return "https://127.0.0.1:1" + own }
-		}, "not on 127.0.0.1"},
+		}, "on a different host than the registry"},
 		"a redirect on an API call": {func(r *ocitest.Registry) { r.RedirectManifests = true }, "redirect"},
 	}
 	for name, c := range cases {

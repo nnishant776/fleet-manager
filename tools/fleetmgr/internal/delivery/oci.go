@@ -1,27 +1,27 @@
 package delivery
 
-// Delivery through an OCI registry (PR 3 of the OCI delivery plan): the
-// address conf.fleet.delivery.url takes, oci://<registry>/<repository>, and
-// a small client of the distribution API for what deliver and host check
-// need: a manifest by tag, a blob's presence, a blob's upload, a manifest's
-// upload. One repository holds every host; the tag is the host's delivery
-// id. Each version is an OCI image manifest of the artifact type below, with
-// the empty config and one layer, the age file, and three annotations.
+// Delivery through an OCI registry: the address conf.fleet.delivery.url
+// takes, oci://<registry>/<repository>, and a client of the distribution API
+// for what deliver and host check need: a manifest by tag, a blob's
+// presence, a blob's upload, a manifest's upload. One repository holds every
+// host; the tag is the host's delivery id. Each version is an OCI image
+// manifest of the artifact type below, with the empty config and one layer,
+// the age file, and three annotations.
 //
-// The client speaks net/http only. It answers the registry's challenge,
-// Bearer (a token from the realm, which must be https:// on the registry's
-// own host) or Basic, with the credentials it was given or none; it follows
-// no redirect; an upload's Location must stay on the registry. It never
-// shows a token or a password. A request that fails in a way that may pass
-// (a network error, or a 408, 429, 500, 502, 503 or 504) is sent again, up
-// to four tries in all, with waits that grow.
+// The client is oras-go's, over a transport of fleetmgr's own. oras-go
+// answers the registry's challenge, Bearer or Basic, with the credentials it
+// was given or none, and keeps an upload's Location on the registry. The
+// transport sends a request only https:// to the registry's own host, so
+// credentials and tokens go nowhere else, and sends again one that fails in
+// a way that may pass (a network error, or a 408, 429, 500, 502, 503 or
+// 504), up to four tries in all, with waits that grow. The client follows
+// no redirect, and shows no token or password.
 
 import (
 	"bytes"
+	"cmp"
 	"context"
-	"crypto/sha256"
 	"crypto/tls"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -29,11 +29,22 @@ import (
 	"math/rand/v2"
 	"net"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
+
+	"github.com/opencontainers/go-digest"
+	ocispec "github.com/opencontainers/image-spec/specs-go/v1"
+	"oras.land/oras-go/v2/errdef"
+	"oras.land/oras-go/v2/registry"
+	"oras.land/oras-go/v2/registry/remote"
+	"oras.land/oras-go/v2/registry/remote/auth"
+	"oras.land/oras-go/v2/registry/remote/errcode"
 )
 
 // The artifact's media types and annotations.
@@ -103,13 +114,14 @@ func ParseOCI(s string) (OCIAddress, error) {
 	return a, nil
 }
 
-func (self OCIAddress) String() string { return "oci://" + self.Registry + "/" + self.Repository }
-
-// base is where the registry's API is.
-func (self OCIAddress) base() string { return "https://" + self.Registry + "/v2/" + self.Repository }
+func (self OCIAddress) String() string {
+	return (&url.URL{Scheme: "oci", Host: self.Registry}).JoinPath(self.Repository).String()
+}
 
 // ManifestURL is where the manifest of a tag is, as the client shows it.
-func (self OCIAddress) ManifestURL(tag string) string { return self.base() + "/manifests/" + tag }
+func (self OCIAddress) ManifestURL(tag string) string {
+	return (&url.URL{Scheme: "https", Host: self.Registry}).JoinPath("v2", self.Repository, "manifests", tag).String()
+}
 
 // Credentials are what a registry is told to prove who pushes.
 type Credentials struct {
@@ -125,8 +137,7 @@ type Descriptor struct {
 
 // DescriptorOf is a blob's descriptor.
 func DescriptorOf(mediaType string, data []byte) Descriptor {
-	sum := sha256.Sum256(data)
-	return Descriptor{MediaType: mediaType, Digest: "sha256:" + hex.EncodeToString(sum[:]), Size: int64(len(data))}
+	return Descriptor{MediaType: mediaType, Digest: digest.FromBytes(data).String(), Size: int64(len(data))}
 }
 
 // ociManifest is an OCI image manifest, as far as a delivery has one.
@@ -215,22 +226,18 @@ func ParseOCIManifest(body []byte) (OCIVersion, error) {
 	} else {
 		return v, fmt.Errorf("its sequence number %q is not 1 to 18 digits", s)
 	}
-	sum := sha256.Sum256(body)
-	v.Digest, v.Size = "sha256:"+hex.EncodeToString(sum[:]), int64(len(body))
+	v.Digest, v.Size = digest.FromBytes(body).String(), int64(len(body))
 	return v, nil
 }
 
 // Registry is a client of one repository at an OCI registry.
 type Registry struct {
 	Address OCIAddress
-	http    *http.Client
-	creds   *Credentials
-	scope   string
-	token   string // the Bearer token, once the registry asked for one
-	basic   bool   // the registry asked for Basic
-
 	// OnRetry, when set, is called before each wait between tries.
 	OnRetry func(Retry)
+
+	repo      *remote.Repository
+	anonymous bool // given no credentials
 	// sleep waits d, or until ctx is done; nil is the real wait. Tests set it.
 	sleep func(ctx context.Context, d time.Duration) error
 }
@@ -246,21 +253,33 @@ func NewRegistry(client *http.Client, address string, creds *Credentials) (*Regi
 	if creds != nil && (creds.Username == "" || creds.Password == "") {
 		return nil, errors.New("registry credentials need both a username and a password")
 	}
+	r := &Registry{Address: a, anonymous: creds == nil}
 	c := *client
+	c.Transport = &transport{reg: r, base: cmp.Or(client.Transport, http.DefaultTransport)}
 	c.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
-	r := &Registry{Address: a, http: &c, creds: creds, scope: "repository:" + a.Repository + ":pull"}
+	// The transport keeps every request on the registry's host, the token
+	// service's too, so oras-go's list of addresses a token service must not
+	// be on would add only a lookup: the empty list turns it off.
+	ac := &auth.Client{Client: &c, Cache: auth.NewCache(), BlockedRealmPrefixes: []netip.Prefix{}}
 	if creds != nil {
-		r.scope += ",push"
+		ac.Credential = auth.StaticCredential(a.Registry, auth.Credential{Username: creds.Username, Password: creds.Password})
+	}
+	r.repo = &remote.Repository{
+		Client:             ac,
+		Reference:          registry.Reference{Registry: a.Registry, Repository: a.Repository},
+		MaxMetadataBytes:   MaxOCIManifest,
+		ManifestMediaTypes: []string{OCIManifestType},
 	}
 	return r, nil
 }
 
 // RegistryError is an answer the client did not expect.
 type RegistryError struct {
-	What   string // the request, without credentials: "GET <url>"
+	What   string // the request, without credentials or query: "GET <url>"
 	Status int
-	Detail string
-	Tries  int // when over 1: the tries made before giving up
+	Errors errcode.Errors // what the registry said of it, if anything
+	Note   string         // what the client makes of it, if anything
+	Tries  int            // when over 1: the tries made before giving up
 }
 
 func (self *RegistryError) Error() string {
@@ -268,8 +287,25 @@ func (self *RegistryError) Error() string {
 	if self.Tries > 1 {
 		s += fmt.Sprintf(" after %d tries", self.Tries)
 	}
-	if self.Detail != "" {
-		s += ": " + self.Detail
+	var said []string
+	for _, e := range self.Errors {
+		// Without what a terminal would act on, and cut when long.
+		m := strings.Map(func(r rune) rune {
+			if unicode.IsControl(r) {
+				return ' '
+			}
+			return r
+		}, strings.TrimSpace(e.Code+" "+e.Message))
+		if len(m) > 200 {
+			m = m[:200] + "…"
+		}
+		said = append(said, m)
+	}
+	if self.Note != "" {
+		said = append(said, self.Note)
+	}
+	if len(said) > 0 {
+		s += ": " + strings.Join(said, "; ")
 	}
 	return s
 }
@@ -278,103 +314,36 @@ func (self *RegistryError) Error() string {
 // for some: to push, or to read where anonymous reads are not allowed.
 var ErrCredentialsNeeded = errors.New("the registry asks for credentials, and none were given")
 
-// unexpected is unexpected for this client: a 401 or 403 to a client
-// without credentials is ErrCredentialsNeeded too.
-func (self *Registry) unexpected(what string, res *http.Response) error {
-	err := unexpected(what, res)
-	if self.creds == nil && (res.StatusCode == http.StatusUnauthorized || res.StatusCode == http.StatusForbidden) {
-		return fmt.Errorf("%w: %w", ErrCredentialsNeeded, err)
+// failed is err as the client tells it, what being what it was doing: an
+// answer as a *RegistryError, its address without the query; a 401 or 403
+// to a client without credentials as ErrCredentialsNeeded too; and a
+// request the transport refused or gave up on as the transport says it.
+func (self *Registry) failed(what string, err error) error {
+	if re, ok := errors.AsType[*RegistryError](err); ok {
+		return re
 	}
-	return err
-}
-
-// unexpected is the error for an answer the call does not take: a redirect,
-// refused, or another status, with the registry's own error codes when it
-// gave any.
-func unexpected(what string, res *http.Response) error {
-	defer res.Body.Close()
-	if res.StatusCode >= 300 && res.StatusCode < 400 {
-		where := "elsewhere"
-		if u, err := res.Location(); err == nil {
-			where = u.Scheme + "://" + u.Host
+	if er, ok := errors.AsType[*errcode.ErrorResponse](err); ok {
+		u := er.URL
+		re := &RegistryError{What: er.Method + " " + (&url.URL{Scheme: u.Scheme, Host: u.Host, Path: u.Path}).String(),
+			Status: er.StatusCode, Errors: er.Errors}
+		denied := er.StatusCode == http.StatusUnauthorized || er.StatusCode == http.StatusForbidden
+		switch {
+		case er.StatusCode >= 300 && er.StatusCode < 400:
+			re.Note = "a redirect, refused: the registry API needs none for this"
+		case denied && self.anonymous:
+			return fmt.Errorf("%w: %w", ErrCredentialsNeeded, re)
+		case denied:
+			re.Note = "the credentials were refused, or do not reach " + self.Address.Repository
 		}
-		return &RegistryError{What: what, Status: res.StatusCode,
-			Detail: "a redirect to " + where + ", refused: the registry API needs none for this"}
+		return re
 	}
-	body, _ := io.ReadAll(io.LimitReader(res.Body, 4096))
-	var doc struct {
-		Errors []struct {
-			Code    string `json:"code"`
-			Message string `json:"message"`
-		} `json:"errors"`
+	if errors.Is(err, auth.ErrBasicCredentialNotFound) {
+		return fmt.Errorf("%s: %w", what, ErrCredentialsNeeded)
 	}
-	var detail []string
-	if json.Unmarshal(body, &doc) == nil {
-		for _, e := range doc.Errors {
-			detail = append(detail, strings.TrimSpace(e.Code+" "+e.Message))
-		}
+	if ue, ok := errors.AsType[*url.Error](err); ok {
+		return ue.Err
 	}
-	return &RegistryError{What: what, Status: res.StatusCode, Detail: printable(strings.Join(detail, "; "), 200)}
-}
-
-// printable is s with what a terminal would act on taken out, at most n bytes.
-func printable(s string, n int) string {
-	s = strings.Map(func(r rune) rune {
-		if r < 0x20 || r == 0x7f {
-			return ' '
-		}
-		return r
-	}, s)
-	if len(s) > n {
-		s = s[:n] + "…"
-	}
-	return s
-}
-
-// do sends one request, answering one challenge: on a 401 the client gets
-// what the challenge asks for, and sends the request again. Each sending
-// is tried again on a transient failure, as send says.
-func (self *Registry) do(ctx context.Context, method, target string, body []byte, header http.Header) (*http.Response, error) {
-	what := method + " " + redacted(target)
-	for try := 0; ; try++ {
-		res, err := self.send(ctx, what, func() (*http.Request, error) {
-			var reader io.Reader
-			if body != nil {
-				reader = bytes.NewReader(body)
-			}
-			req, err := http.NewRequestWithContext(ctx, method, target, reader)
-			if err != nil {
-				return nil, err
-			}
-			for k, vs := range header {
-				req.Header[k] = vs
-			}
-			switch {
-			case self.token != "":
-				req.Header.Set("Authorization", "Bearer "+self.token)
-			case self.basic:
-				req.SetBasicAuth(self.creds.Username, self.creds.Password)
-			}
-			return req, nil
-		})
-		if err != nil {
-			return nil, err
-		}
-		if res.StatusCode != http.StatusUnauthorized || try > 0 {
-			return res, nil
-		}
-		challenges := res.Header.Values("WWW-Authenticate")
-		io.Copy(io.Discard, io.LimitReader(res.Body, 4096))
-		res.Body.Close()
-		// Without credentials a read may take an anonymous token; a write
-		// that is asked for credentials cannot be made.
-		if self.creds == nil && method != http.MethodGet && method != http.MethodHead {
-			return nil, fmt.Errorf("%s %s: %w", method, redacted(target), ErrCredentialsNeeded)
-		}
-		if err := self.authenticate(ctx, challenges); err != nil {
-			return nil, fmt.Errorf("%s %s: %w", method, redacted(target), err)
-		}
-	}
+	return fmt.Errorf("%s: %w", what, err)
 }
 
 // The retry rules: a request that failed in a way that may pass is sent
@@ -397,16 +366,6 @@ type Retry struct {
 	Of    int           // the tries in all
 }
 
-// transientStatus says whether an answer is one a later try may change.
-func transientStatus(code int) bool {
-	switch code {
-	case http.StatusRequestTimeout, http.StatusTooManyRequests, http.StatusInternalServerError,
-		http.StatusBadGateway, http.StatusServiceUnavailable, http.StatusGatewayTimeout:
-		return true
-	}
-	return false
-}
-
 // retryAfter reads a Retry-After, in seconds or as an HTTP date.
 func retryAfter(h http.Header) (time.Duration, bool) {
 	v := strings.TrimSpace(h.Get("Retry-After"))
@@ -422,64 +381,72 @@ func retryAfter(h http.Header) (time.Duration, bool) {
 	return 0, false
 }
 
-// backoff is the wait after the nth failed try: 1s, 2s, 4s, and up to 20% more.
-func backoff(n int) time.Duration {
-	d := ociBaseWait << (n - 1)
-	return d + time.Duration(rand.Int64N(int64(d)/5+1))
+// transport is how the client's requests go: only https:// to the
+// registry's host, and sent again on a failure that may pass.
+type transport struct {
+	reg  *Registry
+	base http.RoundTripper
 }
 
-func (self *Registry) wait(ctx context.Context, d time.Duration) error {
-	if self.sleep != nil {
-		return self.sleep(ctx, d)
-	}
-	t := time.NewTimer(d)
-	defer t.Stop()
-	select {
-	case <-t.C:
-		return nil
-	case <-ctx.Done():
-		return ctx.Err()
-	}
-}
-
-// send builds a request with build, once for each try, and sends it. A
-// network error (but not ctx's own end, or a certificate the client
-// refuses) and a 408, 429, 500, 502, 503 or 504 are tried again; any other
-// answer is returned as it is. When the tries run out, or the registry
-// asks for a longer wait than ociMaxRetryAfter, the error says so: a
-// *RegistryError for an answer.
-func (self *Registry) send(ctx context.Context, what string, build func() (*http.Request, error)) (*http.Response, error) {
-	for try := 1; ; try++ {
-		req, err := build()
-		if err != nil {
-			return nil, err
+// RoundTrip refuses a request that is not https:// on the registry's host,
+// and sends one that is, up to ociTries times: a network error (but not
+// ctx's own end, or a certificate the client refuses) and a 408, 429, 500,
+// 502, 503 or 504 are tried again, unless the request's body cannot be sent
+// twice. A write the registry asks credentials for, from a client without
+// any, is ErrCredentialsNeeded. Any other answer is returned as it is. When
+// the tries run out, or the registry asks for a longer wait than
+// ociMaxRetryAfter, the error says so: a *RegistryError for an answer.
+func (self *transport) RoundTrip(req *http.Request) (*http.Response, error) {
+	u := req.URL
+	what := req.Method + " " + (&url.URL{Scheme: u.Scheme, Host: u.Host, Path: u.Path}).String()
+	if u.Scheme != "https" || u.User != nil || !strings.EqualFold(u.Hostname(), self.reg.Address.Host) {
+		if req.Body != nil {
+			req.Body.Close()
 		}
-		res, err := self.http.Do(req)
+		return nil, fmt.Errorf("%s: the address is not https:// on %s: refused", what, self.reg.Address.Host)
+	}
+	tries := ociTries
+	if req.Body != nil && req.Body != http.NoBody && req.GetBody == nil {
+		tries = 1
+	}
+	ctx := req.Context()
+	for try := 1; ; try++ {
+		r := req
+		if try > 1 {
+			r = req.Clone(ctx)
+			if req.GetBody != nil {
+				body, err := req.GetBody()
+				if err != nil {
+					return nil, fmt.Errorf("%s: %w", what, err)
+				}
+				r.Body = body
+			}
+		}
+		res, err := self.base.RoundTrip(r)
+		// 1s, 2s, 4s, and up to 20% more.
+		wait := ociBaseWait << (try - 1)
+		wait += rand.N(wait/5 + 1)
 		var cause string
-		wait := backoff(try)
 		switch {
 		case err != nil:
-			var ue *url.Error
-			if errors.As(err, &ue) {
-				err = ue.Err // the URL it holds has the query
-			}
-			var cv *tls.CertificateVerificationError
-			if ctx.Err() != nil || errors.As(err, &cv) {
+			if _, refused := errors.AsType[*tls.CertificateVerificationError](err); ctx.Err() != nil || refused {
 				return nil, fmt.Errorf("%s: %w", what, err)
 			}
-			if try == ociTries {
+			if try == tries {
 				return nil, fmt.Errorf("%s: %w (after %d tries)", what, err, try)
 			}
 			cause = err.Error()
-		case transientStatus(res.StatusCode):
+		case slices.Contains([]int{http.StatusRequestTimeout, http.StatusTooManyRequests, http.StatusInternalServerError,
+			http.StatusBadGateway, http.StatusServiceUnavailable, http.StatusGatewayTimeout}, res.StatusCode):
 			after, given := retryAfter(res.Header)
 			tooLong := given && after > ociMaxRetryAfter
-			if try == ociTries || tooLong {
-				rerr := unexpected(what, res).(*RegistryError)
-				rerr.Tries = try
+			if try == tries || tooLong {
+				var doc struct{ Errors errcode.Errors }
+				json.NewDecoder(io.LimitReader(res.Body, 4096)).Decode(&doc)
+				res.Body.Close()
+				rerr := &RegistryError{What: what, Status: res.StatusCode, Errors: doc.Errors, Tries: try}
 				if tooLong {
-					rerr.Detail = strings.TrimPrefix(rerr.Detail+"; the registry asked for a wait of "+after.String()+
-						", over "+ociMaxRetryAfter.String(), "; ")
+					rerr.Note = "the registry asked for a wait of " + after.String() + ", over " + ociMaxRetryAfter.String()
 				}
 				return nil, rerr
 			}
@@ -489,175 +456,34 @@ func (self *Registry) send(ctx context.Context, what string, build func() (*http
 			io.Copy(io.Discard, io.LimitReader(res.Body, 4096))
 			res.Body.Close()
 			cause = strconv.Itoa(res.StatusCode)
+		case res.StatusCode == http.StatusUnauthorized && self.reg.anonymous &&
+			req.Method != http.MethodGet && req.Method != http.MethodHead:
+			// A write asked for credentials cannot be made without: no token
+			// is asked for it.
+			res.Body.Close()
+			return nil, fmt.Errorf("%s: %w", what, ErrCredentialsNeeded)
 		default:
 			return res, nil
 		}
-		if self.OnRetry != nil {
-			self.OnRetry(Retry{What: what, Cause: cause, Wait: wait, Try: try, Of: ociTries})
+		if self.reg.OnRetry != nil {
+			self.reg.OnRetry(Retry{What: what, Cause: cause, Wait: wait, Try: try, Of: tries})
 		}
-		if err := self.wait(ctx, wait); err != nil {
-			return nil, fmt.Errorf("%s: %w", what, err)
-		}
-	}
-}
-
-// redacted is an address as the client shows it: no query, which may carry
-// the registry's upload state.
-func redacted(target string) string {
-	if u, err := url.Parse(target); err == nil {
-		u.RawQuery, u.User = "", nil
-		return u.String()
-	}
-	return "the registry"
-}
-
-// challenge is one WWW-Authenticate challenge.
-type challenge struct {
-	scheme string
-	params map[string]string
-}
-
-// parseChallenges reads WWW-Authenticate values: schemes, each with its
-// auth-params, key=value or key="quoted value".
-func parseChallenges(values []string) []challenge {
-	var out []challenge
-	for _, v := range values {
-		s := v
-		for {
-			s = strings.TrimLeft(s, " \t,")
-			if s == "" {
-				break
+		var waited error
+		if self.reg.sleep != nil {
+			waited = self.reg.sleep(ctx, wait)
+		} else {
+			t := time.NewTimer(wait)
+			select {
+			case <-t.C:
+			case <-ctx.Done():
+				waited = ctx.Err()
 			}
-			end := strings.IndexAny(s, " \t,")
-			if end < 0 {
-				end = len(s)
-			}
-			c := challenge{scheme: strings.ToLower(s[:end]), params: map[string]string{}}
-			s = s[end:]
-			for {
-				rest := strings.TrimLeft(s, " \t,")
-				eq := strings.IndexByte(rest, '=')
-				sp := strings.IndexAny(rest, " \t,")
-				if rest == "" || eq < 1 || sp >= 0 && sp < eq {
-					s = rest
-					break
-				}
-				key := strings.ToLower(rest[:eq])
-				rest = rest[eq+1:]
-				var val string
-				if strings.HasPrefix(rest, `"`) {
-					var b strings.Builder
-					i := 1
-					for ; i < len(rest) && rest[i] != '"'; i++ {
-						if rest[i] == '\\' && i+1 < len(rest) {
-							i++
-						}
-						b.WriteByte(rest[i])
-					}
-					val, rest = b.String(), rest[min(i+1, len(rest)):]
-				} else {
-					end := strings.IndexAny(rest, " \t,")
-					if end < 0 {
-						end = len(rest)
-					}
-					val, rest = rest[:end], rest[end:]
-				}
-				c.params[key] = val
-				s = rest
-			}
-			out = append(out, c)
+			t.Stop()
+		}
+		if waited != nil {
+			return nil, fmt.Errorf("%s: %w", what, waited)
 		}
 	}
-	return out
-}
-
-// authenticate answers a 401's challenges: a Bearer token from the realm,
-// with Basic credentials when the client has any, or Basic itself.
-func (self *Registry) authenticate(ctx context.Context, values []string) error {
-	var bearer, basic *challenge
-	for _, c := range parseChallenges(values) {
-		switch c.scheme {
-		case "bearer":
-			if bearer == nil {
-				bearer = &c
-			}
-		case "basic":
-			if basic == nil {
-				basic = &c
-			}
-		}
-	}
-	switch {
-	case bearer != nil:
-		return self.fetchToken(ctx, bearer.params["realm"], bearer.params["service"])
-	case basic != nil && self.creds == nil:
-		return ErrCredentialsNeeded
-	case basic != nil:
-		if self.basic {
-			return errors.New("the registry refused the username and password")
-		}
-		self.basic = true
-		return nil
-	}
-	return errors.New("the registry asks for credentials in a way this client does not speak")
-}
-
-// fetchToken gets a Bearer token for the client's scope from realm, which
-// must be https:// on the registry's own host.
-func (self *Registry) fetchToken(ctx context.Context, realm, service string) error {
-	u, err := url.Parse(realm)
-	if err != nil || realm == "" {
-		return errors.New("the registry's challenge names no realm")
-	}
-	if u.Scheme != "https" || !strings.EqualFold(u.Hostname(), self.Address.Host) || u.User != nil || u.Fragment != "" {
-		return fmt.Errorf("the registry's token service, %s://%s, is not https:// on %s: refused", u.Scheme, u.Host, self.Address.Host)
-	}
-	q := u.Query()
-	if service != "" {
-		q.Set("service", service)
-	}
-	q.Set("scope", self.scope)
-	u.RawQuery = q.Encode()
-	what := "GET " + u.Scheme + "://" + u.Host + u.Path
-	target := u.String()
-	res, err := self.send(ctx, what, func() (*http.Request, error) {
-		req, err := http.NewRequestWithContext(ctx, http.MethodGet, target, nil)
-		if err != nil {
-			return nil, err
-		}
-		req.Header.Set("Accept", "application/json")
-		if self.creds != nil {
-			req.SetBasicAuth(self.creds.Username, self.creds.Password)
-		}
-		return req, nil
-	})
-	if err != nil {
-		return fmt.Errorf("asking %s://%s for a token: %w", u.Scheme, u.Host, err)
-	}
-	if res.StatusCode != http.StatusOK {
-		err := self.unexpected(what, res)
-		if self.creds != nil && (res.StatusCode == http.StatusUnauthorized || res.StatusCode == http.StatusForbidden) {
-			return fmt.Errorf("%w (the credentials were refused, or do not reach %s)", err, self.scope)
-		}
-		return err
-	}
-	defer res.Body.Close()
-	var doc struct {
-		Token       string `json:"token"`
-		AccessToken string `json:"access_token"`
-	}
-	if err := json.NewDecoder(io.LimitReader(res.Body, 1<<20)).Decode(&doc); err != nil {
-		return fmt.Errorf("%s: the answer holds no token", what)
-	}
-	tok := doc.Token
-	if tok == "" {
-		tok = doc.AccessToken
-	}
-	if tok == "" || strings.ContainsFunc(tok, func(c rune) bool { return c <= ' ' || c == 0x7f }) {
-		return fmt.Errorf("%s: the answer holds no token", what)
-	}
-	self.token = tok
-	return nil
 }
 
 // Current reads the manifest under tag: nil when there is none.
@@ -665,125 +491,70 @@ func (self *Registry) Current(ctx context.Context, tag string) (*OCIVersion, err
 	if !ValidID(tag) {
 		return nil, fmt.Errorf("%q is not a delivery id", tag)
 	}
-	target := self.Address.ManifestURL(tag)
-	res, err := self.do(ctx, http.MethodGet, target, nil, http.Header{"Accept": {OCIManifestType}})
-	if err != nil {
-		return nil, err
-	}
-	switch res.StatusCode {
-	case http.StatusNotFound:
-		res.Body.Close()
+	what := "GET " + self.Address.ManifestURL(tag)
+	desc, rc, err := self.repo.Manifests().FetchReference(ctx, tag)
+	if errors.Is(err, errdef.ErrNotFound) {
 		return nil, nil
-	case http.StatusOK:
-	default:
-		return nil, self.unexpected("GET "+target, res)
 	}
-	defer res.Body.Close()
-	body, err := io.ReadAll(io.LimitReader(res.Body, MaxOCIManifest+1))
 	if err != nil {
-		return nil, fmt.Errorf("GET %s: %w", target, err)
+		return nil, self.failed(what, err)
+	}
+	defer rc.Close()
+	body, err := io.ReadAll(io.LimitReader(rc, MaxOCIManifest+1))
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", what, err)
 	}
 	if len(body) > MaxOCIManifest {
-		return nil, fmt.Errorf("GET %s: the manifest is over %d bytes", target, MaxOCIManifest)
+		return nil, fmt.Errorf("%s: the manifest is over %d bytes", what, MaxOCIManifest)
 	}
 	v, err := ParseOCIManifest(body)
 	if err != nil {
 		return nil, fmt.Errorf("the tag %s at %s holds something that is not a fleetmgr delivery: %w", tag, self.Address, err)
 	}
-	if d := res.Header.Get("Docker-Content-Digest"); d != "" && d != v.Digest {
-		return nil, fmt.Errorf("GET %s: the registry names digest %s, and the manifest is %s", target, printable(d, 80), v.Digest)
+	if desc.Digest.String() != v.Digest {
+		return nil, fmt.Errorf("%s: the registry names digest %s, and the manifest is %s", what, desc.Digest, v.Digest)
 	}
 	return &v, nil
 }
 
-// HasBlob says whether the repository has the blob. A redirect answers yes,
-// without being followed: the registry sends one only for a blob it holds.
-func (self *Registry) HasBlob(ctx context.Context, digest string) (bool, error) {
-	if !digestRe.MatchString(digest) {
-		return false, fmt.Errorf("%q is not a sha256 digest", digest)
+// HasBlob says whether the repository has the blob of the sha256 digest
+// sum. A redirect answers yes, without being followed: the registry sends
+// one only for a blob it holds.
+func (self *Registry) HasBlob(ctx context.Context, sum string) (bool, error) {
+	if !digestRe.MatchString(sum) {
+		return false, fmt.Errorf("%q is not a sha256 digest", sum)
 	}
-	target := self.Address.base() + "/blobs/" + digest
-	res, err := self.do(ctx, http.MethodHead, target, nil, nil)
+	target := (&url.URL{Scheme: "https", Host: self.Address.Registry}).JoinPath("v2", self.Address.Repository, "blobs", sum).String()
+	what := "HEAD " + target
+	req, err := http.NewRequestWithContext(auth.AppendRepositoryScope(ctx, self.repo.Reference, auth.ActionPull), http.MethodHead, target, nil)
 	if err != nil {
 		return false, err
 	}
+	res, err := self.repo.Client.Do(req)
+	if err != nil {
+		return false, self.failed(what, err)
+	}
+	res.Body.Close()
 	switch res.StatusCode {
 	case http.StatusOK, http.StatusTemporaryRedirect, http.StatusFound, http.StatusSeeOther:
-		res.Body.Close()
 		return true, nil
 	case http.StatusNotFound:
-		res.Body.Close()
 		return false, nil
 	}
-	return false, self.unexpected("HEAD "+target, res)
+	return false, self.failed(what, &errcode.ErrorResponse{Method: http.MethodHead, URL: req.URL, StatusCode: res.StatusCode})
 }
 
-// PutBlob uploads data, unless the repository has it: a POST that opens an
-// upload, then a PUT of the whole to the Location it answers, which must be
-// on the registry.
+// PutBlob uploads data, unless the repository has it.
 func (self *Registry) PutBlob(ctx context.Context, mediaType string, data []byte) (Descriptor, error) {
 	d := DescriptorOf(mediaType, data)
 	if has, err := self.HasBlob(ctx, d.Digest); err != nil || has {
 		return d, err
 	}
-	start := self.Address.base() + "/blobs/uploads/"
-	res, err := self.do(ctx, http.MethodPost, start, []byte{}, nil)
-	if err != nil {
-		return d, err
-	}
-	if res.StatusCode != http.StatusAccepted {
-		return d, self.unexpected("POST "+start, res)
-	}
-	loc := res.Header.Get("Location")
-	res.Body.Close()
-	target, err := self.onRegistry(start, loc)
-	if err != nil {
-		return d, fmt.Errorf("POST %s: %w", start, err)
-	}
-	if target.RawQuery != "" {
-		target.RawQuery += "&"
-	}
-	target.RawQuery += "digest=" + url.QueryEscape(d.Digest)
-	res, err = self.do(ctx, http.MethodPut, target.String(), data, http.Header{"Content-Type": {"application/octet-stream"}})
-	if err != nil {
-		return d, err
-	}
-	if res.StatusCode != http.StatusCreated {
-		return d, self.unexpected("PUT "+redacted(target.String()), res)
-	}
-	got := res.Header.Get("Docker-Content-Digest")
-	res.Body.Close()
-	if got != "" && got != d.Digest {
-		return d, fmt.Errorf("PUT %s: the registry names digest %s, not %s", redacted(target.String()), printable(got, 80), d.Digest)
+	desc := ocispec.Descriptor{MediaType: mediaType, Digest: digest.Digest(d.Digest), Size: d.Size}
+	if err := self.repo.Blobs().Push(ctx, desc, bytes.NewReader(data)); err != nil {
+		return d, self.failed("uploading "+d.Digest+" to "+self.Address.String(), err)
 	}
 	return d, nil
-}
-
-// onRegistry resolves an upload's Location against the request it answers:
-// it must be https:// on the registry's host and port, where the client's
-// credentials may go.
-func (self *Registry) onRegistry(from, loc string) (*url.URL, error) {
-	if loc == "" {
-		return nil, errors.New("the registry gave no Location to upload to")
-	}
-	base, _ := url.Parse(from)
-	u, err := base.Parse(loc)
-	if err != nil {
-		return nil, errors.New("the registry's upload Location is not an address")
-	}
-	if u.Scheme != "https" || u.User != nil || !strings.EqualFold(u.Hostname(), self.Address.Host) || portOf(u) != portOf(base) {
-		return nil, fmt.Errorf("the upload Location is %s://%s, not on %s: refused", u.Scheme, u.Host, self.Address.Registry)
-	}
-	u.Fragment = ""
-	return u, nil
-}
-
-// portOf is the port an https:// address reaches.
-func portOf(u *url.URL) string {
-	if p := u.Port(); p != "" {
-		return p
-	}
-	return "443"
 }
 
 // PutManifest uploads a manifest under tag, and returns its digest.
@@ -791,21 +562,12 @@ func (self *Registry) PutManifest(ctx context.Context, tag string, body []byte) 
 	if !ValidID(tag) {
 		return "", fmt.Errorf("%q is not a delivery id", tag)
 	}
-	target := self.Address.ManifestURL(tag)
-	res, err := self.do(ctx, http.MethodPut, target, body, http.Header{"Content-Type": {OCIManifestType}})
-	if err != nil {
-		return "", err
+	d := DescriptorOf(OCIManifestType, body)
+	desc := ocispec.Descriptor{MediaType: OCIManifestType, Digest: digest.Digest(d.Digest), Size: d.Size}
+	if err := self.repo.Manifests().PushReference(ctx, desc, bytes.NewReader(body), tag); err != nil {
+		return "", self.failed("PUT "+self.Address.ManifestURL(tag), err)
 	}
-	if res.StatusCode != http.StatusCreated {
-		return "", self.unexpected("PUT "+target, res)
-	}
-	got := res.Header.Get("Docker-Content-Digest")
-	res.Body.Close()
-	want := DescriptorOf(OCIManifestType, body).Digest
-	if got != "" && got != want {
-		return "", fmt.Errorf("PUT %s: the registry names digest %s, not %s", target, printable(got, 80), want)
-	}
-	return want, nil
+	return d.Digest, nil
 }
 
 // Pushed is what became of a push.

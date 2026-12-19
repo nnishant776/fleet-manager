@@ -37,7 +37,7 @@ let
         ./internal
       ];
     };
-    vendorHash = "sha256-OcL/2Vpppi6GOdtd3YqlSnzXadgJZDTsF9u6laQcQgM=";
+    vendorHash = "sha256-/oa/hxy9XJgBk1BhgUP4RadE1z2NcXhePAfb9ZY5bQk=";
     # The setup test runs git against a temporary repository, the delivery
     # tests sign with ssh-keygen and encrypt with age, and the Nix editing
     # tests check every file with Nix's own parser and nixfmt.

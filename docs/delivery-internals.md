@@ -740,8 +740,9 @@ registry: see [The move to another registry](#the-move-to-another-registry).
 ### The upload to a registry
 
 `fleetmgr host deliver` uploads with the client in
-`tools/fleetmgr/internal/delivery/oci.go`, which uses Go's `net/http` and no
-other library. In CI it runs as `host deliver --ci` in the inventory's workflow.
+`tools/fleetmgr/internal/delivery/oci.go`: oras-go's registry client
+(`oras.land/oras-go/v2`), over a transport of fleetmgr's own. In CI it runs as
+`host deliver --ci` in the inventory's workflow.
 
 - **Credentials** come from the environment alone, never from Docker's files
   or a credential helper. In CI, for `ghcr.io`, they are `GITHUB_ACTOR` and
@@ -754,7 +755,15 @@ other library. In CI it runs as `host deliver --ci` in the inventory's workflow.
   run says `<registry>: pushing with the credentials in <the variables>`, and
   never shows them. The client answers the registry's challenge: `Bearer`, with
   a token from the realm (and the credentials, when there are some), or
-  `Basic`.
+  `Basic`. Without credentials, no token is asked for an upload the registry
+  answers with `401`: that answer is the registry asking for credentials,
+  which **Without credentials** below covers.
+- **Every request goes `https://` to the registry's own host,** the token's
+  too, so the credentials and the tokens go nowhere else. A realm on another
+  host fails the request with `GET <realm>: the address is not https:// on
+  <host>: refused`. A realm over `http://` is refused before any request, with
+  `bearer realm "<realm>" uses http but registry was contacted over https`. No
+  message shows a token or a password.
 - **For each host** it reads the current manifest by tag. The same content id
   means nothing to do. A tag that holds something that is not a fleetmgr
   delivery fails the host with `the tag <id> at <address> holds something that
@@ -765,10 +774,15 @@ other library. In CI it runs as `host deliver --ci` in the inventory's workflow.
   uploads the empty config and the layer, each after a `HEAD` for the blob,
   else with a `POST` to `/v2/<repository>/blobs/uploads/` and a `PUT` to the
   `Location` it gave, with `?digest=`, which must be `https://` on the
-  registry's own host and port. Last it `PUT`s the manifest by the tag, which
+  registry's own host and port. Another is refused before the `PUT`, with
+  `blob upload Location "<host:port>" is on a different host than the registry
+  "<host:port>"` or `blob upload Location "<host>" downgrades scheme from
+  https`. Last it `PUT`s the manifest by the tag, which
   is the host's id.
 - **The client follows no redirect.** A redirect (`307`, `302` or `303`) in
-  answer to a blob's `HEAD` means the registry has the blob.
+  answer to a blob's `HEAD` means the registry has the blob. A redirect of
+  any other request fails it with `<METHOD> <url>: the registry answered
+  <status> <text>: a redirect, refused: the registry API needs none for this`.
 - **The client tries again** when a request fails in a way that may pass: a
   network error (a refused or reset connection, a timeout), or an answer of
   `408`, `429`, `500`, `502`, `503` or `504`. It makes at most four tries in

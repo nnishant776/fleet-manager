@@ -15,6 +15,8 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
+	"path"
 	"regexp"
 	"strconv"
 	"strings"
@@ -79,10 +81,12 @@ func New(t interface{ Cleanup(func()) }, repository string) *Registry {
 }
 
 // Host is the registry's host and port.
-func (self *Registry) Host() string { return strings.TrimPrefix(self.Srv.URL, "https://") }
+func (self *Registry) Host() string { return self.Srv.Listener.Addr().String() }
 
 // Address is the oci:// address of its repository.
-func (self *Registry) Address() string { return "oci://" + self.Host() + "/" + self.Repository }
+func (self *Registry) Address() string {
+	return (&url.URL{Scheme: "oci", Host: self.Host()}).JoinPath(self.Repository).String()
+}
 
 // Log is every request it saw: "METHOD path [who]".
 func (self *Registry) Log() []string {
@@ -192,7 +196,7 @@ func (self *Registry) challenge(w http.ResponseWriter, push bool) {
 	} else {
 		realm := self.Realm
 		if realm == "" {
-			realm = self.Srv.URL + "/token"
+			realm, _ = url.JoinPath(self.Srv.URL, "token")
 		}
 		scope := "repository:" + self.Repository + ":pull"
 		if push {
@@ -251,7 +255,7 @@ func (self *Registry) serve(w http.ResponseWriter, req *http.Request) {
 	switch m := manifestPath.FindStringSubmatch(p); {
 	case m != nil && (req.Method == http.MethodGet || req.Method == http.MethodHead):
 		if self.RedirectManifests {
-			http.Redirect(w, req, "/elsewhere"+p, http.StatusTemporaryRedirect)
+			http.Redirect(w, req, path.Join("/elsewhere", p), http.StatusTemporaryRedirect)
 			return
 		}
 		body, ok := self.manifests[m[2]]
@@ -298,7 +302,8 @@ func (self *Registry) serve(w http.ResponseWriter, req *http.Request) {
 	if uploadsPath.MatchString(p) && req.Method == http.MethodPost {
 		id := randomHex()
 		self.uploads[id] = identity
-		own := "/v2/" + self.Repository + "/blobs/uploads/" + id + "?_state=opaque%2Fstate"
+		own := (&url.URL{Path: path.Join("/v2", self.Repository, "blobs", "uploads", id),
+			RawQuery: url.Values{"_state": {"opaque/state"}}.Encode()}).String()
 		if self.Location != nil {
 			own = self.Location(own)
 		}

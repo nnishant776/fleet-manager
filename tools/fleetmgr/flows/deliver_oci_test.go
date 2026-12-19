@@ -409,10 +409,10 @@ func TestDeliverRefusesARegistryThatMisbehaves(t *testing.T) {
 		}, "is not https:// on 127.0.0.1: refused"},
 		"an http:// realm": {func(r *ocitest.Registry) {
 			r.Realm = strings.Replace(r.Srv.URL, "https://", "http://", 1) + "/token"
-		}, "is not https:// on 127.0.0.1: refused"},
+		}, "uses http"},
 		"an upload Location on another host": {func(r *ocitest.Registry) {
 			r.Location = func(own string) string { return "https://localhost:" + strings.Split(r.Host(), ":")[1] + own }
-		}, "not on 127.0.0.1"},
+		}, "on a different host than the registry"},
 		"a redirect on an API call": {func(r *ocitest.Registry) { r.RedirectManifests = true }, "refused: the registry API needs none"},
 	} {
 		t.Run(name, func(t *testing.T) {
