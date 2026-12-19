@@ -1,14 +1,12 @@
 package fleetmgr
 
 import (
-	"crypto/sha256"
-	"encoding/hex"
 	"os"
-	"path/filepath"
 	"strconv"
 	"sync"
 
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/engine"
+	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/remote"
 )
 
 // Host logins share one SSH connection per host for the length of a run:
@@ -27,26 +25,18 @@ import (
 // still ends within half a minute (ServerAliveInterval).
 //
 // Elsewhere than Linux the connection runs an hour's sleep as its own
-// session, and closes when that ends (masterArgs).
+// session, and closes when that ends (remote.MasterArgs).
 //
 // Should the connection not open, the login goes on without it, as a login
 // of its own. A fleetmgr command a flow runs, such as host check after an
 // enrollment, is a run of its own, so it logs in anew: a check that support
 // can log in proves it. Logins that test whether a key works, or whether a
-// host lets support in after a change, never share: they use FreshOptions.
+// host lets support in after a change, never share: they log in over a
+// connection of their own (a remote.Login with no Control).
 
 // controlValue is the value OnHost's ControlPath is filled in from: the
 // socket of the run's connection to the host, or none outside a run.
 const controlValue = "ssh_control"
-
-// shareOptions make a login go through the run's connection to its host,
-// if it is open, and never open one that stays.
-var shareOptions = []string{"-o", "ControlMaster=no", "-o", "ControlPath={{." + controlValue + "}}"}
-
-// FreshOptions make a login open a connection of its own, never one a run
-// shares nor one your own SSH settings keep: for a login that tests a key, or
-// that the host lets someone in now, with the keys it has now.
-var FreshOptions = []string{"-o", "ControlMaster=no", "-o", "ControlPath=none"}
 
 // shared is one run's connections.
 type shared struct {
@@ -73,7 +63,7 @@ func sharedOf(x *engine.Ctx, make bool) *shared {
 	if s := runs[x]; s != nil || !make {
 		return s
 	}
-	dir := controlDir()
+	dir := remote.ControlDir(os.Getenv("XDG_RUNTIME_DIR"))
 	if dir == "" {
 		return nil
 	}
@@ -86,12 +76,8 @@ func sharedOf(x *engine.Ctx, make bool) *shared {
 	return s
 }
 
-// socket is where the connection to dest listens: a short name, so that
-// the path fits.
-func (self *shared) socket(dest string) string {
-	sum := sha256.Sum256([]byte(dest))
-	return filepath.Join(self.dir, hex.EncodeToString(sum[:8]))
-}
+// socket is where the connection to dest listens.
+func (self *shared) socket(dest string) string { return remote.Socket(self.dir, dest) }
 
 // controlPath fills in a login's ControlPath, before the login is shown.
 func controlPath(login string) func(*engine.Ctx) error { return controlPathAs(controlValue, login) }
@@ -141,7 +127,7 @@ func openConnectionWith(login string, opts ...string) func(*engine.Ctx) error {
 		}
 		sock := s.socket(dest)
 		_ = os.Remove(sock) // left by a connection that ended
-		child, err := x.Start(engine.Spec{Name: "ssh", Args: masterArgs(sock, dest, engine.ChildrenEndWithParent, extra...), Ready: sock})
+		child, err := x.Start(engine.Spec{Name: "ssh", Args: remote.MasterArgs(sock, dest, engine.ChildrenEndWithParent, extra...), Ready: sock})
 		if err != nil {
 			s.conns[dest] = &conn{failed: true}
 			x.UI.Skip("no shared connection to " + dest + " (" + err.Error() + "); logging in without one")
@@ -150,41 +136,6 @@ func openConnectionWith(login string, opts ...string) func(*engine.Ctx) error {
 		s.conns[dest] = &conn{child: child}
 		return nil
 	}
-}
-
-// masterArgs open a connection to dest for the run's logins to share, and
-// nothing else: no forwarding, and no staying open on its own. Where a
-// child does not end with fleetmgr (endsWithParent false: not Linux), the
-// connection's own session is an hour's sleep on the host, and it closes
-// when that ends: a fleetmgr killed outright leaves it open an hour at most.
-// Elsewhere it runs no command at all (-N).
-func masterArgs(sock, dest string, endsWithParent bool, opts ...string) []string {
-	args := []string{"-N", "-M", "-S", sock}
-	if !endsWithParent {
-		args = []string{"-M", "-S", sock, "-o", "RequestTTY=no"}
-	}
-	args = append(args, "-o", "ControlPersist=no", "-o", "ForwardAgent=no", "-o", "ClearAllForwardings=yes",
-		"-o", "BatchMode=yes", "-o", "ConnectTimeout=10", "-o", "ServerAliveInterval=10")
-	args = append(append(args, opts...), dest)
-	if !endsWithParent {
-		args = append(args, "exec sleep 3600")
-	}
-	return args
-}
-
-// controlDir makes a private directory for the run's connections, or returns
-// "" if none can be made. A socket's path must fit in 104 bytes on macOS and
-// 108 on Linux, so a base whose path is too long for that is passed over.
-func controlDir() string {
-	for _, base := range []string{os.Getenv("XDG_RUNTIME_DIR"), os.TempDir(), "/tmp"} {
-		if !filepath.IsAbs(base) || len(base)+len("/fleetmgr-ssh-")+10+1+16 >= 100 {
-			continue
-		}
-		if dir, err := os.MkdirTemp(base, "fleetmgr-ssh-"); err == nil {
-			return dir
-		}
-	}
-	return ""
 }
 
 // closeConnections closes every connection the run opened, and removes the
@@ -201,7 +152,7 @@ func closeConnections(x *engine.Ctx) {
 		if c.failed || c.child.Exited() {
 			continue
 		}
-		_, _ = x.Runner.Run(x.Context, engine.Spec{Name: "ssh", Args: []string{"-o", "ControlPath=" + s.socket(dest), "-O", "exit", dest}})
+		_, _ = x.Runner.Run(x.Context, engine.Spec{Name: "ssh", Args: remote.ExitArgs(s.socket(dest), dest)})
 		if err := c.child.Stop(); err != nil {
 			x.UI.Skip("could not close the SSH connection to " + dest + " (pid " + strconv.Itoa(c.child.Pid()) + ")")
 		}

@@ -12,6 +12,7 @@ import (
 
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/engine"
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/fleetmgr"
+	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/remote"
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/secrets"
 )
 
@@ -556,20 +557,8 @@ type loginOpts struct{ noAgent, ask, pub bool }
 // -v, so that the flow can see which key the host accepted.
 func keyLogin(keyValue string, o loginOpts, script string) *engine.Command {
 	id := keyValue + "-file"
-	args := []string{"-v", "-o", "ForwardAgent=no", "-o", "ConnectTimeout=10"}
-	args = append(args, fleetmgr.FreshOptions...)
-	args = append(args, "-o", "IdentitiesOnly=yes", "-o", "PreferredAuthentications=publickey")
-	if o.noAgent {
-		args = append(args, "-o", "IdentityAgent=none")
-	}
-	if o.ask {
-		args = append(args, "-o", "BatchMode=no", "-o", "StrictHostKeyChecking=yes",
-			"-o", "PasswordAuthentication=no", "-o", "KbdInteractiveAuthentication=no")
-	} else {
-		args = append(args, "-o", "BatchMode=yes")
-	}
-	args = append(args, "-i", "{{."+id+"}}", "support@{{.address}}", script)
-	c := engine.Cmd("ssh", args...).Explain(fleetmgr.SSHTrouble("support")).Prepare(func(x *engine.Ctx) error {
+	login := remote.KeyLogin{To: "support@{{.address}}", Key: "{{." + id + "}}", NoAgent: o.noAgent, Ask: o.ask}
+	c := engine.Cmd("ssh", login.Args(script)...).Explain(fleetmgr.SSHTrouble("support")).Prepare(func(x *engine.Ctx) error {
 		if o.pub {
 			x.Values[id] = pubOf(x.Value(keyValue))
 		} else {
@@ -586,9 +575,8 @@ func keyLogin(keyValue string, o loginOpts, script string) *engine.Command {
 // usualLogin is a login as support the way you log in by hand, with your
 // agent and SSH settings, over a connection of its own, with -v.
 func usualLogin(script string) *engine.Command {
-	args := []string{"-v", "-o", "ForwardAgent=no", "-o", "BatchMode=yes", "-o", "ConnectTimeout=10"}
-	args = append(args, fleetmgr.FreshOptions...)
-	return engine.Cmd("ssh", append(args, "support@{{.address}}", script)...).Explain(fleetmgr.SSHTrouble("support"))
+	login := remote.Login{To: "support@{{.address}}", Verbose: true}
+	return engine.Cmd("ssh", login.Args(script)...).Explain(fleetmgr.SSHTrouble("support"))
 }
 
 // identityFile is what ssh -i takes for a key: its file, else its .pub.

@@ -15,6 +15,7 @@ import (
 	"sync"
 
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/engine"
+	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/remote"
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/run"
 )
 
@@ -124,43 +125,37 @@ func OnHost(script string) *engine.Command { return OnHostAs("{{.user}}", script
 
 // OnHostAs is OnHost as the account login, templated.
 func OnHostAs(login, script string) *engine.Command {
-	args := []string{"-o", "ForwardAgent=no", "-o", "BatchMode=yes", "-o", "ConnectTimeout=10"}
-	args = append(append(args, shareOptions...), login+"@{{.address}}", script)
-	return engine.Cmd("ssh", args...).LiveOnly(shareOptions...).Prepare(controlPath(login)).Before(openConnection(login)).Explain(SSHTrouble(login))
+	l := remote.Login{To: login + "@{{.address}}", Control: "{{." + controlValue + "}}"}
+	return engine.Cmd("ssh", l.Args(script)...).LiveOnly(remote.ControlOptions(l.Control)...).
+		Prepare(controlPath(login)).Before(openConnection(login)).Explain(SSHTrouble(login))
 }
 
 // FreshLogin runs a script on the host as the flow's user, like OnHost, but
-// over a connection of its own (FreshOptions): it tests that a login works
-// now, with the keys the host has now.
+// over a connection of its own: it tests that a login works now, with the
+// keys the host has now.
 func FreshLogin(script string) *engine.Command {
-	args := []string{"-o", "ForwardAgent=no", "-o", "BatchMode=yes", "-o", "ConnectTimeout=10"}
-	args = append(append(args, FreshOptions...), "{{.user}}@{{.address}}", script)
-	return engine.Cmd("ssh", args...).Explain(SSHTrouble("{{.user}}"))
+	return engine.Cmd("ssh", remote.Login{To: "{{.user}}@{{.address}}"}.Args(script)...).Explain(SSHTrouble("{{.user}}"))
 }
 
-// SSHTrouble explains a failure of ssh itself, which exits with 255, from
-// its message: the reason in plain words and what to try. login is the
-// account, templated. A failure of the command on the host is left as it is.
+// SSHTrouble explains a failure of ssh itself (remote.TroubleOf) in plain
+// words, with what to try. login is the account, templated. A failure of
+// the command on the host is left as it is.
 func SSHTrouble(login string) func(engine.Result) string {
 	return func(r engine.Result) string {
-		if r.Code != 255 {
-			return ""
-		}
-		e := r.Stderr
-		switch {
-		case strings.Contains(e, "Could not resolve hostname"):
+		switch remote.TroubleOf(r.Code, r.Stderr) {
+		case remote.UnknownName:
 			return "the name {{.address}} does not resolve to an address: give its IP address with --address"
-		case strings.Contains(e, "REMOTE HOST IDENTIFICATION HAS CHANGED"):
+		case remote.ChangedKey:
 			return "{{.address}} shows a different host key from the one this machine knows. If it was reinstalled, " +
 				"remove the old key with ssh-keygen -R {{.address}} and check the new one; if not, stop here"
-		case strings.Contains(e, "Host key verification failed"):
+		case remote.UnknownKey:
 			return "this machine does not know {{.address}}'s host key yet: log in once with ssh " + login +
 				"@{{.address}}, check the fingerprint, and run this again"
-		case strings.Contains(e, "Connection refused"):
+		case remote.Refused:
 			return "nothing at {{.address}} accepts SSH: is it the right address, and is sshd running there?"
-		case strings.Contains(e, "timed out"), strings.Contains(e, "No route to host"), strings.Contains(e, "Network is unreachable"):
+		case remote.NoAnswer:
 			return "{{.address}} does not answer: is it on, and on a network this machine can reach?"
-		case strings.Contains(e, "Permission denied"):
+		case remote.Denied:
 			return login + "@{{.address}} refused the keys this machine offered: is the key in the host's configuration, and loaded (ssh-add -l)? " +
 				"A key on a security key is loaded with ssh-add -K, which asks for its PIN; add -t and a time for the agent to forget it after that"
 		}
@@ -180,11 +175,9 @@ func SSHTrouble(login string) func(engine.Result) string {
 // and the password comes first on stdin. Use it only until the host has
 // support (OnHost).
 func OnAdmin(script string) *engine.Command {
-	share := []string{"-o", "ControlMaster=no", "-o", "ControlPath={{.admin_control}}"}
-	args := []string{"-o", "ForwardAgent={{.admin_forward}}", "-o", "IdentitiesOnly=yes", "-o", "IdentityFile={{.admin_key}}",
-		"-o", "BatchMode=yes", "-o", "ConnectTimeout=10"}
-	args = append(append(args, share...), "{{.admin}}@{{.address}}", "{{.admin_prelude}}"+script)
-	return engine.Cmd("ssh", args...).LiveOnly(share...).Prepare(adminControlPath).Before(openAdminConnection).
+	l := remote.Login{To: "{{.admin}}@{{.address}}", Forward: "{{.admin_forward}}", Key: "{{.admin_key}}", Control: "{{.admin_control}}"}
+	return engine.Cmd("ssh", l.Args("{{.admin_prelude}}"+script)...).LiveOnly(remote.ControlOptions(l.Control)...).
+		Prepare(adminControlPath).Before(openAdminConnection).
 		Env("SSH_AUTH_SOCK={{.agent}}").StdinSecretFirst("admin_password", "the sudo password").Explain(SSHTrouble("{{.admin}}"))
 }
 
@@ -216,7 +209,7 @@ func openAdminConnection(x *engine.Ctx) error {
 	if !FromYourAgent(x) {
 		return nil
 	}
-	return openConnectionWith("{{.admin}}", "-o", "IdentitiesOnly=yes", "-o", "IdentityFile={{.key}}")(x)
+	return openConnectionWith("{{.admin}}", remote.KeyOptions("{{.key}}")...)(x)
 }
 
 // StartAgent sets up the one key the admin logins use, the value "key". A

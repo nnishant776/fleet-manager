@@ -180,24 +180,6 @@ func TestLoginsOutsideARunDoNotShare(t *testing.T) {
 	}
 }
 
-func TestTheConnectionsDirectoryFitsASocketPath(t *testing.T) {
-	long := filepath.Join(t.TempDir(), strings.Repeat("d", 60))
-	if err := os.MkdirAll(long, 0o700); err != nil {
-		t.Fatal(err)
-	}
-	t.Setenv("XDG_RUNTIME_DIR", long)
-	short := shortTemp(t)
-	t.Setenv("TMPDIR", short)
-	dir := controlDir()
-	defer os.RemoveAll(dir)
-	if filepath.Dir(dir) != short {
-		t.Errorf("made %s, want it in %s: a socket under %s would not fit", dir, short, long)
-	}
-	if n := len(filepath.Join(dir, strings.Repeat("c", 40))); n >= 100 {
-		t.Errorf("a socket path would be %d bytes", n)
-	}
-}
-
 // TestTheRunbookLeavesOutTheSharing: the options that share the run's
 // connection only puzzle a reader, so the runbook shows the login without them,
 // while a live run, which runs them, shows them (TestHostLoginsShareOneConnectionPerRun).
@@ -206,16 +188,5 @@ func TestTheRunbookLeavesOutTheSharing(t *testing.T) {
 	page := runbook.Page(f)
 	if strings.Contains(page, "Control") || !strings.Contains(page, "-o ConnectTimeout=10 USER@ADDRESS 'id -un'") {
 		t.Errorf("the runbook says:\n%s", page)
-	}
-}
-
-func TestAConnectionThatCannotEndWithFleetmgrEndsWithinTheHour(t *testing.T) {
-	linux := strings.Join(masterArgs("/s", "support@pi1", true), " ")
-	other := strings.Join(masterArgs("/s", "support@pi1", false), " ")
-	if !strings.HasPrefix(linux, "-N -M -S /s ") || strings.Contains(linux, "sleep") {
-		t.Errorf("on Linux: %s", linux)
-	}
-	if strings.Contains(other, "-N") || !strings.HasSuffix(other, "support@pi1 exec sleep 3600") || !strings.Contains(other, "ControlPersist=no") {
-		t.Errorf("elsewhere: %s", other)
 	}
 }

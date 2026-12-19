@@ -30,8 +30,12 @@ var layers = map[string]int{
 
 	// The engine and the terminal UI share a layer, so neither imports the
 	// other: a run speaks to a report.Frontend, and cli joins the two.
-	"internal/ui":      1,
-	"internal/engine":  1,
+	"internal/ui":     1,
+	"internal/engine": 1,
+
+	// Libraries that know the hosts, and nothing of the engine.
+	"internal/remote": 1,
+
 	"internal/cli":     2,
 	"internal/runbook": 2,
 

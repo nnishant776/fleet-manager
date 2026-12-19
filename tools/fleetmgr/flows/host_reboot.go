@@ -12,6 +12,7 @@ import (
 
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/engine"
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/fleetmgr"
+	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/remote"
 )
 
 // HostReboot restarts a host's whole machine and waits for it to come back.
@@ -39,7 +40,7 @@ var HostReboot = &engine.Flow{
 			Title:    "Make sure {{.host}} is not this machine",
 			Why:      "fleetmgr never reboots the machine it runs on: the run, and your way back in, would go down with it. The name, and the address ssh would connect to, are compared with this machine's.",
 			Required: true,
-			Do:       engine.Documented(refuseThisMachine, engine.Cmd("ssh", "-G", "{{.user}}@{{.address}}")),
+			Do:       engine.Documented(refuseThisMachine, engine.Cmd("ssh", remote.ConfigArgs("{{.user}}@{{.address}}")...)),
 		},
 		{
 			Title:    "Check {{.host}} first",
@@ -167,11 +168,9 @@ func refuseThisMachine(x *engine.Ctx) error {
 	}
 	// The address ssh connects to, after your SSH settings (HostName).
 	target := addr
-	if out, err := engine.Silently(x, nil, "ssh", "-G", x.Value("user")+"@"+addr); err == nil {
-		for _, line := range strings.Split(out, "\n") {
-			if v, ok := strings.CutPrefix(line, "hostname "); ok && strings.TrimSpace(v) != "" {
-				target = strings.TrimSpace(v)
-			}
+	if out, err := engine.Silently(x, nil, "ssh", remote.ConfigArgs(x.Value("user")+"@"+addr)...); err == nil {
+		if name := remote.HostName(out); name != "" {
+			target = name
 		}
 	}
 	if names[strings.ToLower(target)] {
@@ -231,30 +230,13 @@ const rebootAfterScript = `echo "sudo=$(sudo -n true 2>/dev/null && echo ok || e
 	`[ -n "$(sudo -n find /run/secrets -mindepth 1 -print -quit 2>/dev/null)" ] && echo secrets=yes; ` +
 	`echo "uptime=$(cut -d' ' -f1 /proc/uptime)"`
 
-// rebootFacts reads key=value lines; a key given more than once keeps each value,
-// newline-joined.
-func rebootFacts(out string) map[string]string {
-	m := map[string]string{}
-	for _, line := range strings.Split(out, "\n") {
-		k, v, ok := strings.Cut(strings.TrimSpace(line), "=")
-		if !ok {
-			continue
-		}
-		if prev, seen := m[k]; seen {
-			v = prev + "\n" + v
-		}
-		m[k] = strings.TrimSpace(v)
-	}
-	return m
-}
-
 func checkBeforeReboot(x *engine.Ctx) error {
 	host := x.Value("host")
 	res, err := fleetmgr.FreshLogin(rebootBeforeScript).ReadOnly().Quiet().OK("{{.user}} logged in to {{.host}}").Run(x)
 	if err != nil {
 		return err
 	}
-	f := rebootFacts(res.Stdout)
+	f := remote.Facts(res.Stdout)
 	if id := f["machine"]; id != "" && id == thisMachine.machineID() {
 		return errThisMachine(host, "it has this machine's id")
 	}
@@ -344,9 +326,8 @@ func rebootPoll() *engine.Command {
 }
 
 func rebootPollArgs(login string) []string {
-	args := []string{"-o", "ForwardAgent=no", "-o", "BatchMode=yes", "-o", "ConnectTimeout=5",
-		"-o", "ServerAliveInterval=5", "-o", "ServerAliveCountMax=2"}
-	return append(append(args, fleetmgr.FreshOptions...), login, "cat /proc/sys/kernel/random/boot_id")
+	l := remote.Login{To: login, Timeout: 5, Options: []string{"ServerAliveInterval=5", "ServerAliveCountMax=2"}}
+	return l.Args("cat /proc/sys/kernel/random/boot_id")
 }
 
 func waitForBoot(x *engine.Ctx) error {
@@ -416,7 +397,7 @@ func checkAfterReboot(x *engine.Ctx) error {
 	if err != nil {
 		return err
 	}
-	f := rebootFacts(res.Stdout)
+	f := remote.Facts(res.Stdout)
 	var problems []string
 	fail := func(msg string) {
 		problems = append(problems, msg)
