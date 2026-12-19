@@ -80,8 +80,9 @@ In this chapter: [A](#a) · [B](#b) · [C](#c) · [D](#d) · [E](#e) · [F](#f) 
   [Opting in](delivery.md#opting-in).
 - **delivery registry**: The OCI registry, such as `ghcr.io`, that a delivery
   host downloads its file from, one package for every host. Anyone may read
-  from it; only the inventory's CI may add to it at `ghcr.io` (the maintainer's
-  run too, for a registry of your own), and CI cannot delete. See
+  from it; the inventory's CI adds to it at `ghcr.io` (the maintainer's run
+  too, for a registry of your own), and `fleetmgr registry prune` deletes the
+  versions no host takes. See
   [Delivery through an OCI registry](delivery.md#delivery-through-an-oci-registry).
 - **deploy key**: An SSH key registered on one repository, read-only here. Each
   host that fetches from the forge has one for the secrets and, for a private

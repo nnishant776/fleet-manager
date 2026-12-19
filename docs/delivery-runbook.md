@@ -32,6 +32,7 @@ In this chapter:
 - [Moving a host to delivery](#moving-a-host-to-delivery)
 - [Moving a host to another registry](#moving-a-host-to-another-registry)
 - [Delivering and renewing](#delivering-and-renewing)
+- [Pruning the registry](#pruning-the-registry)
 - [When the registry is down](#when-the-registry-is-down)
 - [Moving a host back](#moving-a-host-back)
 - [Retiring a host](#retiring-a-host)
@@ -83,9 +84,8 @@ package cannot be made private again.
    private repositories in it.
 2. **The first push, by hand, with a short-lived token.** A package is made
    by its first push. GHCR takes only classic personal access tokens, so
-   create one with the scope `write:packages` and no other (not
-   `delete:packages`), with the shortest expiry, and **delete it the same
-   hour**. Push any small file as the first version, tagged `init`, with
+   create one that can push packages and do nothing else, with the shortest
+   expiry, and **delete it the same hour**. Push any small file as the first version, tagged `init`, with
    [`oras`](https://oras.land) or `docker`, for example:
 
    ```bash
@@ -102,10 +102,9 @@ package cannot be made private again.
    host with `FLEETMGR_REGISTRY_USERNAME` and `FLEETMGR_REGISTRY_PASSWORD` set
    to your user name and the token, which makes the package with a real
    delivery.
-3. **Give the inventory's workflows the Write role.** On the package's page,
-   Package settings, Manage Actions access, add the inventory repository and
-   give it **Write**. Never Admin: Write cannot delete a version, which is
-   what you want. Do not skip this step. GitHub warns that a package first
+3. **Let the inventory's workflows push to it.** On the package's page,
+   Package settings, Manage Actions access, add the inventory repository, so
+   that its workflows can push versions. Do not skip this step. GitHub warns that a package first
    pushed from the command line, and never connected to a repository, is one
    that a workflow's token cannot push to.
 4. **Check the package page logged out.** Open it in a private window. It
@@ -131,13 +130,10 @@ Then point a host at it, with `conf.fleet.delivery.url =
 `conf.fleet.delivery.blobHosts` for `ghcr.io` already lists the host ghcr.io
 redirects downloads to.
 
-**What you cannot do from CI.** Delete a version. Retiring a host leaves its
-last encrypted version in the package, and so does every renewal and change:
-each adds a version, and nothing of the fleet deletes one. When a host is gone
-for good, or you want fewer versions, delete them by hand in the package's
-settings. Until then they are public, and only their host's key opens them.
-The secrets repository's workflows cannot write to the package, unless you add
-it under Manage Actions access.
+**Old versions.** Every renewal and change adds a version, and retiring a host
+leaves its last one in the package. They are public, and only their host's
+key opens them. `fleetmgr registry prune` deletes those no host takes, as in
+[Pruning the registry](#pruning-the-registry).
 
 **A registry of your own.** Set `FLEETMGR_REGISTRY_USERNAME` and
 `FLEETMGR_REGISTRY_PASSWORD` where `fleetmgr host deliver` runs, and `host deliver`
@@ -173,8 +169,8 @@ plan has no Actions environments, so the job runs in none. The deploy key is a
 repository secret, which any workflow on any branch of the inventory can read.
 That is a smaller guard than an environment's, but it is enough here: only you
 can push to the inventory, the key is read-only and opens a repository of
-ciphertext, and the Write role on the package is given to the inventory's
-repository alone.
+ciphertext, and of your repositories only the inventory's workflows can push
+to the package.
 
 **The deploy key of the secrets repository,** a new key for CI alone, read-only.
 GitHub takes a key on one repository only, so it is not one of any host's:
@@ -279,7 +275,7 @@ uploads itself.
 
 Run it once by hand: Actions, deliver, Run workflow, on `main`. With no
 delivery host yet it says so and succeeds. If the registry refuses it, check
-that the inventory has the Write role under Manage Actions access
+that the inventory is under the package's Manage Actions access
 ([The GHCR package](#the-ghcr-package)).
 
 ## Moving a host to delivery
@@ -668,6 +664,66 @@ WantedBy=timers.target
 systemctl --user enable --now fleetmgr-renew.timer
 ```
 
+## Pruning the registry
+
+Each renewal and each change adds a version to the package, and the version
+before it is left untagged. A retired host's last version stays too. No host
+takes any of these, and they stay public until they are deleted. To delete
+them, with your forge token (for GitHub, `export
+FLEETMGR_FORGE_TOKEN=$(gh auth token)`), look first, then run it:
+
+```bash
+fleetmgr registry prune --flake inventory --dry-run
+fleetmgr registry prune --flake inventory
+```
+
+It reads the hosts' settings and the manifests on origin, lists the versions
+at each registry they name, through the forge that runs the registry, and
+shows each version it would delete, with why:
+
+```text
+  oci://ghcr.io/example-org/fleet-delivery 1000123: untagged, 3 days old
+✓ oci://ghcr.io/example-org/fleet-delivery: 9 versions, 1 that no host takes
+```
+
+The dry run stops there. The run without `--dry-run` shows the same, asks
+`Delete 1 version?` once, and says `deleted <registry> <version>` for each.
+
+What it deletes, and what it keeps:
+
+- **An untagged version a day old or more is deleted.** A host fetches by its
+  tag alone. The day leaves a host that read the tag just before it moved the
+  time to finish its download.
+- **A version tagged only with ids no host uses is deleted once it is older
+  than twice the longest window** of the hosts' manifests, 28 days by default.
+  A host refuses a manifest whose window is longer than twice its own, so no
+  host takes such a file. An id is in use when a host's
+  `conf.fleet.delivery.id` sets it, or when a manifest on origin,
+  `delivery/<host>`, names it. So a host that leaves for the forge, or moves
+  to another registry, keeps its id in use for as long as its manifest is on
+  origin.
+- **Every version of an id in use is kept,** and so is a version with any tag
+  that is not an id, such as `init`.
+
+It stops, and deletes nothing, when:
+
+- it finds no id in use: `no host's id is in use, so nothing is deleted:
+  check that --flake names the fleet's inventory`;
+- a manifest on origin does not parse: `delivery/<host> on origin is not a
+  manifest, so the ids in use are not known: …`. Look at it with
+  `git cat-file tag delivery/<host>` in a clone of the inventory;
+- the forge that runs a registry is not one the tools know:
+  `<registry>: no forge the tools know runs this registry, so its versions
+  cannot be listed`. The tools know GitHub's registry, and the registry of a
+  Gitea or Forgejo that the inventory's `lib.mkFleet` names as its `forge`;
+- the forge cannot be asked: no token in `FLEETMGR_FORGE_TOKEN`, or the list
+  is refused (`listing the versions at <registry>: …`, with the forge's
+  answer).
+
+When the forge refuses a delete, the run stops at it with `<registry>
+<version> was not deleted: …` and the forge's answer. The versions before it
+are deleted; run it again once the cause is fixed.
+
 ## When the registry is down
 
 When the registry cannot be reached, refuses your pushes, or holds back a
@@ -844,11 +900,10 @@ In this order, and asking before it deletes:
 1. it deletes `delivery/desk1` on origin, so that nothing more is delivered to
    the host. CI uploads only under a manifest;
 2. it deletes the host's branch of the secrets in your clone, as for any host;
-3. it forgets your copy of the manifest. Nothing of the fleet can delete the
-   host's tag in the registry: your run sends the registry nothing, and the
-   workflow has Write and not Admin. The step says so, and the host's last
-   encrypted version stays in the package until you delete it by hand in the
-   package's settings;
+3. it forgets your copy of the manifest. The run sends the registry nothing:
+   the host's last encrypted version stays in the package, and the step says
+   so. `fleetmgr registry prune` deletes it once it is older than twice the
+   longest manifest window ([Pruning the registry](#pruning-the-registry));
 4. it lists what to rotate, with one more: the host's last file stays on its
    disk, its bundle key opens it for good, and it holds the host's
    configuration and its users' branches as they were. Remove the host's
@@ -936,10 +991,9 @@ To give the host a bundle key, sync it to the inventory's pin, then enroll it:
 ## When something is wrong
 
 - **CI fails to push to the registry (401, 403 or 404).** Usually the job
-  lacks `packages: write`, or the inventory does not have the Write role under
-  the package's Manage Actions access, or the package was pushed by hand and
-  never given that role. Fix the role or the workflow's permissions. Never
-  grant Admin.
+  lacks `packages: write`, or the inventory is not under the package's Manage
+  Actions access, as a package pushed by hand is not until you add it. Add it
+  there, or fix the workflow's `permissions:`.
 - **A host says `delivery-refused`: "the registry's manifest for this machine
   is not that of a delivery", or "the file does not hold a bundle padded as a
   delivery's is".** The tag holds something `fleetmgr host deliver` did not push, or

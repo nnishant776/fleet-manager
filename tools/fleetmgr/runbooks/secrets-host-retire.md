@@ -65,7 +65,7 @@ if [ "$(git -C "$(dirname "$f")" rev-parse --is-inside-work-tree 2>/dev/null)" =
 
 7. **Forget the commit you trusted on host/HOST.** The branch is going away, so the record of its last trusted commit (a file in your fleet state folder) goes too; if the host is enrolled again, its branch is trusted afresh.
 
-8. **Leave HOST's tag at its registry.** Nothing is sent. Nothing of the fleet can delete the tag: this run holds no registry credential, and the inventory's workflow has the package's Write role, not Admin. Its old, encrypted version stays until you delete it in the package's settings; nothing new is delivered to the host, its manifest being gone.
+8. **Leave HOST's tag at its registry.** Nothing is sent to the registry. Its old, encrypted version stays there, and nothing new is delivered to the host, its manifest being gone. fleetmgr registry prune deletes the version once no host and no manifest names its id, and it is older than twice the longest manifest window.
 
 9. **Still to do.** The branch is gone from your clone only. A host that fetches from the forge keeps its access until its deploy keys go.
 

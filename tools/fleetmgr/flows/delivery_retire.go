@@ -3,10 +3,10 @@ package flows
 // fleetmgr secrets host-retire, for a host that took its configuration from a
 // registry: in this order, its manifest, delivery/<host>, goes from the
 // inventory, so that nothing more is delivered to it; its branch goes, as for
-// any host; its tag stays at the registry, since deleting it needs the
-// package's Admin role, which nothing of the fleet holds (the step says so,
-// and changes nothing there); and what to rotate includes its last file, which
-// stays on its disk and which its key opens for good. A host that took no
+// any host; its tag stays at the registry, which this run sends nothing (the
+// step says so; fleetmgr registry prune deletes it later); and what to rotate
+// includes its last file, which stays on its disk and which its key opens for
+// good. A host that took no
 // deliveries, or a run with no inventory known, gets none of this.
 
 import (
@@ -35,9 +35,8 @@ var retireDeliveryTagStep = engine.Step{
 
 var retireDeliveryIDStep = engine.Step{
 	Title: "Leave {{.host}}'s tag at its registry",
-	Why: "Nothing is sent. Nothing of the fleet can delete the tag: this run holds no registry credential, and the inventory's workflow " +
-		"has the package's Write role, not Admin. Its old, encrypted version stays until you delete it in the package's settings; " +
-		"nothing new is delivered to the host, its manifest being gone.",
+	Why: "Nothing is sent to the registry. Its old, encrypted version stays there, and nothing new is delivered to the host, its manifest being gone. " +
+		"fleetmgr registry prune deletes the version once no host and no manifest names its id, and it is older than twice the longest manifest window.",
 	Hide: noRetireInventory,
 	When: func(x *engine.Ctx) (bool, string) {
 		if x.Value("retire_id") == "" {
@@ -128,15 +127,14 @@ func removeDeliveryTag(x *engine.Ctx) error {
 	return err
 }
 
-// forgetRegistryTag is the retire of a host on an oci:// registry, which can
-// delete nothing there: the workflow pushes with Write, never Admin, so its
-// tag, and the versions under it, stay until deleted in the package's
-// settings. Nothing new reaches it, since its manifest is gone; the copy
-// kept here is forgotten.
+// forgetRegistryTag is the retire of a host on an oci:// registry, which
+// sends the registry nothing: its tag, and the versions under it, stay until
+// fleetmgr registry prune deletes them. Nothing new reaches it, since its
+// manifest is gone; the copy kept here is forgotten.
 func forgetRegistryTag(x *engine.Ctx) error {
-	x.UI.Note("The tag " + x.Value("retire_id") + " stays at " + x.Value("retire_registry") + ": deleting it needs the package's Admin role, which the inventory's workflow is never given. " +
-		"Its old, encrypted version stays until you delete it in the package's settings; nothing new is delivered to " + x.Value("host") +
-		", whose manifest is gone.")
+	x.UI.Note("The tag " + x.Value("retire_id") + " stays at " + x.Value("retire_registry") + ", with its old, encrypted version; nothing new is delivered to " +
+		x.Value("host") + ", whose manifest is gone. Once you have removed " + x.Value("host") + "'s folder from the inventory, " +
+		"fleetmgr registry prune deletes the version when it is older than twice the longest manifest window.")
 	if x.Options.DryRun {
 		return nil
 	}

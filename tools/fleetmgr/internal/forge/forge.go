@@ -1,6 +1,9 @@
 package forge
 
-import "context"
+import (
+	"context"
+	"time"
+)
 
 // DeployKey is a key a repository lets fetch it.
 type DeployKey struct {
@@ -29,4 +32,27 @@ type Forge interface {
 	DispatchWorkflow(ctx context.Context, repo Repo, workflow, ref string) error
 	// OpenPullRequest opens a pull request from head to base.
 	OpenPullRequest(ctx context.Context, repo Repo, base, head, title, body string) error
+}
+
+// PackageVersion is one version of a container package at a forge's
+// registry.
+type PackageVersion struct {
+	// ID is what the forge names the version by when it deletes it.
+	ID string
+	// Tags are the tags on it; none when it is untagged.
+	Tags []string
+	// Created is when it was pushed.
+	Created time.Time
+}
+
+// Packages is what the tools ask of the container registry a forge runs. A
+// delete goes through the runner's gate, as any change does.
+type Packages interface {
+	// Ready says why the forge cannot be asked from here, or nil when it
+	// can.
+	Ready(ctx context.Context) error
+	// PackageVersions are the versions of owner's container package name.
+	PackageVersions(ctx context.Context, owner, name string) ([]PackageVersion, error)
+	// DeletePackageVersion deletes one of them.
+	DeletePackageVersion(ctx context.Context, owner, name string, v PackageVersion) error
 }
