@@ -43,8 +43,8 @@ In this chapter:
 ## Why delivery
 
 A host that syncs from the forge has two deploy keys: one for the
-configuration, one for the secrets. GitHub accepts a key on one repository
-only, which is why there are two. A fleet of N hosts has 2N keys to keep right.
+configuration, one for the secrets, each registered on its repository. A fleet
+of N hosts has 2N keys to keep right.
 
 Each key reads a whole repository. A deploy key, a token or an app grants a
 repository, never a branch. So `host/<name>` limits what a host gets by
@@ -135,11 +135,11 @@ sequenceDiagram
     participant S as Registry
     participant H as desk1
     M->>M: fleetmgr host deliver: sign desk1's manifest, build its bundle, encrypt it to desk1's bundle key
-    M->>CI: start deliver.yml through GitHub's API, or your own run pushes, to a registry of your own
+    M->>CI: start the inventory's CI job through the forge's API, or your own run pushes
     CI->>S: push the file, tagged with desk1's id
     Note over CI: a user pushed to their branch of the secrets
     CI->>CI: build the bundle with the manifest as it is, sign nothing
-    CI->>S: push the file, with the job's GITHUB_TOKEN
+    CI->>S: push the file, with the job's own token
     Note over H: at its next sync
     H->>S: read the manifest of desk1's tag, anonymously
     S-->>H: the file, or nothing new
@@ -155,7 +155,7 @@ sequenceDiagram
 2. **A user** pushes to their own branch of the secrets repository. A
    scheduled job in the inventory's CI, within 3 hours, finds the
    new tip, builds the bundles of the hosts that list that user, and pushes
-   them with the job's own short-lived `GITHUB_TOKEN`. It signs nothing.
+   them with the job's own short-lived token. It signs nothing.
 3. **Each host** asks the registry for its newest file at its sync, decrypts it
    in a sandbox, and root checks it before using any of it: the manifest's
    signature, host, id and window, then the commits' signatures and the
@@ -259,8 +259,10 @@ changed uploads nothing.
 
 ## Delivery through an OCI registry
 
-The way to deliver is an OCI registry, with `ghcr.io` as the usual one. The
-address is one line in the host's definition:
+The way to deliver is an OCI registry: any registry that serves the OCI
+distribution API over HTTPS and lets anyone read a package without
+credentials, as `ghcr.io` does for a public package. The address is one line
+in the host's definition:
 
 ```nix
 conf.fleet.delivery.url = "oci://ghcr.io/example-org/fleet-delivery";
@@ -268,9 +270,10 @@ conf.fleet.delivery.url = "oci://ghcr.io/example-org/fleet-delivery";
 
 That names one package for every host, and a host's delivery id is the tag of
 its version in it. Nothing of the fleet runs as a service of yours. The package
-is public, so a host needs no credential to read it. It asks the registry for
-an anonymous token, reads the manifest of its tag, and downloads the one file
-the manifest names. The manifest and the bundle inside are the same for any
+must be readable without credentials, so a host needs none to read it. The
+host asks the registry for an anonymous token when the registry wants one,
+reads the manifest of its tag, and downloads the one file the manifest names.
+The manifest and the bundle inside are the same for any
 source, and so is every check and record on the host.
 
 **The padding.** The file is padded, inside the
@@ -285,40 +288,44 @@ and refuses the file unless every byte after it is zero. The details are in
 digest. The manifest is read with no redirect and a small size limit. The
 file's address may answer with one redirect, and the host follows it only to
 an `https://` host listed in `conf.fleet.delivery.blobHosts`, and sends no
-token there. For `ghcr.io` the list is `pkg-containers.githubusercontent.com`,
-which is where ghcr.io sends downloads, and why the option exists; for
-any other registry it is empty, so a registry that redirects needs its hosts
-listed. The installer has no host configuration, so it takes the
-default list for the registry, not `blobHosts`. A registry of your own that
-redirects downloads cannot install a host until its blob host is in
-`lib/delivery-oci.nix`. The file's size and digest must match the manifest, or
+token there. Some registries send downloads to a storage host, which is why
+the option exists. The default list is known for `ghcr.io` only, where it is
+`pkg-containers.githubusercontent.com`; for any other registry it is empty, so
+a registry that redirects needs its host listed in `blobHosts`. The installer
+has no host configuration, so it takes the default list for the registry, not
+`blobHosts`. A registry other than `ghcr.io` that redirects downloads cannot
+install a host until its blob host is in `lib/delivery-oci.nix`. The file's size and digest must match the manifest, or
 the host refuses it. A digest that has not changed means nothing new, and the
 file is not downloaded. The steps are in
 [Stage one](delivery-internals.md#stage-one).
 
-**Who pushes.** The inventory's workflow does, with the job's own
-`GITHUB_TOKEN` and the permission `packages: write`, which dies with the job.
-No registry credential is stored anywhere, and none is on a host.
+**Who pushes.** The inventory's CI job does, with a credential the CI system
+gives the job and that dies with it. No registry credential is stored anywhere,
+and none is on a host. In CI, fleetmgr pushes to `ghcr.io` with the job's
+`GITHUB_ACTOR` and `GITHUB_TOKEN`, and to any other registry with
+`FLEETMGR_REGISTRY_USERNAME` and `FLEETMGR_REGISTRY_PASSWORD`.
 `fleetmgr host deliver` signs the manifests and pushes their tags to the inventory.
-When the registry asks for credentials that the run does not have, as
-`ghcr.io` does, it then starts the workflow, `deliver.yml`, through GitHub's
-API, which uploads.
+When your run has no credentials for the registry, it then starts the CI job,
+`deliver.yml`, through the forge's API, which uploads. fleetmgr starts the job
+for an inventory whose origin is on github.com. For an inventory elsewhere it
+skips such hosts, and you set `FLEETMGR_REGISTRY_USERNAME` and
+`FLEETMGR_REGISTRY_PASSWORD` to push from your run.
 
-Starting the workflow needs the token in `FLEETMGR_FORGE_TOKEN`, with the
-right to run the inventory's workflows, and an origin of the inventory on
-`github.com`. `export FLEETMGR_FORGE_TOKEN=$(gh auth token)` gives it `gh`'s
-login. Without them, the host is skipped, and the run says why and names the
-workflow's page, where **Run workflow** starts it by hand. The workflow works
+Starting the job needs a token for the forge in `FLEETMGR_FORGE_TOKEN`, with the
+right to run the inventory's CI jobs. On GitHub,
+`export FLEETMGR_FORGE_TOKEN=$(gh auth token)` gives it `gh`'s login. Without
+the token, the host is skipped, and the run says why and names the job's page,
+where a button starts it by hand (GitHub's is **Run workflow**). The job works
 from `main` on origin, so push first. The run then ends with a line that says
 the host was left to the workflow, and with exit status 0: the push is not
-done yet. The workflow's page shows whether it was.
+done yet. The job's page shows whether it was.
 
 To an open registry, or with a user name and password in
 `FLEETMGR_REGISTRY_USERNAME` and `FLEETMGR_REGISTRY_PASSWORD`, `host deliver`
 uploads itself. The credentials come from the environment alone, never from
-Docker's files. The two variables are sent to every registry the run pushes
-to. Set them only for a run whose hosts are all at that registry. With them
-set, your run pushes to `ghcr.io` too.
+a container tool's credential files. The two variables are sent to every
+registry the run pushes to, including one that a CI job would push to with its
+own credential. Set them only for a run whose hosts are all at that registry.
 
 **Old versions.** Every version stays in the package until it is deleted: one
 more for each host at each change and each weekly renewal. Retiring a host
@@ -333,10 +340,11 @@ asks once first.
 **What is public.** Anyone can download every encrypted file, and you should
 assume anyone can list a public package's tags, which are the hosts'
 delivery ids. So the ids are no secret, and the bundle's confidentiality rests
-on age, with its post-quantum keys. The package page should be assumed to show
-the owner, the times of publishing and the download counts too, so the package
+on age, with its post-quantum keys. A registry's package page may show the
+owner, the times of publishing and the download counts too, so the package
 has a neutral name and no link to the private inventory.
-[The GHCR package](delivery-runbook.md#the-ghcr-package) says how to set it up.
+[The registry package](delivery-runbook.md#the-registry-package) says how to
+set it up.
 
 ## Who may push
 
@@ -346,17 +354,19 @@ registry is open or the run has `FLEETMGR_REGISTRY_USERNAME` and
 `FLEETMGR_REGISTRY_PASSWORD`. Otherwise it starts the workflow, as above.
 
 **CI.** The job is in the inventory, which only the maintainer writes to, as
-`.github/workflows/deliver.yml` on `main`. It starts on a schedule, every 3
+`.github/workflows/deliver.yml` on `main`, the path of a GitHub Actions
+workflow. It starts on a schedule, every 3
 hours, and by hand, and on nothing else: no pull request, no comment, no
-other workflow. It is never in the secrets repository. GitHub runs a push's
-workflow from the pushed branch, so a user who added one there would run their
-own code with that repository's token and secrets.
+other workflow. It is never in the secrets repository. A CI system that runs a
+push's pipeline from the pushed branch, as GitHub Actions does, would let a user
+who added one there run their own code with that repository's token and secrets.
 
-The job holds the job's own `GITHUB_TOKEN`, with `contents: read` and
-`packages: write`, and the secrets repository's read-only deploy key. On
-GitHub's free plan, with a private inventory, which has no environments, the
-key is a repository secret. Where environments are available it is kept in
-one, `delivery`, which only `main` may use. Users have no access to the
+The job holds two credentials: a token of its own that can read the inventory
+and push the package, and the secrets repository's read-only deploy key.
+Where the CI system has environments, the key is kept in one, `delivery`, that
+only `main` may use; otherwise it is a repository secret, which any workflow
+of the inventory can read. On GitHub, for example, a private repository on the
+free plan has no environments. Users have no access to the
 inventory, so they never see any of it. CI signs nothing and cannot make a
 manifest: it adds versions to the package, and a host takes one only under a
 manifest you signed.
@@ -510,9 +520,9 @@ default, with the fleet's registry, `deliveryUrl` in the inventory's
 `lib.mkFleet`. They write `conf.fleet.delivery.id` into the host's definition,
 a new random id, or the one `--delivery-id` gives. They enroll the host and
 register the deploy keys it has (a host set up for deliveries has none, and
-each register step says so), and then run `fleetmgr host deliver` for it. At
-`ghcr.io` that starts the workflow, which pushes the host's first file a few
-minutes later. Nobody makes an id by hand. With `--delivery <oci address>` the
+each register step says so), and then run `fleetmgr host deliver` for it.
+When your run has no credentials for the registry, the inventory's CI job
+pushes the host's first file a few minutes later. Nobody makes an id by hand. With `--delivery <oci address>` the
 host takes another registry, and its url is written too. If the inventory has
 no `deliveryUrl` and no `--delivery` is given, the command stops before it
 changes anything, and says to set `deliveryUrl`, name a registry with
@@ -571,9 +581,10 @@ are under
 **Moving back to the forge** is unsetting `conf.fleet.delivery.url`. A delivery
 host fetches only from the registry, so the commit that unsets it reaches the host
 only in a delivery. `fleetmgr host deliver` and `inventory publish` make a host that
-has a manifest and no `url` one last delivery, which carries that commit. At
-`ghcr.io` your run signs the last manifest and starts the inventory's workflow,
-which pushes the last delivery under it, as for any host. CI never signs or
+has a manifest and no `url` one last delivery, which carries that commit. Where
+your run has no credentials for the registry, as at `ghcr.io`, it signs the last
+manifest and starts the inventory's CI job, which pushes the last delivery under
+it, as for any host. CI never signs or
 deletes a manifest. The host takes it at its next sync, switches, and fetches
 from the forge from then on, with its deploy keys. `fleetmgr host enroll
 <host> --forge` does the whole move: it makes and registers the keys for a

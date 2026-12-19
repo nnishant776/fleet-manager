@@ -205,8 +205,8 @@ removes the key after a set time.
 ## Merging
 
 Merge pull requests on your own machine and push the result, for example with
-`git merge --ff-only`. GitHub's merge buttons either drop your signature or
-replace it with GitHub's own, and the fleet does not trust GitHub's key.
+`git merge --ff-only`. A forge's merge buttons either drop your signature or
+replace it with the forge's own, and the fleet does not trust the forge's key.
 
 ## Rotating or removing a key
 

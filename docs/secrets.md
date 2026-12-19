@@ -13,9 +13,8 @@ step, is in [Secrets runbooks](secrets-runbooks.md); the options are under
 
 Secrets never enter fleet-manager, which is public: the ciphertext lives in a
 separate **private** repository, with one read-only deploy key for each host
-that fetches from the forge, and branch protection where the forge offers it
-(GitHub does not, for a private
-repository on its free plan). It holds sops ciphertext and nothing else. Each
+that fetches from the forge, and branch protection where the forge offers it.
+It holds sops ciphertext and nothing else. Each
 host has a branch of its own, `host/<name>`, fetches only that one with its
 deploy key, verifies the commit signature, and decrypts the files at
 activation with sops-nix. A user can have a branch of their own too, which
@@ -184,7 +183,7 @@ because its own file, which only the maintainer changes, lists the user, so a
 user can touch their own files and no one else's. A commit on `user/<u>` counts
 when it is signed by the user's key or by a key in `allowed_signers`.
 
-One limit: a deploy key cannot be limited to a branch on GitHub, so root on a
+One limit: a deploy key cannot be limited to a branch, so root on a
 host that has one could use it to fetch the other branches. It still cannot
 decrypt
 them, because their files are encrypted to other hosts.
@@ -337,8 +336,8 @@ How to set one is under
    previous file and names the user in its notices. The tools refuse to build on a branch
    whose tip is not signed by a trusted key, or that does not follow the commit
    you trusted last on it (an old commit served again). Do not merge on the forge:
-   GitHub's merge buttons drop your signature or replace it with GitHub's own,
-   which no host trusts.
+   the forge's merge buttons drop your signature or replace it with the
+   forge's own, which no host trusts.
 3. **Don't touch a host branch with a plain checkout.** The commands work in a
    temporary worktree of the branch and leave the clone on `main`. For a
    manual edit, use `git worktree add` yourself and remove it afterwards.
