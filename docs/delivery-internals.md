@@ -1539,7 +1539,10 @@ or the tools' own clone of it), does for a host that took deliveries, in this
 order:
 
 1. Deletes `delivery/<host>` on origin, after asking, so that nothing more is
-   delivered to it. CI uploads only under a manifest.
+   delivered to it. CI uploads only under a manifest. The push is
+   `git push --force-with-lease=refs/tags/delivery/<host>:<the tag object it read>`:
+   if origin's tag changed since the run read it, the push is refused and the run
+   says to run it again.
 2. Deletes the host's branch of the secrets in your clone, as for any host.
 3. Forgets your copy of the manifest.
 4. Lists what to rotate, with one more: the host's last file stays on its disk,

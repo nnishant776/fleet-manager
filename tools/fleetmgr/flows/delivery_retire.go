@@ -11,6 +11,7 @@ package flows
 
 import (
 	"errors"
+	"strings"
 
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/engine"
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/fleetmgr"
@@ -92,7 +93,8 @@ func removeDeliveryTag(x *engine.Ctx) error {
 	_, ferr := engine.Silently(x, nil, "git", "-C", inv, "-c", "fetch.fsckObjects=true", "fetch", "-q", "origin",
 		"+refs/tags/delivery/"+host+":"+kept)
 	onOrigin := ferr == nil
-	if obj, _ := engine.Silently(x, nil, "git", "-C", inv, "rev-parse", "-q", "--verify", kept); obj == "" {
+	obj, _ := engine.Silently(x, nil, "git", "-C", inv, "rev-parse", "-q", "--verify", kept)
+	if obj == "" {
 		x.UI.Skip("the inventory has no manifest of " + host + ": it took no deliveries")
 		return nil
 	}
@@ -111,7 +113,13 @@ func removeDeliveryTag(x *engine.Ctx) error {
 	if ok, err := x.Approve("Delete delivery/" + host + " on origin?"); !ok || err != nil {
 		return err
 	}
-	if _, err := engine.Cmd("git", "-C", inv, "push", "origin", ":refs/tags/delivery/"+host).OK("deleted on origin").Run(x); err != nil {
+	if _, err := engine.Cmd("git", "-C", inv, "push", "--force-with-lease=refs/tags/delivery/"+host+":"+obj, "origin", ":refs/tags/delivery/"+host).
+		Explain(func(res engine.Result) string {
+			if strings.Contains(res.Stderr, "stale info") {
+				return "origin's delivery/" + host + " changed since this run read it: run this again"
+			}
+			return ""
+		}).OK("deleted on origin").Run(x); err != nil {
 		return err
 	}
 	if out, _ := engine.Silently(x, nil, "git", "-C", inv, "rev-parse", "-q", "--verify", "refs/tags/delivery/"+host); out != "" {
