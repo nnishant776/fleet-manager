@@ -157,7 +157,7 @@ var newHostPart1 = []engine.Step{
 	},
 	{
 		Title: "Push it",
-		Why:   "Puts the commit on origin's main. A push that is not a fast-forward is refused: then someone else pushed first.",
+		Why:   "Puts the commit on origin's main, once it checks that a key you trust signed it, as hosts check. A push that is not a fast-forward is refused: then someone else pushed first.",
 		When:  adoptAhead,
 		Do:    engine.Func(pushImport),
 	},

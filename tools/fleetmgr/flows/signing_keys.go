@@ -408,7 +408,7 @@ func checkHostsListKey(x *engine.Ctx, t, blob string, want bool) error {
 func pushSignersStep(what string) engine.Step {
 	return engine.Step{
 		Title: "Push the inventory" + what,
-		Why:   "Puts the commit on origin's main. A push that is not a fast-forward is refused: then someone else pushed first. What you push is the commit you trust on main from then on.",
+		Why:   "Puts the commit on origin's main, once it checks that a key you trust signed it, as hosts check. A push that is not a fast-forward is refused: then someone else pushed first. What you push is the commit you trust on main from then on.",
 		When:  signersCommitted,
 		Do: engine.Func(func(x *engine.Ctx) error {
 			commit, err := pushInventoryMain(x)

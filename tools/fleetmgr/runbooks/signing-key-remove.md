@@ -48,7 +48,7 @@ A value that is neither given nor has a default is asked for on a terminal.
 
 6. **Take the key out of the inventory's list.** Every line of it in fleet/allowed_signers. Every host's configuration must read that file, which is checked by evaluating them. The commit is signed with the key you use now.
 
-7. **Push the inventory, without the key.** Puts the commit on origin's main. A push that is not a fast-forward is refused: then someone else pushed first. What you push is the commit you trust on main from then on.
+7. **Push the inventory, without the key.** Puts the commit on origin's main, once it checks that a key you trust signed it, as hosts check. A push that is not a fast-forward is refused: then someone else pushed first. What you push is the commit you trust on main from then on.
 
 8. **Update your copy of the inventory's keys.** fleetmgr checks the inventory's commits against your own copy of its keys, which takes the change as fleetmgr trust signers does: the commit that made it must be signed by a key the copy has already.
 

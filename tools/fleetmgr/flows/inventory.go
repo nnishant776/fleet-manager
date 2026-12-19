@@ -3,6 +3,7 @@ package flows
 import (
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/engine"
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/fleetmgr"
+	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/gitrepo"
 )
 
 // fetchesMain is why a step that publishes the hosts' branches is skipped.
@@ -18,12 +19,25 @@ func notPushed(subject string) string {
 // pushInventoryMain pushes the inventory checkout's HEAD to origin's main,
 // and returns the commit it pushed, "" in a dry run. What the tool pushed is
 // what you trust on main then: the caller records it, once its own notes
-// are settled.
+// are settled. So the commit must be signed by a key in {{.signers}}, your
+// copy of the inventory's keys, before it goes: a checkout that does not
+// sign its commits would push one no host takes, and record it as trusted.
+// Every flow that pushes checks the checkout first (checkInventoryCheckout),
+// which finds that copy.
 func pushInventoryMain(x *engine.Ctx) (string, error) {
 	commit := ""
 	if !x.Options.DryRun {
 		var err error
 		if commit, err = fleetmgr.CommitOf(x, x.Value("flake"), "HEAD"); err != nil {
+			return "", err
+		}
+		short := gitrepo.Short(commit)
+		if _, err := fleetmgr.GitRead("{{.flake}}", gitrepo.VerifyCommit("{{.signers}}", commit)...).
+			Explain(func(engine.Result) string {
+				return "the commit to push, " + short + ", is not signed by a key you trust ({{.signers}}), so no host would take it: " +
+					"commits in {{.flake}} are signed when it sets commit.gpgSign and a user.signingKey of yours; " +
+					"sign it with git -C {{.flake}} commit --amend -S --no-edit, then run this again"
+			}).OK(short + " is signed by a key you trust").Run(x); err != nil {
 			return "", err
 		}
 	}

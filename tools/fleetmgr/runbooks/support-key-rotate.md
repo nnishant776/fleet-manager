@@ -69,7 +69,7 @@ A value that is neither given nor has a default is asked for on a terminal.
 
 7. **Add the new key beside the others.** The keys support takes now stay, so the host can be reached whichever way the next steps go.
 
-8. **Push the inventory, with the new key.** Puts the commit on origin's main. A push that is not a fast-forward is refused: then someone else pushed first.
+8. **Push the inventory, with the new key.** Puts the commit on origin's main, once it checks that a key you trust signed it, as hosts check. A push that is not a fast-forward is refused: then someone else pushed first.
 
 9. **Publish HOST's branch of the inventory, with the new key.** The host fetches its own branch, host/HOST, not main. Only that branch is cut, checked to build from its own files alone, signed and pushed.
 
@@ -96,7 +96,7 @@ A value that is neither given nor has a default is asked for on a terminal.
 
 14. **Remove the old key.** Until it is gone, whoever holds it is still root on HOST.
 
-15. **Push the inventory, without the old key.** Puts the commit on origin's main. A push that is not a fast-forward is refused: then someone else pushed first.
+15. **Push the inventory, without the old key.** Puts the commit on origin's main, once it checks that a key you trust signed it, as hosts check. A push that is not a fast-forward is refused: then someone else pushed first.
 
 16. **Publish HOST's branch of the inventory, without the old key.** The host fetches its own branch, host/HOST, not main. Only that branch is cut, checked to build from its own files alone, signed and pushed.
 

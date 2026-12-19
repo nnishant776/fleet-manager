@@ -101,7 +101,7 @@ if [ "$(git -C "$(dirname "$f")" rev-parse --is-inside-work-tree 2>/dev/null)" =
 
 12. **Declare it in HOST's configuration.** A host only decrypts secrets its configuration declares: sops.secrets."NAME" = { }, where the folder declares its secrets, or in secrets.nix. The host is evaluated to check it, the change is shown, and committed only once you agree. With --remove, the declaration is taken out instead.
 
-13. **Push the inventory.** Puts the commit on origin's main. A push that is not a fast-forward is refused: then someone else pushed first.
+13. **Push the inventory.** Puts the commit on origin's main, once it checks that a key you trust signed it, as hosts check. A push that is not a fast-forward is refused: then someone else pushed first.
 
 14. **Publish HOST's branch of the inventory.** The host fetches its own branch, host/HOST, not main. Only that branch is cut, checked to build from its own files alone, signed and pushed.
 

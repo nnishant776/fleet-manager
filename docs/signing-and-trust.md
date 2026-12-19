@@ -99,6 +99,17 @@ line, a full commit hash, and is readable by you only.
 - A tip that passes moves the record to it. After a tool pushes a commit of its
   own, the record moves to what it pushed. A commit that was not pushed moves
   nothing.
+- A commit fleetmgr pushes to an inventory, to `main` or to a host's branch, is
+  checked against your copy of the inventory's keys first, as hosts check it.
+  An unsigned commit, or one signed by a key not in that copy, is not pushed
+  and not recorded. For `main` the run stops with `the commit to push, <commit>,
+  is not signed by a key you trust (<keys file>), so no host would take it`, and
+  names what to run: set `commit.gpgSign` and a `user.signingKey` of yours in
+  the checkout, sign the commit with `git -C <checkout> commit --amend -S
+  --no-edit`, and run the command again. For a host's branch, `fleetmgr
+  inventory publish` stops with `the commit cut for host/<host>, <commit>, is
+  not signed by a key you trust`: the checkout's `user.signingKey` must be a key
+  of yours in the keys file.
 - A fleet-manager commit that is pinned (the one `fleetmgr install prep` takes
   the installer from, or in an inventory's `flake.lock`) must be on the
   trusted line of fleet-manager's `main`: the recorded commit, one before it,

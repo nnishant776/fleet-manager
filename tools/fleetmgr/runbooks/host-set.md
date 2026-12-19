@@ -50,7 +50,7 @@ A value that is neither given nor has a default is asked for on a terminal.
 
 4. **Change OPTION on HOST.** It is changed where the folder defines it, or added to conf.nix, then checked by evaluating the host; the change is shown, and committed only once you agree. A file nixfmt lays out differently gets a commit of its own first, which changes no meaning.
 
-5. **Push the inventory.** Puts the commit on origin's main. A push that is not a fast-forward is refused: then someone else pushed first.
+5. **Push the inventory.** Puts the commit on origin's main, once it checks that a key you trust signed it, as hosts check. A push that is not a fast-forward is refused: then someone else pushed first.
 
 6. **Publish HOST's branch of the inventory.** The host fetches its own branch, host/HOST, not main. Only that branch is cut, checked to build from its own files alone, signed and pushed.
 

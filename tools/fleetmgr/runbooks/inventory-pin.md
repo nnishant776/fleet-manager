@@ -62,7 +62,7 @@ A value that is neither given nor has a default is asked for on a terminal.
 
 8. **Commit the pin.** One commit that changes flake.lock only. The repository's own git settings sign it.
 
-9. **Push it.** Puts the commit on origin's main. A push that is not a fast-forward is refused: then someone else pushed first. What you push is the commit you trust on main from then on.
+9. **Push it.** Puts the commit on origin's main, once it checks that a key you trust signed it, as hosts check. A push that is not a fast-forward is refused: then someone else pushed first. What you push is the commit you trust on main from then on.
 
 10. **Next.** The pin is on main only. Each host fetches its own branch, so it gets the new fleet-manager once you publish.
 

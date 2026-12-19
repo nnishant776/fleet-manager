@@ -334,7 +334,18 @@ func cutHostBranch(x *engine.Ctx, host, kind string, l inventory.Layout, account
 	if err != nil || x.Options.DryRun {
 		return "", err
 	}
-	return strings.TrimSpace(res.Stdout), nil
+	// -S signs with the checkout's own key; what is pushed becomes the
+	// commit you trust on the branch, and hosts take only what a key they
+	// trust signed.
+	commit := strings.TrimSpace(res.Stdout)
+	if _, err := fleetmgr.GitRead("{{.flake}}", gitrepo.VerifyCommit("{{.signers}}", commit)...).
+		Explain(func(engine.Result) string {
+			return "the commit cut for host/" + host + ", " + gitrepo.Short(commit) + ", is not signed by a key you trust ({{.signers}}), " +
+				"so no host would take it: git signs it with the user.signingKey {{.flake}} sets, which must be a key of yours in that file"
+		}).Run(x); err != nil {
+		return "", err
+	}
+	return commit, nil
 }
 
 // checkSlice evaluates the host from its branch's files alone, exported to a

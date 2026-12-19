@@ -193,7 +193,7 @@ func pushInventorySteps(committed, what string) []engine.Step {
 	return []engine.Step{
 		{
 			Title: "Push the inventory" + what,
-			Why:   "Puts the commit on origin's main. A push that is not a fast-forward is refused: then someone else pushed first.",
+			Why:   "Puts the commit on origin's main, once it checks that a key you trust signed it, as hosts check. A push that is not a fast-forward is refused: then someone else pushed first.",
 			When:  changed,
 			Do:    engine.Func(pushImport),
 		},

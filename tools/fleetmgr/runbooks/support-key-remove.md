@@ -52,7 +52,7 @@ A value that is neither given nor has a default is asked for on a terminal.
 
 5. **Remove the key.** Until it is gone, whoever holds it is root on HOST.
 
-6. **Push the inventory, without the key.** Puts the commit on origin's main. A push that is not a fast-forward is refused: then someone else pushed first.
+6. **Push the inventory, without the key.** Puts the commit on origin's main, once it checks that a key you trust signed it, as hosts check. A push that is not a fast-forward is refused: then someone else pushed first.
 
 7. **Publish HOST's branch of the inventory, without the key.** The host fetches its own branch, host/HOST, not main. Only that branch is cut, checked to build from its own files alone, signed and pushed.
 

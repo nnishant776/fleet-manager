@@ -101,7 +101,7 @@ A value that is neither given nor has a default is asked for on a terminal.
 
 3. **Write HOST's registry into the inventory.** HOST is to take its configuration and secrets from a registry: the one --delivery names, or else the fleet's, deliveryUrl in the inventory's lib.mkFleet. delivery.nix, beside its definition, sets its id there, and the registry too when it is not the fleet's; it is shown first, and committed once it evaluates. A host that has a registry already keeps it, and nothing is written, unless --delivery names another one: then the url is changed where its files set it, or added beside its id, and the host keeps its id (a move, which the steps after the switch finish). With neither registry the run stops here, before anything changes. The inventory must be clean, level with origin's main, and that commit signed by a key you trust.
 
-4. **Push it.** Puts the commit on origin's main. A push that is not a fast-forward is refused: then someone else pushed first.
+4. **Push it.** Puts the commit on origin's main, once it checks that a key you trust signed it, as hosts check. A push that is not a fast-forward is refused: then someone else pushed first.
 
 5. **Publish its branch.** HOST fetches its own branch, host/HOST, not main: it takes the change from there, and its first file at the registry is cut from it.
 
@@ -151,7 +151,7 @@ A value that is neither given nor has a default is asked for on a terminal.
 
 26. **Take HOST's registry out of the inventory.** HOST fetches from the forge once its definition no longer sets conf.fleet.delivery. It is taken out of the host's folder: delivery.nix goes when it is the file fleetmgr wrote, otherwise the settings alone. The change is shown first, and committed once the host's configuration has no registry. The inventory must be clean, level with origin's main, and that commit signed by a key you trust.
 
-27. **Push it.** Puts the commit on origin's main. A push that is not a fast-forward is refused: then someone else pushed first.
+27. **Push it.** Puts the commit on origin's main, once it checks that a key you trust signed it, as hosts check. A push that is not a fast-forward is refused: then someone else pushed first.
 
 28. **Publish its branch.** HOST takes its own branch, host/HOST, and its last delivery is cut from it.
 

@@ -94,7 +94,7 @@ A value that is neither given nor has a default is asked for on a terminal.
 
 7. **Commit it.** One commit that adds the host's folder. The repository's own git settings sign it.
 
-8. **Push it.** Puts the commit on origin's main. A push that is not a fast-forward is refused: then someone else pushed first.
+8. **Push it.** Puts the commit on origin's main, once it checks that a key you trust signed it, as hosts check. A push that is not a fast-forward is refused: then someone else pushed first.
 
 9. **Publish its branch.** The host fetches its own branch, host/HOST, not main. Only that branch is cut, checked to build from its own files alone, signed and pushed.
 

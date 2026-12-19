@@ -239,7 +239,7 @@ var enrollDeliverySteps = []engine.Step{
 	}),
 	withDelivery(engine.Step{
 		Title: "Push it",
-		Why:   "Puts the commit on origin's main. A push that is not a fast-forward is refused: then someone else pushed first.",
+		Why:   "Puts the commit on origin's main, once it checks that a key you trust signed it, as hosts check. A push that is not a fast-forward is refused: then someone else pushed first.",
 		When: func(x *engine.Ctx) (bool, string) {
 			if x.Value("delivery_written") != "true" {
 				return false, "nothing was written"
