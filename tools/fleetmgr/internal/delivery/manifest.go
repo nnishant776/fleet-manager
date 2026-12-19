@@ -1,9 +1,10 @@
 // Package delivery is what the maintainer's side of delivery through a registry
 // needs, apart from running commands: the manifest a delivery/<host> tag
-// holds, read and written exactly as the hosts read it, and (oci.go) the
-// content id, the signed requests and the registry's HTTP API. It follows the
-// Interfaces section of the host-delivery plan; a change there is a change
-// here, and on the hosts and the registry too.
+// holds, read and written exactly as the hosts read it; the content id
+// (content.go); the padding (pad.go); and (oci.go) the registry's address and
+// a client of its HTTP API. The formats are those of Data formats in
+// docs/delivery-internals.md; a change there is a change here, and on the
+// hosts and the registry too.
 package delivery
 
 import (

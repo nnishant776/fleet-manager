@@ -332,7 +332,8 @@ func (self *Registry) serve(w http.ResponseWriter, req *http.Request) {
 }
 
 // check reads a manifest pushed as a fleetmgr delivery, and says what is
-// wrong with it, if anything: exactly the artifact the plan describes.
+// wrong with it, if anything: exactly the artifact that
+// docs/delivery-internals.md describes.
 func (self *Registry) check(body []byte) (Version, string) {
 	var v Version
 	var doc manifestDoc

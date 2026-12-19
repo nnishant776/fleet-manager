@@ -52,9 +52,10 @@
   #                (conf.fleet.forge.sshHostKeys); null, the default, learns
   #                them on first use. A github forge has GitHub's published
   #                ones, which fleet-manager carries.
-  # fleetmgr asks GitHub with gh, and a gitea through its API with the token in
-  # FLEETMGR_FORGE_TOKEN, to register and delete deploy keys and to open pull
-  # requests.
+  # fleetmgr asks the forge through its HTTP API, GitHub's or the gitea's
+  # under <url>/api/v1, with the token in FLEETMGR_FORGE_TOKEN: to register
+  # and delete deploy keys, to open pull requests and, on GitHub, to start
+  # the inventory's deliver workflow.
   forge ? { },
 }:
 let

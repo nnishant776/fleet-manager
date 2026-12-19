@@ -1,9 +1,9 @@
 package delivery
 
-// The padding of every delivery, whatever carries it (decision 8 of the OCI
-// delivery plan): the plaintext age encrypts is a line naming the bundle's
-// length, the bundle, then zero bytes up to a size that says little beyond
-// the bundle's order of magnitude. age refuses bytes after its last chunk,
+// The padding of every delivery, whatever carries it (The encrypted file,
+// in docs/delivery-internals.md): the plaintext age encrypts is a line
+// naming the bundle's length, the bundle, then zero bytes up to a size that
+// says little beyond the bundle's order of magnitude. age refuses bytes after its last chunk,
 // so the padding goes inside the encryption. A host takes exactly that many
 // bytes after the line as the bundle, and refuses the file unless the rest
 // is zeros.
