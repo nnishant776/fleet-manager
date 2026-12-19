@@ -494,10 +494,7 @@ func (self stepRunner) Run(ctx context.Context, s Spec) (Result, error) {
 	// step's own.
 	hidden, files := x.hiddenFor(s.Name)
 	s.Hidden, s.HiddenFiles = append(slices.Clip(s.Hidden), hidden...), append(slices.Clip(s.HiddenFiles), files...)
-	if err := x.Gate().Admit(s); err != nil {
-		if errors.Is(err, run.ErrNotRun) {
-			x.UI.Skip(err.Error())
-		}
+	if err := x.Admit(s); err != nil {
 		return Result{}, err
 	}
 	var hints []func(Result) string
@@ -523,4 +520,16 @@ func (self stepRunner) Run(ctx context.Context, s Spec) (Result, error) {
 		}
 	}
 	return res, err
+}
+
+// Admit has s through the run's gate for a library that does the work
+// itself, such as a call to a forge's API, which s describes: the gate shows
+// it and has a change approved. A change in a dry run is said to be skipped,
+// and comes back as run.ErrNotRun.
+func (self *Ctx) Admit(s Spec) error {
+	err := self.Gate().Admit(s)
+	if errors.Is(err, run.ErrNotRun) {
+		self.UI.Skip(err.Error())
+	}
+	return err
 }
