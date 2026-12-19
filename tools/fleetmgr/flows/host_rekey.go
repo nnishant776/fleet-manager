@@ -12,6 +12,7 @@ import (
 
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/agekey"
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/engine"
+	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/enrollment"
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/fleetmgr"
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/secrets"
 )
@@ -530,13 +531,13 @@ func copyRekeyEnrollment(x *engine.Ctx) error {
 	if got, want := hex.EncodeToString(sum[:]), x.Value("enroll_sum"); got != want {
 		return fmt.Errorf("the enrollment file copied has sha256 %s…, not %s… as the host printed: copy it again, and do not go on while they differ", got[:16], want[:16])
 	}
-	e, err := secrets.ParseEnrollment(doc)
+	e, err := enrollment.Parse(doc)
 	if err != nil {
 		return fmt.Errorf("from the host: %w", err)
 	}
 	host, short := x.Value("host"), agekey.Short
 	switch {
-	case e.Version != "1":
+	case e.Version != enrollment.Version:
 		return fmt.Errorf("the enrollment file has version '%s'", e.Version)
 	case e.Host != host:
 		return fmt.Errorf("the enrollment file is %s's, not %s's", e.Host, host)
@@ -545,12 +546,12 @@ func copyRekeyEnrollment(x *engine.Ctx) error {
 	case !agekey.PostQuantum(e.AgeRecipient):
 		return fmt.Errorf("the enrollment file names %s, which is not a post-quantum key", short(e.AgeRecipient))
 	}
-	if err := secrets.CheckBundleRecipient(e.BundleRecipient, e.AgeRecipient); err != nil {
+	if err := e.CheckBundleRecipient(); err != nil {
 		return err
 	}
 	// The record the branch holds now, for the deploy keys: rekey keeps them.
 	if old, err := repoGit("show", x.Value("ref")+":enroll").RunQuiet(x); err == nil {
-		was, err := secrets.ParseEnrollment(old.Stdout)
+		was, err := enrollment.Parse(old.Stdout)
 		if err != nil {
 			return fmt.Errorf("enroll on %s: %w", x.Value("branch"), err)
 		}

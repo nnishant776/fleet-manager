@@ -8,6 +8,7 @@ import (
 
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/agekey"
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/engine"
+	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/enrollment"
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/secrets"
 )
 
@@ -154,7 +155,7 @@ func checkNewIdentity(x *engine.Ctx) error {
 		x.UI.Note(x.Value("branch") + " has no enrollment record, so its deploy keys are taken as new")
 		return nil
 	}
-	was, err := secrets.ParseEnrollment(doc.Stdout)
+	was, err := enrollment.Parse(doc.Stdout)
 	if err != nil {
 		return fmt.Errorf("enroll on %s: %w", x.Value("branch"), err)
 	}
@@ -247,7 +248,7 @@ func retireDeployKeys(x *engine.Ctx) error {
 	if err != nil {
 		return nil
 	}
-	if e, err := secrets.ParseEnrollment(doc.Stdout); err == nil && e.DeployKey == "" && e.ConfigKey == "" {
+	if e, err := enrollment.Parse(doc.Stdout); err == nil && e.DeployKey == "" && e.ConfigKey == "" {
 		x.Values["retire_keys"] = "false"
 		x.UI.OK("its enrollment record names no deploy keys: there are none to delete")
 	}

@@ -12,6 +12,7 @@ import (
 
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/agekey"
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/engine"
+	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/enrollment"
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/fleetmgr"
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/secrets"
 )
@@ -510,13 +511,14 @@ func takeNewHostEnrollment(x *engine.Ctx) error {
 	if err := takeEnrollSum(x, string(doc)); err != nil {
 		return err
 	}
-	e, err := secrets.ParseEnrollment(string(doc))
+	e, err := enrollment.Parse(string(doc))
 	if err != nil {
 		return err
 	}
+	if err := e.CheckVersion(); err != nil {
+		return err
+	}
 	switch {
-	case e.Version != "1":
-		return fmt.Errorf("unsupported enrollment file version '%s'", e.Version)
 	case e.Host != x.Value("host"):
 		return fmt.Errorf("%s is the enrollment file of '%s', not of %s", from, e.Host, x.Value("host"))
 	case !strings.HasPrefix(e.AgeRecipient, "age1"):
@@ -527,7 +529,7 @@ func takeNewHostEnrollment(x *engine.Ctx) error {
 		return errors.New("the enrollment file lists no deploy key, which a host that fetches from the forge fetches its secrets with: " +
 			"the installer made none, as for a host that takes deliveries; run this again without --forge, or install it again from the line this run printed")
 	}
-	if err := secrets.CheckBundleRecipient(e.BundleRecipient, e.AgeRecipient); err != nil {
+	if err := e.CheckBundleRecipient(); err != nil {
 		return err
 	}
 	address := x.Value("imp_address")

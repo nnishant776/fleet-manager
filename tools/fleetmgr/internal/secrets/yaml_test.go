@@ -32,58 +32,6 @@ sops:
     version: 3.12.2
 `
 
-func TestParseEnrollment(t *testing.T) {
-	for name, c := range map[string]struct {
-		doc  string
-		want Enrollment
-	}{
-		"a host's": {
-			"version: 1\nhost: pi\ncreated: 2026-10-18T00:00:00Z\nage_recipient: age1abc\n" +
-				"secrets_deploy_pubkey: ssh-ed25519 AAAA fleet-secrets@pi\nconfig_deploy_pubkey: ssh-ed25519 BBBB fleet-config@pi\n",
-			Enrollment{Version: "1", Host: "pi", AgeRecipient: "age1abc", DeployKey: "ssh-ed25519 AAAA fleet-secrets@pi", ConfigKey: "ssh-ed25519 BBBB fleet-config@pi"},
-		},
-		"a host's with a bundle key": {
-			"version: 1\nhost: pi\nage_recipient: age1pq1abc\nbundle_recipient: age1pq1def\nsecrets_deploy_pubkey: ssh-ed25519 AAAA fleet-secrets@pi\n",
-			Enrollment{Version: "1", Host: "pi", AgeRecipient: "age1pq1abc", BundleRecipient: "age1pq1def", DeployKey: "ssh-ed25519 AAAA fleet-secrets@pi"},
-		},
-		"a host's from before the keys were renamed": {
-			"version: 1\nhost: pi\nage_recipient: age1abc\ndeploy_pubkey: ssh-ed25519 AAAA fleet-deploy@pi\n",
-			Enrollment{Version: "1", Host: "pi", AgeRecipient: "age1abc", DeployKey: "ssh-ed25519 AAAA fleet-deploy@pi"},
-		},
-		"the new key wins over the old": {
-			"version: 1\nhost: pi\nsecrets_deploy_pubkey: ssh-ed25519 NEW\ndeploy_pubkey: ssh-ed25519 OLD\n",
-			Enrollment{Version: "1", Host: "pi", DeployKey: "ssh-ed25519 NEW"},
-		},
-		"a null new key falls back to the old": {
-			"version: 1\nsecrets_deploy_pubkey: ~\ndeploy_pubkey: ssh-ed25519 OLD\n",
-			Enrollment{Version: "1", DeployKey: "ssh-ed25519 OLD"},
-		},
-		"a user's": {
-			"version: 1\nuser: dave\nage_recipient: age1dave\nsigning_key: ssh-ed25519 CCCC dave fleet signing\n",
-			Enrollment{Version: "1", User: "dave", AgeRecipient: "age1dave", SigningKey: "ssh-ed25519 CCCC dave fleet signing"},
-		},
-		"a quoted version": {`version: "1"`, Enrollment{Version: "1"}},
-		"a null field":     {"version: 1\nconfig_deploy_pubkey: null\n", Enrollment{Version: "1"}},
-		"an empty file":    {"", Enrollment{}},
-	} {
-		got, err := ParseEnrollment(c.doc)
-		if err != nil {
-			t.Errorf("%s: %v", name, err)
-		} else if got != c.want {
-			t.Errorf("%s: got %+v, want %+v", name, got, c.want)
-		}
-	}
-	for name, doc := range map[string]string{
-		"not YAML":           "version: [1\n",
-		"not a mapping":      "just some text\n",
-		"a list for a value": "version: 1\nage_recipient: [age1a, age1b]\n",
-	} {
-		if e, err := ParseEnrollment(doc); err == nil {
-			t.Errorf("%s: read as %+v", name, e)
-		}
-	}
-}
-
 func TestRecipientsIn(t *testing.T) {
 	got, err := RecipientsIn(hostFile)
 	if err != nil || !slices.Equal(got, []string{"age1host", "age1recovery"}) {

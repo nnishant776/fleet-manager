@@ -14,6 +14,7 @@ import (
 	"strings"
 
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/engine"
+	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/enrollment"
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/fleetmgr"
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/secrets"
 )
@@ -697,11 +698,11 @@ func copyEnrollmentWith(x *engine.Ctx, on func(string) *engine.Command) error {
 	x.Values["from"] = path
 	x.Values["enroll-sha256"] = remote
 	x.Values["enroll_doc"] = doc
-	e, err := secrets.ParseEnrollment(doc)
+	e, err := enrollment.Parse(doc)
 	if err != nil {
 		return fmt.Errorf("from the host: %w", err)
 	}
-	if err := secrets.CheckBundleRecipient(e.BundleRecipient, e.AgeRecipient); err != nil {
+	if err := e.CheckBundleRecipient(); err != nil {
 		return fmt.Errorf("from the host: %w", err)
 	}
 	if e.BundleRecipient == "" {

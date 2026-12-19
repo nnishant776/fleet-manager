@@ -25,6 +25,7 @@ import (
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/agekey"
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/delivery"
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/engine"
+	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/enrollment"
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/fleetmgr"
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/gitrepo"
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/secrets"
@@ -415,7 +416,7 @@ func (self *deliveryRun) readHostSecrets(h *deliveryHost) error {
 	if err != nil {
 		return err
 	}
-	e, err := secrets.ParseEnrollment(doc)
+	e, err := enrollment.Parse(doc)
 	if err != nil {
 		return err
 	}
@@ -435,7 +436,7 @@ func (self *deliveryRun) readHostSecrets(h *deliveryHost) error {
 		return fmt.Errorf("the recipient of enroll on host/%s, %s, is not one hosts/%s.yaml is encrypted to: re-key or re-enroll the host first",
 			h.name, agekey.Short(e.AgeRecipient), h.name)
 	}
-	if err := secrets.CheckBundleRecipient(e.BundleRecipient, e.AgeRecipient); err != nil {
+	if err := e.CheckBundleRecipient(); err != nil {
 		return fmt.Errorf("enroll on host/%s of the secrets: %w", h.name, err)
 	}
 	if e.BundleRecipient == "" {

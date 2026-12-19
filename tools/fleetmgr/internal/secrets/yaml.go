@@ -2,7 +2,6 @@ package secrets
 
 import (
 	"errors"
-	"fmt"
 
 	"go.yaml.in/yaml/v3"
 
@@ -13,57 +12,6 @@ import (
 // and the clear parts of sops files, which are their keys, their nesting and
 // the recipients in their metadata (sops encrypts the values only). They are
 // read with yamlx, as they are written.
-
-// Enrollment is what an enrollment file says: a host's, which
-// fleetmgr-secrets-sync init writes, or a user's, which fleetmgr user init
-// writes. A field the file does not have is empty.
-type Enrollment struct {
-	Version, Host, User, AgeRecipient string
-	// BundleRecipient is bundle_recipient, the public half of the host's
-	// bundle key, which delivery bundles are sealed to; files written before
-	// hosts had one lack it.
-	BundleRecipient string
-	// DeployKey is secrets_deploy_pubkey, or deploy_pubkey in a file
-	// written before the keys were renamed.
-	DeployKey string
-	// ConfigKey is config_deploy_pubkey, which files written before hosts
-	// had a configuration key lack.
-	ConfigKey  string
-	SigningKey string
-}
-
-// ParseEnrollment reads an enrollment file. It checks only that the file is
-// one; whether its fields hold what they should is for the caller to check.
-func ParseEnrollment(doc string) (Enrollment, error) {
-	m, err := yamlx.Root(doc)
-	if err != nil {
-		return Enrollment{}, fmt.Errorf("the enrollment file: %w", err)
-	}
-	var e Enrollment
-	for _, f := range []struct {
-		key string
-		to  *string
-	}{
-		{"version", &e.Version}, {"host", &e.Host}, {"user", &e.User}, {"age_recipient", &e.AgeRecipient},
-		{"bundle_recipient", &e.BundleRecipient},
-		{"config_deploy_pubkey", &e.ConfigKey}, {"signing_key", &e.SigningKey},
-	} {
-		if *f.to, _, err = yamlx.Text(yamlx.Get(m, f.key), f.key); err != nil {
-			return Enrollment{}, fmt.Errorf("the enrollment file: %w", err)
-		}
-	}
-	for _, key := range []string{"secrets_deploy_pubkey", "deploy_pubkey"} {
-		v, present, err := yamlx.Text(yamlx.Get(m, key), key)
-		if err != nil {
-			return Enrollment{}, fmt.Errorf("the enrollment file: %w", err)
-		}
-		if present {
-			e.DeployKey = v
-			break
-		}
-	}
-	return e, nil
-}
 
 // RecipientsIn are the age recipients a sops file is encrypted to, from its
 // metadata (.sops.age[].recipient), in the order the file lists them.

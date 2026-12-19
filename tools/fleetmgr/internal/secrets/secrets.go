@@ -25,6 +25,7 @@ import (
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/agekey"
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/appdirs"
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/engine"
+	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/enrollment"
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/fleetmgr"
 )
 
@@ -127,26 +128,6 @@ func RequirePostQuantum(recipient, how string) error {
 	}
 	return fmt.Errorf("the enrollment file names a classic age key, %s; a new enrollment needs a post-quantum one, age1pq1…: %s",
 		agekey.Short(recipient), how)
-}
-
-// CheckBundleRecipient checks the bundle_recipient of an enrollment file
-// against its age_recipient: when there is one, it is an age recipient, a
-// post-quantum one, and not the host's own. A file without one passes, as
-// files written before hosts had a bundle key do.
-func CheckBundleRecipient(bundle, age string) error {
-	if bundle == "" {
-		return nil
-	}
-	if !agekey.Valid(bundle) {
-		return errors.New("malformed bundle_recipient in the enrollment file")
-	}
-	if !agekey.PostQuantum(bundle) {
-		return fmt.Errorf("the enrollment file names a classic bundle key, %s; a bundle key is post-quantum, age1pq1…", agekey.Short(bundle))
-	}
-	if bundle == age {
-		return errors.New("bundle_recipient in the enrollment file is the same as age_recipient; the bundle key is a key of its own")
-	}
-	return nil
 }
 
 // ReadRecoveryRecipient reads the cached recovery recipient, one age1… line.
@@ -396,7 +377,7 @@ func RecordUpdate(x *engine.Ctx, ref string) (bool, error) {
 		x.UI.Note(ref + " has no enrollment record; the file's becomes its record")
 		return true, nil
 	}
-	was, err := ParseEnrollment(doc.Stdout)
+	was, err := enrollment.Parse(doc.Stdout)
 	if err != nil {
 		return false, fmt.Errorf("enroll on %s: %w", ref, err)
 	}
@@ -601,35 +582,22 @@ func ReadEnrollment() engine.Step {
 				return err
 			}
 			x.Values["enrollment"] = string(doc)
-			e, err := ParseEnrollment(string(doc))
+			e, err := enrollment.Parse(string(doc))
 			if err != nil {
 				return err
 			}
-			if e.Version != "1" {
-				return fmt.Errorf("unsupported enrollment file version '%s'", e.Version)
+			if err := e.CheckVersion(); err != nil {
+				return err
 			}
 			if e.Host != x.Value("host") {
 				return fmt.Errorf("enrollment file is for host '%s', not '%s'", e.Host, x.Value("host"))
 			}
+			for _, check := range []func() error{e.CheckRecipient, e.CheckKeys, e.CheckBundleRecipient} {
+				if err := check(); err != nil {
+					return err
+				}
+			}
 			r := e.AgeRecipient
-			if !strings.HasPrefix(r, "age1") || len(r) == 4 || strings.IndexFunc(r[4:], func(c rune) bool {
-				return !(c >= '0' && c <= '9' || c >= 'a' && c <= 'z')
-			}) >= 0 {
-				return errors.New("malformed age_recipient in the enrollment file")
-			}
-			// Absent from the file of a host without deploy keys, as one that
-			// takes deliveries.
-			if e.DeployKey != "" && !strings.HasPrefix(e.DeployKey, "ssh-ed25519 ") {
-				return errors.New("secrets_deploy_pubkey in the enrollment file is not an ssh-ed25519 key")
-			}
-			// Absent from files written before hosts had a configuration key,
-			// and from a host's without deploy keys.
-			if e.ConfigKey != "" && !strings.HasPrefix(e.ConfigKey, "ssh-ed25519 ") {
-				return errors.New("config_deploy_pubkey in the enrollment file is not an ssh-ed25519 key")
-			}
-			if err := CheckBundleRecipient(e.BundleRecipient, r); err != nil {
-				return err
-			}
 			x.Values["recipient"], x.Values["deploy_key"], x.Values["config_key"] = r, e.DeployKey, e.ConfigKey
 			x.Values["bundle_recipient"] = e.BundleRecipient
 			x.UI.OK("for " + e.Host + ", recipient " + agekey.Short(r))

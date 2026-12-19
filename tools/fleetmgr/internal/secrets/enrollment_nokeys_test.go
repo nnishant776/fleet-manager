@@ -14,16 +14,6 @@ import (
 
 const noKeysDoc = "version: 1\nhost: pi\nage_recipient: age1abc\nbundle_recipient: age1pq1def\n"
 
-func TestParseEnrollmentOfAHostWithoutDeployKeys(t *testing.T) {
-	e, err := ParseEnrollment(noKeysDoc)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if e.DeployKey != "" || e.ConfigKey != "" {
-		t.Errorf("deploy keys %q and %q from a file with none", e.DeployKey, e.ConfigKey)
-	}
-}
-
 func readEnrollmentOf(t *testing.T, doc string) (error, *engine.Ctx, string) {
 	t.Helper()
 	file := filepath.Join(t.TempDir(), "pi.enroll")

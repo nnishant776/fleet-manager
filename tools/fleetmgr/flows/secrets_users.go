@@ -12,6 +12,7 @@ import (
 
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/agekey"
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/engine"
+	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/enrollment"
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/secrets"
 )
 
@@ -168,19 +169,19 @@ func readUserEnrollment(x *engine.Ctx) error {
 		return err
 	}
 	x.Values["enrollment"] = string(doc)
-	e, err := secrets.ParseEnrollment(string(doc))
+	e, err := enrollment.Parse(string(doc))
 	if err != nil {
 		return err
 	}
 	user, recipient, key := e.User, e.AgeRecipient, e.SigningKey
-	if e.Version != "1" {
-		return fmt.Errorf("unsupported enrollment file version '%s'", e.Version)
+	if err := e.CheckVersion(); err != nil {
+		return err
 	}
 	if user != x.Value("user") {
 		return fmt.Errorf("enrollment file is for user '%s', not '%s'", user, x.Value("user"))
 	}
-	if !agekey.Valid(recipient) {
-		return errors.New("malformed age_recipient in the enrollment file")
+	if err := e.CheckRecipient(); err != nil {
+		return err
 	}
 	if key == "" || strings.ContainsAny(key, "\r\n") {
 		return errors.New("signing_key in the enrollment file is not one SSH public key line")
@@ -210,7 +211,7 @@ func lookUpUserBranch(x *engine.Ctx) error {
 	if err != nil {
 		return fmt.Errorf("%s has no enroll file", ref)
 	}
-	old, err := secrets.ParseEnrollment(doc.Stdout)
+	old, err := enrollment.Parse(doc.Stdout)
 	if err != nil {
 		return fmt.Errorf("%s:enroll: %w", ref, err)
 	}
