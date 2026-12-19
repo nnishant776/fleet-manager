@@ -1,7 +1,6 @@
 package flows
 
 import (
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -46,15 +45,14 @@ type userHostPlan struct {
 	UserFile  bool   // user/<user> holds it
 }
 
-// loadPlan is the plan the planning step kept; none when it kept none.
-func loadPlan(x *engine.Ctx) ([]userHostPlan, error) {
-	var plan []userHostPlan
-	if raw := x.Value("plan"); raw != "" {
-		if err := json.Unmarshal([]byte(raw), &plan); err != nil {
-			return nil, fmt.Errorf("the plan this run worked out cannot be read: %w", err)
-		}
-	}
-	return plan, nil
+// secretsUsers is what a run of user-enroll or user-retire finds, step by
+// step: each step is a method, and what one finds for the steps after it is a
+// field.
+type secretsUsers struct {
+	signingKey   string         // the user's signing key, from their enrollment file
+	known        bool           // user/<user> holds this very identity already
+	plan         []userHostPlan // the hosts to work on, and what is left to do on each
+	listingHosts []string       // user-retire: the hosts that list the user
 }
 
 func userFilePath(user, host string) string { return "users/" + user + "/" + host + ".yaml" }
@@ -89,30 +87,30 @@ var SecretsUserEnroll = &engine.Flow{
 		{
 			Title: "Read the enrollment file",
 			Why:   "It holds the user's two public keys: the age recipient their files are encrypted to, and the key their commits are signed with.",
-			Do:    engine.Func(readUserEnrollment),
+			Do:    engine.Func(engine.Method((*secretsUsers).readUserEnrollment)),
 		},
 		{
 			Title: "Look up user/{{.user}}",
 			Why:   "A user's branch is user/<name>; a user that has one is enrolled. The same identity again changes nothing there; another identity is re-keyed, not enrolled over.",
-			Do:    engine.Func(lookUpUserBranch),
+			Do:    engine.Func(engine.Method((*secretsUsers).lookUpUserBranch)),
 		},
 		secrets.Unlock(),
 		{
 			Title: "Find the hosts and what is left to do on them",
 			Why: "Every host whose branch holds a file of {{.user}}'s, and each --host. The lists in their files are encrypted, so this needs your recovery identity. " +
 				"A host that lists the user with another identity stops the run.",
-			Do: engine.Func(planUserHosts),
+			Do: engine.Func(engine.Method((*secretsUsers).planUserHosts)),
 		},
 		secrets.Unless(engine.Step{
 			Title: "Write user/{{.user}}",
 			Why: "In a temporary worktree: the enrollment file as given, and for each host the user's file, re-encrypted with the user's recipient added when the host's branch had one " +
 				"and new and empty when it had none. Then one commit.",
-			Do: engine.Func(writeUserBranch),
+			Do: engine.Func(engine.Method((*secretsUsers).writeUserBranch)),
 		}),
 		secrets.Unless(engine.Step{
 			Title: "List {{.user}} on the hosts and take their files off the hosts' branches",
 			Why:   "In a temporary worktree of each host's branch: users.<user> in hosts/<host>.yaml, which is encrypted, and the file removed. One commit per host.",
-			Do:    engine.Func(listOnHosts),
+			Do:    engine.Func(engine.Method((*secretsUsers).listOnHosts)),
 		}),
 		secrets.Unless(engine.Step{
 			Title: "Push user/{{.user}}",
@@ -155,8 +153,8 @@ var SecretsUserEnroll = &engine.Flow{
 }
 
 // readUserEnrollment reads and checks the user's enrollment file, and keeps
-// it, their age recipient and their signing key as values.
-func readUserEnrollment(x *engine.Ctx) error {
+// it, their age recipient and their signing key.
+func (self *secretsUsers) readUserEnrollment(x *engine.Ctx) error {
 	var doc []byte
 	var err error
 	if from := x.Value("from"); from == "-" {
@@ -190,14 +188,14 @@ func readUserEnrollment(x *engine.Ctx) error {
 	if _, err := engine.Cmd("ssh-keygen", "-l", "-f", "/dev/stdin").Stdin(key).StdinNote("the key").RunQuiet(x); err != nil {
 		return errors.New("signing_key in the enrollment file is not an SSH public key: " + key)
 	}
-	x.Values["user_recipient"], x.Values["signing_key"] = recipient, key
+	x.Values["user_recipient"], self.signingKey = recipient, key
 	x.UI.OK("for " + user + ", recipient " + agekey.Short(recipient))
 	return nil
 }
 
 // lookUpUserBranch finds user/<user>; a branch that holds this very identity
-// sets the value known, one that holds another stops the run.
-func lookUpUserBranch(x *engine.Ctx) error {
+// sets known, one that holds another stops the run.
+func (self *secretsUsers) lookUpUserBranch(x *engine.Ctx) error {
 	user := x.Value("user")
 	ref := secrets.UserBranchRef(x, user)
 	x.Values["user_ref"] = ref
@@ -205,7 +203,7 @@ func lookUpUserBranch(x *engine.Ctx) error {
 		x.UI.OK("user/" + user + " does not exist yet")
 		return nil
 	}
-	if err := secrets.VerifyUserTip(x, ref, user, x.Value("signing_key")); err != nil {
+	if err := secrets.VerifyUserTip(x, ref, user, self.signingKey); err != nil {
 		return err
 	}
 	doc, err := repoGit("show", ref+":enroll").RunQuiet(x)
@@ -216,19 +214,19 @@ func lookUpUserBranch(x *engine.Ctx) error {
 	if err != nil {
 		return fmt.Errorf("%s:enroll: %w", ref, err)
 	}
-	if old.AgeRecipient != x.Value("user_recipient") || old.SigningKey != x.Value("signing_key") {
+	if old.AgeRecipient != x.Value("user_recipient") || old.SigningKey != self.signingKey {
 		return fmt.Errorf("user '%s' is already enrolled with another identity", user)
 	}
-	x.Values["known"] = "true"
+	self.known = true
 	x.UI.OK(ref + " holds this identity already")
 	return nil
 }
 
 // planUserHosts works out the hosts and what is to be done on each, keeps it
-// as the value plan, and sets done when there is nothing to do at all.
-func planUserHosts(x *engine.Ctx) error {
+// as plan, and sets done when there is nothing to do at all.
+func (self *secretsUsers) planUserHosts(x *engine.Ctx) error {
 	user, uref := x.Value("user"), x.Value("user_ref")
-	id := secrets.Identity{AgeRecipient: x.Value("user_recipient"), SigningKey: x.Value("signing_key")}
+	id := secrets.Identity{AgeRecipient: x.Value("user_recipient"), SigningKey: self.signingKey}
 	names, err := enrolledHosts(x)
 	if err != nil {
 		return err
@@ -289,9 +287,8 @@ func planUserHosts(x *engine.Ctx) error {
 		}
 		x.UI.OK(h + ": " + strings.Join(todo, ", "))
 	}
-	raw, _ := json.Marshal(plan)
-	x.Values["plan"] = string(raw)
-	if x.Value("known") == "true" && len(plan) == 0 {
+	self.plan = plan
+	if self.known && len(plan) == 0 {
 		x.Values["done"] = "true"
 		x.UI.OK(user + " is enrolled on every host already; nothing to do")
 		return nil
@@ -309,14 +306,10 @@ func planUserHosts(x *engine.Ctx) error {
 
 // writeUserBranch makes the commit on user/<user>: the enrollment file, and
 // the user's file for each host that lacks one there.
-func writeUserBranch(x *engine.Ctx) error {
+func (self *secretsUsers) writeUserBranch(x *engine.Ctx) error {
 	user := x.Value("user")
-	plan, err := loadPlan(x)
-	if err != nil {
-		return err
-	}
-	known := x.Value("known") == "true"
-	need := !known
+	plan := self.plan
+	need := !self.known
 	for _, e := range plan {
 		need = need || !e.UserFile
 	}
@@ -331,7 +324,7 @@ func writeUserBranch(x *engine.Ctx) error {
 	}
 	x.Values["work"] = dir
 	var add []string
-	if !known {
+	if !self.known {
 		if !x.Options.DryRun {
 			if err := os.WriteFile(filepath.Join(dir, "enroll"), []byte(strings.TrimRight(x.Value("enrollment"), "\n")+"\n"), 0o644); err != nil {
 				return err
@@ -415,14 +408,10 @@ func moveUserFile(x *engine.Ctx, e userHostPlan, rel string) error {
 
 // listOnHosts commits, on each host's branch that needs it, the user in the
 // host's file and the removal of the user's file.
-func listOnHosts(x *engine.Ctx) error {
+func (self *secretsUsers) listOnHosts(x *engine.Ctx) error {
 	user := x.Value("user")
-	plan, err := loadPlan(x)
-	if err != nil {
-		return err
-	}
 	var committed []string
-	for _, e := range plan {
+	for _, e := range self.plan {
 		if e.Listed && !e.HasFile {
 			continue
 		}
@@ -433,7 +422,7 @@ func listOnHosts(x *engine.Ctx) error {
 		}
 		x.Values["work"] = dir
 		if !e.Listed {
-			x.Values["user_json"] = `{"age_recipient":` + secrets.JSON(x.Value("user_recipient")) + `,"signing_key":` + secrets.JSON(x.Value("signing_key")) + `}`
+			x.Values["user_json"] = `{"age_recipient":` + secrets.JSON(x.Value("user_recipient")) + `,"signing_key":` + secrets.JSON(self.signingKey) + `}`
 			if _, err := secrets.SetAt(file, `["users"]["`+user+`"]`, "user_json", "the user's identity").Run(x); err != nil {
 				return err
 			}
@@ -483,12 +472,12 @@ var SecretsUserRetire = &engine.Flow{
 		{
 			Title: "Find the hosts that list {{.user}}",
 			Why:   "The hosts whose file has users.<user>. The keys of an encrypted file are in clear, so the list is read as it is in git.",
-			Do:    engine.Func(findListingHosts),
+			Do:    engine.Func(engine.Method((*secretsUsers).findListingHosts)),
 		},
 		{
 			Title: "Remove {{.user}} from their files",
 			Why:   "In a temporary worktree of each host's branch: users.<user> removed from hosts/<host>.yaml, which sops does with your recovery identity. One commit per host. From the next sync on the host takes the user's files from its own branch again, if it has any.",
-			Do:    engine.Func(unlistOnHosts),
+			Do:    engine.Func(engine.Method((*secretsUsers).unlistOnHosts)),
 		},
 		{
 			Title: "Push the hosts' branches",
@@ -558,9 +547,9 @@ var SecretsUserRetire = &engine.Flow{
 	},
 }
 
-// findListingHosts keeps the hosts that list the user as the value
-// listing_hosts, one per line, and the user's branch as user_ref.
-func findListingHosts(x *engine.Ctx) error {
+// findListingHosts keeps the hosts that list the user as
+// listingHosts, and the user's branch as user_ref.
+func (self *secretsUsers) findListingHosts(x *engine.Ctx) error {
 	user := x.Value("user")
 	names, err := enrolledHosts(x)
 	if err != nil {
@@ -579,7 +568,7 @@ func findListingHosts(x *engine.Ctx) error {
 			hosts = append(hosts, h)
 		}
 	}
-	x.Values["listing_hosts"] = strings.Join(hosts, "\n")
+	self.listingHosts = hosts
 	x.Values["user_ref"] = secrets.UserBranchRef(x, user)
 	if len(hosts) == 0 {
 		x.UI.OK("no host lists " + user)
@@ -591,10 +580,10 @@ func findListingHosts(x *engine.Ctx) error {
 
 // unlistOnHosts commits, on the branch of each host that lists the user, the
 // removal of users.<user>.
-func unlistOnHosts(x *engine.Ctx) error {
+func (self *secretsUsers) unlistOnHosts(x *engine.Ctx) error {
 	user := x.Value("user")
 	var committed []string
-	for _, h := range strings.Fields(x.Value("listing_hosts")) {
+	for _, h := range self.listingHosts {
 		branch, file := "host/"+h, "hosts/"+h+".yaml"
 		dir, err := secrets.WorktreeAt(x, branch, secrets.BranchRef(x, h))
 		if err != nil {

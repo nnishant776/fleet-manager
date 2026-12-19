@@ -559,20 +559,3 @@ func rotateFile(s engine.Spec, stranger bool) {
 	}
 	_ = os.WriteFile(path, []byte(sopsFile(ownerOf(string(old)), []string{"password"}, got...)), 0o644)
 }
-
-// A missing plan is an empty one; a damaged one stops the run, rather than
-// leaving the later steps with nothing to do.
-func TestLoadPlanTellsADamagedPlanFromNone(t *testing.T) {
-	x := &engine.Ctx{Values: map[string]string{}}
-	if plan, err := loadPlan(x); err != nil || plan != nil {
-		t.Fatalf("no plan: %v, %v", plan, err)
-	}
-	x.Values["plan"] = `[{"Name":"laptop1","Listed":true}]`
-	if plan, err := loadPlan(x); err != nil || len(plan) != 1 || plan[0].Name != "laptop1" || !plan[0].Listed {
-		t.Fatalf("a plan: %v, %v", plan, err)
-	}
-	x.Values["plan"] = `[{"Name":`
-	if _, err := loadPlan(x); err == nil {
-		t.Fatal("a damaged plan was taken as an empty one")
-	}
-}
