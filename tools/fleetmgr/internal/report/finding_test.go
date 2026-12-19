@@ -12,10 +12,10 @@ type lines struct {
 	got []string
 }
 
-func (self *lines) OK(s string)   { self.got = append(self.got, "ok: "+s) }
-func (self *lines) Fail(s string) { self.got = append(self.got, "fail: "+s) }
-func (self *lines) Skip(s string) { self.got = append(self.got, "skip: "+s) }
-func (self *lines) Note(s string) { self.got = append(self.got, "note: "+s) }
+func (self *lines) OK(s string)          { self.got = append(self.got, "ok: "+s) }
+func (self *lines) Fail(s string)        { self.got = append(self.got, "fail: "+s) }
+func (self *lines) Skip(s string)        { self.got = append(self.got, "skip: "+s) }
+func (self *lines) Note(s string)        { self.got = append(self.got, "note: "+s) }
 func (self *lines) Bind(context.Context) {}
 
 func TestShowPutsEachFindingOnItsLine(t *testing.T) {
