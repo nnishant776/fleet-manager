@@ -39,6 +39,7 @@ var layers = map[string]int{
 	"internal/remote":     1,
 	"internal/gitrepo":    1,
 	"internal/enrollment": 1,
+	"internal/trust":      1,
 
 	"internal/cli":     2,
 	"internal/runbook": 2,

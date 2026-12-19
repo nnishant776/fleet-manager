@@ -11,6 +11,7 @@ import (
 
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/engine"
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/fleetmgr"
+	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/trust"
 )
 
 // prepRecord is the commit trusted on fleet-manager's main in the prep tests.
@@ -25,7 +26,7 @@ func prepCheckout(t *testing.T, fm string) string {
 	trustCopies(t, "git@github.com:example-org/inventory.git", fleetmgr.UpstreamURL)
 	// The commit you trusted last on fleet-manager's main, which the pin is
 	// checked against.
-	if err := fleetmgr.WriteTrusted(fleetmgr.UpstreamURL, "main", prepRecord); err != nil {
+	if err := trust.WriteTrusted(fleetmgr.UpstreamURL, "main", prepRecord); err != nil {
 		t.Fatal(err)
 	}
 	dir := t.TempDir()

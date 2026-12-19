@@ -8,6 +8,7 @@ import (
 
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/engine"
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/fleetmgr"
+	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/trust"
 )
 
 func TestWhatOfAnEtcNixosIsTheHostsOwnDependsOnWhatItIs(t *testing.T) {
@@ -271,8 +272,8 @@ func TestTheFleetManagerHostAMachineRunsIsFoundAtItsCommit(t *testing.T) {
 	run := func(t *testing.T, ancestor bool) machineFacts {
 		t.Helper()
 		t.Setenv("XDG_STATE_HOME", t.TempDir())
-		p, _ := fleetmgr.SignersCopy(fleetmgr.UpstreamURL)
-		if err := fleetmgr.WriteSignersCopy(p, []byte("me@test ssh-ed25519 AAAA\n")); err != nil {
+		p, _ := trust.SignersCopy(fleetmgr.UpstreamURL)
+		if err := trust.WriteSignersCopy(p, []byte("me@test ssh-ed25519 AAAA\n")); err != nil {
 			t.Fatal(err)
 		}
 		x := adoptCtx(func(cmd string) (engine.Result, error) {

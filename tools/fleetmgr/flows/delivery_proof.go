@@ -20,6 +20,7 @@ import (
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/engine"
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/fleetmgr"
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/secrets"
+	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/trust"
 )
 
 // deregisterWithInput is --deregister-with, the counterpart of
@@ -230,7 +231,7 @@ func manifestTag(x *engine.Ctx) (*delivery.Tag, error) {
 	}
 	r := &deliveryRun{x: x, flake: flake}
 	if origin, err := fleetmgr.OriginOf(x, flake); err == nil {
-		if p, _, err := fleetmgr.TrustedSigners(origin); err == nil {
+		if p, _, err := trust.Signers(origin); err == nil {
 			r.signers = p
 		}
 	}

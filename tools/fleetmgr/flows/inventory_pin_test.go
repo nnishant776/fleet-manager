@@ -11,6 +11,7 @@ import (
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/engine"
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/fleetmgr"
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/gitrepo"
+	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/trust"
 )
 
 const (
@@ -58,7 +59,7 @@ func newPinEnv(t *testing.T, lockURL string) *pinEnv {
 	}
 	// The keys you trust for the inventory, and for fleet-manager.
 	for _, address := range []string{invAddress, fleetmgr.UpstreamURL} {
-		p, err := fleetmgr.SignersCopy(address)
+		p, err := trust.SignersCopy(address)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -74,7 +75,7 @@ func newPinEnv(t *testing.T, lockURL string) *pinEnv {
 
 // withFleetManager names fleet-manager's clone and makes its folder.
 func (self *pinEnv) withFleetManager() {
-	id, _ := fleetmgr.RepoID(fleetmgr.UpstreamURL)
+	id, _ := trust.RepoID(fleetmgr.UpstreamURL)
 	if err := fleetmgr.SetName("fleet-manager", id); err != nil {
 		self.t.Fatal(err)
 	}
@@ -287,7 +288,7 @@ func TestInventoryPinRefusesAMainOffTheTrustedLine(t *testing.T) {
 	e := newPinEnv(t, fleetmgr.UpstreamURL)
 	e.withFleetManager()
 	rec := "5555555555555555555555555555555555555555"
-	if err := fleetmgr.WriteTrusted(fleetmgr.UpstreamURL, "main", rec); err != nil {
+	if err := trust.WriteTrusted(fleetmgr.UpstreamURL, "main", rec); err != nil {
 		t.Fatal(err)
 	}
 	// The record is not before main's newest commit.
@@ -575,7 +576,7 @@ func (self *fmFake) verify(t *testing.T, rec, pin, base string) (error, string) 
 	trustCopies(t, fleetmgr.UpstreamURL)
 	t.Setenv("XDG_DATA_HOME", t.TempDir())
 	if rec != "" {
-		if err := fleetmgr.WriteTrusted(fleetmgr.UpstreamURL, "main", rec); err != nil {
+		if err := trust.WriteTrusted(fleetmgr.UpstreamURL, "main", rec); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -732,13 +733,13 @@ func TestVerifyFleetManagerPinWithRealGit(t *testing.T) {
 	c3 := commit("three", true)
 	c4 := commit("four", true)
 	w.git(work, "push", "-q", "origin", "main")
-	id, _ := fleetmgr.RepoID(fleetmgr.UpstreamURL)
+	id, _ := trust.RepoID(fleetmgr.UpstreamURL)
 	clone, _ := fleetmgr.ClonePathOfID(id)
 	if out, err := exec.Command("git", "clone", "-q", "file://"+bare, clone).CombinedOutput(); err != nil {
 		t.Fatalf("%v\n%s", err, out)
 	}
-	p, _ := fleetmgr.SignersCopy(fleetmgr.UpstreamURL)
-	if err := fleetmgr.WriteSignersCopy(p, []byte(w.pub)); err != nil {
+	p, _ := trust.SignersCopy(fleetmgr.UpstreamURL)
+	if err := trust.WriteSignersCopy(p, []byte(w.pub)); err != nil {
 		t.Fatal(err)
 	}
 	verify := func(pin, base string) (error, string) {
@@ -748,7 +749,7 @@ func TestVerifyFleetManagerPinWithRealGit(t *testing.T) {
 		return err, w.out.String()
 	}
 
-	if err := fleetmgr.WriteTrusted(fleetmgr.UpstreamURL, "main", c1); err != nil {
+	if err := trust.WriteTrusted(fleetmgr.UpstreamURL, "main", c1); err != nil {
 		t.Fatal(err)
 	}
 	err, _ := verify(c4, "")
@@ -1022,7 +1023,7 @@ func TestInventoryPinPublishSyncAddsTheSyncStep(t *testing.T) {
 	e := newPinEnv(t, fleetmgr.UpstreamURL)
 	e.withFleetManager()
 	// This machine trusts the pin the inventory has now, from an earlier run.
-	if err := fleetmgr.WriteTrusted(fleetmgr.UpstreamURL, "main", pinOld); err != nil {
+	if err := trust.WriteTrusted(fleetmgr.UpstreamURL, "main", pinOld); err != nil {
 		t.Fatal(err)
 	}
 	x, fake, out := newFakeCtx(e.publishing(pinNew, false))

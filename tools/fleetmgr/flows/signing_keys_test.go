@@ -11,8 +11,8 @@ import (
 	"testing"
 
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/engine"
-	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/fleetmgr"
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/gitrepo"
+	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/trust"
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/ui"
 )
 
@@ -63,8 +63,8 @@ func newSigningWorld(t *testing.T) *signingWorld {
 		}
 	}
 	for _, a := range []string{w.invAddr, w.fmAddr} {
-		p, _ := fleetmgr.SignersCopy(a)
-		if err := fleetmgr.WriteSignersCopy(p, []byte(w.pub)); err != nil {
+		p, _ := trust.SignersCopy(a)
+		if err := trust.WriteSignersCopy(p, []byte(w.pub)); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -79,7 +79,7 @@ func newSigningWorld(t *testing.T) *signingWorld {
 }
 
 func (self *signingWorld) copyPath(address string) string {
-	p, _ := fleetmgr.SignersCopy(address)
+	p, _ := trust.SignersCopy(address)
 	return p
 }
 
@@ -278,7 +278,7 @@ func (self *signingWorld) mergeFleetManager(t *testing.T) {
 	branch := signersBranch(true, fingerprintOf(t, self.newKey+".pub"))
 	self.git(self.fm, "fetch", "-q", "origin")
 	self.git(self.fm, "push", "-q", "origin", "refs/remotes/origin/"+branch+":refs/heads/main")
-	if err := fleetmgr.WriteSignersCopy(self.copyPath(self.fmAddr), []byte(self.originFile(self.fm, "main", "fleet/allowed_signers"))); err != nil {
+	if err := trust.WriteSignersCopy(self.copyPath(self.fmAddr), []byte(self.originFile(self.fm, "main", "fleet/allowed_signers"))); err != nil {
 		t.Fatal(err)
 	}
 }

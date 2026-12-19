@@ -7,6 +7,7 @@ import (
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/engine"
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/fleetmgr"
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/gitrepo"
+	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/trust"
 )
 
 const (
@@ -28,7 +29,7 @@ func lockPinning(rev string) string {
 func publishRun(t *testing.T, hosts, mainLock, parentLock, sigs string) (error, *engine.Fake, string) {
 	t.Helper()
 	trustCopies(t, invAddress, fleetmgr.UpstreamURL)
-	if err := fleetmgr.WriteTrusted(fleetmgr.UpstreamURL, "main", pubOld); err != nil {
+	if err := trust.WriteTrusted(fleetmgr.UpstreamURL, "main", pubOld); err != nil {
 		t.Fatal(err)
 	}
 	x, fake, out := newFakeCtx(func(s engine.Spec) (engine.Result, error) {

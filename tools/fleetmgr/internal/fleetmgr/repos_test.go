@@ -11,6 +11,7 @@ import (
 
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/engine"
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/gitrepo"
+	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/trust"
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/ui"
 )
 
@@ -226,7 +227,7 @@ func (self *forge) detached() bool {
 
 func (self *forge) record(branch string) string {
 	self.t.Helper()
-	r, err := ReadTrusted(self.address, branch)
+	r, err := trust.ReadTrusted(self.address, branch)
 	if err != nil {
 		self.t.Fatal(err)
 	}

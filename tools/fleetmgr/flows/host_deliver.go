@@ -27,6 +27,7 @@ import (
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/engine"
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/fleetmgr"
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/gitrepo"
+	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/trust"
 )
 
 // HostDeliver signs, builds and uploads the delivery hosts' bundles.
@@ -260,11 +261,11 @@ func deliverCheckSource(x *engine.Ctx) error {
 		return err
 	}
 	r.origin = origin
-	path, _, err := fleetmgr.TrustedSigners(origin)
+	path, _, err := trust.Signers(origin)
 	switch {
 	case err == nil:
 		r.signers = path
-	case r.ci && errors.Is(err, fleetmgr.ErrNoSignersCopy):
+	case r.ci && errors.Is(err, trust.ErrNoSignersCopy):
 		// The job checked out main, which only the maintainer writes to, and
 		// runs the fleetmgr it pins: its keys are the ones the job trusts.
 		// Absolute: git takes a relative one from inside the repository.

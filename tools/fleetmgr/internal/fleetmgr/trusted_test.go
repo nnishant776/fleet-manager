@@ -3,13 +3,12 @@ package fleetmgr
 import (
 	"bytes"
 	"context"
-	"os"
 	"os/exec"
-	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/engine"
+	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/trust"
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/ui"
 )
 
@@ -62,60 +61,11 @@ func (self *gitRepo) check(branch, tip string) error {
 
 func record(t *testing.T, branch string) string {
 	t.Helper()
-	r, err := ReadTrusted(testOrigin, branch)
+	r, err := trust.ReadTrusted(testOrigin, branch)
 	if err != nil {
 		t.Fatal(err)
 	}
 	return r
-}
-
-func TestTrustedPathNestsABranchWithASlash(t *testing.T) {
-	t.Setenv("XDG_STATE_HOME", "/state")
-	for branch, want := range map[string]string{
-		"main":         "/state/fleet/repos/github.com/example-org/inventory/trusted/main",
-		"host/laptop1": "/state/fleet/repos/github.com/example-org/inventory/trusted/host/laptop1",
-		"user/bob":     "/state/fleet/repos/github.com/example-org/inventory/trusted/user/bob",
-	} {
-		if p, err := TrustedPath("ssh://git@github.com/example-org/inventory", branch); err != nil || p != want {
-			t.Errorf("TrustedPath(%q) = %q, %v", branch, p, err)
-		}
-	}
-	for _, bad := range []string{"", "../x", "host//a", "host/.."} {
-		if p, err := TrustedPath(testOrigin, bad); err == nil {
-			t.Errorf("TrustedPath(%q) = %q, want an error", bad, p)
-		}
-	}
-}
-
-func TestWriteTrustedIsPrivate(t *testing.T) {
-	t.Setenv("XDG_STATE_HOME", t.TempDir())
-	c := strings.Repeat("a", 40)
-	if err := WriteTrusted(testOrigin, "host/laptop1", c); err != nil {
-		t.Fatal(err)
-	}
-	p, _ := TrustedPath(testOrigin, "host/laptop1")
-	st, err := os.Stat(p)
-	if err != nil || st.Mode().Perm() != 0o600 {
-		t.Errorf("file: %v %v", st, err)
-	}
-	if st, _ := os.Stat(filepath.Dir(p)); st.Mode().Perm() != 0o700 {
-		t.Errorf("folder: %v", st.Mode())
-	}
-	if data, _ := os.ReadFile(p); string(data) != c+"\n" {
-		t.Errorf("content %q", data)
-	}
-	if r := record(t, "host/laptop1"); r != c {
-		t.Errorf("read back %q", r)
-	}
-	if err := WriteTrusted(testOrigin, "main", "abc"); err == nil {
-		t.Error("a short hash was written")
-	}
-	if err := RemoveTrusted(testOrigin, "host/laptop1"); err != nil || record(t, "host/laptop1") != "" {
-		t.Errorf("remove: %v", err)
-	}
-	if err := RemoveTrusted(testOrigin, "host/laptop1"); err != nil {
-		t.Errorf("removing what is not there: %v", err)
-	}
 }
 
 func TestFirstUseIsAcceptedRecordedAndSaid(t *testing.T) {
@@ -161,7 +111,7 @@ func TestARolledBackTipIsRefused(t *testing.T) {
 	if err == nil {
 		t.Fatal("an older commit was accepted")
 	}
-	p, _ := TrustedPath(testOrigin, "main")
+	p, _ := trust.TrustedPath(testOrigin, "main")
 	for _, want := range []string{"main at " + c1, "does not follow " + c2, "but comes before it", "old commit served again",
 		"(git pull)", "rm " + p, "or give the repository a name with fleetmgr repo add and use fleetmgr repo sync"} {
 		if !strings.Contains(err.Error(), want) {
@@ -186,7 +136,7 @@ func TestARewrittenHistoryIsRefusedAndAcceptedAfterTheRecordIsRemoved(t *testing
 	if err := g.check("main", rewritten); err == nil || !strings.Contains(err.Error(), "does not follow "+c2) {
 		t.Fatalf("a rewrite was accepted: %v", err)
 	}
-	if err := RemoveTrusted(testOrigin, "main"); err != nil {
+	if err := trust.RemoveTrusted(testOrigin, "main"); err != nil {
 		t.Fatal(err)
 	}
 	if err := g.check("main", rewritten); err != nil {
@@ -309,7 +259,7 @@ func TestTheRefusalOfARepositoryWithANameSaysToUseRepoSync(t *testing.T) {
 	if err := g.check("main", c2); err != nil {
 		t.Fatal(err)
 	}
-	id, _ := RepoID(testOrigin)
+	id, _ := trust.RepoID(testOrigin)
 	if err := SetName("inventory", id); err != nil {
 		t.Fatal(err)
 	}

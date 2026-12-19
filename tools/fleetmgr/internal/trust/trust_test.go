@@ -1,4 +1,4 @@
-package fleetmgr
+package trust
 
 import (
 	"os"
@@ -79,10 +79,10 @@ func TestDiffSignersComparesKeysNotLabels(t *testing.T) {
 	}
 }
 
-func TestTrustedSignersSaysWhenThereIsNoCopy(t *testing.T) {
+func TestSignersSaysWhenThereIsNoCopy(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("XDG_STATE_HOME", dir)
-	if _, _, err := TrustedSigners("git@github.com:o/r.git"); err != ErrNoSignersCopy {
+	if _, _, err := Signers("git@github.com:o/r.git"); err != ErrNoSignersCopy {
 		t.Fatalf("err = %v", err)
 	}
 	path, _ := SignersCopy("git@github.com:o/r.git")
@@ -92,7 +92,7 @@ func TestTrustedSignersSaysWhenThereIsNoCopy(t *testing.T) {
 	if st, _ := os.Stat(filepath.Dir(path)); st.Mode().Perm() != 0o700 {
 		t.Errorf("folder mode %v", st.Mode().Perm())
 	}
-	if _, keys, err := TrustedSigners("https://github.com/o/r"); err != nil || len(keys) != 1 {
+	if _, keys, err := Signers("https://github.com/o/r"); err != nil || len(keys) != 1 {
 		t.Errorf("%v %+v", err, keys)
 	}
 }
@@ -145,5 +145,65 @@ func TestSignersFilesGainAndLoseKeys(t *testing.T) {
 	}
 	if _, n := WithoutSigner(less, "ssh-ed25519", testKey); n != 0 {
 		t.Errorf("removed %d lines of a key it does not hold", n)
+	}
+}
+
+const testOrigin = "git@github.com:example-org/inventory.git"
+
+func record(t *testing.T, branch string) string {
+	t.Helper()
+	r, err := ReadTrusted(testOrigin, branch)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return r
+}
+
+func TestTrustedPathNestsABranchWithASlash(t *testing.T) {
+	t.Setenv("XDG_STATE_HOME", "/state")
+	for branch, want := range map[string]string{
+		"main":         "/state/fleet/repos/github.com/example-org/inventory/trusted/main",
+		"host/laptop1": "/state/fleet/repos/github.com/example-org/inventory/trusted/host/laptop1",
+		"user/bob":     "/state/fleet/repos/github.com/example-org/inventory/trusted/user/bob",
+	} {
+		if p, err := TrustedPath("ssh://git@github.com/example-org/inventory", branch); err != nil || p != want {
+			t.Errorf("TrustedPath(%q) = %q, %v", branch, p, err)
+		}
+	}
+	for _, bad := range []string{"", "../x", "host//a", "host/.."} {
+		if p, err := TrustedPath(testOrigin, bad); err == nil {
+			t.Errorf("TrustedPath(%q) = %q, want an error", bad, p)
+		}
+	}
+}
+
+func TestWriteTrustedIsPrivate(t *testing.T) {
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	c := strings.Repeat("a", 40)
+	if err := WriteTrusted(testOrigin, "host/laptop1", c); err != nil {
+		t.Fatal(err)
+	}
+	p, _ := TrustedPath(testOrigin, "host/laptop1")
+	st, err := os.Stat(p)
+	if err != nil || st.Mode().Perm() != 0o600 {
+		t.Errorf("file: %v %v", st, err)
+	}
+	if st, _ := os.Stat(filepath.Dir(p)); st.Mode().Perm() != 0o700 {
+		t.Errorf("folder: %v", st.Mode())
+	}
+	if data, _ := os.ReadFile(p); string(data) != c+"\n" {
+		t.Errorf("content %q", data)
+	}
+	if r := record(t, "host/laptop1"); r != c {
+		t.Errorf("read back %q", r)
+	}
+	if err := WriteTrusted(testOrigin, "main", "abc"); err == nil {
+		t.Error("a short hash was written")
+	}
+	if err := RemoveTrusted(testOrigin, "host/laptop1"); err != nil || record(t, "host/laptop1") != "" {
+		t.Errorf("remove: %v", err)
+	}
+	if err := RemoveTrusted(testOrigin, "host/laptop1"); err != nil {
+		t.Errorf("removing what is not there: %v", err)
 	}
 }

@@ -12,7 +12,7 @@ import (
 
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/delivery"
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/engine"
-	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/fleetmgr"
+	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/trust"
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/ui"
 )
 
@@ -85,11 +85,11 @@ func newDLFixture(t *testing.T) *dlFixture {
 	f.git(f.inv, "commit", "-q", "-m", "publish: desk1")
 	f.git(f.inv, "push", "-q", "origin", "host/desk1")
 	f.git(f.inv, "checkout", "-q", "main")
-	copyPath, err := fleetmgr.SignersCopy(f.invAddr)
+	copyPath, err := trust.SignersCopy(f.invAddr)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := fleetmgr.WriteSignersCopy(copyPath, []byte(line)); err != nil {
+	if err := trust.WriteSignersCopy(copyPath, []byte(line)); err != nil {
 		t.Fatal(err)
 	}
 	f.signers = copyPath

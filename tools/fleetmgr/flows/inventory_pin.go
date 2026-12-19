@@ -13,6 +13,7 @@ import (
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/engine"
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/fleetmgr"
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/gitrepo"
+	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/trust"
 )
 
 // InventoryPin moves a private inventory to a newer fleet-manager: it changes
@@ -261,8 +262,8 @@ func checkPinSource(x *engine.Ctx) error {
 	if err != nil {
 		return err
 	}
-	have, err1 := fleetmgr.RepoID(url)
-	want, err2 := fleetmgr.RepoID(fleetmgr.UpstreamURL)
+	have, err1 := trust.RepoID(url)
+	want, err2 := trust.RepoID(fleetmgr.UpstreamURL)
 	if err1 != nil || err2 != nil || have != want {
 		return fmt.Errorf("it pins fleet-manager from %s, not %s: pin that one by hand", url, fleetmgr.UpstreamURL)
 	}
@@ -272,7 +273,7 @@ func checkPinSource(x *engine.Ctx) error {
 }
 
 func chooseNewPin(x *engine.Ctx) error {
-	id, err := fleetmgr.RepoID(fleetmgr.UpstreamURL)
+	id, err := trust.RepoID(fleetmgr.UpstreamURL)
 	if err != nil {
 		return err
 	}
@@ -552,5 +553,5 @@ func pushPin(x *engine.Ctx) error {
 		x.Kept("publish pin", "the pin is pushed to main, but the hosts' branches are not all published: run this again, which finds nothing to pin, or fleetmgr inventory publish --flake {{.flake_given}}")
 	}
 	// What the tool pushed is what you trust on main now.
-	return fleetmgr.WriteTrusted(x.Value("inv_origin"), "main", commit)
+	return trust.WriteTrusted(x.Value("inv_origin"), "main", commit)
 }

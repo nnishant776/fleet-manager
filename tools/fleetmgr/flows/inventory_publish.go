@@ -12,6 +12,7 @@ import (
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/engine"
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/fleetmgr"
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/gitrepo"
+	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/trust"
 )
 
 // InventoryPublish cuts each host's own files from a private inventory's
@@ -389,7 +390,7 @@ func pushHostBranches(x *engine.Ctx) error {
 	// What was pushed is what you trust on those branches now.
 	for _, r := range refs {
 		commit, ref, _ := strings.Cut(r, ":")
-		if err := fleetmgr.WriteTrusted(x.Value("origin"), strings.TrimPrefix(ref, "refs/heads/"), commit); err != nil {
+		if err := trust.WriteTrusted(x.Value("origin"), strings.TrimPrefix(ref, "refs/heads/"), commit); err != nil {
 			return err
 		}
 	}

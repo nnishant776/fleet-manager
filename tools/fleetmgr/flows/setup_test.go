@@ -13,7 +13,7 @@ import (
 
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/appdirs"
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/engine"
-	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/fleetmgr"
+	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/trust"
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/ui"
 )
 
@@ -120,7 +120,7 @@ func TestSetupOnAFreshMachine(t *testing.T) {
 		t.Errorf("allowed_signers is %q", signers)
 	}
 	// Your copy of the keys, outside the checkout, which git checks against.
-	copyPath, _ := fleetmgr.SignersCopy("git@github.com:example-org/inventory.git")
+	copyPath, _ := trust.SignersCopy("git@github.com:example-org/inventory.git")
 	if got, _ := os.ReadFile(copyPath); string(got) != string(signers) {
 		t.Errorf("your copy is %q, want the keys you approved, %q", got, signers)
 	}

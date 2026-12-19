@@ -9,6 +9,7 @@ import (
 
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/engine"
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/fleetmgr"
+	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/trust"
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/ui"
 )
 
@@ -72,7 +73,7 @@ func syncedWorld(t *testing.T) (w *repoWorld, address, work, clone string) {
 
 func recordOf(t *testing.T, address, branch string) string {
 	t.Helper()
-	rec, err := fleetmgr.ReadTrusted(address, branch)
+	rec, err := trust.ReadTrusted(address, branch)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -293,7 +294,7 @@ func TestRepoSyncLeavesAUserBranchSignedByTheUsersOwnKey(t *testing.T) {
 
 	// A user's branch with a record that it no longer follows: refused, unless
 	// the rewrite is accepted, which drops the record.
-	if err := fleetmgr.WriteTrusted(address, "user/bob", mainTip); err != nil {
+	if err := trust.WriteTrusted(address, "user/bob", mainTip); err != nil {
 		t.Fatal(err)
 	}
 	err := w.sync(engine.Options{Yes: true}, "", "", "")
@@ -354,7 +355,7 @@ func TestRepoSyncTakesNewKeysOnlyFromACommitSignedByAKeyYouTrust(t *testing.T) {
 			t.Fatalf("%v\n%s", err, w.out)
 		}
 		wantOut(t, w, "+ second@test", "is signed by a key you trust", "inventory: accepted")
-		copyPath, _ := fleetmgr.SignersCopy(address)
+		copyPath, _ := trust.SignersCopy(address)
 		if data, _ := os.ReadFile(copyPath); string(data) != w.pub+line2 {
 			t.Errorf("the copy is %q", data)
 		}
@@ -377,7 +378,7 @@ func TestRepoSyncTakesNewKeysOnlyFromACommitSignedByAKeyYouTrust(t *testing.T) {
 			t.Fatalf("accepted:\n%s", w.out)
 		}
 		wantOut(t, w, "its keys changed in ", "which no key you trust signed", "inventory: refused")
-		copyPath, _ := fleetmgr.SignersCopy(address)
+		copyPath, _ := trust.SignersCopy(address)
 		if data, _ := os.ReadFile(copyPath); string(data) != w.pub {
 			t.Errorf("the copy changed to %q", data)
 		}

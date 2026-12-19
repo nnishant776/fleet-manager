@@ -11,6 +11,7 @@ import (
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/engine"
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/fleetmgr"
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/gitrepo"
+	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/trust"
 )
 
 // RepoSync fetches the tools' clones and lets the maintainer review what is
@@ -183,7 +184,7 @@ func hasOwnSigners(x *engine.Ctx, id string) bool {
 		return false
 	}
 	if origin, err := fleetmgr.OriginOf(x, clone); err == nil {
-		if p, err := fleetmgr.SignersCopy(origin); err == nil && fileExists(p) {
+		if p, err := trust.SignersCopy(origin); err == nil && fileExists(p) {
 			return true
 		}
 	}
@@ -226,7 +227,7 @@ func syncOne(x *engine.Ctx, name, id, rewrite string) (*syncRepo, string, error)
 
 func (self *syncRepo) accept(x *engine.Ctx) error {
 	if self.keys != nil {
-		if err := fleetmgr.WriteSignersCopy(self.keysPath, self.keys); err != nil {
+		if err := trust.WriteSignersCopy(self.keysPath, self.keys); err != nil {
 			return err
 		}
 		x.UI.OK("kept the new keys in " + self.keysPath)
@@ -234,12 +235,12 @@ func (self *syncRepo) accept(x *engine.Ctx) error {
 	for _, b := range self.branches {
 		switch {
 		case b.write != "":
-			if err := fleetmgr.WriteTrusted(self.address, b.name, b.write); err != nil {
+			if err := trust.WriteTrusted(self.address, b.name, b.write); err != nil {
 				return err
 			}
 			x.UI.OK("you now trust " + b.name + " at " + gitrepo.Short(b.write))
 		case b.remove:
-			if err := fleetmgr.RemoveTrusted(self.address, b.name); err != nil {
+			if err := trust.RemoveTrusted(self.address, b.name); err != nil {
 				return err
 			}
 			x.UI.OK("the record of " + b.name + " is gone")
@@ -274,7 +275,7 @@ func (self *syncRepo) review(x *engine.Ctx, rewrite string) {
 		self.fail(x, "origin has no main")
 		return
 	}
-	recs, err := fleetmgr.Records(self.id)
+	recs, err := trust.Records(self.id)
 	if err != nil {
 		self.fail(x, err.Error())
 		return
@@ -354,13 +355,13 @@ func (self *syncRepo) signersFile(x *engine.Ctx, mainRec string) (string, func()
 		return "", nothing, false
 	}
 	data := []byte(res.Stdout)
-	now, err := fleetmgr.ParseSigners(data)
+	now, err := trust.ParseSigners(data)
 	if err != nil {
 		self.fail(x, "its fleet/allowed_signers: "+err.Error())
 		return "", nothing, false
 	}
-	copyPath, mine, err := fleetmgr.TrustedSigners(self.address)
-	if errors.Is(err, fleetmgr.ErrNoSignersCopy) {
+	copyPath, mine, err := trust.Signers(self.address)
+	if errors.Is(err, trust.ErrNoSignersCopy) {
 		self.fail(x, "you trust no keys for "+self.id+" yet: run fleetmgr repo add again")
 		return "", nothing, false
 	}
@@ -368,7 +369,7 @@ func (self *syncRepo) signersFile(x *engine.Ctx, mainRec string) (string, func()
 		self.fail(x, err.Error())
 		return "", nothing, false
 	}
-	added, removed := fleetmgr.DiffSigners(mine, now)
+	added, removed := trust.DiffSigners(mine, now)
 	if len(added) == 0 && len(removed) == 0 {
 		return file, nothing, true
 	}

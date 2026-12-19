@@ -15,6 +15,7 @@ import (
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/engine"
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/fleetmgr"
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/gitrepo"
+	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/trust"
 )
 
 // InventoryImport moves a host that fleet-manager defines into a private
@@ -180,7 +181,7 @@ func checkImportTarget(x *engine.Ctx) error {
 // fleetManagerClone is the name and the folder of the tools' clone of
 // fleet-manager.
 func fleetManagerClone(x *engine.Ctx) (name, clone string, err error) {
-	id, err := fleetmgr.RepoID(fleetmgr.UpstreamURL)
+	id, err := trust.RepoID(fleetmgr.UpstreamURL)
 	if err != nil {
 		return "", "", err
 	}
@@ -252,7 +253,7 @@ func readImportSource(x *engine.Ctx) error {
 	if err != nil {
 		return err
 	}
-	id, err := fleetmgr.RepoID(origin)
+	id, err := trust.RepoID(origin)
 	if err != nil {
 		return err
 	}
@@ -797,7 +798,7 @@ func pushImport(x *engine.Ctx) error {
 	}
 	x.Kept("push import", "")
 	// What the tool pushed is what you trust on main now.
-	return fleetmgr.WriteTrusted(x.Value("inv_origin"), "main", commit)
+	return trust.WriteTrusted(x.Value("inv_origin"), "main", commit)
 }
 
 func publishImport(x *engine.Ctx) error {

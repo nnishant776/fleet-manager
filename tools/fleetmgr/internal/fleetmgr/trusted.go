@@ -1,101 +1,16 @@
 package fleetmgr
 
-// Phase 2 of fleetmgr trust: the trusted commit of each branch of each
-// repository, kept beside the copy of its signers. A signed commit is not
-// enough: an old one, served again, is signed too, and a tool that builds on
-// it (publish cuts every host's branch from main as a new commit that you
-// sign) would launder the rollback. Hosts refuse this with their accepted
-// records; this gives the maintainer's machine the same.
-//
-// The record of a branch is one line, a full commit hash, in
-// <state>/repos/<host>/<owner>/<repo>/trusted/<branch>; a branch with a / is
-// a nested path (trusted/host/laptop1). A tip is accepted when there is no
-// record yet (it becomes the record) or the record is that commit or an
-// ancestor of it (the record moves to it).
+// A branch's tip, or a pinned commit, checked against the commit you
+// trusted last (internal/trust), with what to run when it is refused; and the
+// reads of a checkout that the checks make.
 
 import (
-	"errors"
 	"fmt"
-	"os"
-	"path/filepath"
-	"regexp"
-	"strings"
 
-	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/appdirs"
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/engine"
-	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/fsx"
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/gitrepo"
+	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/trust"
 )
-
-// TrustedPath is where the trusted commit of a branch of the repository at
-// address is recorded.
-func TrustedPath(address, branch string) (string, error) {
-	id, err := RepoID(address)
-	if err != nil {
-		return "", err
-	}
-	for _, p := range strings.Split(branch, "/") {
-		if p == "" || p == "." || p == ".." {
-			return "", fmt.Errorf("%q is not a branch name", branch)
-		}
-	}
-	dir, err := appdirs.State()
-	if err != nil {
-		return "", err
-	}
-	return filepath.Join(dir, "repos", filepath.FromSlash(id), "trusted", filepath.FromSlash(branch)), nil
-}
-
-var commitHash = regexp.MustCompile(`^[0-9a-f]{40}([0-9a-f]{24})?$`)
-
-// ReadTrusted is the recorded commit of the branch, or "" when there is none.
-func ReadTrusted(address, branch string) (string, error) {
-	p, err := TrustedPath(address, branch)
-	if err != nil {
-		return "", err
-	}
-	data, err := os.ReadFile(p)
-	if errors.Is(err, os.ErrNotExist) {
-		return "", nil
-	}
-	if err != nil {
-		return "", err
-	}
-	rec := strings.TrimSpace(string(data))
-	if !commitHash.MatchString(rec) {
-		return "", fmt.Errorf("%s does not hold a commit hash: remove it to trust the branch afresh", p)
-	}
-	return rec, nil
-}
-
-// WriteTrusted records commit as the branch's trusted one: atomically, the
-// file readable by the owner only, its folders too.
-func WriteTrusted(address, branch, commit string) error {
-	p, err := TrustedPath(address, branch)
-	if err != nil {
-		return err
-	}
-	if !commitHash.MatchString(commit) {
-		return fmt.Errorf("%q is not a full commit hash", commit)
-	}
-	if err := os.MkdirAll(filepath.Dir(p), 0o700); err != nil {
-		return err
-	}
-	return fsx.WriteFile(p, []byte(commit+"\n"), 0o600)
-}
-
-// RemoveTrusted drops the record of a branch, as the branch goes away. A
-// branch without a record is fine.
-func RemoveTrusted(address, branch string) error {
-	p, err := TrustedPath(address, branch)
-	if err != nil {
-		return err
-	}
-	if err := os.Remove(p); err != nil && !errors.Is(err, os.ErrNotExist) {
-		return err
-	}
-	return nil
-}
 
 // OriginOf is the address of the checkout's origin.
 func OriginOf(x *engine.Ctx, dir string) (string, error) {
@@ -147,7 +62,7 @@ func CheckTrustedLine(x *engine.Ctx, dir, address, branch, commit string) error 
 }
 
 func checkTrusted(x *engine.Ctx, dir, address, branch, ref string, line bool) error {
-	id, err := RepoID(address)
+	id, err := trust.RepoID(address)
 	if err != nil {
 		return fmt.Errorf("%w: trusted commits are kept per repository, named after its address (a repository on this machine needs a file:// address, git remote set-url origin file://<path>)", err)
 	}
@@ -155,56 +70,45 @@ func checkTrusted(x *engine.Ctx, dir, address, branch, ref string, line bool) er
 	if err != nil {
 		return err
 	}
-	rec, err := ReadTrusted(address, branch)
+	rec, err := trust.ReadTrusted(address, branch)
 	if err != nil {
 		return err
 	}
+	// A pin never moves the record; only the branch's own tips do.
 	save := func() error {
-		if x.Options.DryRun {
+		if line || x.Options.DryRun {
 			return nil
 		}
-		return WriteTrusted(address, branch, tip)
+		return trust.WriteTrusted(address, branch, tip)
 	}
 	what := id + " " + branch
-	if line {
-		// A pin is not the branch's tip: it may sit anywhere on the line, or
-		// even on another branch that grew from it, so it never moves the
-		// record. Only the branch's own tips do.
-		save = func() error { return nil }
-		if rec == "" {
+	verdict, err := trust.Judge(rec, tip, line, func(a, b string) (bool, error) { return Follows(x, dir, a, b) })
+	if err != nil {
+		return err
+	}
+	switch verdict {
+	case trust.First:
+		if line {
 			x.UI.Note("You have no trusted commit for " + what + " yet, so only its signature vouches for " + tip + ". " +
 				"fleetmgr repo sync, or a command that checks the branch itself, records one.")
 			return nil
 		}
-	}
-	if rec == "" {
 		x.UI.Note("You have no trusted commit for " + what + " yet: taking " + tip + " as the first. " +
 			"Later tips are accepted only when they follow it.")
 		return save()
-	}
-	if rec == tip {
+	case trust.Same:
 		x.UI.OK(branch + " is at " + gitrepo.Short(tip) + ", the commit you trusted")
 		return nil
-	}
-	ok, err := Follows(x, dir, rec, tip)
-	if err != nil {
-		return err
-	}
-	if ok {
+	case trust.Ahead:
 		x.UI.OK(branch + " at " + gitrepo.Short(tip) + " follows " + gitrepo.Short(rec) + ", the commit you trusted")
 		return save()
-	}
-	behind, err := Follows(x, dir, tip, rec)
-	if err != nil && line {
-		return err
-	}
-	if behind && line {
+	case trust.OnLine:
 		x.UI.OK(gitrepo.Short(tip) + " is on the line of " + what + ", behind " + gitrepo.Short(rec) + ", the commit you trusted")
 		return nil
 	}
-	p, _ := TrustedPath(address, branch)
+	p, _ := trust.TrustedPath(address, branch)
 	why := fmt.Sprintf("%s at %s does not follow %s, the commit you trusted last: it could be an old commit served again. ", branch, tip, rec)
-	if behind {
+	if verdict == trust.Behind {
 		// Most often a checkout of yours that is not up to date, since the
 		// record moved on elsewhere (fleetmgr repo sync, or another checkout).
 		why = fmt.Sprintf("%s at %s does not follow %s, the commit you trusted last, but comes before it: "+
@@ -233,7 +137,7 @@ func AdvanceTrusted(x *engine.Ctx, dir, branch string) error {
 	if err != nil {
 		return err
 	}
-	return WriteTrusted(address, branch, tip)
+	return trust.WriteTrusted(address, branch, tip)
 }
 
 // ForgetTrusted drops the record of a branch the tool deleted.
@@ -245,5 +149,5 @@ func ForgetTrusted(x *engine.Ctx, dir, branch string) error {
 	if err != nil {
 		return err
 	}
-	return RemoveTrusted(address, branch)
+	return trust.RemoveTrusted(address, branch)
 }

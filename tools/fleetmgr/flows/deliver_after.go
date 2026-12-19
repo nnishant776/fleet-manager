@@ -19,6 +19,7 @@ import (
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/engine"
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/fleetmgr"
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/secrets"
+	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/trust"
 )
 
 // inventoryInput is the inventory a secrets command reads to tell whether a
@@ -208,7 +209,7 @@ func checkHostDelivery(x *engine.Ctx) error {
 	flake, host, ref := x.Value("flake"), x.Value("host"), x.Value("delivery_tag")
 	r := &deliveryRun{x: x, flake: flake}
 	if origin, err := fleetmgr.OriginOf(x, flake); err == nil {
-		if p, _, err := fleetmgr.TrustedSigners(origin); err == nil {
+		if p, _, err := trust.Signers(origin); err == nil {
 			r.signers = p
 		}
 	}

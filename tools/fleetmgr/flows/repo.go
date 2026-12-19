@@ -10,6 +10,7 @@ import (
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/engine"
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/fleetmgr"
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/gitrepo"
+	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/trust"
 )
 
 // cloneSync starts every command that takes a checkout or a repository (see
@@ -47,7 +48,7 @@ var cloneSync = engine.Step{
 
 // nameFromAddress is the last part of a repository's id, as a name for it.
 func nameFromAddress(x *engine.Ctx) (string, error) {
-	id, err := fleetmgr.RepoID(x.Value("url"))
+	id, err := trust.RepoID(x.Value("url"))
 	if err != nil {
 		return "", err
 	}
@@ -58,7 +59,7 @@ func nameFromAddress(x *engine.Ctx) (string, error) {
 // with a fleet/allowed_signers of their own (inventories), and the others,
 // which borrow another's keys (the secrets repository).
 func addedRepos(names map[string]string) (fm string, inventories, others []string) {
-	upstream, _ := fleetmgr.RepoID(fleetmgr.UpstreamURL)
+	upstream, _ := trust.RepoID(fleetmgr.UpstreamURL)
 	var all []string
 	for n := range names {
 		all = append(all, n)
@@ -259,7 +260,7 @@ func noClone(x *engine.Ctx) bool {
 
 func repoClone(x *engine.Ctx) error {
 	url := x.Value("url")
-	id, err := fleetmgr.RepoID(url)
+	id, err := trust.RepoID(url)
 	if err != nil {
 		return err
 	}
@@ -274,7 +275,7 @@ func repoClone(x *engine.Ctx) error {
 		if err != nil {
 			return err
 		}
-		have, err := fleetmgr.RepoID(origin)
+		have, err := trust.RepoID(origin)
 		if err != nil || have != id {
 			return fmt.Errorf("%s exists, and is a clone of %s, not of %s", path, origin, url)
 		}
@@ -337,7 +338,7 @@ func repoTrustKeys(x *engine.Ctx) error {
 	if err != nil {
 		return err
 	}
-	copyPath, err := fleetmgr.SignersCopy(origin)
+	copyPath, err := trust.SignersCopy(origin)
 	if err != nil {
 		return err
 	}
@@ -371,7 +372,7 @@ func chooseSignersFrom(x *engine.Ctx, names map[string]string) (string, error) {
 		if err != nil {
 			continue
 		}
-		if p, err := fleetmgr.SignersCopy(origin); err == nil && fileExists(p) {
+		if p, err := trust.SignersCopy(origin); err == nil && fileExists(p) {
 			choices = append(choices, n)
 		}
 	}
@@ -549,7 +550,7 @@ func listRepos(x *engine.Ctx) error {
 		if at != "" {
 			lines = append(lines, "  clone is at "+at)
 		}
-		recs, err := fleetmgr.Records(id)
+		recs, err := trust.Records(id)
 		if err != nil {
 			return err
 		}
@@ -559,7 +560,7 @@ func listRepos(x *engine.Ctx) error {
 	if len(names) == 0 {
 		lines = append(lines, "No names yet: fleetmgr repo add ADDRESS makes one.", "")
 	}
-	ids, err := fleetmgr.KnownIDs()
+	ids, err := trust.KnownIDs()
 	if err != nil {
 		return err
 	}

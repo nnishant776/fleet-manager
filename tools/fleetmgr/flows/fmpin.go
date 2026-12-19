@@ -10,6 +10,7 @@ import (
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/engine"
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/fleetmgr"
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/gitrepo"
+	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/trust"
 )
 
 // A fleet-manager commit that a pin brings in is not vouched for by its own
@@ -32,7 +33,7 @@ var (
 // (its trusted record and checkout are not touched), else a scratch bare
 // repository that cleanup removes.
 func fleetManagerHistory(x *engine.Ctx) (dir, signers string, cleanup func(), err error) {
-	signers, err = fleetmgr.SignersCopy(fleetmgr.UpstreamURL)
+	signers, err = trust.SignersCopy(fleetmgr.UpstreamURL)
 	if err != nil {
 		return "", "", nil, err
 	}
@@ -43,7 +44,7 @@ func fleetManagerHistory(x *engine.Ctx) (dir, signers string, cleanup func(), er
 		x.UI.Skip("dry run: you trust no keys for fleet-manager yet")
 	}
 	cleanup = func() {}
-	id, err := fleetmgr.RepoID(fleetmgr.UpstreamURL)
+	id, err := trust.RepoID(fleetmgr.UpstreamURL)
 	if err != nil {
 		return "", "", nil, err
 	}
@@ -187,7 +188,7 @@ func pinRangeStart(x *engine.Ctx, dir, pin, base string) (from, nothingNew strin
 		}
 		x.UI.Note("the commit pinned before, " + gitrepo.Short(base) + ", is not in fleet-manager's history as fetched: the commits are checked from the one you trusted last")
 	}
-	rec, err := fleetmgr.ReadTrusted(fleetmgr.UpstreamURL, "main")
+	rec, err := trust.ReadTrusted(fleetmgr.UpstreamURL, "main")
 	if err != nil {
 		return "", "", err
 	}
@@ -242,8 +243,8 @@ func fleetManagerInLock(lock string) (rev string, found bool, err error) {
 	default:
 		return "", false, err
 	}
-	have, err1 := fleetmgr.RepoID(url)
-	want, err2 := fleetmgr.RepoID(fleetmgr.UpstreamURL)
+	have, err1 := trust.RepoID(url)
+	want, err2 := trust.RepoID(fleetmgr.UpstreamURL)
 	if err1 != nil || err2 != nil || have != want {
 		return "", false, fmt.Errorf("flake.lock pins fleet-manager from %s, not %s", url, fleetmgr.UpstreamURL)
 	}

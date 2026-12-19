@@ -12,6 +12,7 @@ import (
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/engine"
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/fleetmgr"
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/secrets"
+	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/trust"
 )
 
 // Setup is the maintainer's one-time setup, as docs/secrets-runbooks.md
@@ -223,7 +224,7 @@ func configureSigning(x *engine.Ctx) error {
 	}
 	copyPath := "<your copy of the configuration repository's keys>"
 	if origin != "" {
-		if copyPath, err = fleetmgr.SignersCopy(origin); err != nil {
+		if copyPath, err = trust.SignersCopy(origin); err != nil {
 			return err
 		}
 	}
@@ -386,7 +387,7 @@ func trustKey(x *engine.Ctx) error {
 	// Your own key is one you trust: it goes into your copy as well, so the
 	// commit it signs, which adds it, is not refused there.
 	if mine, err := os.ReadFile(x.Value("signers_copy")); err == nil {
-		if err := fleetmgr.WriteSignersCopy(x.Value("signers_copy"), append(mine, line...)); err != nil {
+		if err := trust.WriteSignersCopy(x.Value("signers_copy"), append(mine, line...)); err != nil {
 			return err
 		}
 	}

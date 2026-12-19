@@ -15,6 +15,7 @@ import (
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/fleetmgr"
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/gitrepo"
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/secrets"
+	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/trust"
 )
 
 // The key that signs your commits changes the way support's does: the new
@@ -92,8 +93,8 @@ func fleetManagerCheckout(x *engine.Ctx, dir string) error {
 	if err != nil || origin == "" {
 		return fmt.Errorf("%s has no origin", dir)
 	}
-	a, err1 := fleetmgr.RepoID(origin)
-	b, err2 := fleetmgr.RepoID(fleetManagerURL)
+	a, err1 := trust.RepoID(origin)
+	b, err2 := trust.RepoID(fleetManagerURL)
 	if err1 != nil || err2 != nil || !strings.EqualFold(a, b) {
 		return fmt.Errorf("%s fetches %s, not fleet-manager (%s)", dir, origin, fleetManagerURL)
 	}
@@ -213,7 +214,7 @@ func readSigningKey(x *engine.Ctx) error {
 	if err != nil {
 		return err
 	}
-	t, blob, err := fleetmgr.PublicKey(string(data))
+	t, blob, err := trust.PublicKey(string(data))
 	if err != nil {
 		return fmt.Errorf("%s: %w", pub, err)
 	}
@@ -223,7 +224,7 @@ func readSigningKey(x *engine.Ctx) error {
 	}
 	x.Values["key_type"], x.Values["key_blob"], x.Values["key_fp"] = t, blob, fp
 	if x.Value("label") != "" {
-		line, err := fleetmgr.SignerLine(x.Value("label"), string(data))
+		line, err := trust.SignerLine(x.Value("label"), string(data))
 		if err != nil {
 			return err
 		}
@@ -258,8 +259,8 @@ func checkFleetManagerMain(x *engine.Ctx) error {
 		return err
 	}
 	x.Values["fm_main"] = main
-	copyPath, _, err := fleetmgr.TrustedSigners(fleetManagerURL)
-	if errors.Is(err, fleetmgr.ErrNoSignersCopy) {
+	copyPath, _, err := trust.Signers(fleetManagerURL)
+	if errors.Is(err, trust.ErrNoSignersCopy) {
 		return errors.New("you trust no keys for fleet-manager yet, so its main cannot be checked: run fleetmgr repo add " +
 			"(with no address it adds fleet-manager), or leave --fleet-manager out")
 	}
@@ -296,11 +297,11 @@ func changeInventorySigners(x *engine.Ctx, adding bool) error {
 	if err != nil {
 		return err
 	}
-	keys, err := fleetmgr.ParseSigners(data)
+	keys, err := trust.ParseSigners(data)
 	if err != nil {
 		return fmt.Errorf("%s: %w", path, err)
 	}
-	listed := fleetmgr.HasKey(keys, t, blob)
+	listed := trust.HasKey(keys, t, blob)
 	var changed []byte
 	var subject, body string
 	switch {
@@ -312,12 +313,12 @@ func changeInventorySigners(x *engine.Ctx, adding bool) error {
 		return nil
 	case adding:
 		x.UI.Text("  " + x.Value("signer_line"))
-		changed = fleetmgr.WithSigner(data, x.Value("signer_line"))
+		changed = trust.WithSigner(data, x.Value("signer_line"))
 		subject = "feat(fleet): trust " + x.Value("label") + "'s new signing key"
 		body = "Adds " + t + " " + x.Value("key_fp") + " beside the keys there. Written by fleetmgr signing-key add, signed with a key the hosts trust already."
 	default:
 		var n int
-		changed, n = fleetmgr.WithoutSigner(data, t, blob)
+		changed, n = trust.WithoutSigner(data, t, blob)
 		x.UI.Text(fmt.Sprintf("  - %s %s (%d line(s))", t, x.Value("key_fp"), n))
 		subject = "feat(fleet): no longer trust a signing key"
 		body = "Removes " + t + " " + x.Value("key_fp") + ". Written by fleetmgr signing-key remove, signed with a key that stays."
@@ -374,8 +375,8 @@ func checkHostsListKey(x *engine.Ctx, t, blob string, want bool) error {
 			x.UI.Note(h + " sets no conf.fleet.signing.allowedSignersFile, so it checks no signatures")
 			continue
 		}
-		keys, err := fleetmgr.ParseSigners([]byte(*files[h]))
-		if err != nil || fleetmgr.HasKey(keys, t, blob) != want {
+		keys, err := trust.ParseSigners([]byte(*files[h]))
+		if err != nil || trust.HasKey(keys, t, blob) != want {
 			wrong = append(wrong, h)
 			continue
 		}
@@ -411,7 +412,7 @@ func pushSignersStep(what string) engine.Step {
 				return nil
 			}
 			x.Kept("push signers", "")
-			return fleetmgr.WriteTrusted(x.Value("inv_origin"), "main", commit)
+			return trust.WriteTrusted(x.Value("inv_origin"), "main", commit)
 		}),
 	}
 }
@@ -496,11 +497,11 @@ func proposeFleetManagerSigners(x *engine.Ctx, adding bool) error {
 		return fmt.Errorf("fleet-manager's main, %s, has no fleet/allowed_signers: %w", gitrepo.Short(main), err)
 	}
 	data := []byte(res.Stdout)
-	keys, err := fleetmgr.ParseSigners(data)
+	keys, err := trust.ParseSigners(data)
 	if err != nil {
 		return fmt.Errorf("fleet-manager's fleet/allowed_signers: %w", err)
 	}
-	listed := fleetmgr.HasKey(keys, t, blob)
+	listed := trust.HasKey(keys, t, blob)
 	if adding == listed {
 		if adding {
 			x.UI.OK("fleet-manager's main lists the key already")
@@ -512,12 +513,12 @@ func proposeFleetManagerSigners(x *engine.Ctx, adding bool) error {
 	var changed []byte
 	var subject, body string
 	if adding {
-		changed = fleetmgr.WithSigner(data, x.Value("signer_line"))
+		changed = trust.WithSigner(data, x.Value("signer_line"))
 		subject = "feat(fleet): trust " + x.Value("label") + "'s new signing key"
 		body = "Adds " + t + " " + x.Value("key_fp") + " to fleet/allowed_signers, beside the keys there. Written by fleetmgr signing-key add, signed with a key already trusted."
 	} else {
-		changed, _ = fleetmgr.WithoutSigner(data, t, blob)
-		if left, _ := fleetmgr.ParseSigners(changed); len(left) == 0 {
+		changed, _ = trust.WithoutSigner(data, t, blob)
+		if left, _ := trust.ParseSigners(changed); len(left) == 0 {
 			return errors.New("it is the last key in fleet-manager's fleet/allowed_signers, which is never removed")
 		}
 		subject = "feat(fleet): no longer trust a signing key"
@@ -562,7 +563,7 @@ func proposeFleetManagerSigners(x *engine.Ctx, adding bool) error {
 // logged in, or says where to open it.
 func openPullRequest(x *engine.Ctx, fm, branch, title, body string) error {
 	origin, _ := engine.Silently(x, nil, "git", "-C", fm, "remote", "get-url", "origin")
-	id, _ := fleetmgr.RepoID(origin)
+	id, _ := trust.RepoID(origin)
 	slug, onGitHub := strings.CutPrefix(id, "github.com/")
 	if onGitHub {
 		if _, err := x.LookPath("gh"); err == nil {
@@ -705,14 +706,14 @@ func checkCopiesHaveKey(x *engine.Ctx) error {
 		return fmt.Errorf("%s has no origin, so which inventory it is is not known", flake)
 	}
 	x.Values["inv_origin"] = origin
-	copyPath, keys, err := fleetmgr.TrustedSigners(origin)
-	if errors.Is(err, fleetmgr.ErrNoSignersCopy) {
+	copyPath, keys, err := trust.Signers(origin)
+	if errors.Is(err, trust.ErrNoSignersCopy) {
 		return fmt.Errorf("you trust no keys for the inventory yet: run fleetmgr trust signers --flake %s", flake)
 	}
 	if err != nil {
 		return err
 	}
-	if !fleetmgr.HasKey(keys, t, blob) {
+	if !trust.HasKey(keys, t, blob) {
 		return fmt.Errorf("your copy of the inventory's keys, %s, does not have it: run fleetmgr signing-key add first", copyPath)
 	}
 	x.UI.OK("your copy of the inventory's keys has it")
@@ -721,18 +722,18 @@ func checkCopiesHaveKey(x *engine.Ctx) error {
 		return err
 	}
 	res, err := fleetmgr.GitIn(x, flake, "show", "refs/remotes/origin/main:fleet/allowed_signers")
-	main, perr := fleetmgr.ParseSigners([]byte(res.Stdout))
-	if err != nil || perr != nil || !fleetmgr.HasKey(main, t, blob) {
+	main, perr := trust.ParseSigners([]byte(res.Stdout))
+	if err != nil || perr != nil || !trust.HasKey(main, t, blob) {
 		return errors.New("the inventory's main does not list it: run fleetmgr signing-key add first")
 	}
 	x.UI.OK("the inventory's main lists it")
-	fmCopy, fmKeys, err := fleetmgr.TrustedSigners(fleetManagerURL)
+	fmCopy, fmKeys, err := trust.Signers(fleetManagerURL)
 	switch {
-	case errors.Is(err, fleetmgr.ErrNoSignersCopy):
+	case errors.Is(err, trust.ErrNoSignersCopy):
 		x.UI.Note("You trust no keys for fleet-manager, so its list is not checked.")
 	case err != nil:
 		return err
-	case !fleetmgr.HasKey(fmKeys, t, blob):
+	case !trust.HasKey(fmKeys, t, blob):
 		return fmt.Errorf("your copy of fleet-manager's keys, %s, does not have it yet, and a pin would refuse fleet-manager commits signed with it: "+
 			"once fleet-manager's main lists it (merge the pull request signing-key add opened), take it with fleetmgr repo sync", fmCopy)
 	default:
@@ -786,8 +787,8 @@ func checkHostsRunKey(x *engine.Ctx) error {
 			continue
 		}
 		res, err := fleetmgr.GitIn(x, flake, "show", rev+":fleet/allowed_signers")
-		keys, perr := fleetmgr.ParseSigners([]byte(res.Stdout))
-		if err != nil || perr != nil || !fleetmgr.HasKey(keys, t, blob) {
+		keys, perr := trust.ParseSigners([]byte(res.Stdout))
+		if err != nil || perr != nil || !trust.HasKey(keys, t, blob) {
 			problems = append(problems, h+" runs "+gitrepo.Short(rev)+", whose list does not have the key yet: sync it (fleetmgr host sync "+h+")")
 			continue
 		}
@@ -835,7 +836,7 @@ func signingTargets(x *engine.Ctx) []string {
 			ids = append(ids, id)
 		}
 	}
-	if id, err := fleetmgr.RepoID(fleetManagerURL); err == nil {
+	if id, err := trust.RepoID(fleetManagerURL); err == nil {
 		ids = append(ids, id)
 	}
 	sort.Strings(ids)
@@ -879,8 +880,8 @@ func switchSigningKey(x *engine.Ctx) error {
 			continue
 		}
 		data, err := os.ReadFile(homePath(file))
-		keys, perr := fleetmgr.ParseSigners(data)
-		if err != nil || perr != nil || !fleetmgr.HasKey(keys, t, blob) {
+		keys, perr := trust.ParseSigners(data)
+		if err != nil || perr != nil || !trust.HasKey(keys, t, blob) {
 			problems = append(problems, dir+" checks signatures against "+file+", which does not have the key")
 			continue
 		}
@@ -919,7 +920,7 @@ func signingKeyInUse(x *engine.Ctx) string {
 		}
 	}
 	sort.Strings(ids)
-	if id, err := fleetmgr.RepoID(fleetmgr.UpstreamURL); err == nil {
+	if id, err := trust.RepoID(fleetmgr.UpstreamURL); err == nil {
 		ids = append([]string{id}, ids...)
 	}
 	for _, id := range ids {
@@ -1020,16 +1021,16 @@ func checkKeyMayGo(x *engine.Ctx) error {
 		}
 	}
 	check := func(what, dir string, data []byte) {
-		keys, err := fleetmgr.ParseSigners(data)
+		keys, err := trust.ParseSigners(data)
 		if err != nil {
 			problems = append(problems, what+": "+err.Error())
 			return
 		}
-		if !fleetmgr.HasKey(keys, t, blob) {
+		if !trust.HasKey(keys, t, blob) {
 			x.UI.OK(what + " does not have it")
 			return
 		}
-		var left []fleetmgr.SignerKey
+		var left []trust.SignerKey
 		for _, k := range keys {
 			if k.Type != t || k.Blob != blob {
 				left = append(left, k)
@@ -1041,7 +1042,7 @@ func checkKeyMayGo(x *engine.Ctx) error {
 			problems = append(problems, "it is the last key of "+what+", which is never left empty")
 		case mine == "":
 			problems = append(problems, dir+" signs with no key (user.signingKey), so the change could not be signed")
-		case !slices.ContainsFunc(left, func(k fleetmgr.SignerKey) bool { return k.Blob == mine }):
+		case !slices.ContainsFunc(left, func(k trust.SignerKey) bool { return k.Blob == mine }):
 			problems = append(problems, "the key "+dir+" signs with is not in "+what+", so its change would be refused")
 		default:
 			x.UI.OK(fmt.Sprintf("%s keeps %d key(s) without it, the one %s signs with among them", what, len(left), dir))

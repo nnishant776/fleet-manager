@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/fleetmgr"
+	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/trust"
 )
 
 func TestFindPathLiteralsSkipsCommentsAndStrings(t *testing.T) {
@@ -87,7 +88,7 @@ func TestRewriteReportsPathsOutsideTheFolder(t *testing.T) {
 }
 
 func TestReplaceAddress(t *testing.T) {
-	fm, _ := fleetmgr.RepoID(fleetmgr.UpstreamURL)
+	fm, _ := trust.RepoID(fleetmgr.UpstreamURL)
 	const inv = "ssh://git@forge/inventory.git"
 	for _, a := range []string{
 		"https://github.com/nnishant776/fleet-manager",

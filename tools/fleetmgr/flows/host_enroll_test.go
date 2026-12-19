@@ -14,6 +14,7 @@ import (
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/engine"
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/fleetmgr"
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/gitrepo"
+	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/trust"
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/ui"
 )
 
@@ -198,7 +199,7 @@ func runSwitchSync(t *testing.T, respond func(engine.Spec) (engine.Result, error
 	trustCopies(t, fleetmgr.UpstreamURL)
 	// The commit you trusted last on fleet-manager's main, which its newest is
 	// checked against.
-	if err := fleetmgr.WriteTrusted(fleetmgr.UpstreamURL, "main", enrollRecord); err != nil {
+	if err := trust.WriteTrusted(fleetmgr.UpstreamURL, "main", enrollRecord); err != nil {
 		t.Fatal(err)
 	}
 	flake := t.TempDir()

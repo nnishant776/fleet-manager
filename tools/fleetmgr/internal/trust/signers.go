@@ -1,12 +1,6 @@
-package fleetmgr
+package trust
 
-// The keys the maintainer trusts, phase 1 of fleetmgr trust: a copy of each
-// repository's fleet/allowed_signers, kept outside every checkout, which the
-// tools check commits against. A checkout's own file cannot be the judge: a
-// pushed commit that adds a key, signed with that key, would approve itself
-// once pulled. Hosts are safe from this because they check against the file
-// of the system they already run; this gives the maintainer's machine the
-// same footing. Phase 2 keeps each repository's trusted commit beside it.
+// The allowed_signers format, as git and ssh-keygen read it.
 
 import (
 	"bufio"
@@ -15,69 +9,9 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
-	"net/url"
-	"os"
-	"path/filepath"
 	"regexp"
 	"strings"
-
-	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/appdirs"
-	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/fsx"
 )
-
-var scpLike = regexp.MustCompile(`^(?:[^@/:]+@)?([^/:]+):(.+)$`)
-
-// RepoID is a repository's address as a relative path, host/owner/repo,
-// the same however the address is written: git@host:o/r.git, ssh://, https://,
-// and the git+ forms of flake references.
-func RepoID(address string) (string, error) {
-	a := strings.TrimPrefix(address, "git+")
-	var host, path string
-	if m := scpLike.FindStringSubmatch(a); m != nil && !strings.Contains(a, "://") {
-		host, path = m[1], m[2]
-	} else {
-		u, err := url.Parse(a)
-		switch {
-		case err == nil && u.Scheme == "file" && u.Host == "":
-			// A repository on this machine: a mirror, or a test's forge.
-			host, path = "file", u.Path
-		case err != nil || u.Host == "":
-			return "", fmt.Errorf("%q is not a repository address", address)
-		default:
-			host, path = u.Hostname(), u.Path
-		}
-	}
-	path = strings.TrimSuffix(strings.Trim(path, "/"), ".git")
-	parts := strings.Split(path, "/")
-	for _, p := range parts {
-		if p == "" || p == "." || p == ".." {
-			return "", fmt.Errorf("%q is not a repository address", address)
-		}
-	}
-	return strings.ToLower(host) + "/" + path, nil
-}
-
-// SignersCopy is where the copy of the signers for the repository at address
-// lives.
-func SignersCopy(address string) (string, error) {
-	id, err := RepoID(address)
-	if err != nil {
-		return "", err
-	}
-	dir, err := appdirs.State()
-	if err != nil {
-		return "", err
-	}
-	return filepath.Join(dir, "repos", filepath.FromSlash(id), "allowed_signers"), nil
-}
-
-// WriteSignersCopy writes the copy, its folder readable by the owner only.
-func WriteSignersCopy(path string, data []byte) error {
-	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-		return err
-	}
-	return fsx.WriteFile(path, data, 0o644)
-}
 
 // SignerKey is one line of an allowed_signers file.
 type SignerKey struct {
@@ -176,26 +110,6 @@ func DiffSigners(before, now []SignerKey) (added, removed []SignerKey) {
 		}
 	}
 	return added, removed
-}
-
-// ErrNoSignersCopy is returned when there is no copy for a repository yet.
-var ErrNoSignersCopy = errors.New("no copy of the keys you trust")
-
-// TrustedSigners reads the copy for the repository at address.
-func TrustedSigners(address string) (path string, keys []SignerKey, err error) {
-	path, err = SignersCopy(address)
-	if err != nil {
-		return "", nil, err
-	}
-	data, err := os.ReadFile(path)
-	if errors.Is(err, os.ErrNotExist) {
-		return path, nil, ErrNoSignersCopy
-	}
-	if err != nil {
-		return path, nil, err
-	}
-	keys, err = ParseSigners(data)
-	return path, keys, err
 }
 
 // PublicKey reads a public key line, as a .pub file holds it: its type and

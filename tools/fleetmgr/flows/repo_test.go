@@ -11,6 +11,7 @@ import (
 
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/engine"
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/fleetmgr"
+	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/trust"
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/ui"
 )
 
@@ -112,7 +113,7 @@ func TestRepoAddClonesTrustsAndNamesARepositoryWithItsOwnSigners(t *testing.T) {
 	if err := w.add(address, nil); err != nil {
 		t.Fatalf("%v\n%s", err, w.out)
 	}
-	id, _ := fleetmgr.RepoID(address)
+	id, _ := trust.RepoID(address)
 	clone, _ := fleetmgr.ClonePath(address)
 	if names, _ := fleetmgr.ReadNames(); names["inventory"] != id {
 		t.Errorf("names = %v", names)
@@ -120,11 +121,11 @@ func TestRepoAddClonesTrustsAndNamesARepositoryWithItsOwnSigners(t *testing.T) {
 	main := gitOut(t, work, "rev-parse", "main")
 	nas := gitOut(t, work, "rev-parse", "host/nas")
 	for branch, want := range map[string]string{"main": main, "host/nas": nas} {
-		if got, _ := fleetmgr.ReadTrusted(address, branch); got != want {
+		if got, _ := trust.ReadTrusted(address, branch); got != want {
 			t.Errorf("trusted %s = %q, want %q", branch, got, want)
 		}
 	}
-	copyPath, _ := fleetmgr.SignersCopy(address)
+	copyPath, _ := trust.SignersCopy(address)
 	if got := gitOut(t, clone, "config", "gpg.ssh.allowedSignersFile"); got != copyPath {
 		t.Errorf("gpg.ssh.allowedSignersFile = %q, want %q", got, copyPath)
 	}
@@ -199,21 +200,21 @@ func TestRepoAddOfARepositoryWithoutSignersTakesAnotherNamesKeys(t *testing.T) {
 	if err := w.add(sec, map[string]string{"signers-from": "inventory"}); err != nil {
 		t.Fatalf("%v\n%s", err, w.out)
 	}
-	id, _ := fleetmgr.RepoID(sec)
+	id, _ := trust.RepoID(sec)
 	if names, _ := fleetmgr.ReadNames(); names["secrets"] != id {
 		t.Errorf("names = %v", names)
 	}
-	invCopy, _ := fleetmgr.SignersCopy(inv)
+	invCopy, _ := trust.SignersCopy(inv)
 	clone, _ := fleetmgr.ClonePath(sec)
 	if got := gitOut(t, clone, "config", "gpg.ssh.allowedSignersFile"); got != invCopy {
 		t.Errorf("gpg.ssh.allowedSignersFile = %q, want the inventory's copy %q", got, invCopy)
 	}
 	for _, branch := range []string{"main", "host/nas"} {
-		if got, _ := fleetmgr.ReadTrusted(sec, branch); got == "" {
+		if got, _ := trust.ReadTrusted(sec, branch); got == "" {
 			t.Errorf("no record for %s", branch)
 		}
 	}
-	if own, _ := fleetmgr.SignersCopy(sec); fileExists(own) {
+	if own, _ := trust.SignersCopy(sec); fileExists(own) {
 		t.Error("a copy of its own was made")
 	}
 
@@ -232,7 +233,7 @@ func TestRepoAddOfARepositoryWithoutSignersTakesAnotherNamesKeys(t *testing.T) {
 	if h := gitOut(t, clone, "rev-parse", "HEAD"); h != want {
 		t.Errorf("the clone is at %s, want %s", h, want)
 	}
-	if rec, _ := fleetmgr.ReadTrusted(sec, "main"); rec != want {
+	if rec, _ := trust.ReadTrusted(sec, "main"); rec != want {
 		t.Errorf("record = %s", rec)
 	}
 }
@@ -276,7 +277,7 @@ func TestACommandGivenANameFirstBringsTheClonesUpToDate(t *testing.T) {
 	if h := gitOut(t, clone, "rev-parse", "HEAD"); h != want {
 		t.Errorf("the clone is at %s, want %s", h, want)
 	}
-	if rec, _ := fleetmgr.ReadTrusted(address, "main"); rec != want {
+	if rec, _ := trust.ReadTrusted(address, "main"); rec != want {
 		t.Errorf("record = %s", rec)
 	}
 	// A path is used as it is, and the clone step is left out of the run.
@@ -301,7 +302,7 @@ func TestRepoListShowsNamesRecordsAndRepositoriesWithoutAName(t *testing.T) {
 		t.Fatalf("%v\n%s", err, w.out)
 	}
 	// Records for a repository that has no name.
-	if err := fleetmgr.WriteTrusted("git@github.com:example-org/old.git", "main", strings.Repeat("b", 40)); err != nil {
+	if err := trust.WriteTrusted("git@github.com:example-org/old.git", "main", strings.Repeat("b", 40)); err != nil {
 		t.Fatal(err)
 	}
 	if err := engine.RunWith(w.ctx(engine.Options{Yes: true}), RepoList, nil); err != nil {
@@ -340,7 +341,7 @@ func TestRepoAddWithoutAnAddressTakesTheNextRepositoryAndSaysWhich(t *testing.T)
 		t.Fatalf("with nothing added: %q, %v\n%s", url, err, w.out)
 	}
 
-	upstream, _ := fleetmgr.RepoID(fleetmgr.UpstreamURL)
+	upstream, _ := trust.RepoID(fleetmgr.UpstreamURL)
 	if err := fleetmgr.SetName("fleet-manager", upstream); err != nil {
 		t.Fatal(err)
 	}

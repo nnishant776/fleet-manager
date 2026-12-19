@@ -8,6 +8,7 @@ import (
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/engine"
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/fleetmgr"
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/gitrepo"
+	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/trust"
 )
 
 const (
@@ -18,7 +19,7 @@ const (
 
 func trustedOf(t *testing.T, address, branch string) string {
 	t.Helper()
-	r, err := fleetmgr.ReadTrusted(address, branch)
+	r, err := trust.ReadTrusted(address, branch)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -56,14 +57,14 @@ func TestHostSecretRefusesATipThatDoesNotFollowTheRecord(t *testing.T) {
 		return err, fake, out.String()
 	}
 	cacheRecovery(t)
-	if err := fleetmgr.WriteTrusted(invAddress, "host/nas", oldCommit); err != nil {
+	if err := trust.WriteTrusted(invAddress, "host/nas", oldCommit); err != nil {
 		t.Fatal(err)
 	}
 	err, fake, out := run()
 	if err == nil || !strings.Contains(out, "host/nas at "+newCommit+" does not follow "+oldCommit) {
 		t.Fatalf("went ahead, or without saying why: %v\n%s", err, out)
 	}
-	p, _ := fleetmgr.TrustedPath(invAddress, "host/nas")
+	p, _ := trust.TrustedPath(invAddress, "host/nas")
 	if !strings.Contains(out, "rm "+p) {
 		t.Errorf("did not say what to remove:\n%s", out)
 	}
@@ -75,7 +76,7 @@ func TestHostSecretRefusesATipThatDoesNotFollowTheRecord(t *testing.T) {
 	if r := trustedOf(t, invAddress, "host/nas"); r != oldCommit {
 		t.Errorf("the record moved to %s", r)
 	}
-	if err := fleetmgr.RemoveTrusted(invAddress, "host/nas"); err != nil {
+	if err := trust.RemoveTrusted(invAddress, "host/nas"); err != nil {
 		t.Fatal(err)
 	}
 	if err, _, out := run(); err != nil {
@@ -128,7 +129,7 @@ func TestHostSecretAdvancesTheRecordToWhatItPushed(t *testing.T) {
 func TestHostRetireForgetsTheRecordAndKeepsOthers(t *testing.T) {
 	cacheRecovery(t)
 	for _, b := range []string{"host/nas", "host/pi"} {
-		if err := fleetmgr.WriteTrusted(invAddress, b, oldCommit); err != nil {
+		if err := trust.WriteTrusted(invAddress, b, oldCommit); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -147,7 +148,7 @@ func TestHostRetireForgetsTheRecordAndKeepsOthers(t *testing.T) {
 func TestUserRetireForgetsTheRecord(t *testing.T) {
 	r := &userRepo{hosts: []string{"nas"}, userBranch: true}
 	cacheRecovery(t)
-	if err := fleetmgr.WriteTrusted(invAddress, "user/alice", oldCommit); err != nil {
+	if err := trust.WriteTrusted(invAddress, "user/alice", oldCommit); err != nil {
 		t.Fatal(err)
 	}
 	x, _, out := newFakeCtx(r.respond)
@@ -178,7 +179,7 @@ func TestPrepRecordsWhatItChecksOnFirstUse(t *testing.T) {
 
 func TestPrepRefusesAConfigurationCommitThatDoesNotFollowTheRecord(t *testing.T) {
 	flake := prepCheckout(t, pinnedFM)
-	if err := fleetmgr.WriteTrusted(invAddress, "main", oldCommit); err != nil {
+	if err := trust.WriteTrusted(invAddress, "main", oldCommit); err != nil {
 		t.Fatal(err)
 	}
 	err, _, out := runPrep(t, flake, func(s engine.Spec) (engine.Result, error) {
@@ -209,7 +210,7 @@ func TestPrepHoldsTheFleetManagerPinToTheTrustedLine(t *testing.T) {
 		{"off", false, false, "have gone apart", oldCommit},
 	} {
 		flake := prepCheckout(t, pinnedFM)
-		if err := fleetmgr.WriteTrusted(fleetmgr.UpstreamURL, "main", oldCommit); err != nil {
+		if err := trust.WriteTrusted(fleetmgr.UpstreamURL, "main", oldCommit); err != nil {
 			t.Fatal(err)
 		}
 		err, fake, out := runPrep(t, flake, func(s engine.Spec) (engine.Result, error) {
@@ -283,7 +284,7 @@ func TestPrepAcceptsAPinBehindTheRecordWithoutListingCommits(t *testing.T) {
 // refused, naming the command that makes one.
 func TestPrepNeedsATrustedCommitOfFleetManagerToCheckThePinFrom(t *testing.T) {
 	flake := prepCheckout(t, pinnedFM)
-	if err := fleetmgr.RemoveTrusted(fleetmgr.UpstreamURL, "main"); err != nil {
+	if err := trust.RemoveTrusted(fleetmgr.UpstreamURL, "main"); err != nil {
 		t.Fatal(err)
 	}
 	err, _, out := runPrep(t, flake, prepRepo(invAddress, ""))

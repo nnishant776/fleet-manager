@@ -8,7 +8,7 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/fleetmgr"
+	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/trust"
 )
 
 // What fleetmgr inventory import changes in the files it copies, as pure
@@ -232,7 +232,7 @@ func replaceAddress(src, fmID, newAddr string) (string, int) {
 		if strings.ContainsAny(content, "\\$") || content == newAddr {
 			continue
 		}
-		if id, err := fleetmgr.RepoID(content); err == nil && id == fmID {
+		if id, err := trust.RepoID(content); err == nil && id == fmID {
 			edits = append(edits, edit{t.start + 1, t.end - 1, newAddr})
 		}
 	}

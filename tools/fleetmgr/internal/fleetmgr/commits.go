@@ -10,6 +10,7 @@ import (
 
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/engine"
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/gitrepo"
+	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/trust"
 )
 
 // RangeSignatures checks each commit of base..tip in the checkout dir. signers
@@ -56,7 +57,7 @@ func CountCommits(x *engine.Ctx, dir, base, tip string) (int, error) {
 // range starts; without one (first use) or when it is not an ancestor of tip,
 // there is no range, and CheckTrusted says what it says.
 func checkRangeSigned(x *engine.Ctx, dir, address, tip string) error {
-	rec, err := ReadTrusted(address, "main")
+	rec, err := trust.ReadTrusted(address, "main")
 	if err != nil {
 		return err
 	}
@@ -79,7 +80,7 @@ func checkRangeSigned(x *engine.Ctx, dir, address, tip string) error {
 		return nil
 	}
 	where := dir
-	if id, err := RepoID(address); err == nil {
+	if id, err := trust.RepoID(address); err == nil {
 		if n := NameOf(id); n != "" {
 			where = n
 		}

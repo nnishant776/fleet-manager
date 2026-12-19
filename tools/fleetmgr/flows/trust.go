@@ -10,11 +10,12 @@ import (
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/engine"
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/fleetmgr"
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/gitrepo"
+	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/trust"
 )
 
 // TrustSigners keeps the maintainer's own copy of a checkout's
 // fleet/allowed_signers, which fleet checks that repository's commits
-// against (internal/fleetmgr/trust.go). The first copy is taken as the
+// against (internal/trust). The first copy is taken as the
 // checkout has it, once the keys are shown and approved. After that a change
 // is taken only through a commit signed by a key already in the copy, so a
 // pushed commit cannot add the key that signs it.
@@ -52,12 +53,12 @@ var TrustSigners = &engine.Flow{
 }
 
 // checkoutSigners reads a checkout's origin and fleet/allowed_signers.
-func checkoutSigners(x *engine.Ctx, dir string) (origin string, data []byte, keys []fleetmgr.SignerKey, err error) {
+func checkoutSigners(x *engine.Ctx, dir string) (origin string, data []byte, keys []trust.SignerKey, err error) {
 	data, err = os.ReadFile(filepath.Join(dir, "fleet", "allowed_signers"))
 	if err != nil {
 		return "", nil, nil, fmt.Errorf("%s has no fleet/allowed_signers: %w", dir, err)
 	}
-	if keys, err = fleetmgr.ParseSigners(data); err != nil {
+	if keys, err = trust.ParseSigners(data); err != nil {
 		return "", nil, nil, fmt.Errorf("%s/fleet/allowed_signers: %w", dir, err)
 	}
 	origin, err = engine.Silently(x, nil, "git", "-C", dir, "remote", "get-url", "origin")
@@ -72,11 +73,11 @@ func readCheckoutSigners(x *engine.Ctx) error {
 	if err != nil {
 		return err
 	}
-	copyPath, err := fleetmgr.SignersCopy(origin)
+	copyPath, err := trust.SignersCopy(origin)
 	if err != nil {
 		return err
 	}
-	id, _ := fleetmgr.RepoID(origin)
+	id, _ := trust.RepoID(origin)
 	x.Values["signers_repo"], x.Values["signers_copy"], x.Values["signers_data"] = id, copyPath, string(data)
 	x.Values["signers_origin"] = origin
 	mine := yourSigningKey(x, x.Value("flake"))
@@ -125,16 +126,16 @@ func yourSigningKey(x *engine.Ctx, dir string) string {
 }
 
 func keepSignersCopy(x *engine.Ctx) error {
-	_, trusted, err := fleetmgr.TrustedSigners(x.Value("signers_origin"))
-	now, _ := fleetmgr.ParseSigners([]byte(x.Value("signers_data")))
+	_, trusted, err := trust.Signers(x.Value("signers_origin"))
+	now, _ := trust.ParseSigners([]byte(x.Value("signers_data")))
 	switch {
-	case errors.Is(err, fleetmgr.ErrNoSignersCopy):
+	case errors.Is(err, trust.ErrNoSignersCopy):
 		x.UI.Note("You have no copy of the keys for " + x.Value("signers_repo") + " yet. Check them above: the one marked as yours should be your own key.")
 		return writeSignersCopy(x, "Trust these keys for "+x.Value("signers_repo")+"?")
 	case err != nil:
 		return err
 	}
-	added, removed := fleetmgr.DiffSigners(trusted, now)
+	added, removed := trust.DiffSigners(trusted, now)
 	if len(added) == 0 && len(removed) == 0 {
 		x.UI.OK("your copy already has exactly these keys")
 		return nil
@@ -178,7 +179,7 @@ func writeSignersCopy(x *engine.Ctx, question string) error {
 	if !ok || err != nil {
 		return err
 	}
-	if err := fleetmgr.WriteSignersCopy(x.Value("signers_copy"), []byte(x.Value("signers_data"))); err != nil {
+	if err := trust.WriteSignersCopy(x.Value("signers_copy"), []byte(x.Value("signers_data"))); err != nil {
 		return err
 	}
 	x.UI.OK("kept in " + x.Value("signers_copy"))
@@ -186,7 +187,7 @@ func writeSignersCopy(x *engine.Ctx, question string) error {
 }
 
 // signersChange lists keys added and removed, one per line.
-func signersChange(added, removed []fleetmgr.SignerKey) string {
+func signersChange(added, removed []trust.SignerKey) string {
 	var lines []string
 	for _, k := range added {
 		lines = append(lines, "  + "+k.String())
@@ -201,13 +202,13 @@ func signersChange(added, removed []fleetmgr.SignerKey) string {
 // which its commits are checked against, or an error saying how to make one:
 // fleetmgr trust signers in checkout.
 func trustedSignersFor(x *engine.Ctx, address, checkout string) (string, error) {
-	path, _, err := fleetmgr.TrustedSigners(address)
+	path, _, err := trust.Signers(address)
 	switch {
-	case errors.Is(err, fleetmgr.ErrNoSignersCopy) && x.Options.DryRun:
+	case errors.Is(err, trust.ErrNoSignersCopy) && x.Options.DryRun:
 		x.UI.Skip("dry run: you trust no keys for " + address + " yet")
 		return path, nil
-	case errors.Is(err, fleetmgr.ErrNoSignersCopy):
-		id, _ := fleetmgr.RepoID(address)
+	case errors.Is(err, trust.ErrNoSignersCopy):
+		id, _ := trust.RepoID(address)
 		return "", fmt.Errorf("you trust no keys for %s yet, and its commits are checked against your own copy of them: run fleetmgr trust signers --flake %s", id, checkout)
 	case err != nil:
 		return "", err
@@ -239,17 +240,17 @@ func compareSigners(x *engine.Ctx) error {
 		x.UI.Skip(err.Error())
 		return nil
 	}
-	id, _ := fleetmgr.RepoID(origin)
-	_, trusted, err := fleetmgr.TrustedSigners(origin)
+	id, _ := trust.RepoID(origin)
+	_, trusted, err := trust.Signers(origin)
 	switch {
-	case errors.Is(err, fleetmgr.ErrNoSignersCopy):
+	case errors.Is(err, trust.ErrNoSignersCopy):
 		x.UI.Note("You trust no keys for " + id + " yet, and its commits are checked against your own copy of them. " +
 			"Run fleetmgr trust signers --flake " + flake + " to make one.")
 		return nil
 	case err != nil:
 		return err
 	}
-	added, removed := fleetmgr.DiffSigners(trusted, now)
+	added, removed := trust.DiffSigners(trusted, now)
 	if len(added) == 0 && len(removed) == 0 {
 		x.UI.OK("the checkout lists the keys you trust for " + id)
 		return nil

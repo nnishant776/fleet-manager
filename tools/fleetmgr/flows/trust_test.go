@@ -9,6 +9,7 @@ import (
 
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/engine"
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/fleetmgr"
+	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/trust"
 )
 
 const (
@@ -64,7 +65,7 @@ func runTrust(t *testing.T, dir string, respond func(engine.Spec) (engine.Result
 
 func copyOf(t *testing.T) string {
 	t.Helper()
-	p, _ := fleetmgr.SignersCopy("git@github.com:example-org/inventory.git")
+	p, _ := trust.SignersCopy("git@github.com:example-org/inventory.git")
 	data, _ := os.ReadFile(p)
 	return string(data)
 }
@@ -126,11 +127,11 @@ func trustCopies(t *testing.T, addresses ...string) {
 	t.Helper()
 	t.Setenv("XDG_STATE_HOME", t.TempDir())
 	for _, a := range addresses {
-		p, err := fleetmgr.SignersCopy(a)
+		p, err := trust.SignersCopy(a)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if err := fleetmgr.WriteSignersCopy(p, []byte(signersLine("me@test", keyMine))); err != nil {
+		if err := trust.WriteSignersCopy(p, []byte(signersLine("me@test", keyMine))); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -200,7 +201,7 @@ func TestTrustSignersPointsTheCheckoutsGitAtYourCopy(t *testing.T) {
 	if err := engine.RunWith(x, TrustSigners, map[string]string{"flake": dir}); err != nil {
 		t.Fatalf("%v\n%s", err, out)
 	}
-	copyPath, _ := fleetmgr.SignersCopy("git@github.com:example-org/inventory.git")
+	copyPath, _ := trust.SignersCopy("git@github.com:example-org/inventory.git")
 	want := "git -C " + dir + " config gpg.ssh.allowedSignersFile " + copyPath
 	if cmds := strings.Join(fake.Commands(), "\n"); !strings.Contains(cmds, want) {
 		t.Errorf("did not run %q:\n%s", want, cmds)
@@ -217,8 +218,8 @@ func TestTrustSignersPointsTheCheckoutsGitAtYourCopy(t *testing.T) {
 func TestTrustSignersLeavesGitAloneWhenItAlreadyChecksYourCopy(t *testing.T) {
 	signers := signersLine("me@test", keyMine)
 	dir := trustCheckout(t, signers)
-	copyPath, _ := fleetmgr.SignersCopy("git@github.com:example-org/inventory.git")
-	_ = fleetmgr.WriteSignersCopy(copyPath, []byte(signers))
+	copyPath, _ := trust.SignersCopy("git@github.com:example-org/inventory.git")
+	_ = trust.WriteSignersCopy(copyPath, []byte(signers))
 	respond := trustRepo(dir, true)
 	x, fake, out := newFakeCtx(func(s engine.Spec) (engine.Result, error) {
 		if s.Name == "git" && strings.Contains(strings.Join(s.Args, " "), "config --local --get gpg.ssh.allowedSignersFile") {
