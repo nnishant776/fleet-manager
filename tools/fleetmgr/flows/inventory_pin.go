@@ -7,7 +7,6 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
-	"strconv"
 	"strings"
 
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/engine"
@@ -61,19 +60,19 @@ var InventoryPin = &engine.Flow{
 			Title: "Check the inventory",
 			Why: "The pin is committed on top of its main, so the checkout must be clean, level with origin's main, and that commit signed by a key you trust. " +
 				"The pin it holds now is read from flake.lock.",
-			Do: engine.Func(checkPinSource),
+			Do: engine.Func(engine.Method((*inventoryPin).checkPinSource)),
 		},
 		{
 			Title: "Bring fleet-manager's clone up to date",
 			Why: "The new pin is taken from the tool's own clone of fleet-manager, fetched here. A commit is pinned only if a key you trust signed it, " +
 				"and each commit it brings over the old pin, and it is on the line of main that you trusted.",
-			Do: engine.Func(chooseNewPin),
+			Do: engine.Func(engine.Method((*inventoryPin).chooseNewPin)),
 		},
 		unlessPinned(engine.Step{
 			Title: "See what changes",
 			Why: "The commits between the old pin and the new one, so that you know what the hosts will get. Pinning an older commit is asked about first. " +
 				"The hosts are evaluated as they are now, to compare with after.",
-			Do: engine.Func(seeWhatChanges),
+			Do: engine.Func(engine.Method((*inventoryPin).seeWhatChanges)),
 		}),
 		unlessPinned(engine.Step{
 			Title: "Pin it",
@@ -83,12 +82,12 @@ var InventoryPin = &engine.Flow{
 		unlessPinned(engine.Step{
 			Title: "Check every host still evaluates",
 			Why:   "A new fleet-manager may break a host. Each host is evaluated again, and the ones whose system changes are listed.",
-			Do:    engine.Func(checkHostsAfterPin),
+			Do:    engine.Func(engine.Method((*inventoryPin).checkHostsAfterPin)),
 		}),
 		unlessPinned(engine.Step{
 			Title: "Commit the pin",
 			Why:   "One commit that changes flake.lock only. The repository's own git settings sign it.",
-			Do:    engine.Func(commitPin),
+			Do:    engine.Func(engine.Method((*inventoryPin).commitPin)),
 		}),
 		unlessPinned(engine.Step{
 			Title: "Push it",
@@ -106,6 +105,17 @@ var InventoryPin = &engine.Flow{
 		}),
 		// Then, with --publish, the steps of fleetmgr inventory publish.
 	}, publishAfterPin()...),
+}
+
+// inventoryPin is what the pin flow finds as it goes: the commit the inventory
+// pins now, how many commits the new pin brings, and the hosts' systems before
+// and after it. The new pin, fleet-manager's clone and the commit text stay in
+// Values, which command arguments and messages read.
+type inventoryPin struct {
+	oldPin       string
+	count        int
+	hostsBefore  map[string]string
+	hostsChanged []string
 }
 
 // pinSyncInput is publish's --sync as pin takes it: with the same meaning, and
@@ -260,7 +270,7 @@ func checkInventoryCheckout(x *engine.Ctx) error {
 	return fleetmgr.CheckTrusted(x, flake, origin, "main", head)
 }
 
-func checkPinSource(x *engine.Ctx) error {
+func (self *inventoryPin) checkPinSource(x *engine.Ctx) error {
 	if err := checkInventoryCheckout(x); err != nil {
 		return err
 	}
@@ -273,12 +283,12 @@ func checkPinSource(x *engine.Ctx) error {
 	if err1 != nil || err2 != nil || have != want {
 		return fmt.Errorf("it pins fleet-manager from %s, not %s: pin that one by hand", url, fleetmgr.UpstreamURL)
 	}
-	x.Values["old_pin"] = rev
+	self.oldPin = rev
 	x.UI.OK("fleet-manager is pinned at " + gitrepo.Short(rev))
 	return nil
 }
 
-func chooseNewPin(x *engine.Ctx) error {
+func (self *inventoryPin) chooseNewPin(x *engine.Ctx) error {
 	id, err := trust.RepoID(fleetmgr.UpstreamURL)
 	if err != nil {
 		return err
@@ -325,7 +335,7 @@ func chooseNewPin(x *engine.Ctx) error {
 		}
 	}
 	x.Values["new_pin"] = pin
-	if pin == x.Value("old_pin") {
+	if pin == self.oldPin {
 		x.Values["done"] = "true"
 		x.UI.OK("the inventory pins " + gitrepo.Short(pin) + " already: nothing to do")
 		return nil
@@ -333,7 +343,7 @@ func chooseNewPin(x *engine.Ctx) error {
 	// The pin, and each commit it brings: a signature on the newest commit does
 	// not vouch for the ones under it. Hosts build all of them.
 	defer releaseFleetManagerHistory(x)
-	if err := verifyFleetManagerPin(x, pin, x.Value("old_pin")); err != nil {
+	if err := verifyFleetManagerPin(x, pin, self.oldPin); err != nil {
 		return err
 	}
 	x.UI.OK("pinning " + gitrepo.Short(pin))
@@ -373,9 +383,9 @@ func showCommits(x *engine.Ctx, lines []string) {
 	x.UI.Text("  " + strings.Join(shown, "\n  "))
 }
 
-func seeWhatChanges(x *engine.Ctx) error {
-	oldPin, newPin, clone := x.Value("old_pin"), x.Value("new_pin"), x.Value("fm_clone")
-	x.Values["pin_count"] = "0"
+func (self *inventoryPin) seeWhatChanges(x *engine.Ctx) error {
+	oldPin, newPin, clone := self.oldPin, x.Value("new_pin"), x.Value("fm_clone")
+	self.count = 0
 	_, err := fleetmgr.GitIn(x, clone, "cat-file", "-e", oldPin+"^{commit}")
 	switch {
 	case err != nil:
@@ -393,7 +403,7 @@ func seeWhatChanges(x *engine.Ctx) error {
 			if err != nil {
 				return err
 			}
-			x.Values["pin_count"] = fmt.Sprint(len(lines))
+			self.count = len(lines)
 			x.UI.OK(fmt.Sprintf("%s since the pinned %s", commits(len(lines)), gitrepo.Short(oldPin)))
 			showCommits(x, lines)
 			break
@@ -419,16 +429,8 @@ func seeWhatChanges(x *engine.Ctx) error {
 			return err
 		}
 	}
-	hosts, err := evalHosts(x)
-	if err != nil {
-		return err
-	}
-	data, err := json.Marshal(hosts)
-	if err != nil {
-		return err
-	}
-	x.Values["hosts_before"] = string(data)
-	return nil
+	self.hostsBefore, err = evalHosts(x)
+	return err
 }
 
 // evalHosts is each host's system derivation, by name. An inventory without
@@ -466,20 +468,17 @@ func lockNewPin(x *engine.Ctx) error {
 	return err
 }
 
-func checkHostsAfterPin(x *engine.Ctx) error {
+func (self *inventoryPin) checkHostsAfterPin(x *engine.Ctx) error {
 	if x.Options.DryRun {
 		x.UI.Skip("dry run: flake.lock is not changed, so there is nothing new to evaluate")
-		x.Values["hosts_changed"] = ""
+		self.hostsChanged = nil
 		return nil
 	}
 	after, err := evalHosts(x)
 	if err != nil {
 		return err
 	}
-	before := map[string]string{}
-	if err := json.Unmarshal([]byte(x.Value("hosts_before")), &before); err != nil {
-		return err
-	}
+	before := self.hostsBefore
 	seen := map[string]bool{}
 	var names []string
 	for h := range after {
@@ -505,18 +504,17 @@ func checkHostsAfterPin(x *engine.Ctx) error {
 			x.UI.Skip(h + ": stays the same")
 		}
 	}
-	x.Values["hosts_changed"] = strings.Join(changed, ", ")
+	self.hostsChanged = changed
 	return nil
 }
 
-func commitPin(x *engine.Ctx) error {
-	n, _ := strconv.Atoi(x.Value("pin_count"))
-	body := fmt.Sprintf("From %s to %s: %s.", gitrepo.Short(x.Value("old_pin")), gitrepo.Short(x.Value("new_pin")), commits(n))
-	switch c := x.Value("hosts_changed"); {
+func (self *inventoryPin) commitPin(x *engine.Ctx) error {
+	body := fmt.Sprintf("From %s to %s: %s.", gitrepo.Short(self.oldPin), gitrepo.Short(x.Value("new_pin")), commits(self.count))
+	switch {
 	case x.Options.DryRun:
 		// The hosts were not evaluated with the new lock.
-	case c != "":
-		body += " Hosts that change: " + c + "."
+	case len(self.hostsChanged) > 0:
+		body += " Hosts that change: " + strings.Join(self.hostsChanged, ", ") + "."
 	default:
 		body += " No host changes."
 	}
