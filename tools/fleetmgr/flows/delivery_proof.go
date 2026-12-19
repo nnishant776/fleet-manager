@@ -19,6 +19,7 @@ import (
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/delivery"
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/engine"
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/fleetmgr"
+	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/forge"
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/secrets"
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/trust"
 )
@@ -480,17 +481,18 @@ func deregisterKey(x *engine.Ctx, k removableKey) error {
 		_, err := engine.Cmd("sh", "-c", cmd).StdinFrom("key_line").StdinNote("the public key").OK("deleted it from " + k.what).Run(x)
 		return err
 	}
-	m := githubRemote.FindStringSubmatch(k.remote)
+	repo, repoErr := forge.ParseRepo(k.remote)
+	onGitHub := repoErr == nil && repo.OnGitHub()
 	_, noGh := x.LookPath("gh")
-	if noGh == nil && m != nil {
+	if noGh == nil && onGitHub {
 		_, noGh = engine.Silently(x, nil, "gh", "auth", "status")
 	}
-	if noGh != nil || m == nil {
+	if noGh != nil || !onGitHub {
 		x.UI.Note("Delete it on the forge: " + k.what + " → Settings → Deploy keys, the key whose fingerprint is " + keyFingerprint(k.key) +
 			" (titled " + x.Value("host") + " when fleetmgr registered it).")
 		return engine.WaitFor(x, "Deleted it?")
 	}
-	keys, err := deployKeys(x, m[1])
+	keys, err := deployKeys(x, repo.Slug())
 	if err != nil {
 		return err
 	}
@@ -501,24 +503,24 @@ func deregisterKey(x *engine.Ctx, k removableKey) error {
 			continue
 		}
 		found = true
-		x.Values["key_id"], x.Values["slug"] = strconv.FormatInt(d.ID, 10), m[1]
+		x.Values["key_id"], x.Values["slug"] = strconv.FormatInt(d.ID, 10), repo.Slug()
 		if _, err := engine.Cmd("gh", "repo", "deploy-key", "delete", "{{.key_id}}", "--repo", "{{.slug}}").
-			OK("deleted " + d.Title + " from " + m[1]).Run(x); err != nil {
+			OK("deleted " + d.Title + " from " + repo.Slug()).Run(x); err != nil {
 			return err
 		}
 	}
 	if !found {
-		x.UI.OK(m[1] + " has no such deploy key")
+		x.UI.OK(repo.Slug() + " has no such deploy key")
 		return nil
 	}
 	if x.Options.DryRun {
 		return nil
 	}
-	if keys, err = deployKeys(x, m[1]); err != nil {
+	if keys, err = deployKeys(x, repo.Slug()); err != nil {
 		return err
 	}
 	if slices.ContainsFunc(keys, func(d deployKey) bool { return d.Key == body }) {
-		return errors.New("GitHub still lists the key on " + m[1])
+		return errors.New("GitHub still lists the key on " + repo.Slug())
 	}
 	return nil
 }

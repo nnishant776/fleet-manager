@@ -13,6 +13,7 @@ import (
 
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/engine"
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/fleetmgr"
+	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/forge"
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/gitrepo"
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/secrets"
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/trust"
@@ -557,8 +558,9 @@ func proposeFleetManagerSigners(x *engine.Ctx, adding bool) error {
 // logged in, or says where to open it.
 func openPullRequest(x *engine.Ctx, fm, branch, title, body string) error {
 	origin, _ := engine.Silently(x, nil, "git", "-C", fm, "remote", "get-url", "origin")
-	id, _ := trust.RepoID(origin)
-	slug, onGitHub := strings.CutPrefix(id, "github.com/")
+	repo, err := forge.ParseRepo(origin)
+	onGitHub := err == nil && repo.OnGitHub()
+	slug := repo.Slug()
 	if onGitHub {
 		if _, err := x.LookPath("gh"); err == nil {
 			if _, err := engine.Silently(x, nil, "gh", "auth", "status"); err == nil {

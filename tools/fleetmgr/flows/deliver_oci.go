@@ -17,7 +17,6 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -25,6 +24,7 @@ import (
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/delivery"
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/engine"
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/fleetmgr"
+	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/forge"
 )
 
 // githubRegistry is the one registry GitHub Actions' GITHUB_TOKEN is sent
@@ -251,9 +251,6 @@ func (self *deliveryRun) startWorkflow() error {
 	return nil
 }
 
-// githubRemoteRe is a GitHub repository's address, as git remotes give it.
-var githubRemoteRe = regexp.MustCompile(`^(?:https://github\.com/|ssh://git@github\.com/|git@github\.com:)([A-Za-z0-9-]+)/([A-Za-z0-9._-]+?)(?:\.git)?/?$`)
-
 // githubRepoOf is the GitHub repository, owner/name, of the checkout's
 // origin: its address as git uses it, or as it is written when git rewrites
 // it (url.<base>.insteadOf).
@@ -264,8 +261,8 @@ func githubRepoOf(x *engine.Ctx, dir string) (string, error) {
 	}
 	written, _ := engine.Silently(x, nil, "git", "-C", dir, "config", "--get", "remote.origin.url")
 	for _, addr := range []string{origin, written} {
-		if m := githubRemoteRe.FindStringSubmatch(addr); m != nil {
-			return m[1] + "/" + m[2], nil
+		if r, err := forge.ParseRepo(addr); err == nil && r.OnGitHub() {
+			return r.Slug(), nil
 		}
 	}
 	return "", fmt.Errorf("the inventory's origin, %s, is not a repository on github.com, where the workflow runs", origin)

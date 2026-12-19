@@ -19,7 +19,6 @@ package trust
 import (
 	"errors"
 	"fmt"
-	"net/url"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -27,39 +26,18 @@ import (
 	"strings"
 
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/appdirs"
+	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/forge"
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/fsx"
 )
 
-var scpLike = regexp.MustCompile(`^(?:[^@/:]+@)?([^/:]+):(.+)$`)
-
 // RepoID is a repository's address as a relative path, host/owner/repo,
-// the same however the address is written: git@host:o/r.git, ssh://, https://,
-// and the git+ forms of flake references.
+// the same however the address is written (see forge.Split).
 func RepoID(address string) (string, error) {
-	a := strings.TrimPrefix(address, "git+")
-	var host, path string
-	if m := scpLike.FindStringSubmatch(a); m != nil && !strings.Contains(a, "://") {
-		host, path = m[1], m[2]
-	} else {
-		u, err := url.Parse(a)
-		switch {
-		case err == nil && u.Scheme == "file" && u.Host == "":
-			// A repository on this machine: a mirror, or a test's forge.
-			host, path = "file", u.Path
-		case err != nil || u.Host == "":
-			return "", fmt.Errorf("%q is not a repository address", address)
-		default:
-			host, path = u.Hostname(), u.Path
-		}
+	host, path, err := forge.Split(address)
+	if err != nil {
+		return "", err
 	}
-	path = strings.TrimSuffix(strings.Trim(path, "/"), ".git")
-	parts := strings.Split(path, "/")
-	for _, p := range parts {
-		if p == "" || p == "." || p == ".." {
-			return "", fmt.Errorf("%q is not a repository address", address)
-		}
-	}
-	return strings.ToLower(host) + "/" + path, nil
+	return host + "/" + path, nil
 }
 
 // SignersCopy is where the copy of the signers for the repository at address

@@ -13,6 +13,7 @@ import (
 
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/engine"
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/fleetmgr"
+	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/forge"
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/gitrepo"
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/inventory"
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/secrets"
@@ -237,9 +238,10 @@ var fullHash = regexp.MustCompile(`^[0-9a-f]{40}$`)
 // sameRepo compares two git URLs of a GitHub repository however they are
 // written; others must match as they are.
 func sameRepo(a, b string) bool {
-	ma, mb := githubRemote.FindStringSubmatch(a), githubRemote.FindStringSubmatch(b)
-	if ma != nil && mb != nil {
-		return strings.EqualFold(ma[1], mb[1])
+	ra, errA := forge.ParseRepo(a)
+	rb, errB := forge.ParseRepo(b)
+	if errA == nil && errB == nil && ra.OnGitHub() && rb.OnGitHub() {
+		return ra.Same(rb)
 	}
 	return a == b
 }

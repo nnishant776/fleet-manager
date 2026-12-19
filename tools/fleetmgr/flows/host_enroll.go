@@ -16,6 +16,7 @@ import (
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/engine"
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/enrollment"
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/fleetmgr"
+	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/forge"
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/secrets"
 )
 
@@ -812,8 +813,6 @@ func aheadOfUpstream(x *engine.Ctx) (bool, string) {
 	return true, ""
 }
 
-var githubRemote = regexp.MustCompile(`github\.com[:/]([^/]+/[^/]+?)(\.git)?$`)
-
 // sshURL says whether a git URL is an SSH address, git@host:… or ssh://…,
 // which a host fetches with its own key, as modules/linux/fleet/config-fetch.nix
 // decides.
@@ -850,18 +849,19 @@ func registerKey(x *engine.Ctx, keyValue, remote, what string) error {
 		_, err := engine.Cmd("sh", "-c", cmd).StdinFrom("key_line").StdinNote("the public key").Run(x)
 		return err
 	}
-	m := githubRemote.FindStringSubmatch(remote)
+	repo, repoErr := forge.ParseRepo(remote)
+	onGitHub := repoErr == nil && repo.OnGitHub()
 	_, noGh := x.LookPath("gh")
-	if noGh == nil && m != nil {
+	if noGh == nil && onGitHub {
 		_, noGh = engine.Silently(x, nil, "gh", "auth", "status")
 	}
-	if noGh != nil || m == nil {
+	if noGh != nil || !onGitHub {
 		x.UI.Note("Add it on the forge: " + what + " → Settings → Deploy keys → Add deploy key, title " +
 			x.Value("host") + ", with write access left unticked.")
 		return engine.WaitFor(x, "Added it, read-only?")
 	}
-	x.Values["slug"] = m[1]
-	keys, err := deployKeys(x, m[1])
+	x.Values["slug"] = repo.Slug()
+	keys, err := deployKeys(x, repo.Slug())
 	if err != nil {
 		return err
 	}
@@ -889,7 +889,7 @@ func registerKey(x *engine.Ctx, keyValue, remote, what string) error {
 	if x.Options.DryRun {
 		return nil
 	}
-	keys, err = deployKeys(x, m[1])
+	keys, err = deployKeys(x, repo.Slug())
 	if err != nil {
 		return err
 	}
