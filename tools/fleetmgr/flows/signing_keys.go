@@ -40,6 +40,18 @@ import (
 // out of both lists, never the last one and never one a checkout still signs
 // with.
 
+// signingKeys is what a run of signing-key add, use or remove finds, step by
+// step: each step is a method, and what one finds for the steps after it is a
+// field.
+type signingKeys struct {
+	keyType    string // the type of the key's public half, "" while the key is not there
+	keyBlob    string // its key, base64
+	keyFp      string // its fingerprint
+	signerLine string // its line for the signers files, once there is a label
+	fmMain     string // the commit of fleet-manager's main the change is cut from
+	committed  bool   // the change to the inventory's list is committed
+}
+
 // fleetManagerURL is fleet-manager's address: a checkout given as
 // fleet-manager's must fetch from it, and your copy of its keys is kept by
 // it. Tests change it.
@@ -158,7 +170,7 @@ var SigningKeyAdd = &engine.Flow{
 			Title: "Add the key to the inventory's list",
 			Why: "Beside the keys there, in fleet/allowed_signers. Every host's configuration must read that file, which is checked by evaluating them. " +
 				"The commit is signed with your current key, which the hosts trust already.",
-			Do: engine.Func(func(x *engine.Ctx) error { return changeInventorySigners(x, true) }),
+			Do: engine.Func(func(x *engine.Ctx) error { return engine.State[signingKeys](x).changeInventorySigners(x, true) }),
 		},
 		pushSignersStep(", with the new key"),
 		trustSignersCopyStep,
@@ -170,7 +182,7 @@ var SigningKeyAdd = &engine.Flow{
 			Why: "fleet-manager's own list changes through a pull request you merge, never by a push to its main: a commit on top of its main, in a worktree of its own, " +
 				"signed with your current key and pushed to a branch of its own.",
 			When: fleetManagerGiven,
-			Do:   engine.Func(func(x *engine.Ctx) error { return proposeFleetManagerSigners(x, true) }),
+			Do:   engine.Func(func(x *engine.Ctx) error { return engine.State[signingKeys](x).proposeFleetManagerSigners(x, true) }),
 		},
 		{
 			Title: "Next",
@@ -202,13 +214,13 @@ var checkSignersInventoryStep = engine.Step{
 			return err
 		}
 		x.Values["imp_host_branches"] = fmt.Sprint(branches)
-		return readSigningKey(x)
+		return engine.State[signingKeys](x).readSigningKey(x)
 	}),
 }
 
 // readSigningKey reads the public half of the key in the value key, if it
 // is there yet: its type, key, fingerprint and the signers line for it.
-func readSigningKey(x *engine.Ctx) error {
+func (self *signingKeys) readSigningKey(x *engine.Ctx) error {
 	pub := pubOf(x.Value("key"))
 	data, err := os.ReadFile(pub)
 	if errors.Is(err, os.ErrNotExist) {
@@ -225,13 +237,13 @@ func readSigningKey(x *engine.Ctx) error {
 	if err != nil {
 		return err
 	}
-	x.Values["key_type"], x.Values["key_blob"], x.Values["key_fp"] = t, blob, fp
+	self.keyType, self.keyBlob, self.keyFp = t, blob, fp
 	if x.Value("label") != "" {
 		line, err := trust.SignerLine(x.Value("label"), string(data))
 		if err != nil {
 			return err
 		}
-		x.Values["signer_line"] = line
+		self.signerLine = line
 	}
 	return nil
 }
@@ -241,7 +253,7 @@ var checkFleetManagerStep = engine.Step{
 	Why: "Its list changes in a commit cut from origin's main, which must be signed by a key you trust and on the line of the main you trusted: " +
 		"you sign the commit on top of it.",
 	When: fleetManagerGiven,
-	Do:   engine.Func(checkFleetManagerMain),
+	Do:   engine.Func(engine.Method((*signingKeys).checkFleetManagerMain)),
 }
 
 func fleetManagerGiven(x *engine.Ctx) (bool, string) {
@@ -251,7 +263,7 @@ func fleetManagerGiven(x *engine.Ctx) (bool, string) {
 	return true, ""
 }
 
-func checkFleetManagerMain(x *engine.Ctx) error {
+func (self *signingKeys) checkFleetManagerMain(x *engine.Ctx) error {
 	fm := x.Value("fleet-manager")
 	if _, err := engine.Cmd("git", "-C", fm, "fetch", "-q", "origin", "+refs/heads/main:refs/remotes/origin/main").
 		ReadOnly().Quiet().OK("fetched fleet-manager's main").Run(x); err != nil {
@@ -261,7 +273,7 @@ func checkFleetManagerMain(x *engine.Ctx) error {
 	if err != nil {
 		return err
 	}
-	x.Values["fm_main"] = main
+	self.fmMain = main
 	copyPath, _, err := trust.Signers(fleetManagerURL)
 	if errors.Is(err, trust.ErrNoSignersCopy) {
 		return errors.New("you trust no keys for fleet-manager yet, so its main cannot be checked: run fleetmgr repo add " +
@@ -283,12 +295,12 @@ func checkFleetManagerMain(x *engine.Ctx) error {
 // or takes it out, checks that every host's configuration reads the file as
 // changed, and commits it. A list that has the key already, or does not have
 // it, is left as it is.
-func changeInventorySigners(x *engine.Ctx, adding bool) error {
-	if err := readSigningKey(x); err != nil {
+func (self *signingKeys) changeInventorySigners(x *engine.Ctx, adding bool) error {
+	if err := self.readSigningKey(x); err != nil {
 		return err
 	}
 	path := filepath.Join(x.Value("flake"), "fleet", "allowed_signers")
-	t, blob := x.Value("key_type"), x.Value("key_blob")
+	t, blob := self.keyType, self.keyBlob
 	if t == "" {
 		if x.Options.DryRun {
 			x.UI.Skip("dry run: the key is not made, so it is not added")
@@ -309,22 +321,22 @@ func changeInventorySigners(x *engine.Ctx, adding bool) error {
 	var subject, body string
 	switch {
 	case adding && listed:
-		x.UI.OK("the inventory's list has the key already, " + x.Value("key_fp"))
+		x.UI.OK("the inventory's list has the key already, " + self.keyFp)
 		return nil
 	case !adding && !listed:
-		x.UI.OK("the inventory's list does not have the key, " + x.Value("key_fp"))
+		x.UI.OK("the inventory's list does not have the key, " + self.keyFp)
 		return nil
 	case adding:
-		x.UI.Text("  " + x.Value("signer_line"))
-		changed = trust.WithSigner(data, x.Value("signer_line"))
+		x.UI.Text("  " + self.signerLine)
+		changed = trust.WithSigner(data, self.signerLine)
 		subject = "feat(fleet): trust " + x.Value("label") + "'s new signing key"
-		body = "Adds " + t + " " + x.Value("key_fp") + " beside the keys there. Written by fleetmgr signing-key add, signed with a key the hosts trust already."
+		body = "Adds " + t + " " + self.keyFp + " beside the keys there. Written by fleetmgr signing-key add, signed with a key the hosts trust already."
 	default:
 		var n int
 		changed, n = trust.WithoutSigner(data, t, blob)
-		x.UI.Text(fmt.Sprintf("  - %s %s (%d line(s))", t, x.Value("key_fp"), n))
+		x.UI.Text(fmt.Sprintf("  - %s %s (%d line(s))", t, self.keyFp, n))
 		subject = "feat(fleet): no longer trust a signing key"
-		body = "Removes " + t + " " + x.Value("key_fp") + ". Written by fleetmgr signing-key remove, signed with a key that stays."
+		body = "Removes " + t + " " + self.keyFp + ". Written by fleetmgr signing-key remove, signed with a key that stays."
 	}
 	if x.Options.DryRun {
 		x.UI.Skip("dry run: " + path + " is not changed")
@@ -345,7 +357,7 @@ func changeInventorySigners(x *engine.Ctx, adding bool) error {
 		return err
 	}
 	x.Settled()
-	x.Values["signers_committed"] = "true"
+	self.committed = true
 	x.Kept("push signers", notPushed(subject))
 	return nil
 }
@@ -416,7 +428,7 @@ func pushSignersStep(what string) engine.Step {
 
 func signersCommitted(x *engine.Ctx) (bool, string) {
 	switch {
-	case x.Value("signers_committed") == "true":
+	case engine.State[signingKeys](x).committed:
 		return true, ""
 	case x.Options.DryRun:
 		return false, "dry run: nothing is committed"
@@ -476,12 +488,12 @@ func signersBranch(adding bool, fp string) string {
 // commit on top of the main checkFleetManagerMain checked, in a worktree of
 // its own, pushed to a branch of its own, and a pull request. Nothing is
 // pushed to main, and your checkout is not touched.
-func proposeFleetManagerSigners(x *engine.Ctx, adding bool) error {
-	if err := readSigningKey(x); err != nil {
+func (self *signingKeys) proposeFleetManagerSigners(x *engine.Ctx, adding bool) error {
+	if err := self.readSigningKey(x); err != nil {
 		return err
 	}
-	fm, main := x.Value("fleet-manager"), x.Value("fm_main")
-	t, blob := x.Value("key_type"), x.Value("key_blob")
+	fm, main := x.Value("fleet-manager"), self.fmMain
+	t, blob := self.keyType, self.keyBlob
 	if t == "" {
 		if x.Options.DryRun {
 			x.UI.Skip("dry run: the key is not made, so nothing is proposed")
@@ -510,19 +522,18 @@ func proposeFleetManagerSigners(x *engine.Ctx, adding bool) error {
 	var changed []byte
 	var subject, body string
 	if adding {
-		changed = trust.WithSigner(data, x.Value("signer_line"))
+		changed = trust.WithSigner(data, self.signerLine)
 		subject = "feat(fleet): trust " + x.Value("label") + "'s new signing key"
-		body = "Adds " + t + " " + x.Value("key_fp") + " to fleet/allowed_signers, beside the keys there. Written by fleetmgr signing-key add, signed with a key already trusted."
+		body = "Adds " + t + " " + self.keyFp + " to fleet/allowed_signers, beside the keys there. Written by fleetmgr signing-key add, signed with a key already trusted."
 	} else {
 		changed, _ = trust.WithoutSigner(data, t, blob)
 		if left, _ := trust.ParseSigners(changed); len(left) == 0 {
 			return errors.New("it is the last key in fleet-manager's fleet/allowed_signers, which is never removed")
 		}
 		subject = "feat(fleet): no longer trust a signing key"
-		body = "Removes " + t + " " + x.Value("key_fp") + " from fleet/allowed_signers. Written by fleetmgr signing-key remove, signed with a key that stays."
+		body = "Removes " + t + " " + self.keyFp + " from fleet/allowed_signers. Written by fleetmgr signing-key remove, signed with a key that stays."
 	}
-	branch := signersBranch(adding, x.Value("key_fp"))
-	x.Values["fm_branch"] = branch
+	branch := signersBranch(adding, self.keyFp)
 	if out, _ := engine.Silently(x, nil, "git", "-C", fm, "ls-remote", "--heads", "origin", "refs/heads/"+branch); out != "" {
 		x.UI.OK("origin has the branch " + branch + " already: merge its pull request")
 		return nil
@@ -621,26 +632,26 @@ var SigningKeyUse = &engine.Flow{
 			Title:    "Check the key signs",
 			Why:      "A test signature, checked with the key: a key on a security key asks for a touch, and must be in your agent once its handle file is gone.",
 			Required: true,
-			Do:       engine.Func(checkKeySigns),
+			Do:       engine.Func(engine.Method((*signingKeys).checkKeySigns)),
 		},
 		{
 			Title:    "Check your copies of the lists have it",
 			Why:      "fleetmgr checks commits against your own copies of the keys: the inventory's, which must be on its main too, and fleet-manager's, if you keep one.",
 			Required: true,
-			Do:       engine.Func(checkCopiesHaveKey),
+			Do:       engine.Func(engine.Method((*signingKeys).checkCopiesHaveKey)),
 		},
 		{
 			Title: "Check every host runs a list that has it",
 			Why: "A host checks a new commit against the list of the configuration it runs, not the one it fetches: " +
 				"each host's running commit is read over SSH, and its fleet/allowed_signers must have the key.",
 			Required: true,
-			Do:       engine.Func(checkHostsRunKey),
+			Do:       engine.Func(engine.Method((*signingKeys).checkHostsRunKey)),
 		},
 		{
 			Title: "Sign with it",
 			Why: "user.signingKey in each clone and checkout that signs its commits, once the keys it checks signatures against have the new one. " +
 				"Nothing else changes: the old key stays trusted.",
-			Do: engine.Func(switchSigningKey),
+			Do: engine.Func(engine.Method((*signingKeys).switchSigningKey)),
 		},
 		{
 			Title: "Next",
@@ -654,22 +665,22 @@ var SigningKeyUse = &engine.Flow{
 // checkKeySigns signs a message with the key in the value key, as git
 // does (ssh-keygen -Y sign with its .pub, which takes the private half from
 // your agent or the file beside it), and checks the signature with the key.
-func checkKeySigns(x *engine.Ctx) error {
-	if err := readSigningKey(x); err != nil {
+func (self *signingKeys) checkKeySigns(x *engine.Ctx) error {
+	if err := self.readSigningKey(x); err != nil {
 		return err
 	}
 	pub, err := filepath.Abs(pubOf(x.Value("key")))
 	if err != nil {
 		return err
 	}
-	if x.Value("key_type") == "" {
+	if self.keyType == "" {
 		return errors.New(pub + " is not there")
 	}
 	x.Values["key_pub"] = pub
 	line, _ := os.ReadFile(pub)
 	priv := strings.TrimSuffix(pub, ".pub")
 	if !fileExists(priv) && !agentHolds(x, string(line)) {
-		if strings.HasPrefix(x.Value("key_type"), "sk-") {
+		if strings.HasPrefix(self.keyType, "sk-") {
 			return errors.New("the key is on a security key and not in your agent. " + fleetmgr.LoadHint)
 		}
 		return errors.New("neither " + priv + " nor your agent holds the key's private half")
@@ -687,21 +698,21 @@ func checkKeySigns(x *engine.Ctx) error {
 	if err := os.WriteFile(msg, []byte("fleetmgr signing-key use: a test signature\n"), 0o600); err != nil {
 		return err
 	}
-	if err := os.WriteFile(signers, []byte(`fleetmgr namespaces="git" `+x.Value("key_type")+" "+x.Value("key_blob")+"\n"), 0o600); err != nil {
+	if err := os.WriteFile(signers, []byte(`fleetmgr namespaces="git" `+self.keyType+" "+self.keyBlob+"\n"), 0o600); err != nil {
 		return err
 	}
 	if _, err := engine.Cmd("ssh-keygen", "-Y", "sign", "-n", "git", "-f", pub, msg).ReadOnly().Interactive().OK("signed a test message").Run(x); err != nil {
 		return err
 	}
 	_, err = engine.Cmd("sh", "-c", `ssh-keygen -Y verify -f "$1" -I fleetmgr -n git -s "$2" < "$3"`, "sh", signers, msg+".sig", msg).
-		ReadOnly().Quiet().OK("the signature checks out with " + x.Value("key_fp")).Run(x)
+		ReadOnly().Quiet().OK("the signature checks out with " + self.keyFp).Run(x)
 	return err
 }
 
 // checkCopiesHaveKey checks your copies of the inventory's and
 // fleet-manager's keys, and the inventory's main, have the key.
-func checkCopiesHaveKey(x *engine.Ctx) error {
-	flake, t, blob := x.Value("flake"), x.Value("key_type"), x.Value("key_blob")
+func (self *signingKeys) checkCopiesHaveKey(x *engine.Ctx) error {
+	flake, t, blob := x.Value("flake"), self.keyType, self.keyBlob
 	origin, err := engine.Silently(x, nil, "git", "-C", flake, "remote", "get-url", "origin")
 	if err != nil || origin == "" {
 		return fmt.Errorf("%s has no origin, so which inventory it is is not known", flake)
@@ -745,8 +756,8 @@ func checkCopiesHaveKey(x *engine.Ctx) error {
 
 // checkHostsRunKey reads the commit each host runs and checks the list in
 // it has the key. Hosts named in skip-host are left out, and said so.
-func checkHostsRunKey(x *engine.Ctx) error {
-	flake, t, blob := x.Value("flake"), x.Value("key_type"), x.Value("key_blob")
+func (self *signingKeys) checkHostsRunKey(x *engine.Ctx) error {
+	flake, t, blob := x.Value("flake"), self.keyType, self.keyBlob
 	hosts, err := fleetmgr.Hosts(x)
 	if err != nil {
 		return err
@@ -862,8 +873,8 @@ func homePath(p string) string {
 // switchSigningKey sets the key as user.signingKey in each clone and
 // checkout that signs its commits, once each checks signatures against keys
 // that have it. Any that does not stops the switch before anything changes.
-func switchSigningKey(x *engine.Ctx) error {
-	pub, t, blob := x.Value("key_pub"), x.Value("key_type"), x.Value("key_blob")
+func (self *signingKeys) switchSigningKey(x *engine.Ctx) error {
+	pub, t, blob := x.Value("key_pub"), self.keyType, self.keyBlob
 	var todo, problems []string
 	for _, dir := range signingTargets(x) {
 		cur, _ := engine.Silently(x, nil, "git", "-C", dir, "config", "--get", "user.signingKey")
@@ -978,12 +989,12 @@ var SigningKeyRemove = &engine.Flow{
 			Title:    "Check nothing signs with it",
 			Why:      "A checkout that signs with the key would make commits nobody takes once it is gone, and a list is never left empty, nor without the key that signs the change.",
 			Required: true,
-			Do:       engine.Func(checkKeyMayGo),
+			Do:       engine.Func(engine.Method((*signingKeys).checkKeyMayGo)),
 		},
 		{
 			Title: "Take the key out of the inventory's list",
 			Why:   "Every line of it in fleet/allowed_signers. Every host's configuration must read that file, which is checked by evaluating them. The commit is signed with the key you use now.",
-			Do:    engine.Func(func(x *engine.Ctx) error { return changeInventorySigners(x, false) }),
+			Do:    engine.Func(func(x *engine.Ctx) error { return engine.State[signingKeys](x).changeInventorySigners(x, false) }),
 		},
 		pushSignersStep(", without the key"),
 		trustSignersCopyStep,
@@ -994,7 +1005,7 @@ var SigningKeyRemove = &engine.Flow{
 			Title: "Propose fleet-manager stops trusting it",
 			Why:   "fleet-manager's own list changes through a pull request you merge, as signing-key add's change did.",
 			When:  fleetManagerGiven,
-			Do:    engine.Func(func(x *engine.Ctx) error { return proposeFleetManagerSigners(x, false) }),
+			Do:    engine.Func(func(x *engine.Ctx) error { return engine.State[signingKeys](x).proposeFleetManagerSigners(x, false) }),
 		},
 		{
 			Title: "Next",
@@ -1009,11 +1020,11 @@ var SigningKeyRemove = &engine.Flow{
 // checkKeyMayGo refuses a key that a clone or checkout signs with, and a
 // change that would leave a list empty or without the key its checkout
 // signs the change with.
-func checkKeyMayGo(x *engine.Ctx) error {
-	if err := readSigningKey(x); err != nil {
+func (self *signingKeys) checkKeyMayGo(x *engine.Ctx) error {
+	if err := self.readSigningKey(x); err != nil {
 		return err
 	}
-	t, blob := x.Value("key_type"), x.Value("key_blob")
+	t, blob := self.keyType, self.keyBlob
 	if t == "" {
 		return errors.New(pubOf(x.Value("key")) + " is not there")
 	}
@@ -1056,8 +1067,8 @@ func checkKeyMayGo(x *engine.Ctx) error {
 		return err
 	}
 	check("the inventory's list", x.Value("flake"), inv)
-	if fm := x.Value("fleet-manager"); fm != "" && x.Value("fm_main") != "" {
-		res, err := fleetmgr.GitIn(x, fm, "show", x.Value("fm_main")+":fleet/allowed_signers")
+	if fm := x.Value("fleet-manager"); fm != "" && self.fmMain != "" {
+		res, err := fleetmgr.GitIn(x, fm, "show", self.fmMain+":fleet/allowed_signers")
 		if err != nil {
 			return fmt.Errorf("fleet-manager's main has no fleet/allowed_signers: %w", err)
 		}
