@@ -20,6 +20,7 @@ import (
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/engine"
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/fleetmgr"
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/forge"
+	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/run"
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/secrets"
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/trust"
 )
@@ -481,18 +482,13 @@ func deregisterKey(x *engine.Ctx, k removableKey) error {
 		_, err := engine.Cmd("sh", "-c", cmd).StdinFrom("key_line").StdinNote("the public key").OK("deleted it from " + k.what).Run(x)
 		return err
 	}
-	repo, repoErr := forge.ParseRepo(k.remote)
-	onGitHub := repoErr == nil && repo.OnGitHub()
-	_, noGh := x.LookPath("gh")
-	if noGh == nil && onGitHub {
-		_, noGh = engine.Silently(x, nil, "gh", "auth", "status")
-	}
-	if noGh != nil || !onGitHub {
+	repo, f := askableForge(x, k.remote)
+	if f == nil {
 		x.UI.Note("Delete it on the forge: " + k.what + " → Settings → Deploy keys, the key whose fingerprint is " + keyFingerprint(k.key) +
 			" (titled " + x.Value("host") + " when fleetmgr registered it).")
 		return engine.WaitFor(x, "Deleted it?")
 	}
-	keys, err := deployKeys(x, repo.Slug())
+	keys, err := f.DeployKeys(x.Context, repo)
 	if err != nil {
 		return err
 	}
@@ -503,11 +499,12 @@ func deregisterKey(x *engine.Ctx, k removableKey) error {
 			continue
 		}
 		found = true
-		x.Values["key_id"], x.Values["slug"] = strconv.FormatInt(d.ID, 10), repo.Slug()
-		if _, err := engine.Cmd("gh", "repo", "deploy-key", "delete", "{{.key_id}}", "--repo", "{{.slug}}").
-			OK("deleted " + d.Title + " from " + repo.Slug()).Run(x); err != nil {
+		if err := f.DeleteDeployKey(x.Context, repo, d.ID); errors.Is(err, run.ErrNotRun) {
+			continue
+		} else if err != nil {
 			return err
 		}
+		x.UI.OK("deleted " + d.Title + " from " + repo.Slug())
 	}
 	if !found {
 		x.UI.OK(repo.Slug() + " has no such deploy key")
@@ -516,10 +513,10 @@ func deregisterKey(x *engine.Ctx, k removableKey) error {
 	if x.Options.DryRun {
 		return nil
 	}
-	if keys, err = deployKeys(x, repo.Slug()); err != nil {
+	if keys, err = f.DeployKeys(x.Context, repo); err != nil {
 		return err
 	}
-	if slices.ContainsFunc(keys, func(d deployKey) bool { return d.Key == body }) {
+	if slices.ContainsFunc(keys, func(d forge.DeployKey) bool { return d.Key == body }) {
 		return errors.New("GitHub still lists the key on " + repo.Slug())
 	}
 	return nil

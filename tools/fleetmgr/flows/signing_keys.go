@@ -15,6 +15,7 @@ import (
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/fleetmgr"
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/forge"
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/gitrepo"
+	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/run"
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/secrets"
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/trust"
 )
@@ -559,21 +560,22 @@ func proposeFleetManagerSigners(x *engine.Ctx, adding bool) error {
 func openPullRequest(x *engine.Ctx, fm, branch, title, body string) error {
 	origin, _ := engine.Silently(x, nil, "git", "-C", fm, "remote", "get-url", "origin")
 	repo, err := forge.ParseRepo(origin)
-	onGitHub := err == nil && repo.OnGitHub()
-	slug := repo.Slug()
-	if onGitHub {
-		if _, err := x.LookPath("gh"); err == nil {
-			if _, err := engine.Silently(x, nil, "gh", "auth", "status"); err == nil {
-				_, err := engine.Cmd("gh", "pr", "create", "--repo", slug, "--base", "main", "--head", branch, "--title", title, "--body", body).
-					OK("opened the pull request; merge it on your own machine, which keeps the signature").Run(x)
-				return err
-			}
-		}
-		x.UI.Note("Open a pull request from " + branch + " to main: https://github.com/" + slug + "/compare/main..." + branch +
-			". Merge it on your own machine (git merge --ff-only, then push), which keeps the signature.")
+	if err != nil || !repo.OnGitHub() {
+		x.UI.Note("Have the branch " + branch + " of " + origin + " merged into main, on your own machine (git merge --ff-only, then push), which keeps the signature.")
 		return nil
 	}
-	x.UI.Note("Have the branch " + branch + " of " + origin + " merged into main, on your own machine (git merge --ff-only, then push), which keeps the signature.")
+	if _, f := askableForge(x, origin); f != nil {
+		err := f.OpenPullRequest(x.Context, repo, "main", branch, title, body)
+		if errors.Is(err, run.ErrNotRun) {
+			return nil
+		}
+		if err == nil {
+			x.UI.OK("opened the pull request; merge it on your own machine, which keeps the signature")
+		}
+		return err
+	}
+	x.UI.Note("Open a pull request from " + branch + " to main: https://github.com/" + repo.Slug() + "/compare/main..." + branch +
+		". Merge it on your own machine (git merge --ff-only, then push), which keeps the signature.")
 	return nil
 }
 

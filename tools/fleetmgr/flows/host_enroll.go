@@ -16,7 +16,7 @@ import (
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/engine"
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/enrollment"
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/fleetmgr"
-	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/forge"
+	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/run"
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/secrets"
 )
 
@@ -849,19 +849,13 @@ func registerKey(x *engine.Ctx, keyValue, remote, what string) error {
 		_, err := engine.Cmd("sh", "-c", cmd).StdinFrom("key_line").StdinNote("the public key").Run(x)
 		return err
 	}
-	repo, repoErr := forge.ParseRepo(remote)
-	onGitHub := repoErr == nil && repo.OnGitHub()
-	_, noGh := x.LookPath("gh")
-	if noGh == nil && onGitHub {
-		_, noGh = engine.Silently(x, nil, "gh", "auth", "status")
-	}
-	if noGh != nil || !onGitHub {
+	repo, f := askableForge(x, remote)
+	if f == nil {
 		x.UI.Note("Add it on the forge: " + what + " → Settings → Deploy keys → Add deploy key, title " +
 			x.Value("host") + ", with write access left unticked.")
 		return engine.WaitFor(x, "Added it, read-only?")
 	}
-	x.Values["slug"] = repo.Slug()
-	keys, err := deployKeys(x, repo.Slug())
+	keys, err := f.DeployKeys(x.Context, repo)
 	if err != nil {
 		return err
 	}
@@ -875,21 +869,13 @@ func registerKey(x *engine.Ctx, keyValue, remote, what string) error {
 			return nil
 		}
 	}
-	tmp, err := os.CreateTemp("", "fleet-deploy-*.pub")
-	if err != nil {
-		return err
-	}
-	defer os.Remove(tmp.Name())
-	_, _ = tmp.WriteString(key + "\n")
-	tmp.Close()
-	x.Values["key_file"] = tmp.Name()
-	if _, err := engine.Cmd("gh", "repo", "deploy-key", "add", "{{.key_file}}", "--repo", "{{.slug}}", "--title", "{{.host}}").Run(x); err != nil {
-		return err
-	}
-	if x.Options.DryRun {
+	if err := f.AddDeployKey(x.Context, repo, x.Value("host"), key); errors.Is(err, run.ErrNotRun) {
 		return nil
+	} else if err != nil {
+		return err
 	}
-	keys, err = deployKeys(x, repo.Slug())
+	x.UI.OK("done")
+	keys, err = f.DeployKeys(x.Context, repo)
 	if err != nil {
 		return err
 	}
@@ -900,22 +886,6 @@ func registerKey(x *engine.Ctx, keyValue, remote, what string) error {
 		}
 	}
 	return errors.New("GitHub does not list the key as read-only")
-}
-
-type deployKey struct {
-	ID       int64  `json:"id"`
-	Title    string `json:"title"`
-	Key      string `json:"key"`
-	ReadOnly bool   `json:"read_only"`
-}
-
-func deployKeys(x *engine.Ctx, slug string) ([]deployKey, error) {
-	res, err := engine.Cmd("gh", "api", "repos/"+slug+"/keys").RunQuiet(x)
-	if err != nil {
-		return nil, err
-	}
-	var keys []deployKey
-	return keys, json.Unmarshal([]byte(res.Stdout), &keys)
 }
 
 // fitsScript runs on the host with: whether the configuration boots with

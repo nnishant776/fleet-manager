@@ -42,9 +42,10 @@ var layers = map[string]int{
 	"internal/forge":      1,
 	"internal/inventory":  1,
 
-	"internal/cli":     2,
-	"internal/trust":   2,
-	"internal/runbook": 2,
+	"internal/cli":          2,
+	"internal/trust":        2,
+	"internal/forge/github": 2,
+	"internal/runbook":      2,
 
 	"internal/fleetmgr": 3,
 	"internal/secrets":  4,

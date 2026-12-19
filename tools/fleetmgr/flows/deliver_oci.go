@@ -25,6 +25,7 @@ import (
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/engine"
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/fleetmgr"
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/forge"
+	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/run"
 )
 
 // githubRegistry is the one registry GitHub Actions' GITHUB_TOKEN is sent
@@ -221,27 +222,28 @@ func (self *deliveryRun) startWorkflow() error {
 			self.skip(h, "its bundle is the inventory's workflow's to push, and it was not started: "+why)
 		}
 	}
-	repo, err := githubRepoOf(x, self.flake)
+	gh, err := githubRepoOf(x, self.flake)
 	if err != nil {
 		leave(err.Error() + "; set FLEETMGR_REGISTRY_USERNAME and FLEETMGR_REGISTRY_PASSWORD to push from here")
 		return nil
 	}
+	repo := gh.Slug()
 	by := "gh workflow run " + deliverWorkflow + " --repo " + repo + " --ref main"
 	if _, err := x.LookPath("gh"); err != nil {
 		leave("gh is not installed; run " + by)
 		return nil
 	}
-	if _, err := engine.Cmd("gh", "workflow", "run", deliverWorkflow, "--repo", repo, "--ref", "main").
-		OK("started " + deliverWorkflow + " on " + repo).Run(x); err != nil {
+	f := forgeOf(x, gh)
+	if err := f.DispatchWorkflow(x.Context, gh, deliverWorkflow, "main"); errors.Is(err, run.ErrNotRun) {
+		return nil
+	} else if err != nil {
 		if errors.Is(err, engine.ErrStopped) || x.Context.Err() != nil {
 			return err
 		}
 		leave(err.Error() + "; run " + by)
 		return nil
 	}
-	if x.Options.DryRun {
-		return nil
-	}
+	x.UI.OK("started " + deliverWorkflow + " on " + repo)
 	self.workflowRepo = repo
 	for _, h := range hosts {
 		h.outcome = "workflow"
@@ -254,18 +256,18 @@ func (self *deliveryRun) startWorkflow() error {
 // githubRepoOf is the GitHub repository, owner/name, of the checkout's
 // origin: its address as git uses it, or as it is written when git rewrites
 // it (url.<base>.insteadOf).
-func githubRepoOf(x *engine.Ctx, dir string) (string, error) {
+func githubRepoOf(x *engine.Ctx, dir string) (forge.Repo, error) {
 	origin, err := fleetmgr.OriginOf(x, dir)
 	if err != nil {
-		return "", err
+		return forge.Repo{}, err
 	}
 	written, _ := engine.Silently(x, nil, "git", "-C", dir, "config", "--get", "remote.origin.url")
 	for _, addr := range []string{origin, written} {
 		if r, err := forge.ParseRepo(addr); err == nil && r.OnGitHub() {
-			return r.Slug(), nil
+			return r, nil
 		}
 	}
-	return "", fmt.Errorf("the inventory's origin, %s, is not a repository on github.com, where the workflow runs", origin)
+	return forge.Repo{}, fmt.Errorf("the inventory's origin, %s, is not a repository on github.com, where the workflow runs", origin)
 }
 
 // noteRetries makes the client say each wait before another try, one line:

@@ -1,6 +1,7 @@
 package engine
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"slices"
@@ -256,21 +257,7 @@ func (self *Command) exec(x *Ctx, asQuietCheck bool) (Result, error) {
 	}
 	res, err := x.Runner.Run(x.Context, s)
 	stop()
-	if !self.quiet || err != nil || x.Options.Verbose {
-		max := 20
-		if x.Options.Verbose {
-			max = 0
-		}
-		shown := strings.TrimRight(res.Stdout, "\n")
-		if shown != "" && res.Stderr != "" {
-			shown += "\n"
-		}
-		shown += res.Stderr
-		if self.secret {
-			shown = res.Stderr
-		}
-		x.UI.Output(shown, max)
-	}
+	x.showOutput(res, err, self.quiet, self.secret)
 	if err == nil && self.expect != nil {
 		err = self.expect(res)
 	}
@@ -467,3 +454,73 @@ func Silently(x *Ctx, env []string, name string, args ...string) (string, error)
 type alreadyShown struct{ error }
 
 func (self alreadyShown) Unwrap() error { return self.error }
+
+// showOutput shows what a command printed, as a step does: unless quiet,
+// but always when it failed or the run is verbose; at most 20 lines unless
+// verbose. A secret command's output is kept, and what it said on stderr
+// shown.
+func (self *Ctx) showOutput(res Result, err error, quiet, secret bool) {
+	if quiet && err == nil && !self.Options.Verbose {
+		return
+	}
+	max := 20
+	if self.Options.Verbose {
+		max = 0
+	}
+	shown := strings.TrimRight(res.Stdout, "\n")
+	if shown != "" && res.Stderr != "" {
+		shown += "\n"
+	}
+	shown += res.Stderr
+	if secret {
+		shown = res.Stderr
+	}
+	self.UI.Output(shown, max)
+}
+
+// StepRunner runs a library's commands as a step runs its own: the gate
+// shows the line and has a change approved, a spinner turns while it runs,
+// and what it printed is shown, unless the Spec is Quiet or Silent. What the
+// run keeps hidden for the command is passed to it. A change in a dry run is
+// said to be skipped, and comes back as run.ErrNotRun. The ✓ line is the
+// caller's, who knows what was done.
+func (self *Ctx) StepRunner() run.Runner { return stepRunner{self} }
+
+type stepRunner struct{ x *Ctx }
+
+func (self stepRunner) Run(ctx context.Context, s Spec) (Result, error) {
+	x := self.x
+	// What the run keeps hidden for this command goes with it, as with a
+	// step's own.
+	hidden, files := x.hiddenFor(s.Name)
+	s.Hidden, s.HiddenFiles = append(slices.Clip(s.Hidden), hidden...), append(slices.Clip(s.HiddenFiles), files...)
+	if err := x.Gate().Admit(s); err != nil {
+		if errors.Is(err, run.ErrNotRun) {
+			x.UI.Skip(err.Error())
+		}
+		return Result{}, err
+	}
+	var hints []func(Result) string
+	for _, w := range watchers {
+		if h := w(x, s); h != nil {
+			hints = append(hints, h)
+		}
+	}
+	stop := func() {}
+	if !s.Interactive && !s.Prompts && !s.Silent {
+		stop = x.UI.Spinner(s.Name)
+	}
+	res, err := x.Runner.Run(ctx, s)
+	stop()
+	if !s.Silent {
+		x.showOutput(res, err, s.Quiet, false)
+	}
+	if err != nil && ctx.Err() == nil {
+		for _, h := range hints {
+			if msg := h(res); msg != "" {
+				x.UI.Note(msg)
+			}
+		}
+	}
+	return res, err
+}

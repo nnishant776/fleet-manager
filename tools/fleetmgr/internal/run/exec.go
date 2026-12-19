@@ -44,6 +44,9 @@ type Spec struct {
 	// code decides on, such as whether a step runs at all, not for the
 	// work itself, which is always shown.
 	Silent bool
+	// Quiet: a step shows the command's line, but not what it prints
+	// unless it fails (Ctx.StepRunner).
+	Quiet bool
 
 	// What the line a person reads says (Display), and not what runs:
 	// StdinNote says what goes on stdin, such as "the key, then the plan";
