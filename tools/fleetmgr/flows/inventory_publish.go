@@ -380,11 +380,7 @@ func pushHostBranches(x *engine.Ctx) error {
 		return nil
 	}
 	x.UI.Text("  " + strings.Join(refs, "\n  "))
-	ok, err := x.Approve(fmt.Sprintf("Push %d branch(es)?", len(refs)))
-	if !ok || err != nil {
-		return err
-	}
-	_, err = engine.Cmd("git", append([]string{"-C", "{{.flake}}", "push", "--atomic", "origin"}, refs...)...).OK("pushed").Run(x)
+	_, err := engine.Cmd("git", append([]string{"-C", "{{.flake}}", "push", "--atomic", "origin"}, refs...)...).OK("pushed").Run(x)
 	if err != nil {
 		return err
 	}
