@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/agekey"
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/engine"
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/fleetmgr"
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/secrets"
@@ -342,7 +343,7 @@ func lookAtHostKey(x *engine.Ctx) error {
 	st := loadRekeyStatus(x)
 	host, branch := x.Value("host"), x.Value("branch")
 	onBranch := x.Value("host_recipient")
-	short := secrets.ShortRecipient
+	short := agekey.Short
 	describe := fmt.Sprintf("hosts/%s.yaml on %s is encrypted to %s", host, branch, short(onBranch))
 	switch st.Move {
 	case "none":
@@ -459,9 +460,9 @@ func checkOneNewKey(x *engine.Ctx) error {
 	case st.Key != "post-quantum":
 		return fmt.Errorf("%s's key is %s, not post-quantum", host, st.Key)
 	case nr != "" && st.Recipient != nr:
-		return fmt.Errorf("%s's key is %s, not the new one, %s", host, secrets.ShortRecipient(st.Recipient), secrets.ShortRecipient(nr))
+		return fmt.Errorf("%s's key is %s, not the new one, %s", host, agekey.Short(st.Recipient), agekey.Short(nr))
 	}
-	x.UI.OK(fmt.Sprintf("%s holds one key, its new post-quantum one, %s", host, secrets.ShortRecipient(st.Recipient)))
+	x.UI.OK(fmt.Sprintf("%s holds one key, its new post-quantum one, %s", host, agekey.Short(st.Recipient)))
 	return filesOpen(x, true)
 }
 
@@ -533,7 +534,7 @@ func copyRekeyEnrollment(x *engine.Ctx) error {
 	if err != nil {
 		return fmt.Errorf("from the host: %w", err)
 	}
-	host, short := x.Value("host"), secrets.ShortRecipient
+	host, short := x.Value("host"), agekey.Short
 	switch {
 	case e.Version != "1":
 		return fmt.Errorf("the enrollment file has version '%s'", e.Version)
@@ -541,7 +542,7 @@ func copyRekeyEnrollment(x *engine.Ctx) error {
 		return fmt.Errorf("the enrollment file is %s's, not %s's", e.Host, host)
 	case e.AgeRecipient != x.Value("new_recipient"):
 		return fmt.Errorf("the enrollment file names %s, not the key the host holds first, %s", short(e.AgeRecipient), short(x.Value("new_recipient")))
-	case !secrets.IsPostQuantum(e.AgeRecipient):
+	case !agekey.PostQuantum(e.AgeRecipient):
 		return fmt.Errorf("the enrollment file names %s, which is not a post-quantum key", short(e.AgeRecipient))
 	}
 	if err := secrets.CheckBundleRecipient(e.BundleRecipient, e.AgeRecipient); err != nil {
@@ -703,7 +704,7 @@ func reportRekey(x *engine.Ctx) error {
 			problems = append(problems, where+" still names the old key")
 		}
 		for _, r := range recipients {
-			if !secrets.IsPostQuantum(r) {
+			if !agekey.PostQuantum(r) {
 				classic = append(classic, where)
 				break
 			}
@@ -712,7 +713,7 @@ func reportRekey(x *engine.Ctx) error {
 	if len(problems) > 0 {
 		return fmt.Errorf("%s; run this again", strings.Join(problems, "; "))
 	}
-	x.UI.OK(fmt.Sprintf("all %d of %s's files are encrypted to its new key, %s, and none names its old key", len(files), host, secrets.ShortRecipient(newKey)))
+	x.UI.OK(fmt.Sprintf("all %d of %s's files are encrypted to its new key, %s, and none names its old key", len(files), host, agekey.Short(newKey)))
 	if len(classic) > 0 {
 		x.UI.Note(fmt.Sprintf("%d of them still name a classic key besides: the recovery key's or a user's, which move on their own (%s)", len(classic), strings.Join(classic, ", ")))
 	}

@@ -22,6 +22,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/agekey"
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/delivery"
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/engine"
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/fleetmgr"
@@ -418,7 +419,7 @@ func (self *deliveryRun) readHostSecrets(h *deliveryHost) error {
 	if err != nil {
 		return err
 	}
-	if e.Host != h.name || !agePattern.MatchString(e.AgeRecipient) {
+	if e.Host != h.name || !agekey.Valid(e.AgeRecipient) {
 		return fmt.Errorf("enroll on host/%s of the secrets is not %s's enrollment record with an age recipient", h.name, h.name)
 	}
 	file, err := show("hosts/" + h.name + ".yaml")
@@ -432,7 +433,7 @@ func (self *deliveryRun) readHostSecrets(h *deliveryHost) error {
 	// A stale enrollment record must not send the bundle to the wrong key.
 	if !slices.Contains(recipients, e.AgeRecipient) {
 		return fmt.Errorf("the recipient of enroll on host/%s, %s, is not one hosts/%s.yaml is encrypted to: re-key or re-enroll the host first",
-			h.name, secrets.ShortRecipient(e.AgeRecipient), h.name)
+			h.name, agekey.Short(e.AgeRecipient), h.name)
 	}
 	if err := secrets.CheckBundleRecipient(e.BundleRecipient, e.AgeRecipient); err != nil {
 		return fmt.Errorf("enroll on host/%s of the secrets: %w", h.name, err)
@@ -464,9 +465,6 @@ func (self *deliveryRun) readHostSecrets(h *deliveryHost) error {
 	}
 	return nil
 }
-
-// agePattern is an age recipient.
-var agePattern = userAgePattern
 
 // readTags reads the manifest each host has on origin, if any: it must be
 // signed by a key you trust, and be this host's.

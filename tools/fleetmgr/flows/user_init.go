@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/agekey"
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/engine"
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/fleetmgr"
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/secrets"
@@ -162,7 +163,7 @@ func writeUserEnrollment(x *engine.Ctx) error {
 		return err
 	}
 	recipient := firstLine(res.Stdout)
-	if !userAgePattern.MatchString(recipient) {
+	if !agekey.Valid(recipient) {
 		return errors.New("that is not an age recipient: " + res.Stdout)
 	}
 	b, err := os.ReadFile(pub)

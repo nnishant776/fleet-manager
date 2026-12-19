@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/agekey"
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/engine"
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/fleetmgr"
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/secrets"
@@ -155,7 +156,7 @@ func recipientNotCached(x *engine.Ctx) (bool, string) {
 	}
 	x.Values["recipient_cache"] = path
 	if r, err := secrets.ReadRecoveryRecipient(); err == nil {
-		return false, path + " holds " + secrets.ShortRecipient(r)
+		return false, path + " holds " + agekey.Short(r)
 	}
 	return true, ""
 }
@@ -165,7 +166,7 @@ func recipientNotCached(x *engine.Ctx) (bool, string) {
 // command's message shows: a post-quantum recipient is 1959 characters.
 func shortenRecipient(x *engine.Ctx) error {
 	x.Values["recipient"] = firstLine(x.Value("recipient"))
-	x.Values["recipient_short"] = secrets.ShortRecipient(x.Value("recipient"))
+	x.Values["recipient_short"] = agekey.Short(x.Value("recipient"))
 	return nil
 }
 

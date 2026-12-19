@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/agekey"
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/engine"
 )
 
@@ -48,7 +49,7 @@ func ReadPreviousRecoveryRecipient() (string, error) {
 	}
 	line, _, _ := strings.Cut(string(b), "\n")
 	line = strings.TrimSpace(line)
-	if !agePattern.MatchString(line) {
+	if !agekey.Valid(line) {
 		return "", fmt.Errorf("%s does not hold an age recipient: remove it only if no move of the recovery key is in progress", p)
 	}
 	return line, nil
@@ -88,7 +89,7 @@ func NewIdentityPath(recovery string) string { return identityBase(recovery) + "
 // recovery-previous.age for a post-quantum one. Once finish has run it opens
 // no file.
 func PreviousIdentityPath(recovery, oldRecipient string) string {
-	if IsPostQuantum(oldRecipient) {
+	if agekey.PostQuantum(oldRecipient) {
 		return identityBase(recovery) + "-previous.age"
 	}
 	return identityBase(recovery) + "-classic.age"

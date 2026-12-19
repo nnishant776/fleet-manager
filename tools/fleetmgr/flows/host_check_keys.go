@@ -5,6 +5,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/agekey"
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/engine"
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/fleetmgr"
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/secrets"
@@ -60,8 +61,8 @@ func reportClassicKeys(x *engine.Ctx) error {
 			files[b] = append(files[b], a)
 		}
 	}
-	if bundle != "" && !secrets.IsPostQuantum(bundle) {
-		x.UI.Note("the host's bundle key is classic (" + secrets.ShortRecipient(bundle) + "); fleetmgr-secrets-sync init makes post-quantum ones, so look at the host")
+	if bundle != "" && !agekey.PostQuantum(bundle) {
+		x.UI.Note("the host's bundle key is classic (" + agekey.Short(bundle) + "); fleetmgr-secrets-sync init makes post-quantum ones, so look at the host")
 	}
 	if len(files) == 0 {
 		x.UI.OK("every file is encrypted to post-quantum keys only")
@@ -75,17 +76,17 @@ func reportClassicKeys(x *engine.Ctx) error {
 	for _, r := range keys {
 		names := files[r]
 		slices.Sort(names)
-		what := "a classic key, " + secrets.ShortRecipient(r) + ","
+		what := "a classic key, " + agekey.Short(r) + ","
 		hint := ""
 		switch r {
 		case own:
-			what = "the host's own key, which is classic (" + secrets.ShortRecipient(r) + "),"
+			what = "the host's own key, which is classic (" + agekey.Short(r) + "),"
 			hint = ": fleetmgr host rekey " + x.Value("host") + " moves the host to a post-quantum one"
 		case recovery:
-			what = "your recovery key, which is classic (" + secrets.ShortRecipient(r) + "),"
+			what = "your recovery key, which is classic (" + agekey.Short(r) + "),"
 			hint = ": fleetmgr secrets recovery rotate moves it to a post-quantum one"
 		case previous:
-			what = "your previous recovery key, which is classic (" + secrets.ShortRecipient(r) + "),"
+			what = "your previous recovery key, which is classic (" + agekey.Short(r) + "),"
 			hint = ": a move to a new recovery key is in progress, and fleetmgr secrets recovery finish removes it from every file"
 		}
 		x.UI.Note(what + " is named by " + plural(len(names), "file") + ": " + strings.Join(names, ", ") + hint)

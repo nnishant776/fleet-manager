@@ -7,10 +7,10 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"strings"
 
+	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/agekey"
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/engine"
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/secrets"
 )
@@ -19,8 +19,6 @@ import (
 // own, user/<user> (see internal/secrets/users.go). user-enroll lists a user
 // on the hosts and moves their files there; user-retire takes them off the
 // hosts again.
-
-var userAgePattern = regexp.MustCompile(`^age1[0-9a-z]+$`)
 
 // UserFromInput is where a user's enrollment file comes from.
 var UserFromInput = engine.Input{
@@ -181,7 +179,7 @@ func readUserEnrollment(x *engine.Ctx) error {
 	if user != x.Value("user") {
 		return fmt.Errorf("enrollment file is for user '%s', not '%s'", user, x.Value("user"))
 	}
-	if !userAgePattern.MatchString(recipient) {
+	if !agekey.Valid(recipient) {
 		return errors.New("malformed age_recipient in the enrollment file")
 	}
 	if key == "" || strings.ContainsAny(key, "\r\n") {
@@ -191,7 +189,7 @@ func readUserEnrollment(x *engine.Ctx) error {
 		return errors.New("signing_key in the enrollment file is not an SSH public key: " + key)
 	}
 	x.Values["user_recipient"], x.Values["signing_key"] = recipient, key
-	x.UI.OK("for " + user + ", recipient " + secrets.ShortRecipient(recipient))
+	x.UI.OK("for " + user + ", recipient " + agekey.Short(recipient))
 	return nil
 }
 
@@ -698,7 +696,7 @@ func rekeyListedUsers(x *engine.Ctx) error {
 func shortList(recipients []string) string {
 	short := make([]string, len(recipients))
 	for i, r := range recipients {
-		short[i] = secrets.ShortRecipient(r)
+		short[i] = agekey.Short(r)
 	}
 	return strings.Join(short, ", ")
 }

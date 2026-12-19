@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/agekey"
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/engine"
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/secrets"
 )
@@ -146,7 +147,7 @@ func checkNewIdentity(x *engine.Ctx) error {
 	if err := secrets.RequirePostQuantum(x.Value("recipient"), secrets.HostKeyHow); err != nil {
 		return err
 	}
-	x.UI.OK("it differs from " + secrets.ShortRecipient(x.Value("host_recipient")) + ", and it is post-quantum")
+	x.UI.OK("it differs from " + agekey.Short(x.Value("host_recipient")) + ", and it is post-quantum")
 	x.Values["deploy_keys_same"] = "false"
 	doc, err := repoGit("show", x.Value("ref")+":enroll").RunQuiet(x)
 	if err != nil {

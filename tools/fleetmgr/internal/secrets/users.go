@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/agekey"
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/engine"
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/fleetmgr"
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/gitrepo"
@@ -83,7 +84,7 @@ func ReadListing(x *engine.Ctx, hostRef, host, user string) (bool, Identity, err
 	if err := json.Unmarshal([]byte(res.Stdout), &id); err != nil {
 		return true, id, fmt.Errorf("users.%s in hosts/%s.yaml is not an identity: %w", user, host, err)
 	}
-	if !agePattern.MatchString(id.AgeRecipient) {
+	if !agekey.Valid(id.AgeRecipient) {
 		return true, id, fmt.Errorf("users.%s in hosts/%s.yaml holds no age recipient", user, host)
 	}
 	return true, id, nil

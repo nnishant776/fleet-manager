@@ -20,9 +20,9 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"regexp"
 	"strings"
 
+	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/agekey"
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/appdirs"
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/engine"
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/fleetmgr"
@@ -111,13 +111,6 @@ func RecoveryCache() (string, error) {
 	return filepath.Join(dir, "recovery.pub"), nil
 }
 
-var agePattern = regexp.MustCompile(`^age1[0-9a-z]+$`)
-
-// IsPostQuantum says whether an age recipient is a post-quantum one, made by
-// age-keygen -pq (ML-KEM-768 with X25519): age1pq1…. A classic X25519
-// recipient is age1 and bech32, which never holds a second 1.
-func IsPostQuantum(recipient string) bool { return strings.HasPrefix(recipient, "age1pq1") }
-
 // HostKeyHow says how a host gets a post-quantum key, for a refusal.
 const HostKeyHow = "a host makes one when fleetmgr-secrets-sync init runs on it (an install and fleetmgr host enroll run it) " +
 	"from a fleet-manager new enough to make post-quantum keys; a host that is enrolled already moves to one with fleetmgr host rekey"
@@ -129,11 +122,11 @@ const UserKeyHow = "the user makes a new identity with fleetmgr user init, which
 // fleet moves to post-quantum keys, no file gains a classic recipient. how
 // says how to get a post-quantum key (HostKeyHow, UserKeyHow).
 func RequirePostQuantum(recipient, how string) error {
-	if IsPostQuantum(recipient) {
+	if agekey.PostQuantum(recipient) {
 		return nil
 	}
 	return fmt.Errorf("the enrollment file names a classic age key, %s; a new enrollment needs a post-quantum one, age1pq1…: %s",
-		ShortRecipient(recipient), how)
+		agekey.Short(recipient), how)
 }
 
 // CheckBundleRecipient checks the bundle_recipient of an enrollment file
@@ -144,26 +137,16 @@ func CheckBundleRecipient(bundle, age string) error {
 	if bundle == "" {
 		return nil
 	}
-	if !agePattern.MatchString(bundle) {
+	if !agekey.Valid(bundle) {
 		return errors.New("malformed bundle_recipient in the enrollment file")
 	}
-	if !IsPostQuantum(bundle) {
-		return fmt.Errorf("the enrollment file names a classic bundle key, %s; a bundle key is post-quantum, age1pq1…", ShortRecipient(bundle))
+	if !agekey.PostQuantum(bundle) {
+		return fmt.Errorf("the enrollment file names a classic bundle key, %s; a bundle key is post-quantum, age1pq1…", agekey.Short(bundle))
 	}
 	if bundle == age {
 		return errors.New("bundle_recipient in the enrollment file is the same as age_recipient; the bundle key is a key of its own")
 	}
 	return nil
-}
-
-// ShortRecipient is a recipient as messages show it. A post-quantum one is
-// 1959 characters long, so only its start is shown, enough to tell keys
-// apart; a classic one, 62 characters, is shown whole.
-func ShortRecipient(recipient string) string {
-	if len(recipient) <= 70 {
-		return recipient
-	}
-	return recipient[:24] + "…"
 }
 
 // ReadRecoveryRecipient reads the cached recovery recipient, one age1… line.
@@ -178,7 +161,7 @@ func ReadRecoveryRecipient() (string, error) {
 	}
 	line, _, _ := strings.Cut(string(b), "\n")
 	line = strings.TrimSpace(line)
-	if !agePattern.MatchString(line) {
+	if !agekey.Valid(line) {
 		return "", fmt.Errorf("%s does not hold an age recipient: run fleetmgr setup", p)
 	}
 	return line, nil
@@ -241,14 +224,14 @@ func Open(recovery bool) engine.Step {
 					return err
 				}
 				x.Values["recovery_pub"] = r
-				x.UI.OK("your recovery recipient is cached: " + ShortRecipient(r))
+				x.UI.OK("your recovery recipient is cached: " + agekey.Short(r))
 				prev, err := ReadPreviousRecoveryRecipient()
 				if err != nil {
 					return err
 				}
 				if prev != "" && prev != r {
 					x.Values["recovery_prev"] = prev
-					x.UI.Note("A move to a new recovery key is in progress: files name it and the previous one, " + ShortRecipient(prev) +
+					x.UI.Note("A move to a new recovery key is in progress: files name it and the previous one, " + agekey.Short(prev) +
 						", until fleetmgr secrets recovery finish. New files are encrypted to both.")
 				}
 				return nil
@@ -525,7 +508,7 @@ func ExistingBranch(otherwise string, work bool) engine.Step {
 				return err
 			}
 			x.Values["host_recipient"] = r
-			x.UI.OK("the host's recipient is " + ShortRecipient(r))
+			x.UI.OK("the host's recipient is " + agekey.Short(r))
 			return nil
 		}),
 	}
@@ -649,7 +632,7 @@ func ReadEnrollment() engine.Step {
 			}
 			x.Values["recipient"], x.Values["deploy_key"], x.Values["config_key"] = r, e.DeployKey, e.ConfigKey
 			x.Values["bundle_recipient"] = e.BundleRecipient
-			x.UI.OK("for " + e.Host + ", recipient " + ShortRecipient(r))
+			x.UI.OK("for " + e.Host + ", recipient " + agekey.Short(r))
 			return nil
 		}),
 	}

@@ -22,6 +22,7 @@ var layers = map[string]int{
 	"internal/report":           0,
 	"internal/appdirs":          0,
 	"internal/fsx":              0,
+	"internal/agekey":           0,
 	"internal/nixedit":          0,
 	"internal/termsvg":          0,
 	"internal/book":             0,

@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/agekey"
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/engine"
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/fleetmgr"
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/secrets"
@@ -541,7 +542,7 @@ func takeNewHostEnrollment(x *engine.Ctx) error {
 	if sshURL(address) && e.ConfigKey == "" && !takesDeliveries(x) {
 		return errors.New("the enrollment file lists no configuration key, which a host of a private inventory fetches it with: the installer's fleetmgr-secrets-sync predates them")
 	}
-	x.UI.OK("the enrollment file of " + e.Host + ", recipient " + secrets.ShortRecipient(e.AgeRecipient))
+	x.UI.OK("the enrollment file of " + e.Host + ", recipient " + agekey.Short(e.AgeRecipient))
 	return nil
 }
 

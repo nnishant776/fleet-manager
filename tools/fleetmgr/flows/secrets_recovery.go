@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/agekey"
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/engine"
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/fsx"
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/secrets"
@@ -245,7 +246,7 @@ func finishStart(x *engine.Ctx) error {
 	}
 	x.Values["new_recipient"] = x.Value("recovery_pub")
 	x.Values["previous_path"] = secrets.PreviousIdentityPath(recovery, prev)
-	x.UI.OK("the move from " + secrets.ShortRecipient(prev) + " to " + secrets.ShortRecipient(x.Value("recovery_pub")) + " is in progress")
+	x.UI.OK("the move from " + agekey.Short(prev) + " to " + agekey.Short(x.Value("recovery_pub")) + " is in progress")
 	return freshBranches(x)
 }
 
@@ -369,14 +370,14 @@ func recipientOf(x *engine.Ctx, from string) error {
 		return err
 	}
 	r := firstLine(res.Stdout)
-	if !secrets.IsPostQuantum(r) {
-		return fmt.Errorf("the new recovery identity is a classic key, %s, not a post-quantum one, age1pq1…: %s", secrets.ShortRecipient(r), postQuantumHow)
+	if !agekey.PostQuantum(r) {
+		return fmt.Errorf("the new recovery identity is a classic key, %s, not a post-quantum one, age1pq1…: %s", agekey.Short(r), postQuantumHow)
 	}
 	if r == x.Value("old_recipient") {
 		return errors.New("the new recovery identity is the old one")
 	}
 	x.Values["new_recipient"] = r
-	x.UI.OK("the new recipient is " + secrets.ShortRecipient(r))
+	x.UI.OK("the new recipient is " + agekey.Short(r))
 	return nil
 }
 
@@ -458,7 +459,7 @@ func unlockIdentity(x *engine.Ctx, file, into, want, what string) error {
 		return err
 	}
 	if r := firstLine(res.Stdout); r != want {
-		return fmt.Errorf("%s is not %s: its recipient is %s, and %s", x.Value(file), what, secrets.ShortRecipient(r), secrets.ShortRecipient(want))
+		return fmt.Errorf("%s is not %s: its recipient is %s, and %s", x.Value(file), what, agekey.Short(r), agekey.Short(want))
 	}
 	secrets.UseIdentityForSops(x, x.Value(into))
 	return nil
