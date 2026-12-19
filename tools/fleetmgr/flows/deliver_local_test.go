@@ -245,3 +245,30 @@ func TestDeliverKeepsAManifestOriginCouldNotTakePending(t *testing.T) {
 		t.Errorf("no word of the push:\n%s", f.out)
 	}
 }
+
+// A dry run changes no ref and makes no bundle: a manifest an earlier run
+// signed, as old as origin's, is not dropped, and no scratch repository for
+// a bundle is made.
+func TestADryRunOfDeliverMakesNoRefAndNoBundle(t *testing.T) {
+	f, o := newOCIRun(t)
+	t.Setenv("FLEETMGR_REGISTRY_USERNAME", "maintainer")
+	t.Setenv("FLEETMGR_REGISTRY_PASSWORD", "registry-password-1")
+	if err := o.deliver(map[string]string{"host": "desk1", "yes": "true"}); err != nil {
+		t.Fatalf("%v\n%s\n%v", err, f.out, o.reg.Log())
+	}
+	tag := f.git(f.invOrigin, "rev-parse", "refs/tags/delivery/desk1")
+	f.git(f.inv, "update-ref", "refs/fleet/pending/desk1", tag)
+	refs := f.git(f.inv, "for-each-ref", "refs/fleet")
+	tmp := t.TempDir()
+	t.Setenv("TMPDIR", tmp)
+	f.now = f.now.Add(time.Hour)
+	if err := o.deliver(map[string]string{"host": "desk1", "renew": "true", "dry-run": "true"}); err != nil {
+		t.Fatalf("%v\n%s", err, f.out)
+	}
+	if got := f.git(f.inv, "for-each-ref", "refs/fleet"); got != refs {
+		t.Errorf("a dry run changed the refs:\nbefore:\n%s\nafter:\n%s", refs, got)
+	}
+	if left, _ := filepath.Glob(filepath.Join(tmp, "fleetmgr-bundle-*")); len(left) != 0 {
+		t.Errorf("a dry run made a bundle: %v", left)
+	}
+}

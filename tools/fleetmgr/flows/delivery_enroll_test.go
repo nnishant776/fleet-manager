@@ -376,3 +376,27 @@ func runGit(dir string, args ...string) (string, error) {
 	x.Runner = engine.Exec{}
 	return engine.Silently(x, nil, "git", append([]string{"-C", dir}, args...)...)
 }
+
+// A dry run of the retire leaves the manifest on origin and the copy kept here.
+func TestADryRunOfRetireChangesNothing(t *testing.T) {
+	f, o := newOCIRun(t)
+	t.Setenv("FLEETMGR_REGISTRY_USERNAME", "maintainer")
+	t.Setenv("FLEETMGR_REGISTRY_PASSWORD", "registry-password-1")
+	if err := o.deliver(map[string]string{"host": "desk1", "yes": "true"}); err != nil {
+		t.Fatalf("%v\n%s\n%v", err, f.out, o.reg.Log())
+	}
+	retire := &engine.Flow{Path: []string{"retire"}, Inputs: []engine.Input{{Name: "host"}, inventoryInput},
+		Steps: []engine.Step{retireDeliveryTagStep, retireDeliveryIDStep, retireDeliveryRotateStep}}
+	refs := f.git(f.inv, "for-each-ref", "refs/fleet")
+	x := f.ctx()
+	x.Options.DryRun = true
+	if err := engine.RunWith(x, retire, map[string]string{"host": "desk1", "inventory": f.inv}); err != nil {
+		t.Fatalf("%v\n%s", err, f.out)
+	}
+	if _, err := runGit(f.invOrigin, "rev-parse", "-q", "--verify", "refs/tags/delivery/desk1"); err != nil {
+		t.Errorf("a dry run deleted delivery/desk1 on origin:\n%s", f.out)
+	}
+	if got := f.git(f.inv, "for-each-ref", "refs/fleet"); got != refs {
+		t.Errorf("a dry run changed the refs:\nbefore:\n%s\nafter:\n%s", refs, got)
+	}
+}

@@ -196,7 +196,13 @@ func (self *deliveryRun) readPending(h *deliveryHost) {
 	if err != nil || obj == "" {
 		return
 	}
+	// The ref is this machine's own note, so dropping it is no read: a dry
+	// run keeps it.
 	drop := func() {
+		if x.Options.DryRun {
+			x.UI.Skip("dry run: " + ref + " would be dropped")
+			return
+		}
 		_, _ = fleetmgr.GitRead(self.flake, "update-ref", "-d", ref).OK("dropped " + ref).Run(x)
 	}
 	origin := h.tag
