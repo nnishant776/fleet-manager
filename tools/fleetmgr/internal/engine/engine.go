@@ -141,8 +141,9 @@ type Ctx struct {
 	undoing bool // putting back: commands run without asking
 	agreed  bool // every change is agreed to, as with --yes (AgreeToAll, ApproveAll)
 
-	running bool  // within Run
-	ends    []end // see AtEnd
+	running bool        // within Run
+	ends    []end       // see AtEnd
+	state   map[any]any // see State
 }
 
 type end struct {

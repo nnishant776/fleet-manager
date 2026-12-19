@@ -133,12 +133,12 @@ func TestRebootRefusesThisMachine(t *testing.T) {
 				return h.respond(s)
 			}}
 		}
-		if err := refuseThisMachine(x); err == nil || !strings.Contains(err.Error(), "is this machine") {
+		if err := engine.State[hostReboot](x).refuseThisMachine(x); err == nil || !strings.Contains(err.Error(), "is this machine") {
 			t.Errorf("%s: err = %v", c.name, err)
 		}
 	}
 	x, _ := rebootCtx(t, newRebootSim())
-	if err := refuseThisMachine(x); err != nil {
+	if err := engine.State[hostReboot](x).refuseThisMachine(x); err != nil {
 		t.Errorf("another host refused: %v", err)
 	}
 }
@@ -147,7 +147,7 @@ func TestRebootRefusesAHostWithThisMachinesID(t *testing.T) {
 	h := newRebootSim()
 	h.before["machine"] = "m-laptop3"
 	x, _ := rebootCtx(t, h)
-	if err := checkBeforeReboot(x); err == nil || !strings.Contains(err.Error(), "this machine's id") {
+	if err := engine.State[hostReboot](x).checkBefore(x); err == nil || !strings.Contains(err.Error(), "this machine's id") {
 		t.Errorf("err = %v", err)
 	}
 }
@@ -156,7 +156,7 @@ func TestRebootRefusesWhileASyncRuns(t *testing.T) {
 	h := newRebootSim()
 	h.before["unit"] = "config-auto-update.service activating\nfleetmgr-delivery-fetch.service inactive"
 	x, _ := rebootCtx(t, h)
-	err := checkBeforeReboot(x)
+	err := engine.State[hostReboot](x).checkBefore(x)
 	if err == nil || !strings.Contains(err.Error(), "config-auto-update.service is running") || !strings.Contains(err.Error(), "Wait for it to end") {
 		t.Errorf("err = %v", err)
 	}
@@ -166,7 +166,7 @@ func TestRebootRefusesWithoutSudo(t *testing.T) {
 	h := newRebootSim()
 	h.before["sudo"] = "no"
 	x, _ := rebootCtx(t, h)
-	if err := checkBeforeReboot(x); err == nil || !strings.Contains(err.Error(), "sudo -n does not work") {
+	if err := engine.State[hostReboot](x).checkBefore(x); err == nil || !strings.Contains(err.Error(), "sudo -n does not work") {
 		t.Errorf("err = %v", err)
 	}
 }
@@ -175,19 +175,19 @@ func TestRebootNotesAnotherBootDefault(t *testing.T) {
 	h := newRebootSim()
 	h.before["next"] = system1 + "-next"
 	x, _ := rebootCtx(t, h)
-	if err := checkBeforeReboot(x); err != nil {
+	if err := engine.State[hostReboot](x).checkBefore(x); err != nil {
 		t.Fatal(err)
 	}
-	if x.Value("boots_other") != "true" || x.Value("next_system") != system1+"-next" || x.Value("boot_before") != oldBoot {
-		t.Errorf("values: %v", x.Values)
+	if s := engine.State[hostReboot](x); !s.bootsOther || s.nextSystem != system1+"-next" || s.bootBefore != oldBoot {
+		t.Errorf("state: %+v", *s)
 	}
 }
 
 func TestRebootTakesTheDroppedConnection(t *testing.T) {
 	h := newRebootSim()
 	x, _ := rebootCtx(t, h)
-	x.Values["boot_before"] = oldBoot
-	if err := rebootHost(x); err != nil {
+	engine.State[hostReboot](x).bootBefore = oldBoot
+	if err := engine.State[hostReboot](x).reboot(x); err != nil {
 		t.Fatalf("a dropped connection failed the reboot: %v", err)
 	}
 	if x.Value("after-boot") != oldBoot {
@@ -198,8 +198,8 @@ func TestRebootTakesTheDroppedConnection(t *testing.T) {
 	h = newRebootSim()
 	h.rebootResult = engine.Result{Code: 255, Stderr: "ssh: connect to host 192.0.2.10 port 22: Connection refused\n"}
 	x, _ = rebootCtx(t, h)
-	x.Values["boot_before"] = oldBoot
-	if err := rebootHost(x); err == nil {
+	engine.State[hostReboot](x).bootBefore = oldBoot
+	if err := engine.State[hostReboot](x).reboot(x); err == nil {
 		t.Error("a refused connection passed for a reboot")
 	}
 	if x.Value("after-boot") != "" {
@@ -212,11 +212,11 @@ func TestRebootWaitsForANewBoot(t *testing.T) {
 	h.upOld, h.down = 2, 3
 	x, _ := rebootCtx(t, h)
 	x.Values["after-boot"] = oldBoot
-	if err := waitForBoot(x); err != nil {
+	if err := engine.State[hostReboot](x).waitForBoot(x); err != nil {
 		t.Fatal(err)
 	}
-	if h.tries != 6 || x.Value("boot_after") != newBoot {
-		t.Errorf("tries %d, boot_after %q: want the old boot twice, three refusals, then the new boot", h.tries, x.Value("boot_after"))
+	if after := engine.State[hostReboot](x).bootAfter; h.tries != 6 || after != newBoot {
+		t.Errorf("tries %d, boot after %q: want the old boot twice, three refusals, then the new boot", h.tries, after)
 	}
 }
 
@@ -230,7 +230,7 @@ func TestRebootWaitTimesOut(t *testing.T) {
 	old := rebootNow
 	rebootNow = func() time.Time { clock = clock.Add(20 * time.Second); return clock }
 	t.Cleanup(func() { rebootNow = old })
-	err := waitForBoot(x)
+	err := engine.State[hostReboot](x).waitForBoot(x)
 	if err == nil {
 		t.Fatal("the wait never ended")
 	}
@@ -262,11 +262,11 @@ func TestRebootCheckAfter(t *testing.T) {
 		h := newRebootSim()
 		c.change(h)
 		x, out := rebootCtx(t, h)
-		if err := checkBeforeReboot(x); err != nil {
+		if err := engine.State[hostReboot](x).checkBefore(x); err != nil {
 			t.Fatalf("%s: before: %v", c.name, err)
 		}
 		x.Values["after-boot"] = oldBoot
-		err := checkAfterReboot(x)
+		err := engine.State[hostReboot](x).checkAfter(x)
 		switch {
 		case c.want == "" && err != nil:
 			t.Errorf("%s: %v\n%s", c.name, err, out)

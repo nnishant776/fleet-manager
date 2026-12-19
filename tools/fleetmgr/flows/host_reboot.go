@@ -41,35 +41,49 @@ var HostReboot = &engine.Flow{
 			Title:    "Make sure {{.host}} is not this machine",
 			Why:      "fleetmgr never reboots the machine it runs on: the run, and your way back in, would go down with it. The name, and the address ssh would connect to, are compared with this machine's.",
 			Required: true,
-			Do:       engine.Documented(refuseThisMachine, engine.Cmd("ssh", remote.ConfigArgs("{{.user}}@{{.address}}")...)),
+			Do:       engine.Documented(engine.Method((*hostReboot).refuseThisMachine), engine.Cmd("ssh", remote.ConfigArgs("{{.user}}@{{.address}}")...)),
 		},
 		{
 			Title:    "Check {{.host}} first",
 			Why:      "A login of its own as {{.user}}: sudo must work, no sync may be running, and the system it boots into is the one it will come back with. Its boot id and revision are kept, to compare after.",
 			When:     notRebootingYet,
 			Required: true,
-			Do:       engine.Documented(checkBeforeReboot, fleetmgr.FreshLogin(rebootBeforeScript)),
+			Do:       engine.Documented(engine.Method((*hostReboot).checkBefore), fleetmgr.FreshLogin(rebootBeforeScript)),
 		},
 		{
 			Title:    "Reboot {{.host}}",
 			Why:      "It is unreachable until it comes back. The connection dropping as it goes down is expected.",
 			When:     notRebootingYet,
 			Required: true,
-			Do:       engine.Documented(rebootHost, fleetmgr.FreshLogin("sudo -n systemctl reboot")),
+			Do:       engine.Documented(engine.Method((*hostReboot).reboot), fleetmgr.FreshLogin("sudo -n systemctl reboot")),
 		},
 		{
 			Title:    "Wait for {{.host}} to come back",
 			Why:      "A login of its own every few seconds, until one works and the host reports a boot other than the one it was rebooted from, for up to {{.wait}}.",
 			Required: true,
-			Do:       engine.Documented(waitForBoot, rebootPoll()),
+			Do:       engine.Documented(engine.Method((*hostReboot).waitForBoot), rebootPoll()),
 		},
 		{
 			Title: "Check {{.host}} after the reboot",
 			Why: "A login of its own as {{.user}}: sudo works, the boot is a new one, the system runs and booted into the system it was set to, " +
 				"and its secrets were decrypted at boot, which shows its key opens its files.",
-			Do: engine.Documented(checkAfterReboot, fleetmgr.FreshLogin(rebootAfterScript)),
+			Do: engine.Documented(engine.Method((*hostReboot).checkAfter), fleetmgr.FreshLogin(rebootAfterScript)),
 		},
 	},
+}
+
+// hostReboot is what a run of host reboot finds, step by step: each step is
+// a method, and what one finds for the steps after it is a field. A run that
+// carries on with --after-boot has not checked the host before, and has none
+// of what that check finds.
+type hostReboot struct {
+	checked        bool   // the check before the reboot ran
+	bootBefore     string // the boot id it is rebooted from
+	revisionBefore string
+	failedBefore   string // the units failed before, space-separated
+	nextSystem     string // the system it boots into, its boot default
+	bootsOther     bool   // nextSystem is not the system it runs
+	bootAfter      string // the boot id it came back on
 }
 
 var rebootWaitInput = engine.Input{
@@ -153,7 +167,7 @@ func errThisMachine(host, why string) error {
 		"would go down with it. Reboot it from its own desktop or console", host, why)
 }
 
-func refuseThisMachine(x *engine.Ctx) error {
+func (self *hostReboot) refuseThisMachine(x *engine.Ctx) error {
 	host, addr := x.Value("host"), x.Value("address")
 	names := map[string]bool{"localhost": true}
 	if hn, err := thisMachine.hostname(); err == nil && hn != "" {
@@ -231,7 +245,7 @@ const rebootAfterScript = `echo "sudo=$(sudo -n true 2>/dev/null && echo ok || e
 	`[ -n "$(sudo -n find /run/secrets -mindepth 1 -print -quit 2>/dev/null)" ] && echo secrets=yes; ` +
 	`echo "uptime=$(cut -d' ' -f1 /proc/uptime)"`
 
-func checkBeforeReboot(x *engine.Ctx) error {
+func (self *hostReboot) checkBefore(x *engine.Ctx) error {
 	host := x.Value("host")
 	res, err := fleetmgr.FreshLogin(rebootBeforeScript).ReadOnly().Quiet().OK("{{.user}} logged in to {{.host}}").Run(x)
 	if err != nil {
@@ -262,13 +276,14 @@ func checkBeforeReboot(x *engine.Ctx) error {
 	} else {
 		x.UI.Note("the system is " + stateOrUnknown(f["state"]) + failedNote(f["failed"]) + "; the check after the reboot compares")
 	}
-	x.Values["boot_before"], x.Values["revision_before"] = f["boot"], f["revision"]
-	x.Values["failed_before"], x.Values["next_system"] = f["failed"], f["next"]
+	self.checked = true
+	self.bootBefore, self.revisionBefore = f["boot"], f["revision"]
+	self.failedBefore, self.nextSystem = f["failed"], f["next"]
 	if f["boot"] == "" {
 		return errors.New(host + " did not say which boot it is on, so its coming back could not be told apart")
 	}
 	if f["next"] != "" && f["next"] != f["current"] {
-		x.Values["boots_other"] = "true"
+		self.bootsOther = true
 		x.UI.Note(host + " boots into a system other than the one it runs: " + f["next"] +
 			" (the boot default), not " + f["current"] + ". The reboot starts the boot default.")
 	} else {
@@ -291,11 +306,11 @@ func failedNote(failed string) string {
 	return ", with failed units: " + strings.Join(strings.Fields(failed), ", ")
 }
 
-func rebootHost(x *engine.Ctx) error {
+func (self *hostReboot) reboot(x *engine.Ctx) error {
 	host := x.Value("host")
 	other := ""
-	if x.Value("boots_other") == "true" {
-		other = " It comes back with its boot default, " + x.Value("next_system") + ", not the system it runs now."
+	if self.bootsOther {
+		other = " It comes back with its boot default, " + self.nextSystem + ", not the system it runs now."
 	}
 	x.UI.Note(host + " reboots now: it is unreachable until it comes back, and fleetmgr waits up to " + x.Value("wait") + " for that." + other)
 	res, err := fleetmgr.FreshLogin("sudo -n systemctl reboot").OK("{{.host}} is rebooting").Run(x)
@@ -313,7 +328,7 @@ func rebootHost(x *engine.Ctx) error {
 	if x.Options.DryRun {
 		return nil
 	}
-	boot := x.Value("boot_before")
+	boot := self.bootBefore
 	x.KeepAnswer("after-boot", boot)
 	x.Running("reboot", host+" is rebooting: fleetmgr host reboot "+host+" --after-boot "+boot+
 		" waits for it again without rebooting it, and fleetmgr host check "+host+" looks at it once it answers")
@@ -331,7 +346,7 @@ func rebootPollArgs(login string) []string {
 	return l.Args("cat /proc/sys/kernel/random/boot_id")
 }
 
-func waitForBoot(x *engine.Ctx) error {
+func (self *hostReboot) waitForBoot(x *engine.Ctx) error {
 	host, old := x.Value("host"), x.Value("after-boot")
 	if x.Options.DryRun && old == "" {
 		x.UI.Skip("dry run: nothing was rebooted, so there is nothing to wait for")
@@ -370,7 +385,7 @@ func waitForBoot(x *engine.Ctx) error {
 		case err == nil && boot != "" && boot != old:
 			stop()
 			x.UI.OK(host + " is back, on a new boot")
-			x.Values["boot_after"] = boot
+			self.bootAfter = boot
 			return nil
 		case err != nil:
 			sawDown = true
@@ -388,7 +403,7 @@ func waitForBoot(x *engine.Ctx) error {
 	}
 }
 
-func checkAfterReboot(x *engine.Ctx) error {
+func (self *hostReboot) checkAfter(x *engine.Ctx) error {
 	if x.Options.DryRun && x.Value("after-boot") == "" {
 		x.UI.Skip("dry run: nothing was rebooted, so there is nothing to check after")
 		return nil
@@ -414,8 +429,8 @@ func checkAfterReboot(x *engine.Ctx) error {
 	} else {
 		fail("its boot id has not changed: " + host + " did not reboot")
 	}
-	newlyFailed := newOnes(f["failed"], x.Value("failed_before"))
-	_, knewBefore := x.Values["failed_before"]
+	newlyFailed := newOnes(f["failed"], self.failedBefore)
+	knewBefore := self.checked
 	switch {
 	case f["state"] == "running":
 		x.UI.OK("the system is running")
@@ -424,11 +439,11 @@ func checkAfterReboot(x *engine.Ctx) error {
 	default:
 		x.UI.Note("the system is " + stateOrUnknown(f["state"]) + failedNote(f["failed"]))
 	}
-	next, current := x.Value("next_system"), f["current"]
+	next, current := self.nextSystem, f["current"]
 	switch {
 	case next != "" && current != next:
 		fail("it booted into " + current + ", not its boot default " + next + ": the boot loader may have fallen back to an older system")
-	case f["revision"] != "" && f["revision"] == x.Value("revision_before"):
+	case f["revision"] != "" && f["revision"] == self.revisionBefore:
 		x.UI.OK("it runs revision " + gitrepo.Short(f["revision"]) + ", as before")
 	case next != "":
 		x.UI.OK("it runs revision " + gitrepo.Short(f["revision"]) + ", from its boot default")
