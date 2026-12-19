@@ -108,7 +108,7 @@ var HostSecret = &engine.Flow{
 				}
 				return true, ""
 			},
-			Do: engine.Func(findSecretHost),
+			Do: engine.Func(engine.Method((*hostSecret).findHost)),
 		},
 		{
 			Hide:  removing,
@@ -153,10 +153,10 @@ var HostSecret = &engine.Flow{
 				"The host is evaluated to check it, the change is shown, and committed only once you agree. With --remove, the declaration is taken out instead.",
 			When: func(x *engine.Ctx) (bool, string) {
 				switch {
-				case x.Value("secret_host_found") != "true":
+				case !engine.State[hostSecret](x).hostFound:
 					return false, "no inventory to write to"
-				case x.Value("secret_declared") == "true" && !removing(x):
-					return false, "it is declared already: " + x.Value("secret_declared_where")
+				case engine.State[hostSecret](x).declared && !removing(x):
+					return false, "it is declared already: " + engine.State[hostSecret](x).declaredWhere
 				}
 				return true, ""
 			},
@@ -169,7 +169,7 @@ var HostSecret = &engine.Flow{
 			Title: "Use it in {{.host}}'s configuration",
 			Why:   "A host only decrypts secrets its configuration declares. Unless it already does, add this to a file of hosts/{{.host}}/, commit and push:",
 			When: func(x *engine.Ctx) (bool, string) {
-				if x.Value("secret_host_found") == "true" {
+				if engine.State[hostSecret](x).hostFound {
 					return false, "declared in the inventory above"
 				}
 				return true, ""
@@ -204,6 +204,14 @@ var HostSecret = &engine.Flow{
 	},
 }
 
+// hostSecret is what host secret finds in the inventory: whether the host's
+// folder is there, and whether and where it declares the secret already.
+type hostSecret struct {
+	hostFound     bool
+	declared      bool
+	declaredWhere string
+}
+
 func removing(x *engine.Ctx) bool { return x.Value("remove") == "true" }
 
 // unlessRemoving leaves a step out of a run that only removes the
@@ -213,11 +221,11 @@ func unlessRemoving(s engine.Step) engine.Step {
 	return s
 }
 
-// findSecretHost finds the host's folder in the inventory and whether it
+// findHost finds the host's folder in the inventory and whether it
 // declares the secret already. A declaration to write or take out needs the
 // checkout clean and level, which is checked now, before anything is
 // written.
-func findSecretHost(x *engine.Ctx) error {
+func (self *hostSecret) findHost(x *engine.Ctx) error {
 	inv, arg := deliveryInventory(x)
 	x.Values["flake"] = inv
 	if arg != inv {
@@ -232,7 +240,7 @@ func findSecretHost(x *engine.Ctx) error {
 	if tracked, _ := engine.Silently(x, nil, "git", "-C", inv, "ls-files", "--", rel); tracked == "" {
 		return fmt.Errorf("%s is not in the inventory at %s (%s): give the inventory it is in with --inventory", x.Value("host"), inv, rel)
 	}
-	x.Values["secret_host_found"] = "true"
+	self.hostFound = true
 	h, err := openHostNix(x, x.Value("host"), rel)
 	if err != nil {
 		return err
@@ -249,15 +257,15 @@ func findSecretHost(x *engine.Ctx) error {
 	}
 	switch {
 	case len(spots) > 0:
-		x.Values["secret_declared"], x.Values["secret_declared_where"] = "true", spots[0].String()
+		self.declared, self.declaredWhere = true, spots[0].String()
 	case infos[0].Entry:
-		x.Values["secret_declared"], x.Values["secret_declared_where"] = "true", "outside "+rel+": "+strings.Join(h.outside(infos[0]), ", ")
+		self.declared, self.declaredWhere = true, "outside "+rel+": "+strings.Join(h.outside(infos[0]), ", ")
 	}
-	if x.Value("secret_declared") == "true" && !removing(x) {
-		x.UI.OK(nixedit.PathString(p) + " is declared already: " + x.Value("secret_declared_where"))
+	if self.declared && !removing(x) {
+		x.UI.OK(nixedit.PathString(p) + " is declared already: " + self.declaredWhere)
 		return nil
 	}
-	if x.Value("secret_declared") != "true" && removing(x) {
+	if !self.declared && removing(x) {
 		return fmt.Errorf("%s does not declare %s: there is nothing to remove", x.Value("host"), nixedit.PathString(p))
 	}
 	return checkInventoryCheckout(x)
