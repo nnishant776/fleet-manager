@@ -297,7 +297,6 @@ func TestDeliveryStepsAreLeftOutOnlyWithForge(t *testing.T) {
 	for _, f := range []*engine.Flow{HostNew, HostEnroll, HostAdopt} {
 		for _, with := range []bool{false, true} {
 			x, _, _ := newFakeCtx(nil)
-			x.Values["adopt_case"] = "machine"
 			x.Values["forge"] = fmt.Sprint(!with)
 			var listed []string
 			for _, s := range f.Steps {

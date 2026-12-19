@@ -15,19 +15,13 @@ import (
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/secrets"
 )
 
-// HostAdopt brings what a machine holds under the fleet. For a personal
-// machine of the inventory, that is its owner: it reads the owner from the
-// host, stores their password hash and login keys in the secrets, declares
-// the owner in the host's folder and takes it out of personal mode. For a
-// machine the inventory does not have, it is the machine itself
-// (host_adopt_machine.go).
+// HostAdopt takes in a machine the inventory does not have, which runs NixOS
+// but no fleet configuration (host_adopt_machine.go, host_adopt_switch.go).
 var HostAdopt = &engine.Flow{
 	Path:  []string{"host", "adopt"},
-	Title: "Adopt a machine, or a personal machine's owner, into the fleet",
-	Short: "Take in a running NixOS machine the inventory does not have, or the owner a personal machine made at its first boot",
-	Long: "fleetmgr host adopt takes in what a machine holds. Which case it is follows from the inventory.\n" +
-		"\n" +
-		"A machine the inventory does not have, which runs NixOS but no fleet configuration, is taken in whole.\n" +
+	Title: "Adopt a machine into the fleet",
+	Short: "Take in a running NixOS machine the inventory does not have",
+	Long: "A machine the inventory does not have, which runs NixOS but no fleet configuration, is taken in whole.\n" +
 		"fleetmgr records its host key once you have compared the fingerprint with its console, and logs in as an\n" +
 		"admin account (--admin) with the key --key names: a key file, through an agent that holds it alone and is forwarded,\n" +
 		"or the .pub of a key your agent holds, such as one on a security key, with nothing forwarded. That account's\n" +
@@ -60,7 +54,35 @@ var HostAdopt = &engine.Flow{
 		"deliveries, as with fleetmgr host enroll. With neither registry the run stops before it writes anything.\n" +
 		"--forge, the last resort, puts it on the forge instead, with deploy keys made and registered for it.\n" +
 		"\n" +
-		"A personal machine (conf.fleet.personal) lets its owner make their own account at the first boot, and\n" +
+		"A personal machine of the inventory is refused: its owner is adopted with fleetmgr host adopt-owner.",
+	Example: "  fleetmgr host adopt laptop3 --address 192.0.2.20 --admin alice --skeleton --flake inventory --repo secrets",
+	Args:    []string{"host"},
+	Inputs: joinInputs(
+		[]engine.Input{
+			fleetmgr.FlakeInput,
+			{Name: "host", Prompt: "Which host?", Pattern: secrets.NamePattern,
+				Help: "The name the machine takes in the inventory, which does not have it yet"},
+			adoptAddressInput,
+			supportUserInput,
+		},
+		machineInputs,
+		machineSwitchInputs,
+		[]engine.Input{secrets.RepoInput, secrets.RecoveryInput},
+	),
+	Needs:   []string{"git", "nix", "tar", "ssh", "ssh-agent", "ssh-add", "ssh-keyscan", "sops", "age", "ssh-keygen"},
+	Cleanup: fleetmgr.StopAgent,
+	Steps:   joinSteps([]engine.Step{cloneSync, signersCheck}, machineSteps, machineSwitchSteps, deployKeysRemovalSteps, []engine.Step{machineNextStep}),
+}
+
+// HostAdoptOwner brings a personal machine's owner under the fleet: it reads
+// the owner from the host, stores their password hash and login keys in the
+// secrets, declares the owner in the host's folder and takes it out of
+// personal mode.
+var HostAdoptOwner = &engine.Flow{
+	Path:  []string{"host", "adopt-owner"},
+	Title: "Adopt a personal machine's owner into the fleet",
+	Short: "Take in the owner a personal machine of the inventory made at its first boot",
+	Long: "A personal machine (conf.fleet.personal) lets its owner make their own account at the first boot, and\n" +
 		"keeps that account out of the configuration. This starts bringing it in. fleetmgr logs in to the host as\n" +
 		"support and reads who the owner is (/var/lib/fleet/owner), their full name and home, their password hash\n" +
 		"(never shown, and passed on standard input only) and the login keys in their ~/.ssh/authorized_keys.\n" +
@@ -72,33 +94,32 @@ var HostAdopt = &engine.Flow{
 		"the folder sets it, checks the host still evaluates and keeps its way in, shows the change, commits and\n" +
 		"pushes it, and prints the commands that finish: publish with a sync, and check the host. The owner keeps\n" +
 		"their uid, files and password: NixOS keeps an existing account's ids when it becomes declared.",
-	Example: "  fleetmgr host adopt laptop3 --address 192.0.2.20 --admin alice --skeleton --flake inventory --repo secrets\n" +
-		"  fleetmgr host adopt laptop1 --flake inventory --repo secrets\n" +
-		"  fleetmgr host adopt laptop1 --from ann.enroll --flake inventory --repo secrets",
+	Example: "  fleetmgr host adopt-owner laptop1 --flake inventory --repo secrets\n" +
+		"  fleetmgr host adopt-owner laptop1 --from ann.enroll --flake inventory --repo secrets",
 	Args: []string{"host"},
-	Inputs: joinInputs(
-		[]engine.Input{
-			fleetmgr.FlakeInput,
-			{Name: "host", Prompt: "Which host?", Pattern: secrets.NamePattern,
-				Help: "A personal machine of the inventory, whose owner is adopted, or the name a machine the inventory does not have yet takes there"},
-			{Name: "address", Prompt: "Address to reach it at", Help: "A name or IP address for SSH; defaults to the host's name",
-				Default: func(x *engine.Ctx) (string, error) { return x.Value("host"), nil }},
-			{Name: "user", Prompt: "Support account", Help: "The account fleetmgr logs in to a fleet host as; support by default, which has sudo without a password, so nothing needs forwarding",
-				Default: func(*engine.Ctx) (string, error) { return "support", nil }},
-		},
-		machineInputs,
-		machineSwitchInputs,
-		[]engine.Input{
-			secrets.RepoInput, secrets.RecoveryInput,
-			{Name: "from", Prompt: "Owner's enrollment file", Optional: true, Skip: onlyFor("owner"),
-				Help: "The owner's enrollment file (fleetmgr user init), when they will manage their own password and keys later; none: they ask you"},
-		},
-	),
+	Inputs: []engine.Input{
+		fleetmgr.FlakeInput,
+		{Name: "host", Prompt: "Which host?", Pattern: secrets.NamePattern, Help: "A personal machine of the inventory, whose owner is adopted"},
+		adoptAddressInput,
+		supportUserInput,
+		secrets.RepoInput, secrets.RecoveryInput,
+		{Name: "from", Prompt: "Owner's enrollment file", Optional: true,
+			Help: "The owner's enrollment file (fleetmgr user init), when they will manage their own password and keys later; none: they ask you"},
+	},
 	Needs:   []string{"git", "nix", "tar", "ssh", "ssh-agent", "ssh-add", "ssh-keyscan", "sops", "age", "ssh-keygen"},
 	Cleanup: fleetmgr.StopAgent,
-	Steps: joinSteps([]engine.Step{cloneSync, signersCheck}, forCase("owner", ownerAdoptSteps),
-		forCase("machine", joinSteps(machineSteps, machineSwitchSteps, deployKeysRemovalSteps, []engine.Step{machineNextStep}))),
+	Steps:   joinSteps([]engine.Step{cloneSync, signersCheck}, ownerAdoptSteps),
 }
+
+// adoptAddressInput and supportUserInput are the inputs both adopt flows
+// reach the host with.
+var (
+	adoptAddressInput = engine.Input{Name: "address", Prompt: "Address to reach it at", Help: "A name or IP address for SSH; defaults to the host's name",
+		Default: func(x *engine.Ctx) (string, error) { return x.Value("host"), nil }}
+	supportUserInput = engine.Input{Name: "user", Prompt: "Support account",
+		Help:    "The account fleetmgr logs in to a fleet host as; support by default, which has sudo without a password, so nothing needs forwarding",
+		Default: func(*engine.Ctx) (string, error) { return "support", nil }}
+)
 
 // ownerAdoptSteps are the steps of the owner case.
 var ownerAdoptSteps = []engine.Step{
@@ -208,7 +229,7 @@ func readAdoptConfig(x *engine.Ctx) error {
 		return fmt.Errorf("conf.fleet.personal: %w", err)
 	}
 	if !p.Enable {
-		return fmt.Errorf("%s is not a personal machine: there is nothing to adopt", x.Value("host"))
+		return fmt.Errorf("%s is not a personal machine: there is no owner to adopt (fleetmgr host adopt takes in a machine the inventory does not have)", x.Value("host"))
 	}
 	x.Values["adopt_privileged"] = fmt.Sprint(p.OwnerPrivileged)
 	if p.OwnerPrivileged {
@@ -440,7 +461,7 @@ func declareOwner(x *engine.Ctx) error {
 		return err
 	}
 	subject := "feat(hosts): " + host + ", " + owner + " adopted, personal mode off"
-	if err := h.Commit(x, subject, "Written by fleetmgr host adopt, once "+owner+"'s password hash and keys were in the secrets. "+
+	if err := h.Commit(x, subject, "Written by fleetmgr host adopt-owner, once "+owner+"'s password hash and keys were in the secrets. "+
 		owner+" keeps their uid, files and password."); err != nil {
 		return err
 	}

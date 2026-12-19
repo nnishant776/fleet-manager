@@ -20,12 +20,12 @@ In this chapter: [A](#a) · [B](#b) · [C](#c) · [D](#d) · [E](#e) · [F](#f) 
 - **activation**: Switching a machine to a built system. sops-nix decrypts the
   secrets into `/run/secrets` at activation. See
   [On the host](secrets.md#on-the-host).
-- **adoption**: Bringing what a machine holds into the fleet, with
-  `fleetmgr host adopt`. For a personal machine, its owner: their password and
+- **adoption**: Bringing what a machine holds into the fleet. For a personal
+  machine, `fleetmgr host adopt-owner` takes in its owner: their password and
   keys go into the secrets, and their account into the host's configuration.
   See [Personal machines](accounts.md#personal-machines). For a NixOS machine
-  the inventory does not have, the whole machine: its folder, its accounts'
-  secrets, then a trial switch. See
+  the inventory does not have, `fleetmgr host adopt` takes in the whole
+  machine: its folder, its accounts' secrets, then a trial switch. See
   [Bringing in a running NixOS machine](private-fleet.md#bringing-in-a-running-nixos-machine).
 - **age**: The encryption tool behind the secrets. Each host, each user with a
   branch of their own, and the maintainer have an age key. See

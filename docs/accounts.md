@@ -105,7 +105,7 @@ their keys from the secrets repository; the owner's account also reads
 maintainer adopts it.
 
 Adoption brings the owner into the fleet, in two parts. Run
-`fleetmgr host adopt laptop1 --flake inventory --repo secrets`. It logs in to the
+`fleetmgr host adopt-owner laptop1 --flake inventory --repo secrets`. It logs in to the
 host as support and reads who the owner is, their full name and home, their
 password hash (never shown, and passed on standard input only) and the keys in
 their `~/.ssh/authorized_keys`, and stores the hash and the keys in the

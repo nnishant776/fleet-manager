@@ -141,7 +141,7 @@ func (self *adoptEnv) respond(s engine.Spec) (engine.Result, error) {
 			return ok("/nix/store/laptop1.drv")
 		case strings.Contains(args, "darwinConfigurations --apply builtins.attrNames"):
 			return ok("[]")
-		case strings.Contains(args, "config.conf.fleet.personal.enable else null"):
+		case strings.HasSuffix(args, ".config.conf.fleet.personal.enable"):
 			if self.personal {
 				return ok("true")
 			}
@@ -184,7 +184,7 @@ func (self *adoptEnv) run(flags map[string]string, mutate func(*engine.Ctx)) (er
 		mutate(x)
 	}
 	flags["flake"], flags["host"], flags["repo"], flags["recovery"] = self.inv, "laptop1", self.t.TempDir(), ""
-	err := engine.RunWith(x, HostAdopt, flags)
+	err := engine.RunWith(x, HostAdoptOwner, flags)
 	return err, fake, out.String()
 }
 

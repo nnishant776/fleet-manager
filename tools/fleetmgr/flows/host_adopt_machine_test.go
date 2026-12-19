@@ -3,39 +3,35 @@ package flows
 import (
 	"archive/tar"
 	"bytes"
-	"errors"
 	"strings"
 	"testing"
 
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/engine"
 )
 
-func caseFor(t *testing.T, answer string, fail bool) string {
+// checkMachineTarget runs host adopt's "Check the inventory" on laptop1, which
+// the adoptEnv's inventory has, personal or not.
+func checkMachineTarget(t *testing.T, personal bool) error {
 	t.Helper()
-	x, _, _ := newFakeCtx(func(s engine.Spec) (engine.Result, error) {
-		if fail {
-			return engine.Result{Code: 1}, errors.New("exited with code 1")
-		}
-		return engine.Result{Stdout: answer}, nil
-	})
-	x.Values["host"], x.Values["flake"] = "laptop3", "/inv"
-	return adoptCase(x)
+	a := newAdoptEnv(t)
+	a.personal = personal
+	a.write()
+	x, _, _ := newFakeCtx(a.respond)
+	x.Values["flake"], x.Values["host"], x.Values["forge"] = a.inv, "laptop1", "true"
+	return checkAdoptMachineTarget(x)
 }
 
-func TestAPersonalMachineHasItsOwnerAdoptedAndAnyOtherIsTakenInWhole(t *testing.T) {
-	for _, c := range []struct {
-		answer string
-		fail   bool
-		want   string
-	}{
-		{"true", false, "owner"},
-		{"false", false, "machine"},
-		{"null", false, "machine"},
-		{"", true, "machine"},
-	} {
-		if got := caseFor(t, c.answer, c.fail); got != c.want {
-			t.Errorf("an inventory that says %q (failing: %v) gives %q, want %q", c.answer, c.fail, got, c.want)
-		}
+func TestHostAdoptRefusesAPersonalMachineOfTheInventoryAndPointsToAdoptOwner(t *testing.T) {
+	err := checkMachineTarget(t, true)
+	want := "laptop1 is a personal machine of the inventory: adopt its owner with fleetmgr host adopt-owner laptop1"
+	if err == nil || err.Error() != want {
+		t.Errorf("got %v, want %q", err, want)
+	}
+}
+
+func TestHostAdoptDoesNotRefuseAHostOfTheInventoryThatIsNotPersonal(t *testing.T) {
+	if err := checkMachineTarget(t, false); err != nil && strings.Contains(err.Error(), "personal machine") {
+		t.Errorf("refused as a personal machine: %v", err)
 	}
 }
 

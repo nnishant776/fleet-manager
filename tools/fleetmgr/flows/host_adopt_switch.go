@@ -23,16 +23,16 @@ import (
 
 // machineSwitchInputs are the inputs of that half.
 var machineSwitchInputs = []engine.Input{
-	{Name: "support-keys", Prompt: "File with support's login keys", Optional: true, Skip: onlyFor("machine"),
+	{Name: "support-keys", Prompt: "File with support's login keys", Optional: true,
 		Help: "SSH public keys, one per line, that log in to the support account on the host once it runs the fleet's configuration; " +
 			"needed unless host/<host> of the secrets repository holds them already"},
-	withSkip(trialMinutesInput, onlyFor("machine")),
-	{Name: "switch-to", Prompt: "Configuration to switch the host to", Optional: true, Skip: onlyFor("machine"),
+	trialMinutesInput,
+	{Name: "switch-to", Prompt: "Configuration to switch the host to", Optional: true,
 		Help: "A flake reference; by default the commit of the inventory fleetmgr install prep would install"},
-	{Name: "register-with", Prompt: "Command that registers the deploy keys", Optional: true, Skip: onlyFor("machine"),
+	{Name: "register-with", Prompt: "Command that registers the deploy keys", Optional: true,
 		Help: "Run with each public key on stdin, instead of the forge's API or the web page; for scripts"},
-	{Name: deregisterWithInput.Name, Prompt: deregisterWithInput.Prompt, Optional: true, Skip: onlyFor("machine"), Help: deregisterWithInput.Help},
-	{Name: "sync", Prompt: "Sync the host at the end and check it?", Bool: true, Skip: onlyFor("machine"),
+	{Name: deregisterWithInput.Name, Prompt: deregisterWithInput.Prompt, Optional: true, Help: deregisterWithInput.Help},
+	{Name: "sync", Prompt: "Sync the host at the end and check it?", Bool: true,
 		Help:    "Sync the host at the end and run fleetmgr host check (default true)",
 		Default: func(*engine.Ctx) (string, error) { return "true", nil }},
 }

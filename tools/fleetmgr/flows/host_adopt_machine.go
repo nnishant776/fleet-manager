@@ -20,50 +20,20 @@ import (
 
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/engine"
 	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/fleetmgr"
-	"github.com/nnishant776/fleet-manager/tools/fleetmgr/internal/secrets"
 )
 
-// fleetmgr host adopt has two cases. A personal machine of the inventory has
-// its owner adopted (host_adopt.go). A machine the inventory does not have,
-// which runs no fleet configuration, is taken in whole: this file. It reads
+// fleetmgr host adopt takes in a machine the inventory does not have, which
+// runs no fleet configuration, whole (a personal machine's owner is
+// host adopt-owner's, in host_adopt.go). This file reads
 // the machine over SSH as its admin account, writes its host's folder into
 // the inventory, from its own configuration copied as it is or from a
 // skeleton, checks that it evaluates, commits, pushes and publishes it.
 
-// adoptCase is "owner" for a personal machine of the inventory, and
-// "machine" otherwise, worked out once from the flake.
-func adoptCase(x *engine.Ctx) string {
-	if c := x.Value("adopt_case"); c != "" {
-		return c
-	}
-	host := x.Value("host")
-	c := "machine"
-	if regexp.MustCompile(secrets.NamePattern).MatchString(host) {
-		out, err := engine.Silently(x, nil, "nix", "eval", "--json", x.Value("flake")+"#nixosConfigurations",
-			"--apply", `cs: if cs ? "`+host+`" then cs."`+host+`".config.conf.fleet.personal.enable else null`)
-		if err == nil && out == "true" {
-			c = "owner"
-		}
-	}
-	x.Values["adopt_case"] = c
-	return c
-}
-
-// onlyFor leaves an input out unless the case is kase.
-func onlyFor(kase string) func(*engine.Ctx) bool {
-	return func(x *engine.Ctx) bool { return adoptCase(x) != kase }
-}
-
-// stepFor shows a step only in one case.
-func stepFor(kase string, s engine.Step) engine.Step {
-	s.Hide = onlyFor(kase)
-	return s
-}
-
-// machineInputs are the inputs of the machine case.
+// machineInputs are host adopt's inputs for reading the machine and writing
+// its folder.
 var machineInputs = []engine.Input{
 	{Name: "admin", Prompt: "Admin account", Help: "An account with sudo on the machine, to read it as; admin by default",
-		Default: func(*engine.Ctx) (string, error) { return "admin", nil }, Skip: onlyFor("machine")},
+		Default: func(*engine.Ctx) (string, error) { return "admin", nil }},
 	{Name: "key", Prompt: "Key that logs in to that account",
 		Help: adminKeyHelp,
 		Default: func(*engine.Ctx) (string, error) {
@@ -72,33 +42,28 @@ var machineInputs = []engine.Input{
 				return p, nil
 			}
 			return "", nil
-		}, Skip: onlyFor("machine")},
-	withSkip(fleetmgr.HostKeyInput, onlyFor("machine")),
-	withSkip(fleetmgr.AdminPasswordInput, onlyFor("machine")),
-	{Name: "copy-config", Prompt: "Copy its configuration as it is?", Bool: true, Skip: onlyFor("machine"),
+		}},
+	fleetmgr.HostKeyInput,
+	fleetmgr.AdminPasswordInput,
+	{Name: "copy-config", Prompt: "Copy its configuration as it is?", Bool: true,
 		Help: "Start the host's folder from the machine's own /etc/nixos, unchanged in previous/, which a default.nix imports"},
-	{Name: "skeleton", Prompt: "Start from a skeleton?", Bool: true, Skip: onlyFor("machine"),
+	{Name: "skeleton", Prompt: "Start from a skeleton?", Bool: true,
 		Help: "Start the host's folder from a minimal default.nix and the machine's hardware-configuration.nix; what of its /etc/nixos is its own is kept in previous/, for reference"},
-	{Name: "role", Prompt: "Its role", Optional: true, Skip: onlyFor("machine"), OneOf: adoptRoles,
+	{Name: "role", Prompt: "Its role", Optional: true, OneOf: adoptRoles,
 		Help: "conf.role: " + strings.Join(adoptRoles, ", ") + "; guessed from the machine when not given"},
-	{Name: "machine-type", Prompt: "Its machine type", Optional: true, Skip: onlyFor("machine"), OneOf: adoptMachineTypes,
+	{Name: "machine-type", Prompt: "Its machine type", Optional: true, OneOf: adoptMachineTypes,
 		Help: "conf.machineType: " + strings.Join(adoptMachineTypes, ", ") + "; guessed from the machine when not given"},
-	{Name: "grub-device", Prompt: "Disk GRUB is installed to", Optional: true, Skip: onlyFor("machine"), Pattern: `^/dev/[A-Za-z0-9/_.:-]+$`,
+	{Name: "grub-device", Prompt: "Disk GRUB is installed to", Optional: true, Pattern: `^/dev/[A-Za-z0-9/_.:-]+$`,
 		Help: "For a machine that boots GRUB with BIOS; by default the disk that holds /boot, or /, by its /dev/disk/by-id name"},
-	{Name: "secrets-address", Prompt: "The secrets repository's address", Optional: true, Skip: onlyFor("machine"),
+	{Name: "secrets-address", Prompt: "The secrets repository's address", Optional: true,
 		Help: "conf.secrets.repo.url for the host; by default the one the inventory's hosts share"},
-	{Name: "state-version", Prompt: "Its system.stateVersion", Optional: true, Skip: onlyFor("machine"), Pattern: `^[0-9]{2}\.[0-9]{2}$`,
+	{Name: "state-version", Prompt: "Its system.stateVersion", Optional: true, Pattern: `^[0-9]{2}\.[0-9]{2}$`,
 		Help: "For a skeleton: the NixOS release it was installed with, such as 24.11; read from the configuration it was built from when not given"},
-	{Name: "keep-previous", Prompt: "Keep a large /etc/nixos whole in previous/?", Bool: true, Skip: onlyFor("machine"),
+	{Name: "keep-previous", Prompt: "Keep a large /etc/nixos whole in previous/?", Bool: true,
 		Help: "Keep its /etc/nixos in previous/ even when that is more than 50 files or 1 MiB"},
-	withSkip(deliveryRegistryInput, onlyFor("machine")),
-	withSkip(deliveryIDInput, onlyFor("machine")),
-	withSkip(forgeInput, onlyFor("machine")),
-}
-
-func withSkip(in engine.Input, skip func(*engine.Ctx) bool) engine.Input {
-	in.Skip = skip
-	return in
+	deliveryRegistryInput,
+	deliveryIDInput,
+	forgeInput,
 }
 
 // adoptRoles and adoptMachineTypes are conf.role's and conf.machineType's
@@ -820,23 +785,6 @@ func showAdoptMachineNext(x *engine.Ctx) error {
 	return nil
 }
 
-// forCase shows steps only in one case.
-func forCase(kase string, steps []engine.Step) []engine.Step {
-	out := make([]engine.Step, len(steps))
-	for i, s := range steps {
-		if own := s.Hide; own != nil {
-			// A step of its own that may be left out, such as one for --delivery.
-			s = stepFor(kase, s)
-			inCase := s.Hide
-			s.Hide = func(x *engine.Ctx) bool { return inCase(x) || own(x) }
-			out[i] = s
-			continue
-		}
-		out[i] = stepFor(kase, s)
-	}
-	return out
-}
-
 // joinInputs makes one list of a flow's inputs from its parts.
 func joinInputs(parts ...[]engine.Input) []engine.Input {
 	var all []engine.Input
@@ -867,6 +815,13 @@ func skeletonReady(host string, f machineFacts) error {
 func checkAdoptMachineTarget(x *engine.Ctx) error {
 	if err := checkAdoptTarget(x); err != nil {
 		return err
+	}
+	if x.Value("adopt_in_inventory") == "true" {
+		host := x.Value("host")
+		personal, err := engine.Silently(x, nil, "nix", "eval", "--json", x.Value("flake")+"#nixosConfigurations."+host+".config.conf.fleet.personal.enable")
+		if err == nil && personal == "true" {
+			return fmt.Errorf("%s is a personal machine of the inventory: adopt its owner with fleetmgr host adopt-owner %s", host, host)
+		}
 	}
 	if x.Value("adopt_in_inventory") != "true" && x.Value("adopt_written") != "true" {
 		_, _, err := deliveryChosen(x)

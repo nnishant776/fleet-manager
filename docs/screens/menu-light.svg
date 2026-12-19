@@ -44,11 +44,11 @@
 <text x="448" y="411" fill="#1f2328" textLength="180" lengthAdjust="spacingAndGlyphs">fleetmgr host enroll</text>
 <text x="430" y="431" fill="#1f2328" textLength="342" lengthAdjust="spacingAndGlyphs" font-weight="bold">Move a host to a new, post-quantum key</text>
 <text x="448" y="451" fill="#1f2328" textLength="171" lengthAdjust="spacingAndGlyphs">fleetmgr host rekey</text>
-<text x="430" y="471" fill="#1f2328" textLength="468" lengthAdjust="spacingAndGlyphs" font-weight="bold">Adopt a machine, or a personal machine's owner, into</text>
+<text x="430" y="471" fill="#1f2328" textLength="270" lengthAdjust="spacingAndGlyphs" font-weight="bold">Adopt a machine into the fleet</text>
 <text x="448" y="491" fill="#1f2328" textLength="171" lengthAdjust="spacingAndGlyphs">fleetmgr host adopt</text>
-<text x="430" y="511" fill="#1f2328" textLength="468" lengthAdjust="spacingAndGlyphs" font-weight="bold">Set up a new host in the inventory, and enroll it as</text>
-<text x="448" y="531" fill="#1f2328" textLength="153" lengthAdjust="spacingAndGlyphs">fleetmgr host new</text>
-<text x="430" y="551" fill="#1f2328" textLength="441" lengthAdjust="spacingAndGlyphs" font-weight="bold">Deliver hosts through their registry, or over SSH</text>
-<text x="448" y="571" fill="#1f2328" textLength="189" lengthAdjust="spacingAndGlyphs">fleetmgr host deliver</text>
+<text x="430" y="511" fill="#1f2328" textLength="423" lengthAdjust="spacingAndGlyphs" font-weight="bold">Adopt a personal machine's owner into the fleet</text>
+<text x="448" y="531" fill="#1f2328" textLength="225" lengthAdjust="spacingAndGlyphs">fleetmgr host adopt-owner</text>
+<text x="430" y="551" fill="#1f2328" textLength="468" lengthAdjust="spacingAndGlyphs" font-weight="bold">Set up a new host in the inventory, and enroll it as</text>
+<text x="430" y="571" fill="#59636e" textLength="117" lengthAdjust="spacingAndGlyphs">↓ more (pgdn)</text>
 <text x="25" y="611" fill="#59636e" textLength="774" lengthAdjust="spacingAndGlyphs">↑↓ move · enter open · / filter · d hide docs · tab docs · &lt; &gt; width · ? keys · q quit</text>
 </svg>

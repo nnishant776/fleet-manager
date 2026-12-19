@@ -264,8 +264,8 @@ flowchart TB
   | `fleetmgr support-key rotate` | `support`, with the old key, then the new one | starts the sync with each key, and checks the old key is refused |
   | `fleetmgr host rekey` | `support` | makes a new age key beside the old one, copies the enrollment file back, starts the sync, tests a new login, and drops the old key once every file opens with the new one, in every snapshot the host keeps |
   | `fleetmgr secrets user-remove` | `support` | reads which secrets files the running system and the next boot's decrypt; changes nothing |
-  | `fleetmgr host adopt`, for a personal machine | `support` | reads the owner's marker, account, password hash (with sudo) and login keys |
-  | `fleetmgr host adopt`, for a machine the inventory does not have | an administrator account, with `--key`: a key file through a one-key agent, or a key your agent holds, with nothing forwarded | reads how the machine is set up, its accounts' password hashes and keys, and its `/etc/nixos`; then does what `host enroll` does |
+  | `fleetmgr host adopt-owner` | `support` | reads the owner's marker, account, password hash (with sudo) and login keys |
+  | `fleetmgr host adopt` | an administrator account, with `--key`: a key file through a one-key agent, or a key your agent holds, with nothing forwarded | reads how the machine is set up, its accounts' password hashes and keys, and its `/etc/nixos`; then does what `host enroll` does |
   | `fleetmgr host enroll` | an administrator account, with `--key`: a key file through a one-key agent, or a key your agent holds, with nothing forwarded | makes the host's identity, copies its enrollment file back, fetches its secrets, switches for a trial that goes back by itself unless `support` logs in, replaces `/etc/nixos` and starts the first-boot clone |
 
 - **`fleetmgr-sync-now`** lets a privileged account at the machine start the sync
@@ -296,7 +296,7 @@ flowchart TB
 | A machine the inventory does not have | `fleetmgr host adopt` | its folder, to the inventory; its accounts' password hashes and keys, to the secrets; a switch, over SSH | the host's key, compared with its console; the commit, on the maintainer's machine | [Bringing in a running machine](#bringing-in-a-running-machine) |
 | A host moves into the inventory | `fleetmgr inventory import` | the host's folder, from fleet-manager to the inventory | the source commit; the host evaluates | [Bringing in a running machine](#bringing-in-a-running-machine) |
 | A personal machine's owner | the owner, at the first boot | their account, on the machine only | none | [Personal machines and adoption](#personal-machines-and-adoption) |
-| Adoption | `fleetmgr host adopt` | the owner's password hash and keys, to the secrets | as for secrets | [Personal machines and adoption](#personal-machines-and-adoption) |
+| Adoption of an owner | `fleetmgr host adopt-owner` | the owner's password hash and keys, to the secrets | as for secrets | [Personal machines and adoption](#personal-machines-and-adoption) |
 | The maintainer's trust | `fleetmgr setup`, `trust signers`, `repo add`, `repo sync` | keys and trusted commits, into the maintainer's own state | the maintainer, who reviews each change | [The maintainer's machine](#the-maintainers-machine) |
 | Reaching a host | `fleetmgr host check`, `host sync`, `host secret`, `support-key rotate` | commands over SSH, as `support` | the host's key, already known | [Reaching a host](#reaching-a-host) |
 | A newer fleet-manager | `fleetmgr inventory pin --publish` | the pin in the inventory's `flake.lock`, then each host's branch | every commit since the last pin signed and trusted; then publish's own checks | [A newer fleet-manager, CI and releases](#a-newer-fleet-manager-ci-and-releases) |
@@ -704,7 +704,7 @@ and makes the account on the machine. The owner is an administrator by default
 reads its own `~/.ssh/authorized_keys`. Nothing of the owner goes to the
 inventory or the secrets.
 
-**Adoption.** Later, `fleetmgr host adopt` brings the owner in. On a personal
+**Adoption.** Later, `fleetmgr host adopt-owner` brings the owner in. On a personal
 machine of the inventory it logs in as `support` and reads who the owner is.
 It reads their password hash with sudo, never shows it and passes it on
 standard input only, and reads their `~/.ssh/authorized_keys`. It stores the
@@ -713,9 +713,9 @@ in `conf.users.accounts` in the inventory, sets `conf.fleet.personal.enable`
 to false where the folder sets it, checks, commits and pushes, and prints the
 commands to publish with a sync and to check the host. It needs the inventory
 checkout clean and level with origin's `main`. From then on the host is an
-ordinary fleet host. On a machine the inventory does not have, `host adopt`
-takes in the whole machine instead ([Bringing in a running
-machine](#bringing-in-a-running-machine)).
+ordinary fleet host. `fleetmgr host adopt` refuses a personal machine of the
+inventory and names this command; it takes in a machine the inventory does not
+have, whole ([Bringing in a running machine](#bringing-in-a-running-machine)).
 
 Both are in
 [Personal machines](accounts.md#personal-machines) in *Accounts and homes*.
