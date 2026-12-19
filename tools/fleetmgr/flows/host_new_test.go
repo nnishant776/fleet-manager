@@ -107,7 +107,7 @@ func TestCheckNewHostTargetGoesOnFromItsOwnCommit(t *testing.T) {
 	if err := checkNewHostTarget(x); err != nil {
 		t.Fatal(err)
 	}
-	if x.Value("adopt_in_inventory") != "true" {
+	if !engine.State[adoptTarget](x).inInventory {
 		t.Errorf("did not note the host is in the inventory")
 	}
 }

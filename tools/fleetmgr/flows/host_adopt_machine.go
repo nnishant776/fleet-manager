@@ -108,13 +108,13 @@ var machineSteps = []engine.Step{
 		Title: "Check it evaluates in the inventory",
 		Why: "The host is evaluated as the hosts will see it: the address it fetches, its branch, the signers file it uses, and that every host still evaluates. " +
 			"An evaluation that fails says why, with a hint where one is known, and leaves the folder as it is.",
-		When: unless("adopt_in_inventory", "it is in the inventory already"),
+		When: adoptNotInInventory,
 		Do:   engine.Func(checkAdopted),
 	},
 	{
 		Title: "Commit it",
 		Why:   "One commit that adds the host's folder. The repository's own git settings sign it.",
-		When:  unless("adopt_in_inventory", "it is in the inventory already"),
+		When:  adoptNotInInventory,
 		Do:    engine.Func(commitAdopted),
 	},
 	{
@@ -143,13 +143,33 @@ var machineNextStep = engine.Step{
 	Do:    engine.Func(showAdoptMachineNext),
 }
 
+// adoptTarget is what the run finds of the host's place in the inventory and
+// of the machine, shared by host adopt and host new: whether the inventory has
+// the host, whether an earlier run wrote its folder, what /etc/nixos holds, how
+// the folder starts, and what host new set beyond its answers.
+type adoptTarget struct {
+	inInventory bool
+	written     bool
+	etc         string
+	start       string
+	extras      string
+}
+
+// adoptNotInInventory is when a step is skipped for a host the inventory has.
+func adoptNotInInventory(x *engine.Ctx) (bool, string) {
+	if engine.State[adoptTarget](x).inInventory {
+		return false, "it is in the inventory already"
+	}
+	return true, ""
+}
+
 // adoptWrites is whether this run writes the host's folder: not when the
 // inventory has it, or an earlier run wrote it and it is not committed yet.
 func adoptWrites(x *engine.Ctx) (bool, string) {
 	switch {
-	case x.Value("adopt_in_inventory") == "true":
+	case engine.State[adoptTarget](x).inInventory:
 		return false, "it is in the inventory already"
-	case x.Value("adopt_written") == "true":
+	case engine.State[adoptTarget](x).written:
 		return false, "an earlier run wrote its folder, which is checked again as it is"
 	}
 	return true, ""
@@ -157,7 +177,7 @@ func adoptWrites(x *engine.Ctx) (bool, string) {
 
 // adoptAhead is whether the checkout has a commit origin's main lacks.
 func adoptAhead(x *engine.Ctx) (bool, string) {
-	if x.Options.DryRun && x.Value("adopt_in_inventory") != "true" {
+	if x.Options.DryRun && !engine.State[adoptTarget](x).inInventory {
 		return true, ""
 	}
 	out, err := engine.Silently(x, nil, "git", "-C", x.Value("flake"), "rev-list", "--count", "refs/remotes/origin/main..HEAD")
@@ -178,14 +198,15 @@ func checkAdoptTarget(x *engine.Ctx) error {
 	host := x.Value("host")
 	rel := path.Join(l.hosts, host)
 	x.Values["imp_paths"], x.Values["imp_kind"] = rel, "nixos"
-	x.Values["adopt_in_inventory"], x.Values["adopt_written"] = "false", "false"
+	t := engine.State[adoptTarget](x)
+	t.inInventory, t.written = false, false
 	tracked, _ := engine.Silently(x, nil, "git", "-C", x.Value("flake"), "ls-files", "--", rel)
 	switch {
 	case tracked != "":
-		x.Values["adopt_in_inventory"] = "true"
+		t.inInventory = true
 		x.UI.OK(host + " is in the inventory already, in " + rel)
 	case fileExists(filepath.Join(x.Value("flake"), filepath.FromSlash(rel), "default.nix")):
-		x.Values["adopt_written"] = "true"
+		t.written = true
 		x.UI.OK(rel + " was written by an earlier run, and is not committed: it is checked again as it is")
 	default:
 		x.UI.OK(host + " is not in the inventory yet; it goes to " + rel)
@@ -328,7 +349,7 @@ func readMachine(x *engine.Ctx) error {
 	if facts["graphical"] == "true" {
 		f.Role = "workstation"
 	}
-	x.Values["adopt_etc"] = facts["etc"]
+	engine.State[adoptTarget](x).etc = facts["etc"]
 
 	for _, a := range accounts {
 		if !ownerNamePattern.MatchString(a.name) || !homePattern.MatchString(a.home) {
@@ -498,7 +519,7 @@ func guessMachineType(facts map[string]string) string {
 
 func chooseAdoptStart(x *engine.Ctx) error {
 	copyGiven, skelGiven := x.Value("copy-config") == "true", x.Value("skeleton") == "true"
-	etc := x.Value("adopt_etc")
+	etc := engine.State[adoptTarget](x).etc
 	choice := ""
 	switch {
 	case copyGiven && skelGiven:
@@ -527,7 +548,7 @@ func chooseAdoptStart(x *engine.Ctx) error {
 		}
 		choice = map[string]string{copyIt: "copy", skel: "skeleton"}[got]
 	}
-	x.Values["adopt_start"] = choice
+	engine.State[adoptTarget](x).start = choice
 	if choice == "skeleton" {
 		if err := settleStateVersion(x, &adoptMachine, etc); err != nil {
 			return err
@@ -614,7 +635,7 @@ func writeAdoptFolder(x *engine.Ctx) error {
 	}
 	s := fleetSettings{RepoURL: address, SecretsURL: secretsURL, SignersPath: signersFrom(engine.State[invLayout](x).hosts),
 		DeliveryURL: url, DeliveryID: id, DeliveryInherited: x.Value("delivery_inherited") == "true"}
-	files, err := adoptFiles(adoptMachine, s, x.Value("adopt_start") == "copy")
+	files, err := adoptFiles(adoptMachine, s, engine.State[adoptTarget](x).start == "copy")
 	if err != nil {
 		return err
 	}
@@ -734,7 +755,7 @@ func commitAdopted(x *engine.Ctx) error {
 		"copy":     "Its own configuration is in previous/, unchanged, imported by default.nix, which adds what the fleet needs.",
 		"skeleton": "From a skeleton written by fleetmgr host adopt, with its hardware configuration; what of its /etc/nixos was its own is in previous/.",
 		"":         "Written by fleetmgr host adopt.",
-	}[x.Value("adopt_start")] + " It fetches " + x.Value("imp_address") + "."
+	}[engine.State[adoptTarget](x).start] + " It fetches " + x.Value("imp_address") + "."
 	if _, err := engine.Cmd("git", "-C", "{{.flake}}", "commit", "-q", "-m", "{{.imp_subject}}", "-m", "{{.imp_body}}", "--", "{{.imp_paths}}").
 		OK("committed: {{.imp_subject}}").Run(x); err != nil {
 		return err
@@ -791,14 +812,14 @@ func checkAdoptMachineTarget(x *engine.Ctx) error {
 	if err := checkAdoptTarget(x); err != nil {
 		return err
 	}
-	if x.Value("adopt_in_inventory") == "true" {
+	if engine.State[adoptTarget](x).inInventory {
 		host := x.Value("host")
 		personal, err := engine.Silently(x, nil, "nix", "eval", "--json", x.Value("flake")+"#nixosConfigurations."+host+".config.conf.fleet.personal.enable")
 		if err == nil && personal == "true" {
 			return fmt.Errorf("%s is a personal machine of the inventory: adopt its owner with fleetmgr host adopt-owner %s", host, host)
 		}
 	}
-	if x.Value("adopt_in_inventory") != "true" && x.Value("adopt_written") != "true" {
+	if !engine.State[adoptTarget](x).inInventory && !engine.State[adoptTarget](x).written {
 		_, _, err := deliveryChosen(x)
 		return err
 	}

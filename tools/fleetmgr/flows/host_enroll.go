@@ -290,16 +290,6 @@ var enrollFinishSteps = []engine.Step{
 
 func fileExists(p string) bool { _, err := os.Stat(p); return err == nil }
 
-// unless skips a step when a fact from lookAtHost is true.
-func unless(fact, reason string) func(*engine.Ctx) (bool, string) {
-	return func(x *engine.Ctx) (bool, string) {
-		if x.Value(fact) == "true" {
-			return false, reason
-		}
-		return true, ""
-	}
-}
-
 // enrollFacts are the values lookAtHost takes from the host's answer. Anything
 // else the host prints is ignored: a host it cannot trust yet must not be able
 // to set the address, the flake or the command that registers its key.

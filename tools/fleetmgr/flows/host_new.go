@@ -146,13 +146,13 @@ var newHostPart1 = []engine.Step{
 	{
 		Title: "Check it evaluates in the inventory",
 		Why:   "The host is evaluated as the hosts will see it, and every host still evaluates. An evaluation that fails says why, and leaves the folder for you to change.",
-		When:  unless("adopt_in_inventory", "it is in the inventory already"),
+		When:  adoptNotInInventory,
 		Do:    engine.Func(checkAdopted),
 	},
 	{
 		Title: "Commit it",
 		Why:   "One commit that adds the host's folder. The repository's own git settings sign it.",
-		When:  unless("adopt_in_inventory", "it is in the inventory already"),
+		When:  adoptNotInInventory,
 		Do:    engine.Func(commitNewHost),
 	},
 	{
@@ -257,9 +257,9 @@ func sharedHostValue(option string) func(*engine.Ctx) (string, error) {
 // newHostWrites says whether the folder is still to be written.
 func newHostWrites(x *engine.Ctx) (bool, string) {
 	switch {
-	case x.Value("adopt_in_inventory") == "true":
+	case engine.State[adoptTarget](x).inInventory:
 		return false, "it is in the inventory already"
-	case x.Value("adopt_written") == "true":
+	case engine.State[adoptTarget](x).written:
 		return false, "an earlier run wrote it, and it is checked again as it is"
 	}
 	return true, ""
@@ -271,7 +271,7 @@ func checkNewHostTarget(x *engine.Ctx) error {
 	if err := checkAdoptTarget(x); err != nil {
 		return err
 	}
-	if x.Value("adopt_in_inventory") != "true" {
+	if !engine.State[adoptTarget](x).inInventory {
 		return newHostDelivery(x)
 	}
 	added, _ := engine.Silently(x, nil, "git", "-C", x.Value("flake"), "log", "--diff-filter=A", "--format=%s", "--",
@@ -290,7 +290,7 @@ func checkNewHostTarget(x *engine.Ctx) error {
 // folder says. Without a registry to give, the run stops here, before it
 // writes anything.
 func newHostDelivery(x *engine.Ctx) error {
-	if x.Value("adopt_in_inventory") == "true" || x.Value("adopt_written") == "true" {
+	if engine.State[adoptTarget](x).inInventory || engine.State[adoptTarget](x).written {
 		return settleWrittenDelivery(x, filepath.Join(x.Value("flake"), filepath.FromSlash(x.Value("imp_paths"))))
 	}
 	if _, _, err := deliveryChosen(x); err != nil {
@@ -424,7 +424,7 @@ var askMore = engine.Question{SkipWithYes: true}
 // newHostExtras says whether other settings are to be asked for or set.
 func newHostExtras(x *engine.Ctx) (bool, string) {
 	switch {
-	case x.Value("adopt_in_inventory") == "true":
+	case engine.State[adoptTarget](x).inInventory:
 		return false, "it is in the inventory already"
 	case x.Options.DryRun:
 		return false, "dry run: the folder is not written, so nothing can be set in it"
@@ -466,7 +466,7 @@ func setNewHostExtras(x *engine.Ctx) error {
 	if err := h.Write(x); err != nil {
 		return err
 	}
-	x.Values["new_extras"] = strings.Join(h.notes, "\n")
+	engine.State[adoptTarget](x).extras = strings.Join(h.notes, "\n")
 	x.UI.OK("set " + fmt.Sprint(len(h.reqs)) + " more, and " + x.Value("host") + " evaluates with them")
 	return nil
 }
@@ -474,7 +474,7 @@ func setNewHostExtras(x *engine.Ctx) error {
 func commitNewHost(x *engine.Ctx) error {
 	x.Values["imp_subject"] = newHostSubject(x.Value("host"))
 	x.Values["imp_body"] = "Written by fleetmgr host new from the answers it was given, before the host is installed. It fetches " + x.Value("imp_address") + "."
-	if extras := x.Value("new_extras"); extras != "" {
+	if extras := engine.State[adoptTarget](x).extras; extras != "" {
 		x.Values["imp_body"] += "\n\nSet as well:\n" + extras
 	}
 	if _, err := engine.Cmd("git", "-C", "{{.flake}}", "commit", "-q", "-m", "{{.imp_subject}}", "-m", "{{.imp_body}}", "--", "{{.imp_paths}}").

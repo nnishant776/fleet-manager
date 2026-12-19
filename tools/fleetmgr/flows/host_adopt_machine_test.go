@@ -187,7 +187,8 @@ func TestAMachineWhoseFactsCannotBeTrustedIsNotWrittenFromThem(t *testing.T) {
 func chooseWith(t *testing.T, etc string, flags map[string]string) (*engine.Ctx, error) {
 	t.Helper()
 	x, _, _ := newFakeCtx(nil)
-	x.Values["host"], x.Values["adopt_etc"] = "laptop3", etc
+	x.Values["host"] = "laptop3"
+	engine.State[adoptTarget](x).etc = etc
 	for k, v := range flags {
 		x.Values[k] = v
 	}
@@ -197,7 +198,8 @@ func chooseWith(t *testing.T, etc string, flags map[string]string) (*engine.Ctx,
 
 func TestACopyNeedsNoneOfWhatOnlyASkeletonNeeds(t *testing.T) {
 	x, _, _ := newFakeCtx(nil)
-	x.Values["host"], x.Values["adopt_etc"], x.Values["copy-config"] = "laptop3", "configuration", "true"
+	x.Values["host"], x.Values["copy-config"] = "laptop3", "true"
+	engine.State[adoptTarget](x).etc = "configuration"
 	adoptMachine = machineFacts{Role: "server", MachineType: "headless", Boot: "bios", Loader: "grub"}
 	if err := chooseAdoptStart(x); err != nil {
 		t.Fatal(err)
@@ -205,15 +207,15 @@ func TestACopyNeedsNoneOfWhatOnlyASkeletonNeeds(t *testing.T) {
 }
 
 func TestHowTheFolderStartsIsChosen(t *testing.T) {
-	if x, err := chooseWith(t, "configuration", map[string]string{"copy-config": "true"}); err != nil || x.Value("adopt_start") != "copy" {
-		t.Errorf("--copy-config: %v, %q", err, x.Value("adopt_start"))
+	if x, err := chooseWith(t, "configuration", map[string]string{"copy-config": "true"}); err != nil || engine.State[adoptTarget](x).start != "copy" {
+		t.Errorf("--copy-config: %v, %q", err, engine.State[adoptTarget](x).start)
 	}
 	if x, err := chooseWith(t, "configuration", map[string]string{"skeleton": "true", "role": "workstation"}); err != nil ||
-		x.Value("adopt_start") != "skeleton" || adoptMachine.Role != "workstation" || adoptMachine.MachineType != "headless" {
-		t.Errorf("--skeleton --role workstation: %v, %q, %+v", err, x.Value("adopt_start"), adoptMachine)
+		engine.State[adoptTarget](x).start != "skeleton" || adoptMachine.Role != "workstation" || adoptMachine.MachineType != "headless" {
+		t.Errorf("--skeleton --role workstation: %v, %q, %+v", err, engine.State[adoptTarget](x).start, adoptMachine)
 	}
-	if x, err := chooseWith(t, "flake", nil); err != nil || x.Value("adopt_start") != "skeleton" {
-		t.Errorf("a flake: %v, %q", err, x.Value("adopt_start"))
+	if x, err := chooseWith(t, "flake", nil); err != nil || engine.State[adoptTarget](x).start != "skeleton" {
+		t.Errorf("a flake: %v, %q", err, engine.State[adoptTarget](x).start)
 	}
 	if _, err := chooseWith(t, "flake", map[string]string{"copy-config": "true"}); err == nil {
 		t.Error("copied a flake")
